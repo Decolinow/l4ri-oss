@@ -1,0 +1,3 @@
+# The chunker splits paragraphs on "\n\n" only, so a checkout with CRLF line endings would chunk these files differently
+# and change the printed counts. Keep the sample data LF on every platform.
+* text eol=lf

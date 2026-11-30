@@ -1,0 +1,53 @@
+# Overlay for the image that bundles the Claude Code, Codex and OpenCode CLIs:
+#   docker compose -f compose.yaml -f compose.cli-agents.yaml up --build
+# Provider keys belong in the Anthropic provider module (Admin > Modules), the environment or a secret store, never in this file.
+# The provider of the Claude Code profile is LARI_CLI_PROVIDER (anthropic, amazon-bedrock or vertex-ai).
+services:
+  api:
+    image: ${LARI_API_IMAGE:-lari-api-cli-agents:local}
+    build:
+      context: ../..
+      dockerfile: Lari/Lari.AI.Api/Dockerfile.cli-agents
+    environment:
+      Runtime__CliAgents__Enabled: "true"
+      Runtime__CliAgents__WorkspaceRoot: /var/lib/lari/cli-workspaces
+      Runtime__CliAgents__BudgetPolicy: ${LARI_CLI_BUDGET_POLICY:-Estimate}
+      Runtime__CliAgents__Profiles__0__Id: claude-code
+      Runtime__CliAgents__Profiles__0__TenantId: ${LARI_CLI_TENANT:?Set LARI_CLI_TENANT to the tenant that may use the CLI profiles}
+      Runtime__CliAgents__Profiles__0__ExecutionKind: claude-code
+      Runtime__CliAgents__Profiles__0__Executable: /opt/cli-agents/bin/claude
+      Runtime__CliAgents__Profiles__0__Connections__0__Id: ${LARI_CLI_CONNECTION:-anthropic}
+      # anthropic (default; with LARI_CLI_BASE_URL it is a gateway), amazon-bedrock or vertex-ai
+      Runtime__CliAgents__Profiles__0__Connections__0__Provider: ${LARI_CLI_PROVIDER:-anthropic}
+      # The key. Default `provider:anthropic`: the ApiKey of the Anthropic provider module of the request's tenant (Admin > Modules, or Modules__anthropic__ApiKey
+      # of the host), read when each attempt starts. LARI_CLI_API_KEY or ANTHROPIC_API_KEY in the environment is an explicit override (a literal key, or secret:<name>).
+      # For Amazon Bedrock with AWS keys or a role, and for Vertex, set LARI_CLI_KEY_FALLBACK= (empty) so the key stays empty; the Bedrock API key is LARI_CLI_API_KEY.
+      Runtime__CliAgents__Profiles__0__Connections__0__ApiKey: ${LARI_CLI_API_KEY:-${ANTHROPIC_API_KEY:-${LARI_CLI_KEY_FALLBACK-provider:anthropic}}}
+      Runtime__CliAgents__Profiles__0__Connections__0__BaseUrl: ${LARI_CLI_BASE_URL:-}
+      # Use the model id of the provider: claude-sonnet-5-5 (Anthropic), us.anthropic.claude-sonnet-4-6 (Bedrock), claude-sonnet-4-6 (Vertex).
+      Runtime__CliAgents__Profiles__0__Connections__0__Models__0: ${LARI_CLAUDE_MODEL:-claude-sonnet-5-5}
+      # Typed workspace tools and attachments (docs/runtime/cli-agents.md#typed-workspace-operations): off by default. scripts/local-stack.sh --cli-workspace
+      # sets LARI_CLI_WORKSPACE_ENABLED=true. They are what lets a CLI agent read an attached file and ask for an approval (a write).
+      Runtime__CliAgents__Profiles__0__Workspace__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}
+      Runtime__CliAgents__Profiles__0__Attachments__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}
+      # With the workspace tools on, the profile also keeps the CLI session between turns (Resume), lets the agent delegate to other agents (Delegation) and
+      # collects the text files an attempt writes under artifacts/ (Artifacts), so the cli suite exercises every part of the bridge. Off when the workspace is off.
+      Runtime__CliAgents__Profiles__0__Resume__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}
+      Runtime__CliAgents__Profiles__0__Delegation__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}
+      Runtime__CliAgents__Profiles__0__Artifacts__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}
+      # Amazon Bedrock (LARI_CLI_PROVIDER=amazon-bedrock): the region is required; keys are optional (a role, or LARI_CLI_API_KEY).
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__AwsRegion: ${LARI_CLI_AWS_REGION:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__AccessKeyId: ${LARI_CLI_AWS_ACCESS_KEY_ID:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__SecretAccessKey: ${LARI_CLI_AWS_SECRET_ACCESS_KEY:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__SessionToken: ${LARI_CLI_AWS_SESSION_TOKEN:-}
+      # Google Vertex AI (LARI_CLI_PROVIDER=vertex-ai): project and region are required; the file must be readable in the container.
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__VertexProjectId: ${LARI_CLI_VERTEX_PROJECT:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__VertexRegion: ${LARI_CLI_VERTEX_REGION:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__GoogleApplicationCredentials: ${LARI_CLI_GOOGLE_CREDENTIALS_FILE:-}
+      # Optional model pins, caching and effort (see docs/runtime/cli-agents.md).
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__HaikuModel: ${LARI_CLI_HAIKU_MODEL:-}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__DisablePromptCaching: ${LARI_CLI_DISABLE_PROMPT_CACHING:-false}
+      Runtime__CliAgents__Profiles__0__Connections__0__ClaudeCode__EffortLevel: ${LARI_CLI_EFFORT:-}
+    tmpfs:
+      # Executable on purpose: the CLIs unpack helper binaries under their private home. Wiped on restart.
+      - /var/lib/lari/cli-workspaces:rw,nosuid,size=512m,uid=${LARI_APP_UID:-1654},gid=${LARI_APP_UID:-1654}

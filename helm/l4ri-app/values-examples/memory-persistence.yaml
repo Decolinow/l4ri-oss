@@ -1,0 +1,13 @@
+# No database: the API keeps users, module configuration, secrets, agents, chat sessions and run history in its own process and
+# loses them on every restart. For demos, CI and quick trials only; the default install (bundled MongoDB) is the persistent one.
+# Keep the API at one replica: each pod would hold its own state. The bundled MongoDB is not deployed for this provider.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/memory-persistence.yaml
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  config:
+    persistence:
+      provider: memory
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag

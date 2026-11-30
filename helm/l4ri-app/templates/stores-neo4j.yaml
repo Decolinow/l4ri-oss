@@ -1,0 +1,163 @@
+{{- if include "l4ri-app.neo4j.internal" . }}
+{{- $name := include "l4ri-app.neo4j.fullname" . }}
+{{- $authSecret := include "l4ri-app.neo4j.authSecretName" . }}
+{{- if not .Values.neo4j.auth.existingSecret }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
+{{- $existingData := (get $existing "data") | default dict -}}
+{{- $existingPassword := get $existingData "password" -}}
+{{- $password := "" -}}
+{{- if $existingPassword -}}
+  {{- $password = $existingPassword | b64dec -}}
+{{- else -}}
+  {{- $password = randAlphaNum 32 -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecret }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: neo4j
+  annotations:
+    lari.dev/purpose: "Generated Neo4j password, retained across upgrades. The Neo4j data volume keeps the password it was first started with."
+    {{- with (include "l4ri-app.keepSecretAnnotation" .) }}
+    {{ . }}
+    {{- end }}
+type: Opaque
+data:
+  password: {{ $password | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: neo4j
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: neo4j
+  ports:
+    - name: bolt
+      port: 7687
+      targetPort: bolt
+    - name: http
+      port: 7474
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: neo4j
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: neo4j
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: neo4j
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 7474
+        runAsGroup: 7474
+        fsGroup: 7474
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: neo4j
+          image: "{{ .Values.neo4j.image.repository }}:{{ .Values.neo4j.image.tag }}"
+          imagePullPolicy: {{ .Values.neo4j.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          # The image turns every NEO4J_* variable into a Neo4j setting, so the password travels in LARI_NEO4J_PASSWORD and
+          # is composed into NEO4J_AUTH by the start command (the image entrypoint, unchanged).
+          command:
+            - /bin/sh
+            - -c
+            - 'export NEO4J_AUTH="neo4j/${LARI_NEO4J_PASSWORD}"; exec tini -g -- /startup/docker-entrypoint.sh neo4j'
+          env:
+            - name: LARI_NEO4J_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ .Values.neo4j.auth.passwordKey | quote }}
+            - name: NEO4J_server_memory_heap_initial__size
+              value: {{ .Values.neo4j.memory.heapInitial | quote }}
+            - name: NEO4J_server_memory_heap_max__size
+              value: {{ .Values.neo4j.memory.heapMax | quote }}
+            - name: NEO4J_server_memory_pagecache_size
+              value: {{ .Values.neo4j.memory.pagecache | quote }}
+          ports:
+            - name: http
+              containerPort: 7474
+            - name: bolt
+              containerPort: 7687
+          startupProbe:
+            tcpSocket:
+              port: bolt
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: bolt
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: bolt
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.neo4j.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: logs
+              mountPath: /logs
+      volumes:
+        - name: logs
+          emptyDir: {}
+      {{- if not .Values.neo4j.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+      {{- end }}
+  {{- if .Values.neo4j.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- with .Values.neo4j.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.neo4j.persistence.size }}
+  {{- end }}
+{{- end }}

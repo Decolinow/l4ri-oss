@@ -1,0 +1,389 @@
+/* Agent editor: dialog layout, section navigation, the host summary and the compact name lists.
+   Colours come from the antd tokens, so light and dark follow the theme. */
+
+/* ---- Dialog: header and footer stay in view, the form scrolls between them ---------------------------------------- */
+
+.agent-editor-modal.ant-modal {
+  top: var(--lari-space-5);
+  max-width: calc(100vw - var(--lari-space-5));
+  padding-bottom: 0;
+}
+
+.agent-editor-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--lari-space-5) * 2);
+}
+
+.agent-editor-modal .ant-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: var(--lari-space-2);
+}
+
+.agent-editor-modal .ant-modal-footer {
+  flex: none;
+}
+
+.agent-editor__layout {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+  gap: var(--lari-space-6);
+  align-items: start;
+}
+
+.agent-editor__content {
+  min-width: 0;
+}
+
+/* ---- Section navigation ------------------------------------------------------------------------------------------- */
+
+.agent-editor__nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.agent-editor__nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-inline-start: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-editor__nav .ant-btn.agent-editor__nav-item {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: var(--ant-control-height);
+  padding: var(--lari-space-1) var(--lari-space-3);
+  border-radius: 0 6px 6px 0;
+  color: var(--ant-color-text-secondary);
+  text-align: start;
+  white-space: normal;
+  /* The active mark overlaps the rail so it reads as one line. */
+  margin-inline-start: -1px;
+  border-inline-start: 2px solid transparent;
+}
+
+.agent-editor__nav .ant-btn.agent-editor__nav-item--active {
+  border-inline-start-color: var(--ant-color-primary);
+  background: var(--ant-color-fill-quaternary);
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+/* ---- Groups ------------------------------------------------------------------------------------------------------- */
+
+.agent-editor__group {
+  scroll-margin-top: var(--lari-space-2);
+}
+
+.agent-editor__group + .agent-editor__group {
+  margin-top: var(--lari-space-6);
+  padding-top: var(--lari-space-5);
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-editor__group-title {
+  margin: 0 0 var(--lari-space-4);
+  font-size: var(--font-size-title);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* A group that is one section lets that section's title be the group heading, so it reads the same as the others. */
+.agent-editor__group > .lari-form-section:only-child > .lari-form-section__header .lari-form-section__title.ant-typography {
+  font-size: var(--font-size-title);
+}
+
+.agent-editor__group > .lari-form-section:only-child > .lari-form-section__header {
+  margin-bottom: var(--lari-space-4);
+}
+
+.agent-editor__empty {
+  max-width: var(--lari-measure);
+  margin: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+/* A section's explanation reads at the shared line length, not across the whole dialog. */
+.agent-editor__content .lari-form-section__header > .ant-typography {
+  max-width: var(--lari-measure);
+}
+
+.agent-editor__readonly-note.lari-alert {
+  margin-top: var(--lari-space-4);
+}
+
+.agent-editor__field {
+  margin-bottom: var(--lari-space-4);
+}
+
+.agent-editor__setting {
+  margin-top: var(--lari-space-2);
+}
+
+/* ---- Summary at the top ------------------------------------------------------------------------------------------- */
+
+.agent-editor__summary {
+  margin-bottom: var(--lari-space-5);
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-inline-start: 3px solid var(--ant-color-border);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+/* The host owns this agent: its accent is the brand colour, the same one as the lock beside the name. */
+.agent-editor__summary--host {
+  border-inline-start-color: var(--ant-color-primary);
+}
+
+.agent-editor__summary-line {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+  line-height: 1.6;
+}
+
+.agent-editor__summary-lead {
+  color: var(--ant-color-text);
+}
+
+.agent-editor__summary-icon {
+  margin-inline-end: var(--lari-space-2);
+  color: var(--ant-color-primary);
+}
+
+.agent-editor__summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--lari-space-4);
+  margin-top: var(--lari-space-1);
+}
+
+.agent-editor__summary-toggle.ant-btn {
+  gap: var(--lari-space-2);
+  padding-inline: 0;
+}
+
+.agent-editor__summary-toggle .lari-badge-count {
+  margin-inline-start: var(--lari-space-1);
+  margin-inline-end: 0;
+}
+
+.agent-editor__summary-panel {
+  margin: var(--lari-space-2) 0 0;
+}
+
+.agent-editor__summary-help {
+  max-width: var(--lari-measure);
+  padding-inline-start: var(--lari-space-5);
+  color: var(--ant-color-text-secondary);
+  line-height: 1.6;
+}
+
+/* ---- Fields owned by the host ------------------------------------------------------------------------------------- */
+
+.agent-editor__host-tag.ant-tag {
+  margin-inline-end: var(--lari-space-1);
+}
+
+.agent-editor__field--host .ant-input-affix-wrapper.ant-input-affix-wrapper-disabled {
+  border-style: dashed;
+  background: var(--ant-color-primary-bg);
+  color: var(--ant-color-text);
+}
+
+.agent-editor__field--host .ant-input-affix-wrapper-disabled .ant-input[disabled] {
+  color: var(--ant-color-text);
+  -webkit-text-fill-color: currentcolor;
+}
+
+/* ---- Unsaved changes ---------------------------------------------------------------------------------------------- */
+
+.agent-editor__dirty {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-editor__dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ant-color-warning);
+}
+
+/* ---- Name lists: chips, "+N more", and a searchable list capped in height ----------------------------------------- */
+
+.agent-name-list__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-1) var(--lari-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-name-list__chips li {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.agent-name-list__chips .ant-tag {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-name-list--empty,
+.agent-name-list__none {
+  margin: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-name-list__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2) var(--lari-space-3);
+  margin-bottom: var(--lari-space-2);
+}
+
+.agent-name-list__tools .agent-name-list__search {
+  flex: 1 1 14rem;
+  width: auto;
+  max-width: 22rem;
+}
+
+.agent-name-list__count {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-name-list__scroll {
+  max-height: 11rem;
+  padding: var(--lari-space-2);
+  overflow-y: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+}
+
+.agent-name-list__scroll:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 1px;
+}
+
+.agent-choice__selected {
+  margin: 0 0 var(--lari-space-4);
+}
+
+/* The module group already names its tools; the picker keeps its accessible name, the repeated visible label goes. */
+.agent-tool-group .ant-form-item-label {
+  display: none;
+}
+
+.agent-choice__count {
+  font-weight: 600;
+}
+
+/* ---- Narrow dialogs and phones ------------------------------------------------------------------------------------ */
+
+@media (max-width: 899px) {
+  .agent-editor__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--lari-space-3);
+  }
+
+  /* The rail becomes a strip of chips above the form that stays at the top of the scrolling body. */
+  .agent-editor__nav {
+    padding: var(--lari-space-2) 0;
+    background: var(--ant-color-bg-container);
+    border-bottom: 1px solid var(--ant-color-border-secondary);
+  }
+
+  .agent-editor__nav ul {
+    flex-direction: row;
+    gap: var(--lari-space-2);
+    overflow-x: auto;
+    border-inline-start: 0;
+    /* A chip cut off at the edge shows that the strip scrolls; the bar itself only takes space. */
+    scrollbar-width: none;
+  }
+
+  .agent-editor__nav .ant-btn.agent-editor__nav-item {
+    width: auto;
+    margin-inline-start: 0;
+    border: 1px solid var(--ant-color-border-secondary);
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .agent-editor__nav .ant-btn.agent-editor__nav-item--active {
+    border-color: var(--ant-color-primary);
+  }
+
+  .agent-editor__group {
+    scroll-margin-top: calc(var(--ant-control-height) + var(--lari-space-5));
+  }
+}
+
+@media (max-width: 575px) {
+  .agent-editor-modal.ant-modal {
+    top: 0;
+    width: 100vw !important;
+    max-width: 100vw;
+    margin: 0;
+    padding: 0;
+  }
+
+  .agent-editor-modal .ant-modal-container {
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .agent-editor-modal .ant-modal-close {
+    width: 44px;
+    height: 44px;
+  }
+
+  .agent-editor__summary-toggle.ant-btn,
+  .agent-name-list .ant-btn,
+  .agent-editor__nav .ant-btn.agent-editor__nav-item {
+    min-height: 44px;
+  }
+}
+
+/* ---- Read-only view of a shared agent ----------------------------------------------------------------------------- */
+
+/* A fixed layout keeps long names (tools, delegation targets) inside the cell instead of widening the table past the dialog. */
+.ant-descriptions.agent-shared-view .ant-descriptions-view table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.ant-descriptions.agent-shared-view .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575px) {
+  .ant-descriptions.agent-shared-view .ant-descriptions-item-label {
+    width: 7.5rem;
+  }
+}

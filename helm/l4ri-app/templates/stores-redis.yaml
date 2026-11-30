@@ -1,0 +1,128 @@
+{{- if include "l4ri-app.redis.internal" . }}
+{{- /* Redis for locks and cache only: ephemeral on purpose (emptyDir, no append-only file, no snapshots). The lock fencing
+       counters carry a TTL but must not be evicted, so maxmemory-policy is noeviction with a size cap. A replicated release also
+       keeps the run event bus here (capped, expiring streams) and uses redis.eventBus for the size. */ -}}
+{{- $replicated := include "l4ri-app.deployment.replicated" . }}
+{{- $name := include "l4ri-app.redis.fullname" . }}
+{{- $authSecret := include "l4ri-app.redis.authSecretName" . }}
+{{- if not .Values.redis.auth.existingSecret }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
+{{- $existingData := (get $existing "data") | default dict -}}
+{{- $existingKey := get $existingData (.Values.redis.auth.passwordKey | toString) -}}
+{{- $password := "" -}}
+{{- if $existingKey -}}
+  {{- $password = $existingKey | b64dec -}}
+{{- else -}}
+  {{- $password = randAlphaNum 32 -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecret }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+  annotations:
+    lari.dev/purpose: "Generated password of the bundled locks-and-cache Redis, retained across upgrades."
+    {{- with (include "l4ri-app.keepSecretAnnotation" .) }}
+    {{ . }}
+    {{- end }}
+type: Opaque
+data:
+  {{ .Values.redis.auth.passwordKey }}: {{ $password | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: redis
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
+          imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ .Values.redis.auth.passwordKey | quote }}
+          command: ["sh", "-c", "exec redis-server --save '' --appendonly no --maxmemory {{ if $replicated }}{{ .Values.redis.eventBus.maxmemory }}{{ else }}{{ .Values.redis.maxmemory }}{{ end }} --maxmemory-policy noeviction --requirepass \"$REDIS_PASSWORD\""]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- if $replicated }}
+            {{- toYaml .Values.redis.eventBus.resources | nindent 12 }}
+            {{- else }}
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 128Mi
+{{- end }}

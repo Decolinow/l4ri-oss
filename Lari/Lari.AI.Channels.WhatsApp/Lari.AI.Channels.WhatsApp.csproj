@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>WhatsApp Business Cloud API adapter for the LARI channel module family: webhook (verify + receive), HMAC validation, Graph API client, inbox, and module descriptor.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Channels\Lari.AI.Channels.csproj" />
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Storage\Lari.AI.Storage.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Storage" Condition="'$(LariUseModulePackages)' == 'true'" />
+  </ItemGroup>
+
+</Project>

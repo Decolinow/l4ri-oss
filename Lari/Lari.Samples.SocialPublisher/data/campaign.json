@@ -1,0 +1,36 @@
+{
+  "campaignId": "spring-launch",
+  "brief": "Announce the spring collection of a fictional shop: one text post, one link post and one short video.",
+  "posts": [
+    {
+      "postId": "p1-text",
+      "kind": "text",
+      "text": "Spring is here: the new collection lands this week. Details soon.",
+      "targets": [
+        { "network": "facebook", "native": true, "offsetMinutes": 2880 },
+        { "network": "x", "offsetMinutes": 60, "account": "acct-red" },
+        { "network": "linkedin", "offsetMinutes": 60 }
+      ]
+    },
+    {
+      "postId": "p2-link",
+      "kind": "link",
+      "text": "See the whole spring collection on our shop page.",
+      "link": "https://shop.example/spring",
+      "targets": [
+        { "network": "facebook" }
+      ]
+    },
+    {
+      "postId": "p3-video",
+      "kind": "video",
+      "text": "A 10 second look at the spring collection.",
+      "media": "videos/launch.mp4",
+      "targets": [
+        { "network": "youtube", "offsetMinutes": 120 },
+        { "network": "tiktok", "offsetMinutes": 120 },
+        { "network": "x", "offsetMinutes": 60 }
+      ]
+    }
+  ]
+}

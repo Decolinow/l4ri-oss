@@ -1,0 +1,12 @@
+# The bundled MongoDB with a scheduled backup: a CronJob runs mongodump (--archive --gzip, over TLS, as the lari_backup user) at 03:17
+# every day into a PVC and keeps the newest 7 files. The PVC lives on the same cluster as the data: copy the files off it
+# (kubectl cp), or point mongodb.backup.persistence.existingClaim at a claim on other storage. Restore:
+# "MongoDB backup and restore" in helm/l4ri-app/README.md.
+#   helm upgrade --install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/defaults.yaml -f helm/l4ri-app/values-examples/mongodb-backup.yaml
+mongodb:
+  backup:
+    enabled: true
+    schedule: "17 3 * * *"
+    keep: 7
+    persistence:
+      size: 5Gi

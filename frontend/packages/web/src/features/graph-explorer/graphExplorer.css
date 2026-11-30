@@ -1,0 +1,721 @@
+/*
+ * Graph explorer: the shared canvas, legend, filters, detail panel and list view (src/features/graph-explorer).
+ * Plain CSS, theme variables only, light and dark, no font size under 12px. The eight node colours are the Okabe-Ito colour-blind safe
+ * set; a kind is never told apart by colour alone (every slot has its own shape, and a ninth kind is drawn hollow), and every node has
+ * an outline in the text colour so its edge keeps 3:1 against either surface.
+ */
+
+:root {
+  --lari-graph-slot-0: #0072b2;
+  --lari-graph-slot-1: #e69f00;
+  --lari-graph-slot-2: #009e73;
+  --lari-graph-slot-3: #cc79a7;
+  --lari-graph-slot-4: #d55e00;
+  --lari-graph-slot-5: #56b4e9;
+  --lari-graph-slot-6: #f0e442;
+  --lari-graph-slot-7: #8a90a6;
+  --lari-graph-outline: color-mix(in srgb, var(--ant-color-text, #171c33) 72%, transparent);
+  --lari-graph-edge: color-mix(in srgb, var(--ant-color-text, #171c33) 42%, var(--ant-color-bg-container, #fff));
+  --lari-graph-surface: color-mix(in srgb, var(--ant-color-bg-layout, #f6f7fb) 62%, var(--ant-color-bg-container, #fff));
+  --lari-graph-dot: color-mix(in srgb, var(--ant-color-text, #171c33) 13%, transparent);
+}
+
+html[data-lari-theme='dark'] {
+  --lari-graph-slot-0: #3d9be0;
+  --lari-graph-slot-1: #f0ad1f;
+  --lari-graph-slot-2: #1fb58c;
+  --lari-graph-slot-3: #d98fb8;
+  --lari-graph-slot-4: #e8703a;
+  --lari-graph-slot-5: #6cc1f3;
+  --lari-graph-slot-6: #f2e85a;
+  --lari-graph-slot-7: #9aa1b8;
+  --lari-graph-surface: color-mix(in srgb, var(--ant-color-bg-layout, #0b0d14) 70%, var(--ant-color-bg-container, #141824));
+}
+
+/* One fill per slot, read by the canvas nodes and the swatches of the legend, the filters and the lists. */
+[data-slot='0'] { --lari-graph-fill: var(--lari-graph-slot-0); }
+[data-slot='1'] { --lari-graph-fill: var(--lari-graph-slot-1); }
+[data-slot='2'] { --lari-graph-fill: var(--lari-graph-slot-2); }
+[data-slot='3'] { --lari-graph-fill: var(--lari-graph-slot-3); }
+[data-slot='4'] { --lari-graph-fill: var(--lari-graph-slot-4); }
+[data-slot='5'] { --lari-graph-fill: var(--lari-graph-slot-5); }
+[data-slot='6'] { --lari-graph-fill: var(--lari-graph-slot-6); }
+[data-slot='7'] { --lari-graph-fill: var(--lari-graph-slot-7); }
+
+.lari-graph-node__shape,
+.lari-graph-swatch__shape {
+  fill: var(--lari-graph-fill, var(--lari-graph-slot-7));
+  stroke: var(--lari-graph-outline);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+/* A kind that reuses a slot is hollow: the tint of the colour, a thick border in it. */
+[data-variant='1'] .lari-graph-node__shape,
+[data-variant='2'] .lari-graph-node__shape,
+[data-variant='3'] .lari-graph-node__shape,
+[data-variant='1'] .lari-graph-swatch__shape,
+[data-variant='2'] .lari-graph-swatch__shape,
+[data-variant='3'] .lari-graph-swatch__shape {
+  fill: color-mix(in srgb, var(--lari-graph-fill) 22%, var(--ant-color-bg-container, #fff));
+  stroke: var(--lari-graph-fill);
+  stroke-width: 2.6;
+}
+
+.lari-graph-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lari-graph-swatch {
+  flex: 0 0 auto;
+}
+
+/* ---- explorer shell -------------------------------------------------------------------------------------------------- */
+
+.lari-graph-explorer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-3, 12px);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: lari-graph;
+}
+
+.lari-graph-explorer--loading {
+  min-height: 240px;
+}
+
+.lari-graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2, 8px);
+}
+
+.lari-graph-toolbar__search {
+  flex: 1 1 200px;
+  min-width: 160px;
+  max-width: 340px;
+}
+
+.lari-graph-toolbar__zoom {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* ---- legend and chips ------------------------------------------------------------------------------------------------ */
+
+.lari-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-graph-legend__button,
+.lari-graph-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px 0 8px;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-label);
+  line-height: 1;
+  cursor: pointer;
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: 999px;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.lari-graph-legend__button:hover,
+.lari-graph-chip:hover {
+  background: var(--ant-color-primary-bg, var(--ant-color-bg-layout));
+  border-color: var(--ant-color-primary-border, var(--ant-color-border));
+}
+
+.lari-graph-legend__button:focus-visible,
+.lari-graph-chip:focus-visible,
+.lari-graph-detail__relation:focus-visible,
+.lari-graph-detail__node:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.lari-graph-legend__button--off,
+.lari-graph-chip--off {
+  color: var(--ant-color-text-tertiary);
+  background: transparent;
+  border-style: dashed;
+}
+
+.lari-graph-legend__button--off .lari-graph-swatch,
+.lari-graph-chip--off .lari-graph-swatch {
+  opacity: 0.45;
+}
+
+.lari-graph-legend__button--off .lari-graph-legend__label,
+.lari-graph-chip--off {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.lari-graph-legend__count,
+.lari-graph-chip__count {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.lari-graph-edge-sample {
+  flex: 0 0 auto;
+}
+
+.lari-graph-edge-sample__line {
+  fill: none;
+  stroke: var(--lari-graph-edge);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.lari-graph-edge-sample[data-pattern='1'] .lari-graph-edge-sample__line { stroke-dasharray: 6 4; }
+.lari-graph-edge-sample[data-pattern='2'] .lari-graph-edge-sample__line { stroke-dasharray: 0.5 4.5; }
+.lari-graph-edge-sample[data-pattern='3'] .lari-graph-edge-sample__line { stroke-dasharray: 9 3 1 3; }
+
+/* ---- filters popover ------------------------------------------------------------------------------------------------- */
+
+.lari-graph-filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-3, 12px);
+  width: min(360px, 78vw);
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.lari-graph-filters__group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.lari-graph-filters__title {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.lari-graph-filters__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* The layout switch lives in the popover on a phone and in the toolbar elsewhere. */
+.lari-graph-filters__layout {
+  display: none;
+}
+
+/* ---- stage: canvas or list, and the detail panel --------------------------------------------------------------------- */
+
+.lari-graph-explorer__stage {
+  position: relative;
+  min-width: 0;
+}
+
+.lari-graph-explorer__stage[data-view='graph'] {
+  height: clamp(380px, 62vh, 640px);
+}
+
+.lari-graph-explorer__main {
+  min-width: 0;
+}
+
+.lari-graph-explorer__stage[data-view='graph'] .lari-graph-explorer__main {
+  height: 100%;
+}
+
+.lari-graph-explorer__stage[data-view='graph'] .ant-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+}
+
+.lari-graph-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: pan-y;
+  background-color: var(--lari-graph-surface);
+  background-image: radial-gradient(circle, var(--lari-graph-dot) 1px, transparent 1.3px);
+  background-size: 22px 22px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--radius-lg, 8px);
+  user-select: none;
+}
+
+.lari-graph-canvas:active {
+  cursor: grabbing;
+}
+
+/* Once the picture is zoomed or moved, a touch drag pans it instead of scrolling the page. */
+.lari-graph-canvas--moved {
+  touch-action: none;
+}
+
+.lari-graph-canvas__help {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.lari-graph-canvas__svg {
+  display: block;
+  max-width: 100%;
+}
+
+/* ---- canvas: nodes, edges, labels ------------------------------------------------------------------------------------ */
+
+.lari-graph-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 120ms ease;
+}
+
+.lari-graph-node__ring {
+  fill: none;
+  stroke: var(--ant-color-primary);
+  stroke-width: 2.5;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.lari-graph-node:hover .lari-graph-node__ring {
+  opacity: 0.45;
+}
+
+.lari-graph-node--selected .lari-graph-node__ring {
+  fill: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
+  opacity: 1;
+}
+
+.lari-graph-node:focus-visible .lari-graph-node__ring {
+  stroke: var(--ant-color-text);
+  stroke-dasharray: 5 3;
+  opacity: 1;
+}
+
+.lari-graph-node--dim {
+  opacity: 0.2;
+}
+
+.lari-graph-node--context {
+  opacity: 0.5;
+}
+
+.lari-graph-edge__line {
+  fill: none;
+  stroke: var(--lari-graph-edge);
+  stroke-linecap: round;
+  transition: opacity 120ms ease;
+}
+
+.lari-graph-edge[data-pattern='1'] .lari-graph-edge__line { stroke-dasharray: 7 4; }
+.lari-graph-edge[data-pattern='2'] .lari-graph-edge__line { stroke-dasharray: 0.5 5; }
+.lari-graph-edge[data-pattern='3'] .lari-graph-edge__line { stroke-dasharray: 10 3 1 3; }
+
+.lari-graph-edge--active .lari-graph-edge__line {
+  stroke: var(--ant-color-primary);
+}
+
+.lari-graph-edge--dim {
+  opacity: 0.12;
+}
+
+.lari-graph-edge__hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.lari-graph-arrow path {
+  fill: var(--lari-graph-edge);
+}
+
+.lari-graph-arrow--active path {
+  fill: var(--ant-color-primary);
+}
+
+.lari-graph-labels {
+  pointer-events: none;
+}
+
+/* The halo in the surface colour keeps a line from running through a label. */
+.lari-graph-label {
+  fill: var(--ant-color-text);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  paint-order: stroke;
+  stroke: var(--lari-graph-surface);
+  stroke-linejoin: round;
+  stroke-width: 4px;
+  transition: opacity 120ms ease;
+}
+
+.lari-graph-label--strong {
+  font-weight: 650;
+}
+
+.lari-graph-label--dim {
+  opacity: 0.3;
+}
+
+.lari-graph-label--edge {
+  fill: var(--ant-color-primary-text, var(--ant-color-primary));
+  font-weight: 600;
+}
+
+/* ---- status line ----------------------------------------------------------------------------------------------------- */
+
+.lari-graph-explorer__status {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 24px;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- detail panel ---------------------------------------------------------------------------------------------------- */
+
+.lari-graph-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--ant-color-text);
+  background: var(--ant-color-bg-elevated, var(--ant-color-bg-container));
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--radius-lg, 8px);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Narrow explorer: the panel floats over the right side of the canvas, or rises from the bottom as a sheet. */
+.lari-graph-explorer__stage[data-view='graph'] .lari-graph-detail {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  width: min(340px, calc(100% - 20px));
+  box-shadow: var(--shadow-md);
+}
+
+.lari-graph-explorer__stage[data-view='list'] .lari-graph-detail {
+  margin-top: var(--lari-space-3, 12px);
+  max-height: 480px;
+}
+
+.lari-graph-detail__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 8px 10px 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.lari-graph-detail__header > .lari-graph-swatch {
+  margin-top: 3px;
+}
+
+.lari-graph-detail__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lari-graph-detail__title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-title);
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.lari-graph-detail__subtitle {
+  margin-top: 2px;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.lari-graph-detail__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--lari-space-4, 16px);
+  min-height: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+
+.lari-graph-detail__section-title {
+  margin: 0 0 6px;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.lari-graph-detail__properties {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.lari-graph-detail__property {
+  display: grid;
+  grid-template-columns: minmax(80px, 108px) minmax(0, 1fr);
+  gap: 8px;
+  font-size: var(--font-size-label);
+}
+
+.lari-graph-detail__property > dt {
+  color: var(--ant-color-text-secondary);
+}
+
+.lari-graph-detail__property > dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lari-graph-detail__empty {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-label);
+}
+
+.lari-graph-detail__quote {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: var(--font-size-label);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  background: var(--lari-graph-surface);
+  border-left: 3px solid var(--ant-color-primary);
+  border-radius: 0 var(--radius, 6px) var(--radius, 6px) 0;
+}
+
+.lari-graph-detail__connections {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-graph-detail__connection {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  font-size: var(--font-size-label);
+}
+
+.lari-graph-detail__direction {
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.lari-graph-detail__relation,
+.lari-graph-detail__node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 4px;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-label);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.lari-graph-detail__relation {
+  display: block;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-graph-detail__relation:hover,
+.lari-graph-detail__node:hover {
+  background: var(--ant-color-primary-bg, var(--ant-color-bg-layout));
+}
+
+.lari-graph-detail__node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-graph-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+/* ---- list view ------------------------------------------------------------------------------------------------------- */
+
+.lari-graph-list__tabs {
+  margin-bottom: 8px;
+}
+
+.lari-graph-list__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.lari-graph-list__name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-graph-list__relation {
+  white-space: nowrap;
+}
+
+/* ---- wide explorer: the panel docks beside the canvas ---------------------------------------------------------------- */
+
+@container lari-graph (min-width: 880px) {
+  .lari-graph-explorer__stage[data-detail='open'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: var(--lari-space-3, 12px);
+  }
+
+  .lari-graph-explorer__stage[data-view='graph'][data-detail='open'] .lari-graph-detail {
+    position: static;
+    width: auto;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .lari-graph-explorer__stage[data-view='list'][data-detail='open'] .lari-graph-detail {
+    position: sticky;
+    top: 8px;
+    align-self: start;
+    margin-top: 0;
+    max-height: 70vh;
+  }
+}
+
+/* ---- narrow explorer: the panel is a bottom sheet -------------------------------------------------------------------- */
+
+@container lari-graph (max-width: 560px) {
+  .lari-graph-explorer__stage[data-view='graph'] {
+    height: clamp(360px, 60vh, 520px);
+  }
+
+  .lari-graph-explorer__stage[data-view='graph'] .lari-graph-detail {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 50%;
+    border-radius: var(--radius-lg, 8px) var(--radius-lg, 8px) 0 0;
+  }
+
+  .lari-graph-toolbar__search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  /* One scrolling row instead of three wrapped ones, so the canvas starts higher on a phone. */
+  .lari-graph-legend {
+    flex-wrap: nowrap;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .lari-graph-legend__button {
+    white-space: nowrap;
+  }
+
+  .lari-graph-toolbar__zoom {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 576px) {
+  .lari-graph-toolbar__layout {
+    display: none;
+  }
+
+  .lari-graph-filters__layout {
+    display: block;
+  }
+
+  .lari-graph-detail__header .ant-btn,
+  .lari-graph-detail__actions .ant-btn {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  .lari-graph-legend__button,
+  .lari-graph-chip {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-graph-node,
+  .lari-graph-node__ring,
+  .lari-graph-edge__line,
+  .lari-graph-label,
+  .lari-graph-legend__button,
+  .lari-graph-chip {
+    transition: none;
+  }
+}

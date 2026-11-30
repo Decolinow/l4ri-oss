@@ -1,0 +1,183 @@
+{{- if and .Values.kafka.enabled (eq .Values.kafka.mode "embedded") }}
+{{- $name := default (printf "%s-kafka" .Release.Name) .Values.kafka.fullnameOverride -}}
+{{- $internalHost := printf "%s.%s.svc.cluster.local" $name .Release.Namespace -}}
+{{- $image := printf "%s:%s" .Values.kafka.image.repository .Values.kafka.image.tag -}}
+{{- $externalEnabled := .Values.kafka.externalAccess.enabled -}}
+# Disposable single-node Kafka for local development: official apache/kafka image
+# in KRaft combined mode (broker and controller in one process), PLAINTEXT, no
+# persistence. Not for shared or production clusters.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: client
+      port: {{ .Values.kafka.service.port }}
+      targetPort: client
+      protocol: TCP
+{{- if $externalEnabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-external
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  type: NodePort
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: external
+      port: {{ .Values.kafka.externalAccess.nodePort }}
+      targetPort: external
+      protocol: TCP
+      nodePort: {{ .Values.kafka.externalAccess.nodePort }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: kafka
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.kafka.image.pullPolicy }}
+          env:
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: broker,controller
+            - name: KAFKA_LISTENERS
+              value: "CLIENT://:9092,CONTROLLER://:9093{{ if $externalEnabled }},EXTERNAL://:9094{{ end }}"
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "CLIENT://{{ $internalHost }}:{{ .Values.kafka.service.port }}{{ if $externalEnabled }},EXTERNAL://{{ .Values.kafka.externalAccess.advertisedHost }}:{{ .Values.kafka.externalAccess.nodePort }}{{ end }}"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "CLIENT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: CLIENT
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: CONTROLLER
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@localhost:9093"
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "1"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+          ports:
+            - name: client
+              containerPort: 9092
+              protocol: TCP
+            {{- if $externalEnabled }}
+            - name: external
+              containerPort: 9094
+              protocol: TCP
+            {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 18
+          livenessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.kafka.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+      volumes:
+        - name: data
+          emptyDir: {}
+{{- if .Values.kafka.topics }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-topics
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/component: topic-bootstrap
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: topic-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: create-topics
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.kafka.image.pullPolicy }}
+          resources:
+            {{- include "l4ri-infra.kafkaJobResources" . | nindent 12 }}
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              until /opt/kafka/bin/kafka-topics.sh --bootstrap-server {{ $name }}:{{ .Values.kafka.service.port }} --list >/dev/null 2>&1; do
+                sleep 3
+              done
+              {{- range .Values.kafka.topics }}
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server {{ $name }}:{{ $.Values.kafka.service.port }} --create --if-not-exists --topic {{ .name }} --partitions {{ .partitions | default 1 }} --replication-factor {{ .replicationFactor | default 1 }}
+              {{- end }}
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server {{ $name }}:{{ .Values.kafka.service.port }} --list
+{{- end }}
+{{- end }}

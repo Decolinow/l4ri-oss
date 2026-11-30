@@ -1,0 +1,1025 @@
+{
+  "schemaVersion": 1,
+  "provider": "vertex-ai",
+  "aliases": [
+    "google",
+    "google-imagen",
+    "google-media",
+    "google-veo"
+  ],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+    "https://cloud.google.com/vertex-ai/generative-ai/docs/embeddings/get-text-embeddings",
+    "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/veo/3-1-generate",
+    "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/imagen/4-0-generate"
+  ],
+  "entries": [
+    {
+      "id": "gemini-1.5-flash",
+      "displayName": "Gemini 1.5 Flash",
+      "kind": "chat",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions on 2026-11-26: the Gemini 1.5 Flash versions are in the retired models table (retired 2025-05-24 and 2025-09-24), so the model no longer exists at Vertex AI; the pricing page still lists a legacy per-character row (text input $0.00001875 and output $0.000075 per 1,000 characters).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Retired on Vertex AI (2025); no longer the adapter default, kept so old agents still show a price status; batch 50% off.",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "gemini-1.5-pro",
+      "displayName": "Gemini 1.5 Pro",
+      "kind": "chat",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions on 2026-11-26: the Gemini 1.5 Pro versions are in the retired models table (retired 2025-05-24 and 2025-09-24), so the model no longer exists at Vertex AI; the pricing page still lists a legacy per-character row (text input $0.0003125 and output $0.00125 per 1,000 characters).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Retired on Vertex AI (2025); no longer the adapter default, kept so old agents still show a price status; batch 50% off.",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "gemini-2.0-flash",
+      "displayName": "Gemini 2.0 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.6
+      },
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.075,
+            "per_1m_output_tokens": 0.3,
+            "per_1m_audio_input_tokens": 0.5
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Audio input $1.00; batch 50% off. Legacy page section; per-character equivalents also published."
+    },
+    {
+      "id": "gemini-2.0-flash-lite",
+      "displayName": "Gemini 2.0 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.3
+      },
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.0375,
+            "per_1m_output_tokens": 0.15
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Batch 50% off."
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.03,
+        "per_1m_audio_input_tokens": 1
+      },
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.15,
+            "per_1m_output_tokens": 1.25,
+            "per_1m_audio_input_tokens": 0.5
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 0.54,
+            "per_1m_output_tokens": 4.5,
+            "per_1m_cache_read_tokens": 0.054,
+            "per_1m_audio_input_tokens": 1.8
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Text/image/video input in prices; audio input $1.00 (cache $0.10). Gemini API page lists it as deprecated with routing to gemini-3.5-flash-lite on 2026-12-01."
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "displayName": "Gemini 2.5 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.01,
+        "per_1m_audio_input_tokens": 0.3
+      },
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.05,
+            "per_1m_output_tokens": 0.2,
+            "per_1m_audio_input_tokens": 0.05
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 0.18,
+            "per_1m_output_tokens": 0.72,
+            "per_1m_cache_read_tokens": 0.018,
+            "per_1m_audio_input_tokens": 0.54
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Text/image/video input in prices; audio input $0.30 (cache $0.03)."
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "displayName": "Gemini 2.5 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.25,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.125
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 200001,
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.625,
+            "per_1m_output_tokens": 5
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 2.25,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.225
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Prompts over 200K tokens: all tokens at long-context rates (tier). Batch/flex >200K: 1.25/7.5; priority >200K: 4.5/27/0.45. Gemini API page lists it as deprecated with routing to gemini-3.8-flash on 2026-12-01."
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "displayName": "Gemini 3 Flash Preview",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 3,
+        "per_1m_cache_read_tokens": 0.05,
+        "per_1m_audio_input_tokens": 1
+      },
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.25,
+            "per_1m_output_tokens": 1.5,
+            "per_1m_audio_input_tokens": 0.5
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 0.9,
+            "per_1m_output_tokens": 5.4,
+            "per_1m_cache_read_tokens": 0.09,
+            "per_1m_audio_input_tokens": 1.8
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Text/image/video input rate in prices; audio input $1.00 (cache read audio $0.10). Global endpoint only. The Vertex page row omits the standard output rate; $3.00 is the Gemini API standard rate (cross-checked with the OpenRouter listing). The earlier in-code seed value of 1.50 is the batch rate, not the standard one."
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "displayName": "Gemini 3.1 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.25,
+        "per_1m_output_tokens": 1.5,
+        "per_1m_cache_read_tokens": 0.025,
+        "per_1m_audio_input_tokens": 0.5
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 0.275,
+            "per_1m_output_tokens": 1.65,
+            "per_1m_cache_read_tokens": 0.0275,
+            "per_1m_audio_input_tokens": 0.55
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.125,
+            "per_1m_output_tokens": 0.75,
+            "per_1m_cache_read_tokens": 0.0125,
+            "per_1m_audio_input_tokens": 0.25
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 0.45,
+            "per_1m_output_tokens": 2.7,
+            "per_1m_cache_read_tokens": 0.045,
+            "per_1m_audio_input_tokens": 0.9
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Text/image/video input rate in prices; audio input $0.50 (cache read audio $0.05). Global endpoint; non-global +10%."
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "displayName": "Gemini 3.1 Pro Preview",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 12,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 200001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 6
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 3.6,
+            "per_1m_output_tokens": 21.6,
+            "per_1m_cache_read_tokens": 0.36
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint only. Prompts over 200K tokens: all tokens (input and output) at long-context rates (tier). Batch/flex and priority also have >200K rates: batch 2/9, priority 7.2/32.4/0.72."
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "displayName": "Gemini 3.5 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 9,
+        "per_1m_cache_read_tokens": 0.15
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 1.65,
+            "per_1m_output_tokens": 9.9,
+            "per_1m_cache_read_tokens": 0.165
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.75,
+            "per_1m_output_tokens": 4.5,
+            "per_1m_cache_read_tokens": 0.075
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 2.7,
+            "per_1m_output_tokens": 16.2,
+            "per_1m_cache_read_tokens": 0.27
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint; non-global +10%."
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "displayName": "Gemini 3.5 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 0.33,
+            "per_1m_output_tokens": 2.75,
+            "per_1m_cache_read_tokens": 0.033
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.15,
+            "per_1m_output_tokens": 1.25,
+            "per_1m_cache_read_tokens": 0.015
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 0.54,
+            "per_1m_output_tokens": 4.5,
+            "per_1m_cache_read_tokens": 0.054
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint; non-global +10%."
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "displayName": "Gemini 3.6 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 0.825,
+            "per_1m_output_tokens": 4.125,
+            "per_1m_cache_read_tokens": 0.0825
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.375,
+            "per_1m_output_tokens": 1.875,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 1.35,
+            "per_1m_output_tokens": 6.75,
+            "per_1m_cache_read_tokens": 0.135
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Introductory rate through 2026-12-31 (50% credits back); official page lists $1.50/$7.50/cache $0.15 starting 2027-01-01 (batch/flex 0.75/3.75, priority 2.70/13.50)."
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "displayName": "Gemini 3.7 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 0.825,
+            "per_1m_output_tokens": 4.125,
+            "per_1m_cache_read_tokens": 0.0825
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.375,
+            "per_1m_output_tokens": 1.875,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 1.35,
+            "per_1m_output_tokens": 6.75,
+            "per_1m_cache_read_tokens": 0.135
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Introductory rate through 2026-12-31 (50% credits back); official page lists $1.50/$7.50/cache $0.15 starting 2027-01-01 (batch/flex 0.75/3.75, priority 2.70/13.50)."
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "displayName": "Gemini 3.8 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 0.825,
+            "per_1m_output_tokens": 4.125,
+            "per_1m_cache_read_tokens": 0.0825
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.375,
+            "per_1m_output_tokens": 1.875,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 1.35,
+            "per_1m_output_tokens": 6.75,
+            "per_1m_cache_read_tokens": 0.135
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Introductory rate through 2026-12-31 (50% credits back); official page lists $1.50/$7.50/cache $0.15 starting 2027-01-01 (batch/flex 0.75/3.75, priority 2.70/13.50)."
+    },
+    {
+      "id": "gemini-3.8-flash-cyber",
+      "displayName": "Gemini 3.8 Flash Cyber",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_cache_read_tokens": 0.15
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 1.65,
+            "per_1m_output_tokens": 8.25,
+            "per_1m_cache_read_tokens": 0.165
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.75,
+            "per_1m_output_tokens": 3.75,
+            "per_1m_cache_read_tokens": 0.075
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 2.7,
+            "per_1m_output_tokens": 13.5,
+            "per_1m_cache_read_tokens": 0.27
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint; non-global +10%. No promotional rate."
+    },
+    {
+      "id": "gemini-4-argon",
+      "displayName": "Gemini 4 Argon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 2.2,
+            "per_1m_output_tokens": 11,
+            "per_1m_cache_read_tokens": 0.11
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.05
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 3.6,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.18
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Gemini 4 Carbon/Argon: Standard shown is the rate through 2026-11-30 (page footnote: promotional via 50% credits back); official page lists $4.00/$20.00/cache $0.20 starting 2026-12-01 (batch/flex 2/10/0.10, priority 7.2/36/0.36). Cache write rate for Gemini 4 applies from 2027-01-12. "
+    },
+    {
+      "id": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 2.2,
+            "per_1m_output_tokens": 11,
+            "per_1m_cache_read_tokens": 0.11
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.05
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 3.6,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.18
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Gemini 4 Carbon/Argon: Standard shown is the rate through 2026-11-30 (page footnote: promotional via 50% credits back); official page lists $4.00/$20.00/cache $0.20 starting 2026-12-01 (batch/flex 2/10/0.10, priority 7.2/36/0.36). Cache write rate for Gemini 4 applies from 2027-01-12. "
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "displayName": "Gemini 4 Hydrogen",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 1.65,
+            "per_1m_output_tokens": 8.25,
+            "per_1m_cache_read_tokens": 0.0825
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 0.75,
+            "per_1m_output_tokens": 3.75,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 2.7,
+            "per_1m_output_tokens": 13.5,
+            "per_1m_cache_read_tokens": 0.135
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint; non-global +10%. Cache write $1.875/1M applies from 2027-01-12."
+    },
+    {
+      "id": "gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.15
+      },
+      "variants": [
+        {
+          "name": "non-global endpoint standard (+10%)",
+          "prices": {
+            "per_1m_input_tokens": 3.3,
+            "per_1m_output_tokens": 16.5,
+            "per_1m_cache_read_tokens": 0.165
+          }
+        },
+        {
+          "name": "batch/flex global",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5,
+            "per_1m_cache_read_tokens": 0.075
+          }
+        },
+        {
+          "name": "priority global",
+          "prices": {
+            "per_1m_input_tokens": 5.4,
+            "per_1m_output_tokens": 27,
+            "per_1m_cache_read_tokens": 0.27
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Global endpoint; non-global +10%. Cache write $3.75/1M applies from 2027-01-12. Completions over 32K tokens billed even on failed requests from 2026-11-13."
+    },
+    {
+      "id": "gemini-embedding-001",
+      "displayName": "Gemini Embedding",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.15
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.12
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Page lists $0.00015 per 1,000 input; output no charge."
+    },
+    {
+      "id": "gemini-embedding-2",
+      "displayName": "Gemini Embedding 2",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.2
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-26",
+      "notes": "Page row \"Gemini Embedding 2 (Unified Multimodal, Preview)\", price per 1M tokens, text input online $0.20 and batch $0.10; other inputs per 1M tokens: image $0.45 (batch $0.225), video $12.00 ($6.00), audio $6.50 ($3.25), not representable here. No charge for output tokens."
+    },
+    {
+      "id": "imagen-3.0-fast-generate-001",
+      "displayName": "Imagen 3 Fast",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.02
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Image generation. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "imagen-3.0-generate-001",
+      "displayName": "Imagen 3",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Same price row as imagen-3.0-generate-002. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "imagen-3.0-generate-002",
+      "displayName": "Imagen 3",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Pricing row covers generate, edit and customize. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "imagen-4.0-fast-generate-001",
+      "displayName": "Imagen 4 Fast",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.02
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Image generation. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "imagen-4.0-generate-001",
+      "displayName": "Imagen 4",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Image generation; upscaling to 2K-4K is $0.06 per image. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "imagen-4.0-ultra-generate-001",
+      "displayName": "Imagen 4 Ultra",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.06
+      },
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Image generation; adapter model ids are configured per tenant. Model docs list discontinuation date 2026-06-30."
+    },
+    {
+      "id": "text-embedding-004",
+      "displayName": "text-embedding-004",
+      "kind": "embedding",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://cloud.google.com/vertex-ai/generative-ai/pricing on 2026-11-26: the page has no row named for this model, only \"Embeddings for Text (Excluding Gemini Embedding)\" at $0.000025 per 1,000 count (batch $0.00002) with the count unit not defined (the model-versions page lists text-embedding-004 until 2027-04-01), so the rate is not confirmable as per token.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Adapter default embedding model.",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "text-embedding-005",
+      "displayName": "text-embedding-005",
+      "kind": "embedding",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://cloud.google.com/vertex-ai/generative-ai/pricing on 2026-11-26: the page lists \"Embeddings for Text (Excluding Gemini Embedding)\" at $0.000025 per 1,000 count (batch $0.00002) without naming the unit (historically characters, not tokens) and without naming this model, so the rate is not confirmable as per token.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "veo-2.0-generate-001",
+      "displayName": "Veo 2",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions on 2026-11-26: veo-2.0-generate-001 is in the retired models table (retired 2026-06-30, replacement veo-3.1-generate-001), so the model id no longer exists at Vertex AI; the pricing page still lists Veo 2 at $0.50 per count (720p).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Likely id; unit per count (per second assumed).",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "veo-3.0-fast-generate-001",
+      "displayName": "Veo 3 Fast",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions on 2026-11-26: veo-3.0-fast-generate-001 is in the retired models table (retired 2026-06-30, replacement veo-3.1-fast-generate-001), so the model id no longer exists at Vertex AI; the pricing page still lists Veo 3 Fast (video+audio $0.10 at 720p and $0.12 at 1080p per count, video only $0.08 and $0.10).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Likely id; unit per count (per second assumed).",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "veo-3.0-generate-001",
+      "displayName": "Veo 3",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions on 2026-11-26: veo-3.0-generate-001 is in the retired models table (retired 2026-06-30, replacement veo-3.1-generate-001), so the model id no longer exists at Vertex AI; the pricing page still lists Veo 3 (video+audio $0.40, video only $0.20 per count at 720p and 1080p).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "notes": "Likely id; unit per count (per second assumed).",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "veo-3.1-fast-generate-001",
+      "displayName": "Veo 3.1 Fast",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "variants": [
+        {
+          "name": "video+audio 1080p",
+          "prices": {
+            "per_second": 0.12
+          }
+        },
+        {
+          "name": "video+audio 4k",
+          "prices": {
+            "per_second": 0.3
+          }
+        },
+        {
+          "name": "video only 720p",
+          "prices": {
+            "per_second": 0.08
+          }
+        },
+        {
+          "name": "video only 1080p",
+          "prices": {
+            "per_second": 0.1
+          }
+        },
+        {
+          "name": "video only 4k",
+          "prices": {
+            "per_second": 0.25
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Default is video+audio 720p. Page prices \"per 1 count\"; treated as per second of generated video. GA."
+    },
+    {
+      "id": "veo-3.1-generate-001",
+      "displayName": "Veo 3.1",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.4
+      },
+      "variants": [
+        {
+          "name": "video+audio 4k",
+          "prices": {
+            "per_second": 0.6
+          }
+        },
+        {
+          "name": "video only 720p",
+          "prices": {
+            "per_second": 0.2
+          }
+        },
+        {
+          "name": "video only 4k",
+          "prices": {
+            "per_second": 0.4
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Default is video+audio 720p/1080p. Page prices \"per 1 count\"; treated as per second of generated video (unit not stated on page). GA."
+    },
+    {
+      "id": "veo-3.1-lite-generate-001",
+      "displayName": "Veo 3.1 Lite",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "variants": [
+        {
+          "name": "video+audio 1080p",
+          "prices": {
+            "per_second": 0.08
+          }
+        },
+        {
+          "name": "video only 720p",
+          "prices": {
+            "per_second": 0.03
+          }
+        },
+        {
+          "name": "video only 1080p",
+          "prices": {
+            "per_second": 0.05
+          }
+        }
+      ],
+      "sourceUrl": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Default is video+audio 720p. Page prices \"per 1 count\"; treated as per second. Preview."
+    }
+  ]
+}

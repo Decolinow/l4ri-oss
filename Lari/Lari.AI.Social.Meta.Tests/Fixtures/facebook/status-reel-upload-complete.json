@@ -1,0 +1,9 @@
+{
+  "id": "video-777",
+  "status": {
+    "video_status": "upload_complete",
+    "uploading_phase": {
+      "status": "complete"
+    }
+  }
+}

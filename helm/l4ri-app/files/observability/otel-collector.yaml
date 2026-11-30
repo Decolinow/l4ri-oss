@@ -1,0 +1,52 @@
+# OpenTelemetry Collector (contrib) with tail sampling, in front of the bundled Tempo (observability.stack.collector in the l4ri-app chart).
+# A Helm template: the numbers come from observability.stack.collector.* (decisionWaitSeconds, maxTraces, slowThresholdMs, keepRatio).
+# The API sends every trace here; a trace is held until it is complete (decision_wait), then kept when it has an error span, when it is at
+# least slowThresholdMs long, or when the probabilistic policy picks it (keepRatio). Everything else is dropped. Not a production deployment.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  tail_sampling:
+    decision_wait: {{ .decisionWaitSeconds }}s
+    num_traces: {{ .maxTraces }}
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: {{ .slowThresholdMs }}
+      - name: sample
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: {{ .samplingPercentage }}
+  batch: {}
+
+exporters:
+  otlp:
+    endpoint: {{ .tempoEndpoint }}
+    tls:
+      insecure: true
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [otlp]

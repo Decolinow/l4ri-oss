@@ -1,0 +1,1 @@
+{"id":"v1_vid_0001","status":"completed","outputs":[{"type":"video","mime_type":"video/mp4","uri":"https://generativelanguage.googleapis.com/v1beta/files/sanitized-file-1:download?alt=media"}],"usage":{"total_input_tokens":410,"total_output_tokens":46336}}

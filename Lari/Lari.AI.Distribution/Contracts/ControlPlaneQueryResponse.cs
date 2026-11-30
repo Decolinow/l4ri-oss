@@ -1,0 +1,26 @@
+namespace Lari.AI.Distribution.Contracts;
+
+/// <summary>Reply to a <see cref="ControlPlaneQueryRequest"/>: a capability-typed payload on success, or an error code and message.</summary>
+/// <param name="Success"><see langword="true"/> when the query was answered; then <paramref name="Payload"/> holds the result and the error fields are <see langword="null"/>.</param>
+/// <param name="Payload">Pre-serialized, capability-typed result (empty on failure).</param>
+/// <param name="ErrorCode">A <see cref="DistributionErrorCode"/> value on failure; <see langword="null"/> on success.</param>
+/// <param name="ErrorMessage">Human-readable failure message; <see langword="null"/> on success.</param>
+public sealed record ControlPlaneQueryResponse(
+    bool Success,
+    ReadOnlyMemory<byte> Payload,
+    string? ErrorCode,
+    string? ErrorMessage)
+{
+    /// <summary>Builds a successful response.</summary>
+    /// <param name="payload">The serialized result.</param>
+    /// <returns>A response with <c>Success</c> true and no error.</returns>
+    public static ControlPlaneQueryResponse Ok(ReadOnlyMemory<byte> payload)
+        => new(Success: true, payload, ErrorCode: null, ErrorMessage: null);
+
+    /// <summary>Builds a failed response with an empty payload.</summary>
+    /// <param name="errorCode">The error code, normally a <see cref="DistributionErrorCode"/> constant.</param>
+    /// <param name="errorMessage">The human-readable message.</param>
+    /// <returns>A response with <c>Success</c> false.</returns>
+    public static ControlPlaneQueryResponse Failure(string errorCode, string errorMessage)
+        => new(Success: false, ReadOnlyMemory<byte>.Empty, errorCode, errorMessage);
+}

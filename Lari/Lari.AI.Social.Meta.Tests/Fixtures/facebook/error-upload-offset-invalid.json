@@ -1,0 +1,7 @@
+{
+  "debug_info": {
+    "retriable": false,
+    "type": "OffsetInvalidError",
+    "message": "Offset does not match the uploaded size"
+  }
+}

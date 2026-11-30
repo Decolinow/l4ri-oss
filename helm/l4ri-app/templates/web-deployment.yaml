@@ -1,0 +1,108 @@
+{{- if .Values.web.enabled }}
+{{- range .Values.web.extraEnv }}
+  {{- if eq .name "LARI_RUNTIME_CONFIG_MODE" }}
+    {{- fail "web.extraEnv cannot override chart-owned variable LARI_RUNTIME_CONFIG_MODE." }}
+  {{- end }}
+{{- end }}
+{{- with .Values.web.securityContext }}
+  {{- if and .capabilities .capabilities.add }}
+    {{- fail "web.securityContext.capabilities.add is not allowed; the web container runs unprivileged without added capabilities." }}
+  {{- end }}
+{{- end }}
+{{- $fullName := include "l4ri-app.web.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+spec:
+  {{- if not .Values.web.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: frontend
+      annotations:
+        checksum/config: {{ toJson .Values.web.config | sha256sum }}
+        {{- with .Values.web.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.web.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: frontend
+          image: "{{ .Values.web.image.repository }}:{{ required "web.image.tag must identify an immutable frontend image build." .Values.web.image.tag }}"
+          imagePullPolicy: {{ .Values.web.image.pullPolicy }}
+          {{- with .Values.web.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: LARI_RUNTIME_CONFIG_MODE
+              value: configMap
+            {{- with .Values.web.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: runtime-config
+              mountPath: /tmp/lari-runtime/config.js
+              subPath: config.js
+              readOnly: true
+            {{- with .Values.web.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            {{- include "l4ri-app.httpProbe" .Values.web.probes.readiness | nindent 12 }}
+          livenessProbe:
+            {{- include "l4ri-app.httpProbe" .Values.web.probes.liveness | nindent 12 }}
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: runtime-config
+          configMap:
+            name: {{ $fullName }}-config
+        {{- with .Values.web.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}

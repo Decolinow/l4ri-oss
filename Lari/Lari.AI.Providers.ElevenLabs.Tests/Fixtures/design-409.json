@@ -1,0 +1,6 @@
+{
+  "detail": {
+    "status": "generation_in_progress",
+    "message": "A generation for this preview is already in progress"
+  }
+}

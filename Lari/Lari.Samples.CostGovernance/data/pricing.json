@@ -1,0 +1,33 @@
+{
+  "note": "Fictional models and prices. They imply no real vendor price.",
+  "provider": "fictional",
+  "currency": "USD",
+  "models": [
+    {
+      "model": "aurora-small",
+      "pricePer1MInput": 0.20,
+      "pricePer1MOutput": 0.80,
+      "pricePer1MCacheRead": 0.05,
+      "pricePer1MCacheWrite": 0.25
+    },
+    {
+      "model": "aurora-large",
+      "pricePer1MInput": 3.00,
+      "pricePer1MOutput": 12.00,
+      "pricePer1MCacheRead": 0.30,
+      "pricePer1MCacheWrite": 3.75,
+      "tiers": [
+        {
+          "minimumPromptTokens": 8000,
+          "pricePer1MInput": 6.00,
+          "pricePer1MOutput": 18.00,
+          "pricePer1MCacheRead": 0.60,
+          "pricePer1MCacheWrite": 7.50
+        }
+      ]
+    }
+  ],
+  "embeddings": [
+    { "model": "aurora-embed", "pricePer1M": 0.02 }
+  ]
+}

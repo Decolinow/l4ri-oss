@@ -1,0 +1,15 @@
+# PostgreSQL as the API's persistence provider: no MongoDB is deployed (the bundled one renders only for the mongodb provider).
+# You operate the PostgreSQL; the chart does not deploy one. The Qdrant, Neo4j and Redis stores stay as in defaults.yaml.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/postgres-persistence.yaml \
+#     --set-string api.secrets.postgresConnectionString="Host=postgres.example.com;Database=lari;Username=lari;Password=..."
+# For a shared cluster put ConnectionStrings__Postgres in api.secrets.existingSecret instead of --set. The render fails when the
+# connection string is missing. See docs/persistence/providers.md for what each provider stores.
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  config:
+    persistence:
+      provider: postgresql
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag

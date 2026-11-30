@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.Samples.ControlPlaneHost\Lari.Samples.ControlPlaneHost.csproj" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Distribution.Memory\Lari.AI.Distribution.Memory.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Distribution.Memory" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.VectorStorage.InMemory\Lari.AI.VectorStorage.InMemory.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.VectorStorage.InMemory" Condition="'$(LariUseModulePackages)' == 'true'" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,121 @@
+{{- if and (include "l4ri-app.mongodb.internal" .) .Values.mongodb.backup.enabled }}
+{{- $name := include "l4ri-app.mongodb.fullname" . }}
+{{- $authSecret := include "l4ri-app.mongodb.authSecretName" . }}
+{{- $claim := default (printf "%s-backup" $name) .Values.mongodb.backup.persistence.existingClaim }}
+{{- if not .Values.mongodb.backup.persistence.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claim }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb-backup
+  {{- if .Values.mongodb.backup.persistence.keepOnUninstall }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.mongodb.backup.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.mongodb.backup.persistence.size }}
+---
+{{- end }}
+# mongodump of the application database as lari_backup over TLS, into the PVC, keeping the newest N files. Restore: chart README.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-backup
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb-backup
+spec:
+  schedule: {{ .Values.mongodb.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+            app.kubernetes.io/instance: {{ .Release.Name }}
+            app.kubernetes.io/component: mongodb-backup
+        spec:
+          restartPolicy: OnFailure
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: mongodump
+              image: "{{ .Values.mongodb.image.repository }}:{{ .Values.mongodb.image.tag }}"
+              imagePullPolicy: {{ .Values.mongodb.image.pullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  umask 077
+                  printf 'password: %s\n' "$MONGO_BACKUP_PASSWORD" > /tmp/mongodump.yml
+                  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+                  mongodump --config /tmp/mongodump.yml --host {{ $name }} {{ include "l4ri-app.mongodb.dumpTlsFlags" . }} \
+                    --username lari_backup --authenticationDatabase admin --db "$MONGO_DATABASE" --archive --gzip --quiet \
+                    > "/backups/lari-$stamp.archive.gz.part"
+                  mv "/backups/lari-$stamp.archive.gz.part" "/backups/lari-$stamp.archive.gz"
+                  echo "backup lari-$stamp.archive.gz written"
+                  ls -1t /backups/lari-*.archive.gz | tail -n +{{ add (int .Values.mongodb.backup.keep) 1 }} | while read -r old; do rm -f -- "$old"; done
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: MONGO_DATABASE
+                  value: {{ include "l4ri-app.mongodb.database" . | quote }}
+                - name: MONGO_BACKUP_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $authSecret }}
+                      key: {{ .Values.mongodb.auth.backupPasswordKey | quote }}
+              resources:
+                {{- toYaml .Values.mongodb.backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+                - name: tmp
+                  mountPath: /tmp
+                {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+                - name: mongo-ca
+                  mountPath: /etc/lari/mongo-tls
+                  readOnly: true
+                {{- end }}
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ $claim }}
+            - name: tmp
+              emptyDir:
+                sizeLimit: 16Mi
+            {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+            {{- include "l4ri-app.mongodb.caVolume" . | nindent 12 }}
+            {{- end }}
+---
+{{- end }}

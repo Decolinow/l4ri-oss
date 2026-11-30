@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
+    <!-- Only for LariMongoSerialization.Configure() and the shared BSON
+         conventions — never for the core store implementations themselves.
+         See Lari.AI.Persistence.MongoDB.Rag's csproj for the same note. -->
+    <ProjectReference Include="..\Lari.AI.Persistence.MongoDB\Lari.AI.Persistence.MongoDB.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="MongoDB.Driver" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>MongoDB-backed managed-integration catalog, memory governance (policy/audit) and memory policy-template and ranking-policy storage — optional stores, separate from Lari.AI.Persistence.MongoDB's core (always-required) stores.</Description>
+  </PropertyGroup>
+
+</Project>

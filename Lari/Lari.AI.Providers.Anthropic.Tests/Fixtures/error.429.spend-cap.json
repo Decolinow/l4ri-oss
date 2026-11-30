@@ -1,0 +1,1 @@
+{"type":"error","error":{"type":"rate_limit_error","message":"You have reached your monthly spend cap. Access resumes on 2026-12-01.","details":{"error_code":"enforced_spend_limit_reached"}},"request_id":"req_011CSHoEeqs5C35K2UUqR7Fy"}

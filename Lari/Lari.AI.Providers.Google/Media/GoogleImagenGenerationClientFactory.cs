@@ -1,0 +1,62 @@
+using Lari.AI.Core.Generation.Ports;
+using Lari.AI.Core.Providers.Domain;
+using Lari.AI.Providers.Google.Configuration;
+using Microsoft.Extensions.Options;
+
+namespace Lari.AI.Providers.Google.Media;
+
+/// <summary>Creates <see cref="GoogleImagenGenerationClient"/> instances for the <c>google-media</c> module from per-tenant configuration.</summary>
+/// <param name="httpClientFactory">Source of the named <c>lari-google-media</c> HTTP client (redirects disabled).</param>
+/// <param name="hostPolicy">Operator host list that a tenant <c>BaseUrl</c> must satisfy; the default (<c>googleapis.com</c>) is used when <see langword="null"/>.</param>
+public sealed class GoogleImagenGenerationClientFactory(
+    IHttpClientFactory httpClientFactory,
+    IOptions<GoogleMediaHostPolicy>? hostPolicy = null) : IImageGenerationClientFactory
+{
+    /// <summary>Module name served by this factory: <c>google-media</c>.</summary>
+    public string ModuleName => "google-media";
+
+    /// <inheritdoc/>
+    /// <remarks><c>ProjectId</c> is required (<see cref="ArgumentException"/> when missing); a <c>BaseUrl</c> outside the operator host list is rejected before any credential is requested.</remarks>
+    public IImageGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
+        => new GoogleImagenGenerationClient(
+            BuildOptions(config, hostPolicy?.Value),
+            httpClientFactory.CreateClient(GoogleMediaHostPolicy.HttpClientName),
+            new GoogleAccessTokenProvider());
+
+    /// <summary>
+    /// Builds the options of one tenant. The base URL receives an ADC bearer token, so it must be an https URL on a host of
+    /// the operator list; the check runs before any credential is requested.
+    /// </summary>
+    internal static GoogleMediaOptions BuildOptions(IReadOnlyDictionary<string, string> config, GoogleMediaHostPolicy? policy = null)
+    {
+        var options = new GoogleMediaOptions
+        {
+            ProjectId = Required(config, "ProjectId"),
+            Location = Value(config, "Location", "us-central1"),
+            ImagenModel = Value(config, "ImagenModel", string.Empty),
+            ImagenEditModel = Value(config, "ImagenEditModel", string.Empty),
+            VideoModel = Value(config, "VideoModel", string.Empty),
+            BaseUrl = Value(config, "BaseUrl", "https://aiplatform.googleapis.com"),
+            TimeoutSeconds = Positive(config, "TimeoutSeconds", 900),
+            PollIntervalSeconds = Positive(config, "PollIntervalSeconds", 5),
+            MaxPollAttempts = Positive(config, "MaxPollAttempts", 180),
+            MaxDownloadBytes = PositiveLong(config, "MaxDownloadBytes", GoogleMediaOptions.DefaultMaxDownloadBytes)
+        };
+        ProviderEndpointPolicy.Validate(options.BaseUrl, (policy ?? new GoogleMediaHostPolicy()).AllowedBaseHosts, "Google media");
+        return options;
+    }
+
+    private static long PositiveLong(IReadOnlyDictionary<string, string> config, string key, long fallback)
+        => config.TryGetValue(key, out var value) && long.TryParse(value, out var parsed) && parsed > 0 ? parsed : fallback;
+
+    private static string Required(IReadOnlyDictionary<string, string> config, string key)
+        => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value
+            : throw new ArgumentException($"Google media configuration requires '{key}'.", nameof(config));
+
+    private static string Value(IReadOnlyDictionary<string, string> config, string key, string fallback)
+        => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : fallback;
+
+    private static int Positive(IReadOnlyDictionary<string, string> config, string key, int fallback)
+        => config.TryGetValue(key, out var value) && int.TryParse(value, out var parsed) && parsed > 0 ? parsed : fallback;
+}

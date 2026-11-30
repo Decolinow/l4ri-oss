@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Thin Serilog sink that pushes LARI logs to Grafana Loki over the JSON push API, with a bounded non-blocking queue.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Observability.Logging\Lari.AI.Observability.Logging.csproj" />
+  </ItemGroup>
+</Project>

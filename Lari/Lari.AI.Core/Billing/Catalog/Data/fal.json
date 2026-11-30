@@ -1,0 +1,949 @@
+{
+  "schemaVersion": 1,
+  "provider": "fal",
+  "aliases": [
+    "fal-media"
+  ],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://fal.ai/pricing",
+    "https://fal.ai/models/fal-ai/kling-video/v2.6/pro/image-to-video",
+    "https://fal.ai/models/fal-ai/veo3.1"
+  ],
+  "entries": [
+    {
+      "id": "alibaba/wan-3.0-prime/image-to-video",
+      "displayName": "Wan 3.0 Prime Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "alibaba/wan-3.0/image-to-video",
+      "displayName": "Wan 3.0 Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "alibaba/wan-3.0/reference-to-video",
+      "displayName": "Wan 3.0 Reference to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "blackforestlabs/flux-3-max/image-to-video",
+      "displayName": "FLUX 3 Max Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.085
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "blackforestlabs/flux-3-max/text-to-video",
+      "displayName": "FLUX 3 Max Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.085
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "blackforestlabs/flux-3/edit-image",
+      "displayName": "Flux 3 Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.048
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "bria/fibo-2/edit",
+      "displayName": "Fibo 2.0 Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "bytedance/seedance-2.0/fast/image-to-video",
+      "displayName": "Seedance 2.0 Fast Image to Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedance-2.0/fast/image-to-video on 2026-11-26: the page states two different token rates ($0.0112 per 1,000 tokens in the playground, $0.014 in the API table) and prices 720p only ($0.2419 per second fast tier, $0.3034 standard); there is no 480p rate, so the price is ambiguous.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "list rate recorded here for reference only",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "bytedance/seedance-2.0/fast/reference-to-video",
+      "displayName": "Seedance 2.0 Fast Reference to Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedance-2.0/fast/reference-to-video on 2026-11-26: the page states two different token rates ($0.0112 per 1,000 tokens in the playground, $0.014 in the API table), prices 720p only ($0.2419 per second, 0.6x with video inputs) and has no 480p rate, so the price is ambiguous.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "list rate recorded here for reference only",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "bytedance/seedance-2.0/fast/text-to-video",
+      "displayName": "Seedance 2.0 Fast Text to Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedance-2.0/fast/text-to-video on 2026-11-26: the page states two different token rates ($0.0112 per 1,000 tokens in the playground, $0.014 in the API table) and prices 720p only ($0.2419 per second fast tier, $0.3034 standard); there is no 480p rate, so the price is ambiguous.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "list rate recorded here for reference only",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "bytedance/seedance-2.0/mini/image-to-video",
+      "displayName": "Seedance 2.0 Mini Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0721
+      },
+      "variants": [
+        {
+          "name": "720p",
+          "prices": {
+            "per_second": 0.1547
+          }
+        }
+      ],
+      "sourceUrl": "https://fal.ai/models/bytedance/seedance-2.0/mini/image-to-video",
+      "asOf": "2026-11-26",
+      "notes": "Page states roughly $0.0721/second at 480p and $0.1547/second at 720p; billed per video token at $0.007 per 1,000 tokens for both resolutions"
+    },
+    {
+      "id": "bytedance/seedance-2.0/mini/reference-to-video",
+      "displayName": "Seedance 2.0 Mini Reference to Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedance-2.0/mini/reference-to-video on 2026-11-26: the page states only a per-1,000-token rate ($0.007, or $0.0042 when video references are provided, applied to input plus output video tokens) and no per-second price, and the catalog has no per-video-token unit.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "list rate recorded here for reference only",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "bytedance/seedance-2.0/mini/text-to-video",
+      "displayName": "Seedance 2.0 Mini Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0721
+      },
+      "variants": [
+        {
+          "name": "720p",
+          "prices": {
+            "per_second": 0.1547
+          }
+        }
+      ],
+      "sourceUrl": "https://fal.ai/models/bytedance/seedance-2.0/mini/text-to-video",
+      "asOf": "2026-11-26",
+      "notes": "Page states roughly $0.0721/second at 480p and $0.1547/second at 720p; billed per video token at $0.007 per 1,000 tokens for both resolutions, tokens = (height x width x duration x 24) / 1024"
+    },
+    {
+      "id": "bytedance/seedream/v5/pro/edit",
+      "displayName": "Seedream 5.0 Pro Edit",
+      "kind": "image",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedream/v5/pro/edit on 2026-11-26: the page labels the price tentative ($0.0675 per output image up to 1536x1536, $0.135 up to 2048x2048, plus $0.0045 per additional input image), so it is not a confirmed final price.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "bytedance/seedream/v5/pro/text-to-image",
+      "displayName": "Seedream 5.0 Pro Text to Image",
+      "kind": "image",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/bytedance/seedream/v5/pro/text-to-image on 2026-11-26: the page labels the price tentative ($0.0675 per output image up to 1536x1536, $0.135 up to 2048x2048), so it is not a confirmed final price.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "fal-ai/bytedance/seedance/v1/pro/fast/image-to-video",
+      "displayName": "Seedance V1 Pro Fast Image to Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://fal.ai/models/fal-ai/bytedance/seedance/v1/pro/fast/image-to-video on 2026-11-26: the page states only about $0.243 for one 1080p 5 second video and $1.00 per million video tokens for other resolutions; no per-second price is published and the catalog has no per-video-token unit.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://fal.ai/pricing",
+      "notes": "list rate recorded here for reference only",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "fal-ai/bytedance/seedream/v4.5/edit",
+      "displayName": "Seedream V4.5 Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/bytedance/seedream/v4.5/text-to-image",
+      "displayName": "Seedream V4.5 Text to Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux-2",
+      "displayName": "FLUX 2",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.012
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux-2/edit",
+      "displayName": "FLUX 2 Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.012
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "processed megapixels"
+    },
+    {
+      "id": "fal-ai/flux-2/flash",
+      "displayName": "FLUX 2 Flash",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux-2/flash/edit",
+      "displayName": "FLUX 2 Flash Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "processed megapixels"
+    },
+    {
+      "id": "fal-ai/flux-lora",
+      "displayName": "FLUX.1 [dev] with LoRAs",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.035
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux-lora/image-to-image",
+      "displayName": "FLUX.1 [dev] with LoRAs Image to Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.035
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux/dev",
+      "displayName": "FLUX.1 [dev]",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.025
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux/dev/image-to-image",
+      "displayName": "FLUX.1 [dev] Image to Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.03
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/flux/schnell",
+      "displayName": "FLUX.1 [schnell]",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.003
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/pro/image-to-video",
+      "displayName": "Kling O3 Image to Video [Pro]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/pro/reference-to-video",
+      "displayName": "Kling O3 Reference to Video [Pro]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/pro/video-to-video/edit",
+      "displayName": "Kling O3 Edit Video [Pro]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/standard/image-to-video",
+      "displayName": "Kling O3 Image to Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/standard/reference-to-video",
+      "displayName": "Kling O3 Reference to Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/standard/text-to-video",
+      "displayName": "Kling O3 Text to Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/o3/standard/video-to-video/edit",
+      "displayName": "Kling O3 Edit Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/v2.5-turbo/pro/image-to-video",
+      "displayName": "Kling Video v2.5 Turbo Pro Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.07
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/kling-video/v2.6/pro/image-to-video",
+      "displayName": "Kling Video v2.6 Pro Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.07
+      },
+      "variants": [
+        {
+          "name": "native audio",
+          "prices": {
+            "per_second": 0.14
+          }
+        },
+        {
+          "name": "native audio and voice control",
+          "prices": {
+            "per_second": 0.168
+          }
+        }
+      ],
+      "sourceUrl": "https://fal.ai/models/fal-ai/kling-video/v2.6/pro/image-to-video",
+      "asOf": "2026-11-24",
+      "notes": "adapter default endpoint; no audio. generate_audio defaults to true on fal but the adapter sends false by default"
+    },
+    {
+      "id": "fal-ai/kling-video/v2.6/pro/text-to-video",
+      "displayName": "Kling Video v2.6 Pro Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.07
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "sibling endpoint, rate from fal pricing page"
+    },
+    {
+      "id": "fal-ai/kling-video/v3/pro/image-to-video",
+      "displayName": "Kling Video v3 Image to Video [Pro]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "rate from fal pricing page; audio/tier variants may differ on the model page"
+    },
+    {
+      "id": "fal-ai/kling-video/v3/pro/text-to-video",
+      "displayName": "Kling Video v3 Text to Video [Pro]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "rate from fal pricing page; audio/tier variants may differ on the model page"
+    },
+    {
+      "id": "fal-ai/kling-video/v3/standard/image-to-video",
+      "displayName": "Kling Video v3 Image to Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "rate from fal pricing page; audio/tier variants may differ on the model page"
+    },
+    {
+      "id": "fal-ai/kling-video/v3/standard/text-to-video",
+      "displayName": "Kling Video v3 Text to Video [Standard]",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "rate from fal pricing page; audio/tier variants may differ on the model page"
+    },
+    {
+      "id": "fal-ai/nano-banana",
+      "displayName": "Nano Banana",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.0398
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/nano-banana-2",
+      "displayName": "Nano Banana 2",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.08
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/nano-banana-2/edit",
+      "displayName": "Nano Banana 2 Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.08
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/nano-banana-pro",
+      "displayName": "Nano Banana Pro",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.15
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/nano-banana-pro/edit",
+      "displayName": "Nano Banana Pro Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.15
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/nano-banana/edit",
+      "displayName": "Nano Banana Edit",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.0398
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/pixverse/v6/extend",
+      "displayName": "PixVerse V6 Extend",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/pixverse/v6/image-to-video",
+      "displayName": "PixVerse V6 Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/pixverse/v6/text-to-video",
+      "displayName": "PixVerse V6 Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/sana",
+      "displayName": "Sana",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.001
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/seedvr/upscale/image",
+      "displayName": "SeedVR2 Upscale",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.001
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/veo3.1",
+      "displayName": "Veo 3.1",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.2
+      },
+      "variants": [
+        {
+          "name": "720p/1080p with audio",
+          "prices": {
+            "per_second": 0.4
+          }
+        },
+        {
+          "name": "4K no audio",
+          "prices": {
+            "per_second": 0.4
+          }
+        },
+        {
+          "name": "4K with audio",
+          "prices": {
+            "per_second": 0.6
+          }
+        }
+      ],
+      "sourceUrl": "https://fal.ai/models/fal-ai/veo3.1",
+      "asOf": "2026-11-24",
+      "notes": "without audio at 720p/1080p; 0.40 with audio; 4K 0.40 without / 0.60 with audio"
+    },
+    {
+      "id": "fal-ai/veo3.1/fast",
+      "displayName": "Veo 3.1 Fast",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": "text to video; rate from fal pricing page"
+    },
+    {
+      "id": "fal-ai/veo3.1/fast/first-last-frame-to-video",
+      "displayName": "Veo 3.1 Fast First-Last Frame to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/veo3.1/fast/image-to-video",
+      "displayName": "Veo 3.1 Fast Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "fal-ai/z-image/turbo",
+      "displayName": "Z Image Turbo",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_megapixel": 0.005
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "minimax/h3-max-turbo/image-to-video",
+      "displayName": "MiniMax H3 Max Turbo Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.025
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "minimax/h3-max-turbo/text-to-video",
+      "displayName": "MiniMax H3 Max Turbo Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.025
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "minimax/h3-max/image-to-video",
+      "displayName": "MiniMax H3 Max Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "minimax/h3-max/reference-to-video",
+      "displayName": "MiniMax H3 Max Reference to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "minimax/h3-max/text-to-video",
+      "displayName": "MiniMax H3 Max Text to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "openai/gpt-image-2",
+      "displayName": "GPT Image 2 (fal)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 30,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "sourceUrl": "https://fal.ai/models/openai/gpt-image-2",
+      "asOf": "2026-11-26",
+      "notes": "Token-billed: text input 5.00/1M (cached 1.25, text output 10.00), image input 8.00 (cached 2.00), image output 30.00. Cache read shown is text cached. The page also lists per-image prices by size and quality (for example 1024x1024: low $0.006, medium $0.053, high $0.211; default quality is high)"
+    },
+    {
+      "id": "openai/gpt-image-2/edit",
+      "displayName": "GPT Image 2 Edit (fal)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 30,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "sourceUrl": "https://fal.ai/models/openai/gpt-image-2/edit",
+      "asOf": "2026-11-26",
+      "notes": "Token-billed: text input 5.00/1M (cached 1.25, text output 10.00), image input 8.00 (cached 2.00), image output 30.00. Cache read shown is text cached. The page also lists per-image prices by size and quality including one input image (for example 1024x1024: low $0.015, medium $0.061, high $0.219; default quality is high)"
+    },
+    {
+      "id": "xai/grok-imagine-video/image-to-video",
+      "displayName": "Grok Imagine Video (image to video)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "xai/grok-imagine-video/reference-to-video",
+      "displayName": "Grok Imagine Video (reference to video)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "xai/grok-imagine-video/text-to-video",
+      "displayName": "Grok Imagine Video (text to video)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    },
+    {
+      "id": "xai/grok-imagine-video/v1.5/image-to-video",
+      "displayName": "Grok Imagine Video 1.5 Image to Video",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.01
+      },
+      "sourceUrl": "https://fal.ai/pricing",
+      "asOf": "2026-11-24",
+      "notes": ""
+    }
+  ]
+}

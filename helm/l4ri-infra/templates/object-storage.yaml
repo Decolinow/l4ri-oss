@@ -1,0 +1,255 @@
+{{- if and .Values.objectStorage.enabled (eq .Values.objectStorage.mode "embedded") }}
+{{- $name := include "l4ri-infra.objectStorageName" . -}}
+{{- $configuredSecret := .Values.objectStorage.auth.existingSecret | default "" -}}
+{{- $secretName := $configuredSecret | default (printf "%s-auth" $name) -}}
+{{- if not $configuredSecret -}}
+{{- $existingSecret := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $rootUser := .Values.objectStorage.auth.rootUser | default "" -}}
+{{- $rootPassword := .Values.objectStorage.auth.rootPassword | default "" -}}
+{{- if $existingSecret -}}
+{{- $existingUser := index $existingSecret.data "MINIO_ROOT_USER" | default "" -}}
+{{- $existingPassword := index $existingSecret.data "MINIO_ROOT_PASSWORD" | default "" -}}
+{{- if $existingUser -}}{{- $rootUser = $existingUser | b64dec -}}{{- end -}}
+{{- if $existingPassword -}}{{- $rootPassword = $existingPassword | b64dec -}}{{- end -}}
+{{- end -}}
+{{- if not $rootUser -}}{{- $rootUser = randAlphaNum 20 -}}{{- end -}}
+{{- if not $rootPassword -}}{{- $rootPassword = randAlphaNum 40 -}}{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+type: Opaque
+data:
+  MINIO_ROOT_USER: {{ $rootUser | b64enc | quote }}
+  MINIO_ROOT_PASSWORD: {{ $rootPassword | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: object-storage
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: api
+      port: {{ .Values.objectStorage.service.api.port }}
+      targetPort: api
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+spec:
+  type: {{ .Values.objectStorage.service.type }}
+  {{- if eq .Values.objectStorage.service.type "NodePort" }}
+  externalTrafficPolicy: Cluster
+  {{- end }}
+  selector:
+    app.kubernetes.io/name: object-storage
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: api
+      port: {{ .Values.objectStorage.service.api.port }}
+      targetPort: api
+      protocol: TCP
+      {{- if eq .Values.objectStorage.service.type "NodePort" }}
+      nodePort: {{ .Values.objectStorage.service.api.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: {{ .Values.objectStorage.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: object-storage
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: object-storage
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: seaweedfs
+          image: "{{ .Values.objectStorage.image.repository }}:{{ .Values.objectStorage.image.tag }}"
+          imagePullPolicy: {{ .Values.objectStorage.image.pullPolicy }}
+          args:
+            - server
+            - -dir=/data
+            - -volume.max=0
+            - -master.volumeSizeLimitMB={{ .Values.objectStorage.volumeSizeLimitMB }}
+            - -s3
+            - -s3.port={{ .Values.objectStorage.service.api.port }}
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_USER
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_PASSWORD
+          ports:
+            - name: api
+              containerPort: {{ .Values.objectStorage.service.api.port }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: api
+            initialDelaySeconds: {{ .Values.objectStorage.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.objectStorage.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.objectStorage.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.objectStorage.readinessProbe.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: api
+            initialDelaySeconds: {{ .Values.objectStorage.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.objectStorage.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.objectStorage.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.objectStorage.livenessProbe.failureThreshold }}
+          resources:
+            {{- toYaml .Values.objectStorage.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- if not .Values.objectStorage.persistence.enabled }}
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- end }}
+  {{- if .Values.objectStorage.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "l4ri-infra.objectStorageLabels" . | nindent 10 }}
+      spec:
+        accessModes:
+          {{- toYaml .Values.objectStorage.persistence.accessModes | nindent 10 }}
+        {{- with .Values.objectStorage.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.objectStorage.persistence.size }}
+  {{- end }}
+{{- if and .Values.objectStorage.bucketBootstrap.enabled .Values.objectStorage.buckets }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-bucket-bootstrap
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+    app.kubernetes.io/component: bucket-bootstrap
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: object-storage
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: bucket-bootstrap
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-api
+          image: {{ .Values.objectStorage.bucketBootstrap.importerImage | quote }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- include "l4ri-infra.jobResources" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              until curl -fsS http://{{ $name }}:{{ .Values.objectStorage.service.api.port }}/healthz >/dev/null; do
+                sleep 3
+              done
+        - name: create-buckets
+          image: {{ .Values.objectStorage.bucketBootstrap.importerImage | quote }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- include "l4ri-infra.jobResources" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              endpoint="http://{{ $name }}:{{ .Values.objectStorage.service.api.port }}"
+              # SigV4-signed PUT per bucket: 200 means created or already owned, 409 means it already exists.
+              create_bucket() {
+                code="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT --aws-sigv4 "aws:amz:us-east-1:s3" --user "${S3_ACCESS_KEY}:${S3_SECRET_KEY}" "${endpoint}/$1")"
+                case "${code}" in
+                  200|409) echo "bucket $1 ready (HTTP ${code})" ;;
+                  *) echo "bucket $1 failed (HTTP ${code})" >&2; exit 1 ;;
+                esac
+              }
+              {{- range $bucket := .Values.objectStorage.buckets }}
+              create_bucket {{ $bucket | quote }}
+              {{- end }}
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_USER
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_PASSWORD
+      containers:
+        - name: verify-buckets
+          image: {{ .Values.objectStorage.bucketBootstrap.importerImage | quote }}
+          imagePullPolicy: IfNotPresent
+          resources:
+            {{- include "l4ri-infra.jobResources" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              curl -fsS --aws-sigv4 "aws:amz:us-east-1:s3" --user "${S3_ACCESS_KEY}:${S3_SECRET_KEY}" "http://{{ $name }}:{{ .Values.objectStorage.service.api.port }}/"
+              echo
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_USER
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: MINIO_ROOT_PASSWORD
+{{- end }}
+{{- end }}

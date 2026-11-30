@@ -1,0 +1,24 @@
+# Opt-out overlay: runs the API without the bundled MongoDB. Everything the API holds (users, module configuration,
+# provider keys, agents, chat sessions, run history, budgets, audit) is then kept in memory only and is lost on every
+# restart: use it for a throwaway try-out, not for an installation you keep.
+#   docker compose -f compose.yaml -f compose.no-persistence.yaml --profile web up --build
+# MongoDB stays defined but sits in a profile nobody activates, the API stops waiting for it, and the provider is set to
+# `memory`. MONGO_PASSWORD, MONGO_APP_PASSWORD, MONGO_BACKUP_PASSWORD and MONGO_TLS_DIR still have to be set (to any value) because Compose checks it while reading compose.yaml.
+# Redis (locks and cache), Qdrant and Neo4j are unaffected: see compose.no-rag-stores.yaml for the RAG stores.
+services:
+  api:
+    depends_on:
+      mongo: !reset null
+      mongo-init: !reset null
+    environment:
+      Lari__Persistence__Provider: memory
+      ConnectionStrings__Mongo: ""
+      Lari__Persistence__Mongo__Required: "false"
+      # The audit store is then in-process while the bundled Qdrant and Neo4j stay durable: the start check would refuse, so it only warns.
+      Memory__Audit__RequireDurable: "false"
+  mongo:
+    profiles:
+      - persistence-disabled
+  mongo-init:
+    profiles:
+      - persistence-disabled

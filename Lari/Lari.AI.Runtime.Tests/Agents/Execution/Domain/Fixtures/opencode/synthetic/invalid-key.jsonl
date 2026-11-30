@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_1","sessionID":"ses_00000000000000000000000001","messageID":"msg_1","type":"step-start"}}
+{"type":"error","timestamp":2,"sessionID":"ses_00000000000000000000000001","error":{"type":"provider.auth","message":"expired","status":401}}

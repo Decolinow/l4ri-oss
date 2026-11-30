@@ -1,0 +1,33 @@
+# Real mode only. The offline run of the sample never starts, needs or reads this file.
+#
+# One container with Grafana, Loki, Tempo, Prometheus and an OTLP receiver (a Grafana LGTM image).
+# Nothing here has a default secret: the compose file refuses to start until you set the two variables
+# below in your own terminal. Ports are published on the loopback interface only.
+#
+#   LARI_LGTM_IMAGE            the image reference of a Grafana LGTM image you have chosen
+#   GRAFANA_ADMIN_PASSWORD     a password you enter with the secure prompt of docs/operations/live-provider-tests.md
+#                              (never on a command line, never in a file)
+#
+#   docker compose -f Lari/Lari.Samples.ObservabilityShowcase/observability/compose.yaml up -d
+#
+# The sample then sends OTLP to http://127.0.0.1:4317 (gRPC) or http://127.0.0.1:4318 (http/protobuf):
+#   LARI_SAMPLE_MODE=real  LARI_SAMPLE_OTLP_ENDPOINT=http://127.0.0.1:4317
+#
+# The image tag, the provisioning paths and the datasource ids used by the dashboard were not verified by the
+# authors of this example (no image could be pulled while it was written). Check them once against the image you pick.
+name: lari-observability-showcase
+
+services:
+  lgtm:
+    image: ${LARI_LGTM_IMAGE:?set LARI_LGTM_IMAGE to the Grafana LGTM image reference you chose}
+    ports:
+      - "127.0.0.1:3000:3000"   # Grafana
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP http/protobuf
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD, there is no default}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./dashboards/lari-showcase.json:/otel-lgtm/grafana/conf/provisioning/dashboards/lari-showcase.json:ro
+      - ./dashboards/provider.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/lari-showcase.yaml:ro

@@ -1,0 +1,2765 @@
+{
+   "annotations": {
+      "list": [
+         {
+            "datasource": {
+               "type": "loki",
+               "uid": "${DS_LOKI}"
+            },
+            "enable": true,
+            "expr": "{service_name=\"lari-api\"} |= \"Application started\"",
+            "iconColor": "#56B4E9",
+            "name": "API started",
+            "titleFormat": "API started"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "changes(container_start_time_seconds{service=~\"api|mongodb|redis|qdrant|neo4j\"}[$__interval]) > 0",
+            "iconColor": "#E69F00",
+            "name": "Container restarted",
+            "step": "1m",
+            "titleFormat": "{{service}} restarted"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "increase(lari_budget_outcomes_total{outcome=\"exceeded\"}[$__interval]) > 0",
+            "iconColor": "#D55E00",
+            "name": "Budget exceeded",
+            "step": "1m",
+            "titleFormat": "Budget exceeded"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Lari.*\"}",
+            "iconColor": "#CC79A7",
+            "name": "Alert firing",
+            "step": "1m",
+            "titleFormat": "{{alertname}}"
+         }
+      ]
+   },
+   "description": "Per container, the peak, the 95th percentile and the average of CPU and memory over a window against what is requested and limited, with the values to put into the chart.",
+   "editable": false,
+   "fiscalYearStartMonth": 0,
+   "graphTooltip": 1,
+   "id": null,
+   "links": [
+      {
+         "asDropdown": true,
+         "icon": "external link",
+         "includeVars": true,
+         "keepTime": true,
+         "tags": [
+            "lari"
+         ],
+         "targetBlank": false,
+         "title": "Lari dashboards",
+         "tooltip": "",
+         "type": "dashboards",
+         "url": ""
+      }
+   ],
+   "liveNow": false,
+   "panels": [
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Days of metrics Prometheus holds. Compare it with the Window variable: orange below 3 days, vermillion below 1, the percentiles are not representative yet.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#D55E00",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#0072B2",
+                        "value": 3
+                     }
+                  ]
+               },
+               "unit": "d"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 801,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(time() - prometheus_tsdb_lowest_timestamp / 1000) / 86400",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Data available",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Containers whose p95 is below 30 percent of a request (CPU or memory) over the window: the requests that can be lowered. Needs kube-state-metrics (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "Kubernetes only",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 5
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 802,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "text": {
+               "valueSize": 20
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(count(((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) < 0.3)) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Over-provisioned containers",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Containers with a peak above 90 percent of a limit or throttled more than 25 percent of the time: raise the limit. Orange from 1, vermillion from 3.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 3
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 803,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "count(((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) > 0.25)) or vector(0)",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Containers at risk",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "CPU requested divided by the p95 used, for the containers that have a request. Near 100 percent is tight, 300 percent means two thirds idle (orange from 300). Needs kube-state-metrics (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "Kubernetes only",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 3
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 804,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "text": {
+               "valueSize": 20
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))) and on (service) (max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})))",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "CPU requested against p95 used",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Memory requested divided by the p95 used, for the containers that have a request. Near 100 percent is tight, 300 percent means two thirds idle (orange from 300). Needs kube-state-metrics (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "Kubernetes only",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 3
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 805,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "text": {
+               "valueSize": 20
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))) and on (service) (max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})))",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Memory requested against p95 used",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "CPU cores and GiB of memory that the requests hold above the suggested requests, summed over the containers. Whether the cluster can shrink. Needs kube-state-metrics (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "noValue": "Kubernetes only",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 806,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "text": {
+               "valueSize": 20
+            },
+            "textMode": "value_and_name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(sum((max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100)) > 0) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "instant": true,
+               "legendFormat": "cores",
+               "range": false,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(sum((max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216)) > 0) / 1073741824 or vector(0)) and on () (count(lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "instant": true,
+               "legendFormat": "GiB",
+               "range": false,
+               "refId": "B"
+            }
+         ],
+         "title": "Capacity that can be freed",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Per container, the average, the p95 and the peak of CPU in cores over the window, next to the request and the limit. The CPU picture of each container at a glance.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 44,
+            "w": 12,
+            "x": 0,
+            "y": 4
+         },
+         "id": 807,
+         "links": [ ],
+         "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 10,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "color"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} average",
+               "range": false,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} p95",
+               "range": false,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} peak",
+               "range": false,
+               "refId": "C"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": true,
+               "legendFormat": "{{service}} request",
+               "range": false,
+               "refId": "D"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": true,
+               "legendFormat": "{{service}} limit",
+               "range": false,
+               "refId": "E"
+            }
+         ],
+         "title": "CPU: average, p95 and peak against request and limit",
+         "type": "bargauge"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Per container, the average, the p95 and the peak of the working set over the window, next to the request and the limit. The peak is the kill risk.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "bytes"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 44,
+            "w": 12,
+            "x": 12,
+            "y": 4
+         },
+         "id": 808,
+         "links": [ ],
+         "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 10,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "color"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} average",
+               "range": false,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} p95",
+               "range": false,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "instant": true,
+               "legendFormat": "{{service}} peak",
+               "range": false,
+               "refId": "C"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": true,
+               "legendFormat": "{{service}} request",
+               "range": false,
+               "refId": "D"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": true,
+               "legendFormat": "{{service}} limit",
+               "range": false,
+               "refId": "E"
+            }
+         ],
+         "title": "Memory: average, p95 and peak against request and limit",
+         "type": "bargauge"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "One row per container: usage over the window, headroom, request efficiency, the suggested requests and limits to put into the chart and the action. CPU peak is the peak of the 5-minute rate; memory peak is the working set.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                     "type": "auto"
+                  },
+                  "inspect": false
+               },
+               "mappings": [
+                  {
+                     "options": {
+                        "match": "null+nan",
+                        "result": {
+                           "index": 0,
+                           "text": "-"
+                        }
+                     },
+                     "type": "special"
+                  }
+               ],
+               "noValue": "No container series in the range: check the project and service variables and that the recording rules are loaded.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU average"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Average CPU cores used over the window."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU p95"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "The 95th percentile of the 5-minute CPU rate over the window, in cores."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU peak"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Highest 5-minute CPU rate over the window, in cores. A burst shorter than 5 minutes is hidden: see Throttling."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU request"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "CPU requested in Kubernetes (empty on Compose and without kube-state-metrics)."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU limit"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "CPU limit of the container in cores."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory average"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Average working set over the window."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory p95"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "The 95th percentile of the working set over the window."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory peak"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Highest working set over the window, the figure the kernel acts on when it kills a container."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory request"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Memory requested in Kubernetes (empty on Compose and without kube-state-metrics)."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory limit"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Memory limit of the container."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Throttling"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Mean share of CPU periods in which the container was throttled. Above 25 percent the CPU limit is too low."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU headroom"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "One minus the CPU peak over the limit. Vermillion below 10 percent, orange below 30: raise the limit."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     },
+                     {
+                        "id": "thresholds",
+                        "value": {
+                           "mode": "absolute",
+                           "steps": [
+                              {
+                                 "color": "#D55E00",
+                                 "value": null
+                              },
+                              {
+                                 "color": "#E69F00",
+                                 "value": 0.10000000000000001
+                              },
+                              {
+                                 "color": "#0072B2",
+                                 "value": 0.29999999999999999
+                              }
+                           ]
+                        }
+                     },
+                     {
+                        "id": "custom.cellOptions",
+                        "value": {
+                           "type": "color-text"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory headroom"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "One minus the memory peak over the limit. Vermillion below 10 percent, orange below 30: raise the limit."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     },
+                     {
+                        "id": "thresholds",
+                        "value": {
+                           "mode": "absolute",
+                           "steps": [
+                              {
+                                 "color": "#D55E00",
+                                 "value": null
+                              },
+                              {
+                                 "color": "#E69F00",
+                                 "value": 0.10000000000000001
+                              },
+                              {
+                                 "color": "#0072B2",
+                                 "value": 0.29999999999999999
+                              }
+                           ]
+                        }
+                     },
+                     {
+                        "id": "custom.cellOptions",
+                        "value": {
+                           "type": "color-text"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "CPU request efficiency"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "CPU p95 over the request. Below 30 percent the request is too high, above 90 percent it is too low, above 100 percent the container uses more than it asked for."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     },
+                     {
+                        "id": "thresholds",
+                        "value": {
+                           "mode": "absolute",
+                           "steps": [
+                              {
+                                 "color": "#E69F00",
+                                 "value": null
+                              },
+                              {
+                                 "color": "#0072B2",
+                                 "value": 0.29999999999999999
+                              },
+                              {
+                                 "color": "#E69F00",
+                                 "value": 0.90000000000000002
+                              },
+                              {
+                                 "color": "#D55E00",
+                                 "value": 1
+                              }
+                           ]
+                        }
+                     },
+                     {
+                        "id": "custom.cellOptions",
+                        "value": {
+                           "type": "color-text"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Memory request efficiency"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Memory p95 over the request. Below 30 percent the request is too high, above 90 percent it is too low."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     },
+                     {
+                        "id": "thresholds",
+                        "value": {
+                           "mode": "absolute",
+                           "steps": [
+                              {
+                                 "color": "#E69F00",
+                                 "value": null
+                              },
+                              {
+                                 "color": "#0072B2",
+                                 "value": 0.29999999999999999
+                              },
+                              {
+                                 "color": "#E69F00",
+                                 "value": 0.90000000000000002
+                              },
+                              {
+                                 "color": "#D55E00",
+                                 "value": 1
+                              }
+                           ]
+                        }
+                     },
+                     {
+                        "id": "custom.cellOptions",
+                        "value": {
+                           "type": "color-text"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Suggested CPU request"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "p95 plus 20 percent, in steps of 10m (the rule of scripts/observability/summarize-resources.mjs)."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Suggested CPU limit"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Peak plus 50 percent in steps of 50m, never below the suggested request."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "none"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 2
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Suggested memory request"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "p95 plus 20 percent, in steps of 16Mi."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Suggested memory limit"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Peak plus 50 percent in steps of 32Mi, never below the suggested request."
+                     },
+                     {
+                        "id": "unit",
+                        "value": "bytes"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Action"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "What to do: raise or lower the request, raise the limit, or keep. Several bits can apply at once."
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 0
+                     },
+                     {
+                        "id": "mappings",
+                        "value": [
+                           {
+                              "options": {
+                                 "0": {
+                                    "color": "#0072B2",
+                                    "index": 0,
+                                    "text": "Keep"
+                                 },
+                                 "1": {
+                                    "color": "#E69F00",
+                                    "index": 1,
+                                    "text": "Raise request"
+                                 },
+                                 "2": {
+                                    "color": "#E69F00",
+                                    "index": 2,
+                                    "text": "Lower request"
+                                 },
+                                 "3": {
+                                    "color": "#E69F00",
+                                    "index": 3,
+                                    "text": "CPU and memory disagree"
+                                 },
+                                 "4": {
+                                    "color": "#D55E00",
+                                    "index": 4,
+                                    "text": "Raise limit"
+                                 },
+                                 "5": {
+                                    "color": "#D55E00",
+                                    "index": 5,
+                                    "text": "Raise request and limit"
+                                 },
+                                 "6": {
+                                    "color": "#D55E00",
+                                    "index": 6,
+                                    "text": "Lower request, raise limit"
+                                 },
+                                 "7": {
+                                    "color": "#D55E00",
+                                    "index": 7,
+                                    "text": "Check CPU against memory"
+                                 }
+                              },
+                              "type": "value"
+                           }
+                        ]
+                     },
+                     {
+                        "id": "custom.cellOptions",
+                        "value": {
+                           "type": "color-text"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 9,
+            "w": 24,
+            "x": 0,
+            "y": 48
+         },
+         "id": 809,
+         "links": [ ],
+         "options": {
+            "cellHeight": "sm",
+            "footer": {
+               "fields": "",
+               "reducer": [
+                  "sum"
+               ],
+               "show": false
+            },
+            "showHeader": true
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "C"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "D"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "E"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "F"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "G"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "H"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "I"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "J"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "K"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "1 - max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "L"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "1 - max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "M"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "N"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "O"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "P"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100) - (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100) > bool (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "Q"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "R"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216) - (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216) > bool (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "S"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}))) + 2 * (((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) < 0.3)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}))) + 4 * (((((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) > 0.25)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"})))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "T"
+            }
+         ],
+         "title": "Rightsizing table",
+         "transformations": [
+            {
+               "id": "joinByField",
+               "options": {
+                  "byField": "service",
+                  "mode": "outer"
+               }
+            },
+            {
+               "id": "organize",
+               "options": {
+                  "excludeByName": {
+                     "Time 1": true,
+                     "Time 10": true,
+                     "Time 11": true,
+                     "Time 12": true,
+                     "Time 13": true,
+                     "Time 14": true,
+                     "Time 15": true,
+                     "Time 16": true,
+                     "Time 17": true,
+                     "Time 18": true,
+                     "Time 19": true,
+                     "Time 2": true,
+                     "Time 20": true,
+                     "Time 3": true,
+                     "Time 4": true,
+                     "Time 5": true,
+                     "Time 6": true,
+                     "Time 7": true,
+                     "Time 8": true,
+                     "Time 9": true
+                  },
+                  "indexByName": {
+                     "Value #A": 1,
+                     "Value #B": 2,
+                     "Value #C": 3,
+                     "Value #D": 13,
+                     "Value #E": 14,
+                     "Value #F": 4,
+                     "Value #G": 5,
+                     "Value #H": 6,
+                     "Value #I": 15,
+                     "Value #J": 16,
+                     "Value #K": 12,
+                     "Value #L": 17,
+                     "Value #M": 18,
+                     "Value #N": 19,
+                     "Value #O": 20,
+                     "Value #P": 7,
+                     "Value #Q": 8,
+                     "Value #R": 9,
+                     "Value #S": 10,
+                     "Value #T": 11,
+                     "service": 0
+                  },
+                  "renameByName": {
+                     "Value #A": "CPU average",
+                     "Value #B": "CPU p95",
+                     "Value #C": "CPU peak",
+                     "Value #D": "CPU request",
+                     "Value #E": "CPU limit",
+                     "Value #F": "Memory average",
+                     "Value #G": "Memory p95",
+                     "Value #H": "Memory peak",
+                     "Value #I": "Memory request",
+                     "Value #J": "Memory limit",
+                     "Value #K": "Throttling",
+                     "Value #L": "CPU headroom",
+                     "Value #M": "Memory headroom",
+                     "Value #N": "CPU request efficiency",
+                     "Value #O": "Memory request efficiency",
+                     "Value #P": "Suggested CPU request",
+                     "Value #Q": "Suggested CPU limit",
+                     "Value #R": "Suggested memory request",
+                     "Value #S": "Suggested memory limit",
+                     "Value #T": "Action"
+                  }
+               }
+            }
+         ],
+         "type": "table"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "CPU cores used per container with the request and the limit as dashed lines. The shape of the usage behind the table.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byRegexp",
+                     "options": "^(request|limit) .*"
+                  },
+                  "properties": [
+                     {
+                        "id": "custom.lineStyle",
+                        "value": {
+                           "dash": [
+                              10,
+                              10
+                           ],
+                           "fill": "dash"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 57
+         },
+         "id": 810,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "{{service}}",
+               "range": true,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "request {{service}}",
+               "range": true,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "limit {{service}}",
+               "range": true,
+               "refId": "C"
+            }
+         ],
+         "title": "CPU against request and limit, selected services",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Working set per container with the request and the limit as dashed lines. Slow growth means a leak, a flat line is a steady state.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "bytes"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byRegexp",
+                     "options": "^(request|limit) .*"
+                  },
+                  "properties": [
+                     {
+                        "id": "custom.lineStyle",
+                        "value": {
+                           "dash": [
+                              10,
+                              10
+                           ],
+                           "fill": "dash"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 57
+         },
+         "id": 811,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "{{service}}",
+               "range": true,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "request {{service}}",
+               "range": true,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "instant": false,
+               "legendFormat": "limit {{service}}",
+               "range": true,
+               "refId": "C"
+            }
+         ],
+         "title": "Memory against request and limit, selected services",
+         "type": "timeseries"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 65
+         },
+         "id": 901,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Share of CPU periods in which each container was throttled; the line marks 25 percent. Confirms that a CPU limit is too low.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "line"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           },
+                           {
+                              "color": "#D55E00",
+                              "value": 0.25
+                           }
+                        ]
+                     },
+                     "unit": "percentunit"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 66
+               },
+               "id": 812,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max by (service) (lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"})",
+                     "instant": false,
+                     "legendFormat": "{{service}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Throttling over the window",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "OOM kills and restarts per step by container, stacked. Confirms that a memory limit is too low. OOM events exist only with the kubelet scrape.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No OOM kill or restart in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 66
+               },
+               "id": 813,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (service) (increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "instant": false,
+                     "legendFormat": "oom {{service}}",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (service) (changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "instant": false,
+                     "legendFormat": "restart {{service}}",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "OOM kills and restarts over the window",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Runs started per minute and model tokens per minute (right axis). Relates usage to load so the sizing is per run, not per hour.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "model tokens per minute"
+                        },
+                        "properties": [
+                           {
+                              "id": "custom.axisPlacement",
+                              "value": "right"
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 66
+               },
+               "id": 814,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(lari_agent_runs_total[$__rate_interval])) * 60",
+                     "instant": false,
+                     "legendFormat": "runs per minute",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(lari_model_tokens_total{direction=~\"input|output\"}[$__rate_interval])) * 60",
+                     "instant": false,
+                     "legendFormat": "model tokens per minute",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Load beside usage: runs and model tokens per minute",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Confirmations",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 66
+         },
+         "id": 902,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "CPU requested by the selected project against what its nodes can allocate, in cores. Does the plan fit the nodes. Needs kube-state-metrics.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No data: kube-state-metrics is off (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "none"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 67
+               },
+               "id": 815,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}))",
+                     "instant": false,
+                     "legendFormat": "CPU requested",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(kube_node_status_allocatable{resource=\"cpu\"})",
+                     "instant": false,
+                     "legendFormat": "CPU allocatable",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Requests against node allocatable",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Current and desired replicas of the autoscaler and its maximum. Is the autoscaler pinned at its maximum. Needs kube-state-metrics.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No data: kube-state-metrics is off (observability.stack.kubeStateMetrics.enabled in the chart; Compose has no equivalent).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byRegexp",
+                           "options": "^maximum$"
+                        },
+                        "properties": [
+                           {
+                              "id": "custom.lineStyle",
+                              "value": {
+                                 "dash": [
+                                    10,
+                                    10
+                                 ],
+                                 "fill": "dash"
+                              }
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 67
+               },
+               "id": 816,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(kube_horizontalpodautoscaler_status_current_replicas)",
+                     "instant": false,
+                     "legendFormat": "current",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas)",
+                     "instant": false,
+                     "legendFormat": "desired",
+                     "range": true,
+                     "refId": "B"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(kube_horizontalpodautoscaler_spec_max_replicas)",
+                     "instant": false,
+                     "legendFormat": "maximum",
+                     "range": true,
+                     "refId": "C"
+                  }
+               ],
+               "title": "HPA current against desired replicas",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "CPU seconds the API process spends per started run (empty while no run starts). The scaling number: the audit measured about 0.1 second.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 3,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 67
+               },
+               "id": 817,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(dotnet_process_cpu_time_seconds_total[$__rate_interval])) / (sum(rate(lari_agent_runs_total[$__rate_interval])) > 0)",
+                     "instant": false,
+                     "legendFormat": "CPU seconds per run",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "API CPU seconds per run",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Capacity and scaling",
+         "type": "row"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 39,
+   "tags": [
+      "lari",
+      "lari-set-0.1",
+      "rightsizing"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": {
+               "selected": false,
+               "text": "Prometheus",
+               "value": "lari-prometheus"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Prometheus",
+            "multi": false,
+            "name": "DS_PROMETHEUS",
+            "options": [ ],
+            "query": "prometheus",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Loki",
+               "value": "lari-loki"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Loki",
+            "multi": false,
+            "name": "DS_LOKI",
+            "options": [ ],
+            "query": "loki",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Tempo",
+               "value": "lari-tempo"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Tempo",
+            "multi": false,
+            "name": "DS_TEMPO",
+            "options": [ ],
+            "query": "tempo",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(container_memory_working_set_bytes, compose_project)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Project or namespace",
+            "multi": true,
+            "name": "project",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(container_memory_working_set_bytes, compose_project)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Service",
+            "multi": true,
+            "name": "service",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "1d",
+               "value": "1d"
+            },
+            "hide": 0,
+            "includeAll": false,
+            "label": "Window",
+            "multi": false,
+            "name": "window",
+            "options": [ ],
+            "query": "1d,3d,7d,14d",
+            "skipUrlSync": false,
+            "type": "custom"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-6h",
+      "to": "now"
+   },
+   "timepicker": {
+      "refresh_intervals": [
+         "30s",
+         "1m",
+         "5m",
+         "15m"
+      ],
+      "time_options": [
+         "5m",
+         "15m",
+         "1h",
+         "6h",
+         "12h",
+         "24h",
+         "2d",
+         "7d",
+         "14d",
+         "30d"
+      ]
+   },
+   "timezone": "browser",
+   "title": "Rightsizing",
+   "uid": "lari-rightsizing",
+   "version": 1
+}

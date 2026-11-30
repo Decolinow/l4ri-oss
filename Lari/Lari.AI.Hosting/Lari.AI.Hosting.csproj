@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Host composition for LARI web hosts: selection by configuration of the run infrastructure, budget holds, chat input quota, failed-login counter and Redis rate-limit store, the replicated-mode and local-disk start-up validators, data protection, model-call content scrubbing and default module seeding. No MongoDB, PostgreSQL, Qdrant or Neo4j client.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lari.AI.Hosting.Tests" />
+    <InternalsVisibleTo Include="Lari.AI.Api.Host.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Storage\Lari.AI.Storage.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Storage" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Extensions.Web\Lari.AI.Extensions.Web.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Extensions.Web" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Distribution.Redis\Lari.AI.Distribution.Redis.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Distribution.Redis" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Observability.Logging\Lari.AI.Observability.Logging.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Observability.Logging" Condition="'$(LariUseModulePackages)' == 'true'" />
+  </ItemGroup>
+
+</Project>

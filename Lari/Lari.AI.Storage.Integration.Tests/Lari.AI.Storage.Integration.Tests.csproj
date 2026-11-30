@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <PackageReference Include="Google.Cloud.Storage.V1" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.Azurite" />
+    <PackageReference Include="SSH.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Storage.Aws.S3\Lari.AI.Storage.Aws.S3.csproj" />
+    <ProjectReference Include="..\Lari.AI.Storage.Azure.Blob\Lari.AI.Storage.Azure.Blob.csproj" />
+    <ProjectReference Include="..\Lari.AI.Storage.Google.Gcs\Lari.AI.Storage.Google.Gcs.csproj" />
+    <ProjectReference Include="..\Lari.AI.Storage.Local\Lari.AI.Storage.Local.csproj" />
+    <ProjectReference Include="..\Lari.AI.Storage.Tests\Lari.AI.Storage.Tests.csproj" />
+  </ItemGroup>
+</Project>

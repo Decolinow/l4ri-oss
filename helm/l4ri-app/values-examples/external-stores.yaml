@@ -1,0 +1,26 @@
+# External Qdrant and Neo4j: nothing is deployed for them; the API connects to the services you name.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/external-stores.yaml \
+#     --set api.secrets.neo4jPassword="$NEO4J_PASSWORD"
+# For a shared cluster supply the Neo4j password (Modules__neo4j__Password) and the Qdrant key (Modules__qdrant__ApiKey)
+# through api.secrets.existingSecret instead of --set.
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+qdrant:
+  enabled: false
+  external:
+    host: qdrant.data.svc.cluster.local
+    port: 6334
+    https: false
+neo4j:
+  enabled: false
+  external:
+    uri: bolt://neo4j.data.svc.cluster.local:7687
+    user: neo4j
+modules:
+  # Example of a per-module override: keep one default-enabled provider off.
+  anthropic:
+    enabled: false
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag

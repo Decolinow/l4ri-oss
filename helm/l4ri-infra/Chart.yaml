@@ -1,0 +1,26 @@
+apiVersion: v2
+name: l4ri-infra
+description: Optional local infrastructure services for the L4ri Community framework
+type: application
+version: 0.1.0-beta-01
+appVersion: "0.1.0-beta-01"
+annotations:
+  licenses: AGPL-3.0-or-later
+keywords:
+  - l4ri
+  - ai
+  - framework
+  - infrastructure
+maintainers:
+  - name: L4RI Team
+    email: andrebc@gmail.com
+
+dependencies:
+  - name: qdrant
+    version: 0.10.0
+    repository: https://qdrant.github.io/qdrant-helm
+    condition: qdrant.enabled
+  - name: neo4j
+    version: 2026.6.0
+    repository: https://helm.neo4j.com/neo4j
+    condition: neo4j.enabled

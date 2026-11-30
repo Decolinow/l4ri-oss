@@ -1,0 +1,31 @@
+{{- if eq .Values.kafka.mode "external" -}}
+{{- $kafkaName := default (printf "%s-kafka" .Release.Name) .Values.kafka.fullnameOverride -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $kafkaName }}-external
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    lari.dev/external-provider: kafka
+    lari.dev/external-secret: {{ .Values.kafka.external.existingSecret | quote }}
+data:
+  endpoint: {{ .Values.kafka.external.endpoint | quote }}
+  existingSecret: {{ .Values.kafka.external.existingSecret | quote }}
+  {{- with .Values.kafka.external.secretKeys.securityProtocol }}
+  securityProtocolSecretKey: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.kafka.external.secretKeys.saslMechanism }}
+  saslMechanismSecretKey: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.kafka.external.secretKeys.username }}
+  usernameSecretKey: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.kafka.external.secretKeys.password }}
+  passwordSecretKey: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.kafka.external.secretKeys.caCertificate }}
+  caCertificateSecretKey: {{ . | quote }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,21 @@
+# Durable API state on a MongoDB you operate (a managed service, or the one of the l4ri-infra chart) instead of the bundled one.
+# Nothing MongoDB-related is deployed by this chart; the Qdrant, Neo4j and Redis stores stay as in defaults.yaml.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/external-mongodb.yaml \
+#     --set-string mongodb.external.uri="mongodb://user:password@mongo.example.com:27017/?authSource=admin&tls=true"
+# The URI carries credentials and is written only to the API Secret (ConnectionStrings__Mongo), never to the ConfigMap. For a
+# shared cluster or GitOps put ConnectionStrings__Mongo (and LARI_ENCRYPTION_KEY) in an existing Secret and set
+# api.secrets.existingSecret instead of --set. The database name is api.config.persistence.mongo.database (default lari).
+# api.secrets.mongoConnectionString is the same setting under its older name and wins when both are given. The render fails
+# when the provider is mongodb and no connection string is supplied: the chart never falls back to in-memory state.
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  config:
+    persistence:
+      mongo:
+        database: lari
+mongodb:
+  enabled: false
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag

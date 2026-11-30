@@ -1,0 +1,18 @@
+# Optional Tempo datasource (chart: observability.stack.tempo.enabled). TEMPO_URL comes from the Grafana environment.
+apiVersion: 1
+datasources:
+  - name: Tempo
+    uid: lari-tempo
+    type: tempo
+    access: proxy
+    url: ${TEMPO_URL}
+    editable: false
+    jsonData:
+      # A trace opens the log lines of the same trace (Loki structured metadata trace_id). The doubled dollar keeps a literal one.
+      tracesToLogsV2:
+        datasourceUid: lari-loki
+        filterByTraceID: true
+        customQuery: true
+        query: '{service_name="lari-api"} | trace_id="$${__trace.traceId}"'
+      streamingEnabled:
+        search: true

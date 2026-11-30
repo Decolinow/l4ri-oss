@@ -1,0 +1,9 @@
+{
+  "upload_phase": "finish",
+  "video_id": "video-777",
+  "video_state": "PUBLISHED",
+  "description": "My reel",
+  "title": "A title",
+  "is_ai_generated": true,
+  "access_token": "__TOKEN__"
+}

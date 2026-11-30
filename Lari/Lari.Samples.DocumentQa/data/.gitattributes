@@ -1,0 +1,5 @@
+# Text fixtures stay LF on every platform (the chunker splits paragraphs on "\n\n" only), and the generated Office and PDF files are binary.
+*.json text eol=lf
+*.docx binary
+*.xlsx binary
+*.pdf binary

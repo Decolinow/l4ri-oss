@@ -1,0 +1,1292 @@
+{
+  "schemaVersion": 1,
+  "provider": "runway",
+  "aliases": [
+    "runway-media"
+  ],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://docs.dev.runwayml.com/guides/pricing/"
+  ],
+  "entries": [
+    {
+      "id": "act_two",
+      "displayName": "Runway Act-Two",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "aleph2",
+      "displayName": "Runway Aleph 2.0",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.28
+      },
+      "variants": [
+        {
+          "name": "ProRes or PNG sequence surcharge",
+          "prices": {
+            "per_second": 0.33
+          }
+        },
+        {
+          "name": "HDR/10-bit surcharge",
+          "prices": {
+            "per_second": 0.48
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "56 credit ($0.56) minimum per generation; surcharges +5/+20 credits per second; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "bria_fibo_1_5",
+      "displayName": "Bria Fibo 1.5",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "variants": [
+        {
+          "name": "4MP",
+          "prices": {
+            "per_image": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1MP default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "bria_fibo_edit_1_5",
+      "displayName": "Bria Fibo Edit 1.5",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "eleven_multilingual_sts_v2",
+      "displayName": "ElevenLabs Multilingual Speech-to-Speech v2 (Runway)",
+      "kind": "other",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0033333333
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 3 seconds"
+    },
+    {
+      "id": "eleven_multilingual_v2",
+      "displayName": "ElevenLabs Multilingual v2 (Runway)",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.2
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 50 characters"
+    },
+    {
+      "id": "eleven_text_to_sound_v2",
+      "displayName": "ElevenLabs Text to Sound v2 (Runway)",
+      "kind": "other",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.01
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per second with duration; 2 credits with no duration"
+    },
+    {
+      "id": "eleven_v3",
+      "displayName": "ElevenLabs v3 (Runway)",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.2
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 50 characters (1 credit minimum)"
+    },
+    {
+      "id": "eleven_v4",
+      "displayName": "ElevenLabs v4 (Runway)",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.05
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "5 credits per 1,000 chars (1 credit minimum) since 2026-10-12; was 2.2 credits ($0.022) before"
+    },
+    {
+      "id": "eleven_voice_dubbing",
+      "displayName": "ElevenLabs Voice Dubbing (Runway)",
+      "kind": "other",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.005
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 2 seconds"
+    },
+    {
+      "id": "eleven_voice_isolation",
+      "displayName": "ElevenLabs Voice Isolation (Runway)",
+      "kind": "other",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0016666667
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 6 seconds"
+    },
+    {
+      "id": "enhance_frame_rate",
+      "displayName": "Runway Enhance Frame Rate",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.005
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1 credit per 2 seconds of input; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gemini_2.5_flash",
+      "displayName": "Gemini 2.5 Flash Image (Runway)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "gemini_image3.1_flash",
+      "displayName": "Gemini Image 3.1 Flash",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.07
+      },
+      "variants": [
+        {
+          "name": "512px",
+          "prices": {
+            "per_image": 0.05
+          }
+        },
+        {
+          "name": "2K",
+          "prices": {
+            "per_image": 0.11
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_image": 0.16
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "gemini_image3.1_flash_lite",
+      "displayName": "Gemini Image 3.1 Flash Lite",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K; credits per image at $0.01/credit"
+    },
+    {
+      "id": "gemini_image3_pro",
+      "displayName": "Gemini Image 3 Pro",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.2
+      },
+      "variants": [
+        {
+          "name": "4K",
+          "prices": {
+            "per_image": 0.4
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K/2K default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "gemini_omni_flash",
+      "displayName": "Gemini Omni Flash (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "text-to-video; image-to-video adds 1 credit for the first frame; video-to-video is 11 credits per input second (cap 10 s) plus 1 per reference image; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gemini_omni_flash_1.1",
+      "displayName": "Gemini Omni Flash 1.1 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "variants": [
+        {
+          "name": "360p",
+          "prices": {
+            "per_second": 0.034
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.15
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_second": 0.3
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 1 credit per reference image and 1 per input second; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gemini_omni_flash_1.2",
+      "displayName": "Gemini Omni Flash 1.2 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.07
+      },
+      "variants": [
+        {
+          "name": "360p",
+          "prices": {
+            "per_second": 0.02
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.1
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_second": 0.21
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 1 credit per reference image and 1 per input second; 6 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gen4.5",
+      "displayName": "Runway Gen-4.5",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.12
+      },
+      "variants": [
+        {
+          "name": "ProRes or PNG sequence surcharge",
+          "prices": {
+            "per_second": 0.17
+          }
+        },
+        {
+          "name": "HDR/10-bit surcharge",
+          "prices": {
+            "per_second": 0.32
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "adapter default model; surcharges are added per second (+5 ProRes/PNG, +20 HDR, +40 HDR above 4MP) so variants show 12+5 and 12+20; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gen4_image",
+      "displayName": "Runway Gen-4 Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "variants": [
+        {
+          "name": "1080p",
+          "prices": {
+            "per_image": 0.08
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "gen4_image_turbo",
+      "displayName": "Runway Gen-4 Image Turbo",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.02
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "gen4_turbo",
+      "displayName": "Runway Gen-4 Turbo",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.05
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "gpt_image_2",
+      "displayName": "GPT Image 2 (Runway)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "variants": [
+        {
+          "name": "low 1K/2K",
+          "prices": {
+            "per_image": 0.01
+          }
+        },
+        {
+          "name": "high 1K/2K",
+          "prices": {
+            "per_image": 0.2
+          }
+        },
+        {
+          "name": "medium 4K",
+          "prices": {
+            "per_image": 0.11
+          }
+        },
+        {
+          "name": "high 4K",
+          "prices": {
+            "per_image": 0.41
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "medium quality 1K/2K default; auto = high; credits per image at $0.01/credit"
+    },
+    {
+      "id": "grok_imagine_1_5",
+      "displayName": "Grok Imagine 1.5 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.16
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.1
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.29
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 1 credit per image or audio reference; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "grok_imagine_1_5_lite",
+      "displayName": "Grok Imagine 1.5 Lite (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.03
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.02
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.14
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 1 credit for an image-to-video start frame; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "grok_imagine_image_2",
+      "displayName": "Grok Imagine Image 2",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "variants": [
+        {
+          "name": "low 2K",
+          "prices": {
+            "per_image": 0.06
+          }
+        },
+        {
+          "name": "medium 1K",
+          "prices": {
+            "per_image": 0.06
+          }
+        },
+        {
+          "name": "medium 2K",
+          "prices": {
+            "per_image": 0.08
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "low quality 1K default; plus 1 credit per reference image; credits per image at $0.01/credit"
+    },
+    {
+      "id": "gwm1_avatars",
+      "displayName": "Runway GWM-1 Avatars",
+      "kind": "avatar",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0033333333
+      },
+      "variants": [
+        {
+          "name": "real-time session (after 2 credit upfront fee)",
+          "prices": {
+            "per_second": 0.0033333333
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "avatar videos: 1 credit per 3 s, text scripts add 1 credit per 50 chars (2 credit minimum per video); real-time sessions: 2 credits upfront then 2 per 6 s"
+    },
+    {
+      "id": "h3_max",
+      "displayName": "MiniMax H3 Max (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.08
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.05
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "768p default; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "hailuo3",
+      "displayName": "Hailuo 3 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "variants": [
+        {
+          "name": "2K",
+          "prices": {
+            "per_second": 0.15
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "768p default; plus 2 credits per reference image or keyframe; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "happyhorse_1_0",
+      "displayName": "HappyHorse 1.0 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "variants": [
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.3
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "ideogram_4_0",
+      "displayName": "Ideogram 4.0",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.07
+      },
+      "variants": [
+        {
+          "name": "low",
+          "prices": {
+            "per_image": 0.04
+          }
+        },
+        {
+          "name": "high",
+          "prices": {
+            "per_image": 0.11
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "medium quality default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "ideogram_4_5",
+      "displayName": "Ideogram 4.5",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.08
+      },
+      "variants": [
+        {
+          "name": "very_low",
+          "prices": {
+            "per_image": 0.01
+          }
+        },
+        {
+          "name": "low",
+          "prices": {
+            "per_image": 0.04
+          }
+        },
+        {
+          "name": "high",
+          "prices": {
+            "per_image": 0.25
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "medium quality default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "kling2.5_turbo_pro",
+      "displayName": "Kling 2.5 Turbo Pro (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.12
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "kling3.0_4k",
+      "displayName": "Kling 3.0 4K (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.43
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "kling3.0_pro",
+      "displayName": "Kling 3.0 Pro (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.12
+      },
+      "variants": [
+        {
+          "name": "with audio",
+          "prices": {
+            "per_second": 0.17
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "default is no audio; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "kling3.0_standard",
+      "displayName": "Kling 3.0 Standard (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.09
+      },
+      "variants": [
+        {
+          "name": "with audio",
+          "prices": {
+            "per_second": 0.13
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "default is no audio; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "klingO3_4k",
+      "displayName": "Kling O3 4K (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.43
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "klingO3_pro",
+      "displayName": "Kling O3 Pro (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.17
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "klingO3_standard",
+      "displayName": "Kling O3 Standard (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.13
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per output second at $0.01/credit"
+    },
+    {
+      "id": "kling_4",
+      "displayName": "Kling 4 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.157
+      },
+      "variants": [
+        {
+          "name": "720p with input video (per output second plus per input-length second)",
+          "prices": {
+            "per_second": 0.094
+          }
+        },
+        {
+          "name": "1080p no input video",
+          "prices": {
+            "per_second": 0.235
+          }
+        },
+        {
+          "name": "1080p with input video",
+          "prices": {
+            "per_second": 0.141
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p list rate, no input video; promo rates 12.56/7.52 (720p) and 18.8/11.28 (1080p) apply through 2026-11-30 UTC, list rates shown; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "kling_4_flash",
+      "displayName": "Kling 4 Flash (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.094
+      },
+      "variants": [
+        {
+          "name": "with input video (6.3 per output second plus 6.3 per second of longer of input/output)",
+          "prices": {
+            "per_second": 0.063
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p, no input video; 29 credit minimum, rounded up; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "magnific_precision_upscaler_v2",
+      "displayName": "Magnific Precision Upscaler v2",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.25
+      },
+      "variants": [
+        {
+          "name": "output above 4096px",
+          "prices": {
+            "per_image": 1.5
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "per image; credits per image at $0.01/credit"
+    },
+    {
+      "id": "magnific_video_upscaler_creative",
+      "displayName": "Magnific Video Upscaler Creative (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.21
+      },
+      "variants": [
+        {
+          "name": "2k at 30fps",
+          "prices": {
+            "per_second": 0.27
+          }
+        },
+        {
+          "name": "4k at 30fps",
+          "prices": {
+            "per_second": 0.36
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p/1k at 30 fps; billed per output frame 0.7/0.9/1.2 credits; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "minimax_h3_image",
+      "displayName": "MiniMax H3 Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.03
+      },
+      "variants": [
+        {
+          "name": "4K",
+          "prices": {
+            "per_image": 0.07
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "standard, 0 references, 1K/2K; highspeed and reference-image pricing on the source page (3-18 credits with references); credits per image at $0.01/credit"
+    },
+    {
+      "id": "muse_image",
+      "displayName": "Muse Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.01
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "nano_banana_2.1",
+      "displayName": "Nano Banana 2.1",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "variants": [
+        {
+          "name": "2K",
+          "prices": {
+            "per_image": 0.06
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_image": 0.12
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "ruby",
+      "displayName": "Runway Ruby",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.2
+      },
+      "variants": [
+        {
+          "name": "source above 4MP",
+          "prices": {
+            "per_second": 0.4
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "upscale per second; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seed_audio",
+      "displayName": "Seed Audio (Runway)",
+      "kind": "other",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0025
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "0.25 credit per second, 5 credit minimum"
+    },
+    {
+      "id": "seedance2",
+      "displayName": "Seedance 2 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.3
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.14
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.4
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_second": 1.5
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; 56 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seedance2_5",
+      "displayName": "Seedance 2.5 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.3
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.2
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.68
+          }
+        },
+        {
+          "name": "4K",
+          "prices": {
+            "per_second": 1.1
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 15 credits per second of input/reference video at 720p (10/34/57 at 480p/1080p/4K); 80 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seedance2_5_flash",
+      "displayName": "Seedance 2.5 Flash (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.2
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.13
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; plus 10 credits per second of input/reference video at 720p (7 at 480p); 52 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seedance2_fast",
+      "displayName": "Seedance 2 Fast (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.24
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.11
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; 44 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seedance2_mini",
+      "displayName": "Seedance 2 Mini (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.07
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; 28 credit minimum; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "seedream5.5",
+      "displayName": "Seedream 5.5",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.02
+      },
+      "variants": [
+        {
+          "name": "2K",
+          "prices": {
+            "per_image": 0.04
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K/1.5K default; plus 0.8 credit per reference image; credits per image at $0.01/credit"
+    },
+    {
+      "id": "seedream5_flash",
+      "displayName": "Seedream 5 Flash",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.02
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "seedream5_lite",
+      "displayName": "Seedream 5 Lite",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.04
+      },
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "credits per image at $0.01/credit"
+    },
+    {
+      "id": "seedream5_pro",
+      "displayName": "Seedream 5 Pro",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.05
+      },
+      "variants": [
+        {
+          "name": "2K",
+          "prices": {
+            "per_image": 0.09
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "1K default; credits per image at $0.01/credit"
+    },
+    {
+      "id": "veo3.1",
+      "displayName": "Veo 3.1 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.4
+      },
+      "variants": [
+        {
+          "name": "no audio",
+          "prices": {
+            "per_second": 0.2
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "rate shown is with audio; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "veo3.1_fast",
+      "displayName": "Veo 3.1 Fast (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.15
+      },
+      "variants": [
+        {
+          "name": "no audio",
+          "prices": {
+            "per_second": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "rate shown is with audio; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "wan3",
+      "displayName": "Wan 3 (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.05
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.2
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; credits per output second at $0.01/credit"
+    },
+    {
+      "id": "wan3_prime",
+      "displayName": "Wan 3 Prime (Runway)",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.14
+      },
+      "variants": [
+        {
+          "name": "480p",
+          "prices": {
+            "per_second": 0.068
+          }
+        },
+        {
+          "name": "1080p",
+          "prices": {
+            "per_second": 0.28
+          }
+        }
+      ],
+      "sourceUrl": "https://docs.dev.runwayml.com/guides/pricing/",
+      "asOf": "2026-11-24",
+      "notes": "720p default; credits per output second at $0.01/credit"
+    }
+  ]
+}

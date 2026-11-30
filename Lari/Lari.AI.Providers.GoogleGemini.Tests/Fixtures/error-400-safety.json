@@ -1,0 +1,1 @@
+{"error":{"code":400,"message":"The prompt was blocked because of safety settings (sanitized).","status":"FAILED_PRECONDITION"}}

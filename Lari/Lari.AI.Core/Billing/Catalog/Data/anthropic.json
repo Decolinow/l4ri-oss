@@ -1,0 +1,681 @@
+{
+  "schemaVersion": 1,
+  "provider": "anthropic",
+  "aliases": [],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://platform.claude.com/docs/en/models/overview"
+  ],
+  "notes": "claude-mythos-preview (limited access) is intentionally not listed: no public list price in the pricing table.",
+  "entries": [
+    {
+      "id": "claude-fable-5",
+      "displayName": "Claude Fable 5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-fable-5-1",
+      "displayName": "Claude Fable 5.1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.025x input. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-fable-5-2",
+      "displayName": "Claude Fable 5.2",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 8,
+        "per_1m_output_tokens": 40,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 10,
+        "per_1m_cache_write_1h_tokens": 16
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.025x input. Fast mode (research preview) 16/80. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "displayName": "Claude Haiku 4.5 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 5,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 1.25,
+        "per_1m_cache_write_1h_tokens": 2
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.5,
+            "per_1m_output_tokens": 2.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-haiku-4-5-20251001. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "displayName": "Claude Haiku 4.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 5,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 1.25,
+        "per_1m_cache_write_1h_tokens": 2
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.5,
+            "per_1m_output_tokens": 2.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "The alias claude-haiku-4-5 has the same price. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "displayName": "Claude Haiku 5.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.01,
+        "per_1m_cache_write_tokens": 0.125,
+        "per_1m_cache_write_1h_tokens": 0.2
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 100001,
+          "prices": {
+            "per_1m_input_tokens": 0.5,
+            "per_1m_output_tokens": 2.5,
+            "per_1m_cache_read_tokens": 0.05,
+            "per_1m_cache_write_tokens": 0.625,
+            "per_1m_cache_write_1h_tokens": 1
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.05,
+            "per_1m_output_tokens": 0.25
+          }
+        },
+        {
+          "name": "batch, prompt over 100,000 tokens",
+          "prices": {
+            "per_1m_input_tokens": 0.25,
+            "per_1m_output_tokens": 1.25
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Prompts over 100,000 tokens (cache reads and writes included) pay the higher tier for the whole request. US-only inference is 1.1x."
+    },
+    {
+      "id": "claude-mythos-5",
+      "displayName": "Claude Mythos 5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Limited availability. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-mythos-5-1",
+      "displayName": "Claude Mythos 5.1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Limited availability. Cache hit is 0.025x input. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-mythos-5-2",
+      "displayName": "Claude Mythos 5.2",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 8,
+        "per_1m_output_tokens": 40,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 10,
+        "per_1m_cache_write_1h_tokens": 16
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Limited availability (verified organizations). Cache hit is 0.025x input. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4",
+      "displayName": "Claude Opus 4 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15,
+        "per_1m_output_tokens": 75,
+        "per_1m_cache_read_tokens": 1.5,
+        "per_1m_cache_write_tokens": 18.75,
+        "per_1m_cache_write_1h_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 7.5,
+            "per_1m_output_tokens": 37.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-opus-4-20250514. Retired on the Claude API. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-1",
+      "displayName": "Claude Opus 4.1 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15,
+        "per_1m_output_tokens": 75,
+        "per_1m_cache_read_tokens": 1.5,
+        "per_1m_cache_write_tokens": 18.75,
+        "per_1m_cache_write_1h_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 7.5,
+            "per_1m_output_tokens": 37.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-opus-4-1-20250805. Retired on the Claude API. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-1-20250805",
+      "displayName": "Claude Opus 4.1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15,
+        "per_1m_output_tokens": 75,
+        "per_1m_cache_read_tokens": 1.5,
+        "per_1m_cache_write_tokens": 18.75,
+        "per_1m_cache_write_1h_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 7.5,
+            "per_1m_output_tokens": 37.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Retired on the Claude API except on Bedrock and Google Cloud (Google managed). Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-20250514",
+      "displayName": "Claude Opus 4",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15,
+        "per_1m_output_tokens": 75,
+        "per_1m_cache_read_tokens": 1.5,
+        "per_1m_cache_write_tokens": 18.75,
+        "per_1m_cache_write_1h_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 7.5,
+            "per_1m_output_tokens": 37.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Retired on the Claude API except on Google Cloud (Google managed). Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-5",
+      "displayName": "Claude Opus 4.5 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-opus-4-5-20251101. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-5-20251101",
+      "displayName": "Claude Opus 4.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "The alias claude-opus-4-5 has the same price. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-6",
+      "displayName": "Claude Opus 4.6",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-7",
+      "displayName": "Claude Opus 4.7",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-4-8",
+      "displayName": "Claude Opus 4.8",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Fast mode deprecated: 10/50. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-5",
+      "displayName": "Claude Opus 5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 25,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25,
+        "per_1m_cache_write_1h_tokens": 10
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 12.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Fast mode (research preview) 10/50. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-opus-5-5",
+      "displayName": "Claude Opus 5.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_cache_write_1h_tokens": 8
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 10
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.05x input. Fast mode 8/40. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-4",
+      "displayName": "Claude Sonnet 4 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.3,
+        "per_1m_cache_write_tokens": 3.75,
+        "per_1m_cache_write_1h_tokens": 6
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-sonnet-4-20250514. Retired on the Claude API. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-4-20250514",
+      "displayName": "Claude Sonnet 4",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.3,
+        "per_1m_cache_write_tokens": 3.75,
+        "per_1m_cache_write_1h_tokens": 6
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Retired on the Claude API except on Bedrock and Google Cloud (Google managed). Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "displayName": "Claude Sonnet 4.5 (alias)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.3,
+        "per_1m_cache_write_tokens": 3.75,
+        "per_1m_cache_write_1h_tokens": 6
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Alias of claude-sonnet-4-5-20250929. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-4-5-20250929",
+      "displayName": "Claude Sonnet 4.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.3,
+        "per_1m_cache_write_tokens": 3.75,
+        "per_1m_cache_write_1h_tokens": 6
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "The alias claude-sonnet-4-5 has the same price. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "displayName": "Claude Sonnet 4.6",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.3,
+        "per_1m_cache_write_tokens": 3.75,
+        "per_1m_cache_write_1h_tokens": 6
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 7.5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-5",
+      "displayName": "Claude Sonnet 5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "The 2/10 price was introductory and is now the standard price. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "displayName": "Claude Sonnet 5.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.05x input. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    }
+  ]
+}

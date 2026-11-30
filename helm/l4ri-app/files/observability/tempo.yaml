@@ -1,0 +1,39 @@
+# Single-binary Tempo for test clusters and the compose overlay (profile "tracing"): OTLP in on 4317/4318, local storage, 7 days.
+# Shared by compose.observability.yaml and the l4ri-app chart. Based on the contract-test configuration; not a production deployment.
+multitenancy_enabled: false
+
+usage_report:
+  reporting_enabled: false
+
+server:
+  http_listen_port: 3200
+
+# Grafana's Tempo datasource streams search results (streamingEnabled in datasources-tempo.yaml) and its health check opens that
+# stream: without this switch Tempo answers the gRPC-over-HTTP request badly and the datasource reports "error reading server preface".
+stream_over_http_enabled: true
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+compactor:
+  compaction:
+    block_retention: 168h
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/traces
+
+overrides:
+  defaults:
+    global:
+      max_bytes_per_trace: 5000000

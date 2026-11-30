@@ -1,0 +1,142 @@
+import React from 'react';
+import { Breadcrumb, Button, Typography } from 'antd';
+import { ArrowLeftOutlined } from '@ant-design/icons';
+
+const { Text, Title } = Typography;
+
+export interface LariPageHeaderBreadcrumbItem {
+  label: string;
+  /** Destination for an ancestor. Omit it for the current page and for non-navigable groups. */
+  path?: string;
+  /** Overrides the default navigation of an item that has a path (or makes a path-less item clickable). */
+  onClick?: () => void;
+}
+
+export interface LariPageHeaderBack {
+  label: React.ReactNode;
+  onClick: () => void;
+}
+
+export interface LariPageHeaderProps {
+  /** Optional small line above the title. Breadcrumbs are the preferred way to show location. */
+  eyebrow?: React.ReactNode;
+  /** Rendered as the page's only level-one heading. */
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  /** The ancestors of this page followed by the page itself (the last item is the current page). */
+  breadcrumb?: readonly LariPageHeaderBreadcrumbItem[];
+  /** Called with `path` when a breadcrumb link is activated; pass the host's `navigate`. */
+  onNavigate?: (path: string) => void;
+  /** A single return control for pages reached from a list or another workspace. */
+  back?: LariPageHeaderBack;
+  status?: React.ReactNode;
+  /** Secondary actions. */
+  extra?: React.ReactNode;
+  /** The one primary action of the page; always rendered last, at the top right. */
+  primaryAction?: React.ReactNode;
+  /** A tab strip rendered under the title row. */
+  tabs?: React.ReactNode;
+  className?: string;
+}
+
+function isModifiedClick(event: React.MouseEvent): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
+}
+
+/** Consistent page hierarchy for admin and business vertical screens. */
+export function LariPageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  breadcrumb,
+  onNavigate,
+  back,
+  status,
+  extra,
+  primaryAction,
+  tabs,
+  className,
+}: LariPageHeaderProps) {
+  const rootClass = ['lari-page-header', className].filter(Boolean).join(' ');
+  const hasActions = Boolean(status || extra || primaryAction);
+
+  const breadcrumbItems = breadcrumb?.map((item, index) => {
+    const isCurrent = index === breadcrumb.length - 1;
+    if (isCurrent) {
+      return { key: `${index}-${item.label}`, title: <span aria-current="page">{item.label}</span> };
+    }
+    if (item.path === undefined && !item.onClick) {
+      return { key: `${index}-${item.label}`, title: <span>{item.label}</span> };
+    }
+    return {
+      key: `${index}-${item.label}`,
+      title: (
+        <a
+          href={item.path ?? '#'}
+          onClick={(event) => {
+            if (item.path !== undefined && isModifiedClick(event)) return;
+            if (item.onClick) {
+              event.preventDefault();
+              item.onClick();
+            } else if (item.path !== undefined && onNavigate) {
+              event.preventDefault();
+              onNavigate(item.path);
+            } else if (item.path === undefined) {
+              event.preventDefault();
+            }
+          }}
+        >
+          {item.label}
+        </a>
+      ),
+    };
+  });
+
+  return (
+    <div className={rootClass}>
+      {breadcrumbItems && breadcrumbItems.length > 0 && (
+        <Breadcrumb className="lari-page-header__breadcrumb" aria-label="Breadcrumb" items={breadcrumbItems} />
+      )}
+      {back && (
+        <Button
+          className="lari-page-header__back"
+          type="text"
+          size="small"
+          icon={<ArrowLeftOutlined />}
+          onClick={back.onClick}
+        >
+          {back.label}
+        </Button>
+      )}
+      <div className="lari-page-header__row">
+        <div className="lari-page-header__heading">
+          {eyebrow && <Text type="secondary" className="lari-page-header__eyebrow">{eyebrow}</Text>}
+          <Title level={1} className="lari-page-header__title">{title}</Title>
+          {subtitle && <Text type="secondary" className="lari-page-header__subtitle">{subtitle}</Text>}
+        </div>
+        {hasActions && (
+          <div className="lari-page-header__actions">
+            {status}
+            {extra}
+            {primaryAction}
+          </div>
+        )}
+      </div>
+      {tabs && <div className="lari-page-header__tabs">{tabs}</div>}
+    </div>
+  );
+}
+
+export interface LariPageContainerProps {
+  children?: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Centres page content at the shared maximum width (`--lari-content-max`) with the shared page
+ * padding. The application shell applies the same rules to its content area, so this wrapper is for
+ * pages rendered outside the shell.
+ */
+export function LariPageContainer({ children, className }: LariPageContainerProps) {
+  return <div className={['lari-page-container', className].filter(Boolean).join(' ')}>{children}</div>;
+}

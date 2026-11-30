@@ -1,0 +1,15 @@
+# Dashboard provider: every JSON file in /var/lib/grafana/dashboards is loaded into the "Lari" folder. The files are generated from
+# scripts/observability/dashboards (jsonnet); the chart mounts one ConfigMap per file, Compose mounts the directory.
+# disableDeletion is false on purpose: a dashboard that is no longer in the package (a retired uid) is deleted from Grafana at the next start,
+# and so is a dashboard created by hand inside the provisioned folder Lari. Use "Save as" into another folder to keep a copy.
+apiVersion: 1
+providers:
+  - name: lari
+    orgId: 1
+    folder: Lari
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    foldersFromFilesStructure: false
+    options:
+      path: /var/lib/grafana/dashboards

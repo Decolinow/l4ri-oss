@@ -1,0 +1,1531 @@
+{
+  "schemaVersion": 1,
+  "provider": "openai",
+  "aliases": [
+    "openai-media",
+    "openai-speech"
+  ],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://developers.openai.com/api/docs/pricing",
+    "https://openai.com/api/pricing"
+  ],
+  "entries": [
+    {
+      "id": "chat-latest",
+      "displayName": "ChatGPT latest (chat-latest)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 30,
+        "per_1m_cache_read_tokens": 0.5
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Specialized/alias model; rate may track the current ChatGPT model."
+    },
+    {
+      "id": "chatgpt-image-latest",
+      "displayName": "ChatGPT Image latest",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 32,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_image_input_tokens": 4,
+            "per_1m_image_output_tokens": 16,
+            "per_1m_cache_read_tokens": 0.63
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Alias; token-billed: text in 5.00 (text out 10.00), image in 8.00, image out 32.00 per 1M. Cache read shown is text cached."
+    },
+    {
+      "id": "gpt-4.1",
+      "displayName": "GPT-4.1",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 8,
+        "per_1m_cache_read_tokens": 0.5
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 4
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 3.5,
+            "per_1m_output_tokens": 14,
+            "per_1m_cache_read_tokens": 0.875
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "displayName": "GPT-4.1 mini",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.4,
+        "per_1m_output_tokens": 1.6,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.2,
+            "per_1m_output_tokens": 0.8
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 0.7,
+            "per_1m_output_tokens": 2.8,
+            "per_1m_cache_read_tokens": 0.175
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-4o",
+      "displayName": "GPT-4o",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2.5,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.25,
+            "per_1m_output_tokens": 5
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 4.25,
+            "per_1m_output_tokens": 17,
+            "per_1m_cache_read_tokens": 2.125
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-4o-mini",
+      "displayName": "GPT-4o mini",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.6,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.075,
+            "per_1m_output_tokens": 0.3
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 0.25,
+            "per_1m_output_tokens": 1,
+            "per_1m_cache_read_tokens": 0.125
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-4o-mini-transcribe",
+      "displayName": "GPT-4o mini Transcribe",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 0.003
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Estimated per-minute cost; also token billed (1.25/1M in, 5.00/1M out).",
+      "variants": [
+        {
+          "name": "token billing",
+          "prices": {
+            "per_1m_audio_input_tokens": 1.25,
+            "per_1m_output_tokens": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-4o-mini-tts",
+      "displayName": "GPT-4o mini TTS",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.6,
+        "per_1m_audio_output_tokens": 12
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Token billed: text input 0.60/1M, audio output 12.00/1M."
+    },
+    {
+      "id": "gpt-4o-transcribe",
+      "displayName": "GPT-4o Transcribe",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 0.006
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Estimated per-minute cost; also token billed (2.50/1M in, 10.00/1M out; page does not split audio vs text input).",
+      "variants": [
+        {
+          "name": "token billing",
+          "prices": {
+            "per_1m_audio_input_tokens": 2.5,
+            "per_1m_output_tokens": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-4o-transcribe-diarize",
+      "displayName": "GPT-4o Transcribe Diarize",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 0.006
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Estimated per-minute cost; also token billed (2.50/1M in, 10.00/1M out).",
+      "variants": [
+        {
+          "name": "token billing",
+          "prices": {
+            "per_1m_audio_input_tokens": 2.5,
+            "per_1m_output_tokens": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-5",
+      "displayName": "GPT-5",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.25,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.125
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.625,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.0625
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.625,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.0625
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5-mini",
+      "displayName": "GPT-5 mini",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.25,
+        "per_1m_output_tokens": 2,
+        "per_1m_cache_read_tokens": 0.025
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.125,
+            "per_1m_output_tokens": 1,
+            "per_1m_cache_read_tokens": 0.0125
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.125,
+            "per_1m_output_tokens": 1,
+            "per_1m_cache_read_tokens": 0.0125
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 0.45,
+            "per_1m_output_tokens": 3.6,
+            "per_1m_cache_read_tokens": 0.045
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5-nano",
+      "displayName": "GPT-5 nano",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.05,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.005
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.025,
+            "per_1m_output_tokens": 0.2,
+            "per_1m_cache_read_tokens": 0.0025
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.025,
+            "per_1m_output_tokens": 0.2,
+            "per_1m_cache_read_tokens": 0.0025
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5-pro",
+      "displayName": "GPT-5 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 15,
+        "per_1m_output_tokens": 120
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 7.5,
+            "per_1m_output_tokens": 60
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "No cached input rate published."
+    },
+    {
+      "id": "gpt-5.1",
+      "displayName": "GPT-5.1",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.25,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.125
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.625,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.0625
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.625,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.0625
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5.2",
+      "displayName": "GPT-5.2",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.75,
+        "per_1m_output_tokens": 14,
+        "per_1m_cache_read_tokens": 0.175
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.875,
+            "per_1m_output_tokens": 7,
+            "per_1m_cache_read_tokens": 0.0875
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.875,
+            "per_1m_output_tokens": 7,
+            "per_1m_cache_read_tokens": 0.0875
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 3.5,
+            "per_1m_output_tokens": 28,
+            "per_1m_cache_read_tokens": 0.35
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5.2-pro",
+      "displayName": "GPT-5.2 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 21,
+        "per_1m_output_tokens": 168
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 10.5,
+            "per_1m_output_tokens": 84
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "No cached input rate published."
+    },
+    {
+      "id": "gpt-5.3-codex",
+      "displayName": "GPT-5.3 Codex",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.75,
+        "per_1m_output_tokens": 14,
+        "per_1m_cache_read_tokens": 0.175
+      },
+      "variants": [
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 3.5,
+            "per_1m_output_tokens": 28,
+            "per_1m_cache_read_tokens": 0.35
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "gpt-5.4",
+      "displayName": "GPT-5.4",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2.5,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.25
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 22.5,
+            "per_1m_cache_read_tokens": 0.5
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1.25,
+            "per_1m_output_tokens": 7.5,
+            "per_1m_cache_read_tokens": 0.13
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 1.25,
+            "per_1m_output_tokens": 7.5,
+            "per_1m_cache_read_tokens": 0.13
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 30,
+            "per_1m_cache_read_tokens": 0.5
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Batch/flex cached listed as 0.13."
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "displayName": "GPT-5.4 mini",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 4.5,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.375,
+            "per_1m_output_tokens": 2.25,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.375,
+            "per_1m_output_tokens": 2.25,
+            "per_1m_cache_read_tokens": 0.0375
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 1.5,
+            "per_1m_output_tokens": 9,
+            "per_1m_cache_read_tokens": 0.15
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "No long-context tier listed."
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "displayName": "GPT-5.4 nano",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 1.25,
+        "per_1m_cache_read_tokens": 0.02
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.1,
+            "per_1m_output_tokens": 0.625,
+            "per_1m_cache_read_tokens": 0.01
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.1,
+            "per_1m_output_tokens": 0.625,
+            "per_1m_cache_read_tokens": 0.01
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "No long-context tier listed."
+    },
+    {
+      "id": "gpt-5.4-pro",
+      "displayName": "GPT-5.4 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 30,
+        "per_1m_output_tokens": 180
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 60,
+            "per_1m_output_tokens": 270
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 15,
+            "per_1m_output_tokens": 90
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 15,
+            "per_1m_output_tokens": 90
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K; no cached input rate published."
+    },
+    {
+      "id": "gpt-5.5",
+      "displayName": "GPT-5.5",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 30,
+        "per_1m_cache_read_tokens": 0.5
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 10,
+            "per_1m_output_tokens": 45,
+            "per_1m_cache_read_tokens": 1
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 12.5,
+            "per_1m_output_tokens": 75,
+            "per_1m_cache_read_tokens": 1.25
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K."
+    },
+    {
+      "id": "gpt-5.5-pro",
+      "displayName": "GPT-5.5 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 30,
+        "per_1m_output_tokens": 180
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 60,
+            "per_1m_output_tokens": 270
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 15,
+            "per_1m_output_tokens": 90
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 15,
+            "per_1m_output_tokens": 90
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K; no cached input rate published."
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "displayName": "GPT-5.6 Luna",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 1.2,
+        "per_1m_cache_read_tokens": 0.02
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 0.4,
+            "per_1m_output_tokens": 1.8,
+            "per_1m_cache_read_tokens": 0.04
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.1,
+            "per_1m_output_tokens": 0.6,
+            "per_1m_cache_read_tokens": 0.01
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.1,
+            "per_1m_output_tokens": 0.6,
+            "per_1m_cache_read_tokens": 0.01
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 0.4,
+            "per_1m_output_tokens": 2.4,
+            "per_1m_cache_read_tokens": 0.04
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Cache write (short ctx): $0.25 per 1M (30m), $0.50 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "displayName": "GPT-5.6 Sol",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.4
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 8,
+            "per_1m_output_tokens": 30,
+            "per_1m_cache_read_tokens": 0.8
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 10,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 10,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 8,
+            "per_1m_output_tokens": 40,
+            "per_1m_cache_read_tokens": 0.8
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Promotional pricing runs through 2026-11-30 (list shown is the page standard rate). Cache write (short ctx): $5 per 1M (30m), $10 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "displayName": "GPT-5.6 Terra",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 12,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 6,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 6,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 24,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Cache write (short ctx): $2.50 per 1M (30m), $5 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6-astra",
+      "displayName": "GPT-6 Astra",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 1
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 20,
+            "per_1m_output_tokens": 75,
+            "per_1m_cache_read_tokens": 2
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25,
+            "per_1m_cache_read_tokens": 0.5
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 25,
+            "per_1m_cache_read_tokens": 0.5
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 20,
+            "per_1m_output_tokens": 100,
+            "per_1m_cache_read_tokens": 2
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Ultrafast 60/300/6. Cache write (short ctx): $12.50 per 1M (30m), $25 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6-luna",
+      "displayName": "GPT-6 Luna",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.01
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 0.2,
+            "per_1m_output_tokens": 0.75,
+            "per_1m_cache_read_tokens": 0.02
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.05,
+            "per_1m_output_tokens": 0.25,
+            "per_1m_cache_read_tokens": 0.005
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.05,
+            "per_1m_output_tokens": 0.25,
+            "per_1m_cache_read_tokens": 0.005
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 0.2,
+            "per_1m_output_tokens": 1,
+            "per_1m_cache_read_tokens": 0.02
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Background requests 30-40% below Standard. Cache write (short ctx): $0.125 per 1M (30m), $0.25 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6-sol",
+      "displayName": "GPT-6 Sol",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Cache write (short ctx): $2.50 per 1M (30m), $5 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "displayName": "GPT-6.1 Sol",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.05
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.05
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Ultrafast 12/60/0.6. Cache write (short ctx): $2.50 per 1M (30m), $5 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "displayName": "GPT-6.1 Terra",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 5,
+        "per_1m_cache_read_tokens": 0.05
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 7.5,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.5,
+            "per_1m_output_tokens": 2.5,
+            "per_1m_cache_read_tokens": 0.025
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 0.5,
+            "per_1m_output_tokens": 2.5,
+            "per_1m_cache_read_tokens": 0.025
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 10,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K. Background requests 30-40% below Standard. Cache write (short ctx): $1.25 per 1M (30m), $2.50 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 8,
+        "per_1m_output_tokens": 40,
+        "per_1m_cache_read_tokens": 0.4
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 16,
+            "per_1m_output_tokens": 60,
+            "per_1m_cache_read_tokens": 0.8
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 16,
+            "per_1m_output_tokens": 80,
+            "per_1m_cache_read_tokens": 0.8
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K; long tier >272K. Batch/fast are short-context rates. Ultrafast 48/240/2.4 list (promo 24/120/1.2 through 2027-02-28). Cache write (short ctx): $10 per 1M (30m), $20 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5,
+            "per_1m_cache_read_tokens": 0.05
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 20,
+            "per_1m_cache_read_tokens": 0.2
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Short context <=272K; long tier >272K. Ultrafast 12/60/0.6 list (promo 6/30/0.3 through 2027-02-28). Cache write (short ctx): $2.50 per 1M (30m), $5 per 1M (12h); not representable in units."
+    },
+    {
+      "id": "gpt-image-1",
+      "displayName": "GPT Image 1",
+      "kind": "image",
+      "status": "unverified",
+      "unverifiedReason": "Checked https://developers.openai.com/api/docs/models/gpt-image-1 on 2026-11-26: the page states GPT Image 1 was shut down on 2026-10-23 and is no longer available (it still shows token rates of $5 text input and $10 image input and $40 image output per 1M tokens), so the model id no longer exists at OpenAI.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "notes": "Not listed on the pricing page.",
+      "asOf": "2026-11-26"
+    },
+    {
+      "id": "gpt-image-1-mini",
+      "displayName": "GPT Image 1 mini",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_image_input_tokens": 2.5,
+        "per_1m_image_output_tokens": 8,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_image_input_tokens": 1.25,
+            "per_1m_image_output_tokens": 4,
+            "per_1m_cache_read_tokens": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Token-billed: text in 2.00, image in 2.50, image out 8.00 per 1M. Cache read shown is text cached (image cached 0.25)."
+    },
+    {
+      "id": "gpt-image-1.5",
+      "displayName": "GPT Image 1.5",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 32,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_image_input_tokens": 4,
+            "per_1m_image_output_tokens": 16,
+            "per_1m_cache_read_tokens": 0.63
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Token-billed: text in 5.00 (text out 10.00), image in 8.00, image out 32.00 per 1M. Cache read shown is text cached (image cached 2.00)."
+    },
+    {
+      "id": "gpt-image-2",
+      "displayName": "GPT Image 2",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 30,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_image_input_tokens": 4,
+            "per_1m_image_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.625
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Token-billed: text input 5.00/1M, image input 8.00, image output 30.00. Cache read shown is text cached (image cached 2.00 std / 1.00 batch); cached input applies to Responses API only. Per-image prices by quality/size are not on the pricing page, so not recorded. OpenAI lists gpt-image-2 for shutdown on 2027-02-10 (developers.openai.com/api/docs/deprecations)."
+    },
+    {
+      "id": "gpt-image-2.6-flare",
+      "displayName": "GPT Image 2.6 Flare",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 5,
+        "per_1m_image_input_tokens": 8,
+        "per_1m_image_output_tokens": 30,
+        "per_1m_cache_read_tokens": 1.25
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-image-2.6-flare",
+      "asOf": "2026-11-25",
+      "notes": "Same rates as gpt-image-2 (text input 5.00/1M, image input 8.00, image output 30.00; cached text 1.25, cached image 2.00), served on /v1/images/generations and /v1/images/edits. OpenAI names the 2.6 family as the replacement for the deprecated gpt-image-1.5 and gpt-image-1-mini; gpt-image-2.6-sunburst has the same price. The pre-filled default of the openai-media module."
+    },
+    {
+      "id": "gpt-transcribe",
+      "displayName": "GPT Transcribe",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 0.0045
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Estimated per-minute cost."
+    },
+    {
+      "id": "o3",
+      "displayName": "o3",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 8,
+        "per_1m_cache_read_tokens": 0.5
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 4
+          }
+        },
+        {
+          "name": "flex",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 4,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        },
+        {
+          "name": "fast (priority)",
+          "prices": {
+            "per_1m_input_tokens": 3.5,
+            "per_1m_output_tokens": 14,
+            "per_1m_cache_read_tokens": 0.875
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "o3-pro",
+      "displayName": "o3-pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 20,
+        "per_1m_output_tokens": 80
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 10,
+            "per_1m_output_tokens": 40
+          }
+        }
+      ],
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "No cached input rate published."
+    },
+    {
+      "id": "text-embedding-3-large",
+      "displayName": "Text Embedding 3 Large",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.13
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "text-embedding-3-small",
+      "displayName": "Text Embedding 3 Small",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.02
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "text-embedding-ada-002",
+      "displayName": "Text Embedding Ada 002",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.1
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24"
+    },
+    {
+      "id": "tts-1",
+      "displayName": "TTS-1",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.015
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "15.00 per 1M characters."
+    },
+    {
+      "id": "tts-1-hd",
+      "displayName": "TTS-1 HD",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.03
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "30.00 per 1M characters."
+    },
+    {
+      "id": "whisper-1",
+      "displayName": "Whisper",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 0.006
+      },
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Per audio minute."
+    }
+  ]
+}

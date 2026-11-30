@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "The aspect ratio of the video is not supported",
+    "type": "OAuthException",
+    "code": 1363040,
+    "fbtrace_id": "trace-1"
+  }
+}

@@ -1,0 +1,195 @@
+# Optional observability overlay: Loki (logs), Prometheus (metrics), cAdvisor (per-container CPU and memory) and Grafana with
+# provisioned datasources and dashboards (Environment overview as the home dashboard, Agents and runs, Models and cost, RAG and memory, Infrastructure, API and platform,
+# Logs and traces, Rightsizing), the recording rules of the Rightsizing dashboard and, only with LARI_ALERT_RULES_DIR, the alert rules,
+# and the API wired to them. Add it to the base file:
+#
+#   GRAFANA_ADMIN_PASSWORD=... docker compose -f compose.yaml -f compose.observability.yaml up -d
+#
+# scripts/local-stack.sh --observability does that and keeps the generated Grafana password in its state file. Grafana is published
+# on 127.0.0.1:${LARI_GRAFANA_PORT:-3001} only; Loki, Prometheus and cAdvisor have no published port. The provisioning files and
+# the Loki configuration are shared with the l4ri-app chart (helm/l4ri-app/files/observability). See docs/observability/index.md.
+services:
+  api:
+    environment:
+      # Redacted logging pipeline, correlation id and the Lari:Observability:* settings (off in the base file).
+      Lari__Observability__Enabled: "true"
+      Lari__Observability__ServiceName: lari-api
+      Lari__Observability__Environment: ${LARI_OBSERVABILITY_ENVIRONMENT:-local}
+      # Logs: the direct Loki sink. No OTLP endpoint is set on purpose: a shared OTLP endpoint would move logs to OTLP.
+      Logging__Loki__Url: http://loki:3100
+      # The System status screen probes Prometheus (/-/ready) next to Loki.
+      System__Status__Probes__PrometheusUrl: http://prometheus:9090
+      Logging__LogLevel__Default: ${LARI_LOG_LEVEL:-Information}
+      # Metrics: Prometheus scrape endpoint on a dedicated port that stays inside the compose network (anonymous endpoint).
+      Lari__Observability__Metrics__Mode: scrape
+      Lari__Observability__Metrics__Scrape__Enabled: "true"
+      Lari__Observability__Metrics__Scrape__Path: /metrics
+      Lari__Observability__Metrics__Scrape__Port: "9464"
+      ASPNETCORE_HTTP_PORTS: "8080;9464"
+      # Traces (optional): start the "tracing" profile (COMPOSE_PROFILES=tracing) and set LARI_OTLP_TRACES_ENDPOINT=http://tempo:4317.
+      # Only the traces signal is configured, so logs stay on the Loki sink. Empty means no trace export. LARI_TRACES_SAMPLING_RATIO is 0 to 1.
+      Lari__Observability__Otlp__Traces__Endpoint: ${LARI_OTLP_TRACES_ENDPOINT:-}
+      Lari__Observability__Traces__SamplingRatio: ${LARI_TRACES_SAMPLING_RATIO:-1}
+      # Model-call spans never carry prompts or responses unless this is true (then truncated and redacted). See docs/observability/index.md.
+      Lari__Observability__CaptureContent: ${LARI_OBSERVABILITY_CAPTURE_CONTENT:-false}
+      # Run log lines carry user_hash (a 16 character keyed hash of the user) only with a key of at least 32 characters; without one the field is omitted
+      # and the API logs one Warning at start. Generate one with: openssl rand -hex 32
+      # Lari__Observability__UserHashKey: ${LARI_USER_HASH_KEY:-}
+    depends_on:
+      loki:
+        condition: service_started
+  loki:
+    image: grafana/loki:3.6.11
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ../../helm/l4ri-app/files/observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+    # The Loki image has no shell or wget, so no healthcheck: the API's log sink queues and retries until Loki is ready.
+  tempo:
+    # Optional trace store (profile "tracing"); the API exports to it only when LARI_OTLP_TRACES_ENDPOINT is set. The API port is
+    # published on 127.0.0.1:${LARI_TEMPO_PORT:-3200} for the query API. Grafana always provisions the Tempo datasource (datasources-tempo.yaml);
+    # without this profile it simply has nothing to answer.
+    image: grafana/tempo:2.9.0
+    profiles:
+      - tracing
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes:
+      - ../../helm/l4ri-app/files/observability/tempo.yaml:/etc/tempo/config.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:${LARI_TEMPO_PORT:-3200}:3200"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --enable-feature=exemplar-storage
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Recording rules of the Rightsizing dashboard (always loaded); prometheus.yml loads /etc/prometheus-rules/*.yaml.
+      - ../../helm/l4ri-app/files/observability/rules:/etc/prometheus-rules:ro
+      # Alert rules: OFF by default (the directory holds no rule file). To switch them on set
+      # LARI_ALERT_RULES_DIR=../../helm/l4ri-app/files/observability/alerts, see docs/operations/alerts.md. There is no Alertmanager: the rules
+      # show as firing in Prometheus and in the "Needs attention" table of the Environment overview.
+      - ${LARI_ALERT_RULES_DIR:-./observability/alerts-off}:/etc/prometheus-alerts:ro
+      - prometheus-data:/prometheus
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+      # The internal data-store network: Prometheus scrapes the native /metrics of Qdrant (no key in this stack) and the MongoDB exporter there.
+      - stores
+  mongo-exporter:
+    # Optional (profile "mongo-exporter"; scripts/local-stack.sh --mongo-exporter): the Percona mongodb_exporter reads getDiagnosticData as the
+    # monitoring user lari_monitor (clusterMonitor, created by mongo-init when MONGO_MONITOR_PASSWORD is set) and publishes connections, WiredTiger
+    # cache and operation counters. Internal stores network only, over TLS with the CA only. Not verified here: no Docker in the authoring environment.
+    image: percona/mongodb_exporter:0.43.1
+    profiles:
+      - mongo-exporter
+    user: "65534:65534"
+    command:
+      - --web.listen-address=:9216
+      - --collector.diagnosticdata
+    environment:
+      MONGODB_URI: mongodb://lari_monitor:${MONGO_MONITOR_PASSWORD:-}@mongo:27017/admin?authSource=admin&tls=true&tlsCAFile=/run/mongo-tls/ca.pem
+    volumes:
+      - ${MONGO_TLS_DIR:-./mongo-tls-unset}:/run/mongo-tls:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+  cadvisor:
+    # Per-container CPU, memory, network and block I/O for Prometheus. It reads the host's cgroups and the Docker engine's
+    # state read-only; it needs those mounts (and /dev/kmsg is not required). It lists every container of the engine, so the
+    # dashboards select one compose project with a variable.
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    command:
+      - --docker_only=true
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --housekeeping_interval=15s
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,referenced_memory,resctrl,sched,tcp,udp,process,oom_event
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      - default
+    security_opt:
+      - no-new-privileges:true
+  grafana:
+    image: grafana/grafana:12.4.16
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD (scripts/local-stack.sh --observability generates one)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      LOKI_URL: http://loki:3100
+      PROMETHEUS_URL: http://prometheus:9090
+      TEMPO_URL: http://tempo:3200
+      # The home dashboard of the bundled stack is the Environment overview.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/lari-overview.json
+    ports:
+      - "127.0.0.1:${LARI_GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ../../helm/l4ri-app/files/observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ../../helm/l4ri-app/files/observability/grafana/datasources-tempo.yaml:/etc/grafana/provisioning/datasources/datasources-tempo.yaml:ro
+      - ../../helm/l4ri-app/files/observability/grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ../../helm/l4ri-app/files/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+    depends_on:
+      - loki
+      - prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --spider http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+volumes:
+  loki-data:
+  prometheus-data:
+  grafana-data:
+  tempo-data:

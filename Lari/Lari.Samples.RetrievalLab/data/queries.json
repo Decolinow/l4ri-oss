@@ -1,0 +1,162 @@
+[
+  {
+    "id": "q01",
+    "query": "Who leads project Atlas?",
+    "relevant": {
+      "Atlas overview#0": 2,
+      "Odette Vanterpool profile#0": 1
+    }
+  },
+  {
+    "id": "q02",
+    "query": "Which systems does Beacon depend on?",
+    "relevant": {
+      "Beacon overview#0": 2,
+      "Notifier overview#0": 1,
+      "EdgeProxy overview#0": 1
+    }
+  },
+  {
+    "id": "q03",
+    "query": "Who maintains the Ledger system?",
+    "relevant": {
+      "Ledger overview#0": 2,
+      "Lysander Pike profile#0": 1
+    }
+  },
+  {
+    "id": "q04",
+    "query": "What is the status of project Delta?",
+    "relevant": {
+      "Delta status#0": 2
+    }
+  },
+  {
+    "id": "q05",
+    "query": "What risks threaten project Cobalt?",
+    "relevant": {
+      "Cobalt risks#0": 2
+    }
+  },
+  {
+    "id": "q06",
+    "query": "How do I reach the on-call engineer for AuthGate?",
+    "relevant": {
+      "AuthGate runbook#0": 2,
+      "On-call policy#0": 1
+    }
+  },
+  {
+    "id": "q07",
+    "query": "Which projects depend on DataLake?",
+    "relevant": {
+      "DataLake overview#0": 2,
+      "Cobalt overview#0": 1,
+      "Flux overview#0": 1
+    }
+  },
+  {
+    "id": "q08",
+    "query": "What does Fenwick Almeida maintain?",
+    "relevant": {
+      "Fenwick Almeida profile#0": 2,
+      "AuthGate overview#0": 1,
+      "EdgeProxy overview#0": 1
+    }
+  },
+  {
+    "id": "q09",
+    "query": "Why is Flux paused?",
+    "relevant": {
+      "Flux status#0": 2,
+      "Flux risks#0": 1
+    }
+  },
+  {
+    "id": "q10",
+    "query": "When do releases happen and who signs off?",
+    "relevant": {
+      "Release process#0": 2
+    }
+  },
+  {
+    "id": "q11",
+    "query": "How are Odette Vanterpool and Ledger connected?",
+    "relevant": {
+      "Atlas overview#0": 2,
+      "Atlas risks#0": 2,
+      "Ledger overview#0": 1
+    }
+  },
+  {
+    "id": "q12",
+    "query": "Which project does Juniper Okafor lead and what does it build?",
+    "relevant": {
+      "Ember overview#0": 2,
+      "Juniper Okafor profile#0": 2
+    }
+  },
+  {
+    "id": "q13",
+    "query": "What blocks Beacon at EdgeProxy?",
+    "relevant": {
+      "Beacon risks#0": 2,
+      "EdgeProxy overview#0": 1
+    }
+  },
+  {
+    "id": "q14",
+    "query": "Who owns the mitigation plan for Atlas?",
+    "relevant": {
+      "Atlas risks#0": 2
+    }
+  },
+  {
+    "id": "q15",
+    "query": "What is the data lead responsible for?",
+    "relevant": {
+      "Isolde Brandt profile#0": 2,
+      "DataLake overview#0": 1
+    }
+  },
+  {
+    "id": "q16",
+    "query": "Where does BuildHub run acceptance tests for Delta?",
+    "relevant": {
+      "Delta overview#0": 2,
+      "BuildHub overview#0": 1
+    }
+  },
+  {
+    "id": "q17",
+    "query": "Who sends push alerts to technicians?",
+    "relevant": {
+      "Beacon overview#0": 2,
+      "Notifier overview#0": 2
+    }
+  },
+  {
+    "id": "q18",
+    "query": "What does the chief technology officer maintain?",
+    "relevant": {
+      "Marlow Quince profile#0": 2,
+      "Notifier overview#0": 1
+    }
+  },
+  {
+    "id": "q19",
+    "query": "Which systems does project Ember use?",
+    "relevant": {
+      "Ember overview#0": 2,
+      "Notifier overview#0": 1,
+      "Ledger overview#0": 1
+    }
+  },
+  {
+    "id": "q20",
+    "query": "How do I escalate an unacknowledged incident?",
+    "relevant": {
+      "On-call policy#0": 2
+    }
+  }
+]

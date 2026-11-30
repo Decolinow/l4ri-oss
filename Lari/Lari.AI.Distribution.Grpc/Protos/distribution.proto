@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package lari.distribution.v1;
+
+option csharp_namespace = "Lari.AI.Distribution.Grpc.Protos";
+
+// Hosted by a module-plane worker; called by the control plane
+// (the distribution contract §3.1).
+service ModuleInvocation {
+  rpc Invoke (DistInvokeRequest) returns (DistInvokeResponse);
+  rpc InvokeStream (DistInvokeRequest) returns (stream DistInvokeChunk);
+}
+
+// Hosted by the control plane; called by a module-plane worker
+// (the distribution contract §3.2).
+service ControlPlaneQuery {
+  rpc Query (DistQueryRequest) returns (DistQueryResponse);
+}
+
+message DistTenantClaim {
+  string tenant_id = 1;
+  string capability = 2;
+  string operation = 3;
+  string expires_at = 4;
+  string nonce = 5;
+  string signature = 6;
+  string target_name = 7;
+}
+
+message DistInvokeRequest {
+  string tenant_id = 1;
+  string capability = 2;
+  string operation = 3;
+  string correlation_id = 4;
+  bytes payload = 5;
+  DistTenantClaim claim = 6;
+}
+
+message DistInvokeResponse {
+  string correlation_id = 1;
+  bool success = 2;
+  bytes payload = 3;
+  string error_code = 4;
+  string error_message = 5;
+}
+
+message DistInvokeChunk {
+  string correlation_id = 1;
+  int32 sequence = 2;
+  bool is_final = 3;
+  bytes payload = 4;
+}
+
+message DistQueryRequest {
+  string tenant_id = 1;
+  string capability = 2;
+  string target_name = 3;
+  string query_name = 4;
+  map<string, string> parameters = 5;
+  DistTenantClaim claim = 6;
+}
+
+message DistQueryResponse {
+  bool success = 1;
+  bytes payload = 2;
+  string error_code = 3;
+  string error_message = 4;
+}

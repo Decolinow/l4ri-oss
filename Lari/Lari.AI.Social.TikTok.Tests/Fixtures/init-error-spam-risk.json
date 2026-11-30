@@ -1,0 +1,8 @@
+{
+  "data": {},
+  "error": {
+    "code": "spam_risk_too_many_posts",
+    "message": "Daily post limit reached",
+    "logid": "00000000000000000000000000000000"
+  }
+}

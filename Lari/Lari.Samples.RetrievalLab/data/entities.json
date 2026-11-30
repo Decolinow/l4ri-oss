@@ -1,0 +1,118 @@
+[
+  {
+    "name": "Marlow Quince",
+    "type": "person",
+    "aliases": [
+      "Marlow"
+    ]
+  },
+  {
+    "name": "Odette Vanterpool",
+    "type": "person",
+    "aliases": [
+      "Odette"
+    ]
+  },
+  {
+    "name": "Lysander Pike",
+    "type": "person",
+    "aliases": [
+      "Lysander"
+    ]
+  },
+  {
+    "name": "Fenwick Almeida",
+    "type": "person",
+    "aliases": [
+      "Fenwick"
+    ]
+  },
+  {
+    "name": "Isolde Brandt",
+    "type": "person",
+    "aliases": [
+      "Isolde"
+    ]
+  },
+  {
+    "name": "Tobias Nakamura",
+    "type": "person",
+    "aliases": [
+      "Tobias"
+    ]
+  },
+  {
+    "name": "Juniper Okafor",
+    "type": "person",
+    "aliases": [
+      "Juniper"
+    ]
+  },
+  {
+    "name": "Caspian Ruiz",
+    "type": "person",
+    "aliases": [
+      "Caspian"
+    ]
+  },
+  {
+    "name": "Atlas",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "Beacon",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "Cobalt",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "Delta",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "Ember",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "Flux",
+    "type": "project",
+    "aliases": []
+  },
+  {
+    "name": "AuthGate",
+    "type": "system",
+    "aliases": []
+  },
+  {
+    "name": "Ledger",
+    "type": "system",
+    "aliases": []
+  },
+  {
+    "name": "DataLake",
+    "type": "system",
+    "aliases": []
+  },
+  {
+    "name": "Notifier",
+    "type": "system",
+    "aliases": []
+  },
+  {
+    "name": "BuildHub",
+    "type": "system",
+    "aliases": []
+  },
+  {
+    "name": "EdgeProxy",
+    "type": "system",
+    "aliases": []
+  }
+]

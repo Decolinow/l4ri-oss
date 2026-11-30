@@ -1,0 +1,9 @@
+dependencies:
+- name: qdrant
+  repository: https://qdrant.github.io/qdrant-helm
+  version: 0.10.0
+- name: neo4j
+  repository: https://helm.neo4j.com/neo4j
+  version: 2026.6.0
+digest: sha256:dbac4d49478ec2b3ee36628883a9d49db359fa9265bd6040f2b538f3ba68c82e
+generated: "2026-11-06T12:19:28.582342944-03:00"

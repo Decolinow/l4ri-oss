@@ -1,0 +1,6 @@
+{"type":"step_start","timestamp":1,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_1","sessionID":"ses_00000000000000000000000001","messageID":"msg_1","type":"step-start"}}
+{"type":"tool_use","timestamp":2,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_2","type":"tool","tool":"lari_echo_thing","state":{"status":"completed","output":"BRIDGE-RESULT-42"}}}
+{"type":"step_finish","timestamp":3,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_3","type":"step-finish","reason":"tool-calls","cost":0,"tokens":{"input":2000,"output":12,"reasoning":0,"cache":{"read":0,"write":0}}}}
+{"type":"step_start","timestamp":4,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_4","sessionID":"ses_00000000000000000000000001","messageID":"msg_2","type":"step-start"}}
+{"type":"text","timestamp":5,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_5","sessionID":"ses_00000000000000000000000001","messageID":"msg_2","type":"text","text":"The bridge said BRIDGE-RESULT-42","time":{"start":4,"end":5}}}
+{"type":"step_finish","timestamp":6,"sessionID":"ses_00000000000000000000000001","part":{"id":"prt_6","type":"step-finish","reason":"stop","cost":0,"tokens":{"input":2100,"output":10,"reasoning":0,"cache":{"read":0,"write":0}}}}

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" />
+    <ProjectReference Include="..\Lari.AI.Testing.FakeOAuth\Lari.AI.Testing.FakeOAuth.csproj" />
+    <ProjectReference Include="..\Lari.AI.Documents\Lari.AI.Documents.csproj" />
+    <ProjectReference Include="..\Lari.AI.VectorStorage.InMemory\Lari.AI.VectorStorage.InMemory.csproj" />
+    <ProjectReference Include="..\Lari.AI.Observability.OpenTelemetry\Lari.AI.Observability.OpenTelemetry.csproj" />
+    <ProjectReference Include="..\Lari.AI.Graph.Neo4j\Lari.AI.Graph.Neo4j.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.PostgreSql\Lari.AI.Persistence.PostgreSql.csproj" />
+    <None Update="Agents\Execution\Domain\Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+
+

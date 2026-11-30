@@ -1,0 +1,75 @@
+diff --git a/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs b/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
+index 1f58108a..a9e10539 100644
+--- a/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
++++ b/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
+@@ -44,8 +44,14 @@ internal sealed partial class LocalEchoChatClient : IChatClient
+         var history = messages.ToList();
+         var contents = BuildContents(history, options);
+ 
++        var slowMatch = Slow().Match(history.LastOrDefault(m => m.Role == ChatRole.User)?.Text ?? string.Empty);
+         foreach (var content in contents)
+         {
++            if (content is TextContent && slowMatch.Success)
++            {
++                await Task.Delay(int.Parse(slowMatch.Groups["ms"].Value), cancellationToken);
++            }
++
+             if (content is TextContent text)
+             {
+                 // Two updates so the streamed path is exercised: the fixed prefix, then the rest.
+@@ -105,13 +111,42 @@ internal sealed partial class LocalEchoChatClient : IChatClient
+             var toolName = requested.Groups["name"].Value;
+             var offered = options?.Tools?.Any(tool => string.Equals(tool.Name, toolName, StringComparison.Ordinal)) == true;
+             return offered
+-                ? [new FunctionCallContent($"local-echo-{toolName}", toolName, new Dictionary<string, object?>())]
++                ? [new FunctionCallContent($"local-echo-{toolName}", toolName, HarnessArgs(input, requested))]
+                 : [new TextContent($"{ReplyPrefix}tool {toolName} is not available to this agent.")];
+         }
+ 
++        var thought = Think().Match(input);
++        if (thought.Success)
++        {
++            return [new TextReasoningContent(thought.Groups["text"].Value.Trim()), new TextContent(ReplyPrefix + input)];
++        }
++
+         return [new TextContent(ReplyPrefix + input)];
+     }
+ 
++    private static Dictionary<string, object?> HarnessArgs(string input, Match requested)
++    {
++        var rest = input[(requested.Index + requested.Length)..].TrimStart();
++        var dictionary = new Dictionary<string, object?>();
++        if (rest.StartsWith('{'))
++        {
++            var end = rest.LastIndexOf('}');
++            using var document = System.Text.Json.JsonDocument.Parse(end > 0 ? rest[..(end + 1)] : rest);
++            foreach (var property in document.RootElement.EnumerateObject())
++            {
++                dictionary[property.Name] = property.Value.Clone();
++            }
++        }
++
++        return dictionary;
++    }
++
++    [GeneratedRegex(@"\bthink:(?<text>[^\n]*)")]
++    private static partial Regex Think();
++
++    [GeneratedRegex(@"\bslow:(?<ms>\d+)")]
++    private static partial Regex Slow();
++
+     private static UsageDetails CountUsage(List<ChatMessage> history, ChatMessage reply)
+     {
+         var input = history.Sum(message => message.Text.Length);
+diff --git a/Lari/Lari.AI.Api/Program.cs b/Lari/Lari.AI.Api/Program.cs
+index 78043c3f..9a31dd6a 100644
+--- a/Lari/Lari.AI.Api/Program.cs
++++ b/Lari/Lari.AI.Api/Program.cs
+@@ -49,6 +49,7 @@ builder.Host.UseDefaultServiceProvider(options =>
+     options.ValidateOnBuild = true;
+ });
+ 
++builder.Services.AddSingleton(new System.Net.Http.HttpClient(new Lari.AI.Api.LocalEcho.HarnessStubHandler()));
+ builder.Services.AddLariWebApi().AddControllersAsServices();
+ builder.Services.AddLariWeb();
+ builder.Services.AddLariCoreAuthentication(builder.Configuration);

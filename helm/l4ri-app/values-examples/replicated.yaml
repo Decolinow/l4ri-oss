@@ -1,0 +1,39 @@
+# Two API replicas. The chart refuses several replicas unless the state is shared: a durable provider (mongodb here), Redis for locks
+# and run events, and a volume every pod can mount (ReadWriteMany: an EFS or NFS storage class). Replace nfs-rwx with your class.
+# The host checks the same prerequisites at startup (Lari__Deployment__MultiReplica), so a wrong setting fails early; with several
+# replicas it also selects the Redis run event bus, the distributed orchestrator and the Redis event sequence allocator by default.
+# The route to the API must allow WebSocket upgrades (the web client connects with WebSockets only; no session affinity is needed).
+# Optional: api.config.rateLimiting.store=redis makes the rate limits hold across replicas (the default, process, limits each pod).
+# The access cache (api.config.accessCache.*) is Redis-backed here by default (mode auto); strict: true makes an access change fail with 503 while Redis cannot take its
+# invalidation. api.config.moduleStoreCache.ttlSeconds (default 5) is the longest a module disabled on one pod keeps working on another.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/replicated.yaml
+replicaCount: 2
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  storage:
+    persistence:
+      storageClassName: nfs-rwx
+      accessModes:
+        - ReadWriteMany
+  # The agent workspace (uploads, saved long chat messages, tool output, the key ring, the sealed CLI sessions) is the shared volume
+  # every replica must mount: ReadWriteMany again. A claim you own works too: existingClaim plus existingClaimAccessMode: ReadWriteMany.
+  workspace:
+    persistence:
+      storageClassName: nfs-rwx
+      accessModes:
+        - ReadWriteMany
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: api
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag
+  config:
+    apiUrl: http://localhost:8080

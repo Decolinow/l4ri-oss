@@ -1,0 +1,140 @@
+{{- /*
+  Ingress to the bundled MongoDB, Qdrant, Neo4j and Redis is allowed only from this release's API pods. Without a policy-enforcing CNI the
+  objects are accepted but do nothing; set networkPolicy.enabled=false on such a cluster (and rely on the stores' own
+  credentials). Egress is not restricted.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- if include "l4ri-app.qdrant.internal" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.qdrant.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: qdrant
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: qdrant
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 6334
+    {{- if include "l4ri-app.obs.qdrantScrape.enabled" . }}
+    # The bundled Prometheus scrapes GET /metrics on the REST port (with the API key).
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 6333
+    {{- end }}
+---
+{{- end }}
+{{- if include "l4ri-app.neo4j.internal" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.neo4j.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: neo4j
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: neo4j
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 7687
+---
+{{- end }}
+{{- if include "l4ri-app.mongodb.internal" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.mongodb.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: mongodb
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+        {{- if .Values.mongodb.backup.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: mongodb-backup
+        {{- end }}
+        {{- if include "l4ri-app.obs.mongoExporter.enabled" . }}
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "mongodb-exporter") | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 27017
+---
+{{- end }}
+{{- if include "l4ri-app.redis.internal" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.redis.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/component: api
+      ports:
+        - protocol: TCP
+          port: 6379
+{{- end }}
+{{- end }}

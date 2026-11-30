@@ -1,0 +1,56 @@
+{
+  "description": "Pinned toolchain of the dashboard build. fetch-tools.mjs installs these into .tools/ (ignored by git); build.mjs refuses a jsonnet of another version. A sha256 of null means the checksum has not been recorded yet: run `node fetch-tools.mjs --record-checksums` once on a machine you trust, review the diff and commit it.",
+  "jsonnet": {
+    "implementation": "go-jsonnet",
+    "version": "v0.21.0",
+    "published": "2025-05-07",
+    "versionOutput": "Jsonnet commandline interpreter (Go implementation) v0.21.0",
+    "assets": {
+      "linux-x64": {
+        "url": "https://github.com/google/go-jsonnet/releases/download/v0.21.0/go-jsonnet_Linux_x86_64.tar.gz",
+        "sha256": "ad3181fde77726b02d17eb4e72687020bf2cb35b9336cdeaaca4783c7ff104f7"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/google/go-jsonnet/releases/download/v0.21.0/go-jsonnet_Linux_arm64.tar.gz",
+        "sha256": null
+      },
+      "darwin-x64": {
+        "url": "https://github.com/google/go-jsonnet/releases/download/v0.21.0/go-jsonnet_Darwin_x86_64.tar.gz",
+        "sha256": null
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/google/go-jsonnet/releases/download/v0.21.0/go-jsonnet_Darwin_arm64.tar.gz",
+        "sha256": null
+      },
+      "win32-x64": {
+        "url": "https://github.com/google/go-jsonnet/releases/download/v0.21.0/go-jsonnet_Windows_x86_64.tar.gz",
+        "sha256": null
+      }
+    }
+  },
+  "jsonnet-bundler": {
+    "version": "v0.6.0",
+    "assets": {
+      "linux-x64": {
+        "url": "https://github.com/jsonnet-bundler/jsonnet-bundler/releases/download/v0.6.0/jb-linux-amd64",
+        "sha256": "78e54afbbc3ff3e0942b1576b4992277df4f6beb64cddd58528a76f0cd70db54"
+      },
+      "linux-arm64": {
+        "url": "https://github.com/jsonnet-bundler/jsonnet-bundler/releases/download/v0.6.0/jb-linux-arm64",
+        "sha256": null
+      },
+      "darwin-x64": {
+        "url": "https://github.com/jsonnet-bundler/jsonnet-bundler/releases/download/v0.6.0/jb-darwin-amd64",
+        "sha256": null
+      },
+      "darwin-arm64": {
+        "url": "https://github.com/jsonnet-bundler/jsonnet-bundler/releases/download/v0.6.0/jb-darwin-arm64",
+        "sha256": null
+      },
+      "win32-x64": {
+        "url": "https://github.com/jsonnet-bundler/jsonnet-bundler/releases/download/v0.6.0/jb-windows-amd64.exe",
+        "sha256": null
+      }
+    }
+  }
+}

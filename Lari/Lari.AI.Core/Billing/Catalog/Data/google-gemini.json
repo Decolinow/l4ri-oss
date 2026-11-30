@@ -1,0 +1,542 @@
+{
+  "schemaVersion": 1,
+  "provider": "google-gemini",
+  "aliases": [
+    "gemini",
+    "google-gemini-media"
+  ],
+  "asOf": "2026-11-25",
+  "currency": "USD",
+  "sources": [
+    "https://ai.google.dev/gemini-api/docs/pricing",
+    "https://aistudio.google.com/docs/pricing",
+    "https://aistudio.google.com/docs/models",
+    "https://aistudio.google.com/docs/embeddings"
+  ],
+  "entries": [
+    {
+      "id": "gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.03,
+        "per_1m_audio_input_tokens": 1
+      },
+      "notes": "Deprecated: not selectable in AI Studio; from 2026-12-01 requests route to gemini-3.5-flash-lite (billed at that model). Audio cache read $0.10.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-2.5-flash-image",
+      "displayName": "Gemini 2.5 Flash Image (Nano Banana)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 2.5,
+        "per_image": 0.039
+      },
+      "variants": [
+        {
+          "name": "batch/flex",
+          "prices": {
+            "per_1m_input_tokens": 0.15,
+            "per_1m_output_tokens": 1.25,
+            "per_image": 0.0195
+          }
+        },
+        {
+          "name": "priority",
+          "prices": {
+            "per_image": 0.0702
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Deprecated; page states shutdown 2027-03-15. Billed per output image (1024x1024 = 1290 tokens). Referenced by adapter size rules."
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "displayName": "Gemini 2.5 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.01,
+        "per_1m_audio_input_tokens": 0.3
+      },
+      "notes": "Stable but limited to users who used the 2.5 models before; the page recommends gemini-4-hydrogen or gemini-3.5-flash-lite for new projects. Audio cache read $0.03.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "displayName": "Gemini 2.5 Pro",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.25,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.125
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 200001,
+          "prices": {
+            "per_1m_input_tokens": 2.5,
+            "per_1m_output_tokens": 15,
+            "per_1m_cache_read_tokens": 0.25
+          }
+        }
+      ],
+      "notes": "Deprecated: not selectable in AI Studio; from 2026-12-01 requests route to gemini-3.8-flash (billed at that model). Prompts over 200K tokens: all tokens at the long-context rates (tier).",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3-flash-preview",
+      "displayName": "Gemini 3 Flash (preview)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 3,
+        "per_1m_cache_read_tokens": 0.05,
+        "per_1m_audio_input_tokens": 1
+      },
+      "notes": "Preview, described as legacy on the page. Audio cache read $0.10.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "displayName": "Gemini 3 Pro Image (Nano Banana Pro)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 12,
+        "per_1m_image_output_tokens": 120
+      },
+      "variants": [
+        {
+          "name": "1K/2K image",
+          "prices": {
+            "per_image": 0.134
+          }
+        },
+        {
+          "name": "4K image",
+          "prices": {
+            "per_image": 0.24
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Input image about $0.0011 (560 tokens). Output 1120 tokens (1K/2K), 2000 tokens (4K). No batch rate listed."
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "displayName": "Gemini 3.1 Flash Image (Nano Banana 2)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 3,
+        "per_1m_image_output_tokens": 60
+      },
+      "variants": [
+        {
+          "name": "0.5K image",
+          "prices": {
+            "per_image": 0.045
+          }
+        },
+        {
+          "name": "1K image",
+          "prices": {
+            "per_image": 0.067
+          }
+        },
+        {
+          "name": "2K image",
+          "prices": {
+            "per_image": 0.101
+          }
+        },
+        {
+          "name": "4K image",
+          "prices": {
+            "per_image": 0.151
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Output image tokens: 747 (0.5K), 1120 (1K), 1680 (2K), 2520 (4K). Input image 1120 tokens. Gemini API page lists no batch rate for this model."
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "displayName": "Gemini 3.1 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.25,
+        "per_1m_output_tokens": 1.5,
+        "per_1m_cache_read_tokens": 0.025,
+        "per_1m_audio_input_tokens": 0.5
+      },
+      "notes": "Stable. Audio input $0.50, audio cache read $0.05. Cache storage $1.00 per 1M tokens per hour is not modeled.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "displayName": "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.25,
+        "per_1m_output_tokens": 1.5,
+        "per_1m_image_output_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "1K image",
+          "prices": {
+            "per_image": 0.0336
+          }
+        },
+        {
+          "name": "batch tokens",
+          "prices": {
+            "per_1m_input_tokens": 0.125,
+            "per_1m_output_tokens": 0.75,
+            "per_1m_image_output_tokens": 15
+          }
+        },
+        {
+          "name": "batch 1K image",
+          "prices": {
+            "per_image": 0.0168
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "1K output only (1120 tokens). Referenced by adapter size rules."
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "displayName": "Gemini 3.1 Pro (preview)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 12,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 200001,
+          "prices": {
+            "per_1m_input_tokens": 4,
+            "per_1m_output_tokens": 18,
+            "per_1m_cache_read_tokens": 0.4
+          }
+        }
+      ],
+      "notes": "Preview. Prompts over 200K tokens: all tokens at the long-context rates (tier). Also served as gemini-3.1-pro-preview-customtools at the same price.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "displayName": "Gemini 3.5 Flash-Lite",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "notes": "Adapter default chat model (GeminiOptions.DefaultChatModel), stable. Standard tier, text/image/video/audio input at one rate; output includes thinking tokens. Context cache storage $1.00 per 1M tokens per hour is not modeled.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "displayName": "Gemini 3.6 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "notes": "Stable. The page announces new prices from 2027-01-01: input $1.50, output $7.50, cache read $0.15. Temperature, topP and topK are ignored by this model and later ones.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "displayName": "Gemini 3.8 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "notes": "Stable. The page announces new prices from 2027-01-01: input $1.50, output $7.50, cache read $0.15. The page also routes gemini-2.5-pro here from 2026-12-01.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-4-argon",
+      "displayName": "Gemini 4 Argon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "notes": "Not labeled preview or stable on the page. The page announces new prices from 2026-12-01: input $4.00, output $20.00, cache read $0.20.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "notes": "Not labeled preview or stable on the page. The page announces new prices from 2026-12-01: input $4.00, output $20.00, cache read $0.20.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "displayName": "Gemini 4 Hydrogen",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "notes": "Not labeled preview or stable on the page; recommended there for new projects.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.15
+      },
+      "notes": "Not labeled preview or stable on the page.",
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25"
+    },
+    {
+      "id": "gemini-embedding-001",
+      "displayName": "Gemini Embedding",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.15
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.075
+          }
+        }
+      ],
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25",
+      "notes": "Adapter default embedding model. Text only, 2048 input tokens. The free tier uses the input to improve Google products; the paid tier does not."
+    },
+    {
+      "id": "gemini-embedding-2",
+      "displayName": "Gemini Embedding 2",
+      "kind": "embedding",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.2,
+        "per_1m_image_input_tokens": 0.45,
+        "per_1m_audio_input_tokens": 6.5
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.1,
+            "per_1m_image_input_tokens": 0.225,
+            "per_1m_audio_input_tokens": 3.25
+          }
+        }
+      ],
+      "sourceUrl": "https://aistudio.google.com/docs/pricing",
+      "asOf": "2026-11-25",
+      "notes": "Multimodal, 8192 input tokens. Text input $0.20 per 1M tokens; image $0.45 per 1M tokens ($0.00012 per image); audio $6.50 per 1M tokens ($0.00016 per second); video $12.00 per 1M tokens ($0.00079 per frame, not modeled). Its vectors are not compatible with gemini-embedding-001."
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "displayName": "Gemini Nano Banana 2.1",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_image_output_tokens": 30
+      },
+      "variants": [
+        {
+          "name": "1K image",
+          "prices": {
+            "per_image": 0.0336
+          }
+        },
+        {
+          "name": "2K image",
+          "prices": {
+            "per_image": 0.0504
+          }
+        },
+        {
+          "name": "4K image",
+          "prices": {
+            "per_image": 0.113
+          }
+        },
+        {
+          "name": "batch tokens",
+          "prices": {
+            "per_1m_input_tokens": 0.75,
+            "per_1m_output_tokens": 3.75,
+            "per_1m_image_output_tokens": 15
+          }
+        },
+        {
+          "name": "batch 1K image",
+          "prices": {
+            "per_image": 0.0168
+          }
+        },
+        {
+          "name": "batch 2K image",
+          "prices": {
+            "per_image": 0.0252
+          }
+        },
+        {
+          "name": "batch 4K image",
+          "prices": {
+            "per_image": 0.0567
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Adapter default image model. Output image tokens: 1120 (1K), 1680 (2K), 3780 (4K). Input image 1120 tokens. Paid tier only; no Flex. Search grounding 5,000 free/month then $14/1K."
+    },
+    {
+      "id": "gemini-omni-1.1-flash",
+      "displayName": "Gemini Omni 1.1 Flash",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.1
+      },
+      "variants": [
+        {
+          "name": "720p",
+          "prices": {
+            "per_second": 0.1
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Deprecated: from 2026-12-03 requests route to gemini-omni-1.2-flash and bill at its rates. Token billing: input $1.50/1M, text output $9.00/1M, video output $17.50/1M (about $0.10/s per page)."
+    },
+    {
+      "id": "gemini-omni-1.2-flash",
+      "displayName": "Gemini Omni 1.2 Flash",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_second": 0.0695
+      },
+      "variants": [
+        {
+          "name": "360p",
+          "prices": {
+            "per_second": 0.0232
+          }
+        },
+        {
+          "name": "720p",
+          "prices": {
+            "per_second": 0.0695
+          }
+        },
+        {
+          "name": "1080p upsampled",
+          "prices": {
+            "per_second": 0.1043
+          }
+        },
+        {
+          "name": "4k upsampled",
+          "prices": {
+            "per_second": 0.2085
+          }
+        }
+      ],
+      "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
+      "asOf": "2026-11-24",
+      "notes": "Adapter default video model. Billed in tokens: input $1.50/1M (text/image/video), text output $9.00/1M, video output $12.00/1M; video output 1,931 tokens/s at 360p, 5,792 at 720p, 8,688 at 1080p, 17,376 at 4k, so per_second is the derived 720p video-output rate (page: about $0.07/s). Up to 15 s clips. Paid tier only."
+    }
+  ]
+}

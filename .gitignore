@@ -1,0 +1,39 @@
+**/bin/
+**/obj/
+*.nupkg
+*.snupkg
+TestResults/
+**/node_modules/
+frontend/packages/web/dist/
+frontend/apps/gallery/dist/
+frontend/packages/web/.vitest/
+# Generated root package payload for pinned Git consumers; never commit it.
+/.lari-web-package-generated
+/dist/
+/src/
+# Output folder of the avatar studio example (generated media and job handles; never commit).
+# Reports written by the example samples when run from the repository root (they can describe personal data of your own documents).
+/out/
+
+# Local secrets and key material: never commit environment files, certificates or private keys.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+*.pem
+*.pfx
+*.key
+*.log
+# Tool state of the maintainers (agent settings, local overrides).
+.claude/
+.codex/
+# Runtime data written next to a sample or the repository root; the sample data under Lari/*/data/ is tracked on purpose.
+/data/
+/Lari/*/data/**/*.db
+/Lari/*/data/**/*.sqlite
+/Lari/*/data/**/*.sqlite3
+/Lari/*/data/**/*.lock
+
+# Sign-in token cache of the screenshot tools when run by hand (never commit)
+scripts/screenshots/out/

@@ -1,0 +1,48 @@
+# Two API replicas on Amazon EKS with the agent workspace on an EFS volume (ReadWriteMany). Not run on EKS in this repository:
+# render it with helm template and verify it on your cluster before relying on it.
+#
+# Cluster administrator, once (the EFS CSI driver add-on is installed; the file system and a mount target in every availability zone
+# that runs an API pod exist in the VPC):
+#   apiVersion: storage.k8s.io/v1
+#   kind: StorageClass
+#   metadata: { name: efs-sc }
+#   provisioner: efs.csi.aws.com
+#   parameters:
+#     provisioningMode: efs-ap
+#     fileSystemId: fs-0123456789abcdef0
+#     directoryPerms: "775"
+#     basePath: /lari
+#     gidRangeStart: "1000"       # the pod user needs write access: the access point must grant group 1654 or a mode it can write
+#
+# Every storage usage is bound to S3, so the storage-local volume is off (api.storage.objectStorageOnly) and only the workspace volume
+# is mounted. Redis: the bundled one here; use an ElastiCache endpoint with api.secrets.redisConnectionString (or an existingSecret)
+# and redis.enabled=false for a managed one. MongoDB: the bundled one, or an external connection string (mongodb.external.uri).
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/eks-efs.yaml
+replicaCount: 2
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  workspace:
+    persistence:
+      storageClassName: efs-sc
+      accessModes:
+        - ReadWriteMany
+      size: 50Gi # EFS is elastic: the claim requires a size, EFS does not enforce it
+  storage:
+    objectStorageOnly: true # every storage usage is bound to S3 (see docs/storage/providers.md)
+    persistence:
+      enabled: false
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: topology.kubernetes.io/zone
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: api
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag
+  config:
+    apiUrl: http://localhost:8080

@@ -1,0 +1,7 @@
+{
+  "speaker": "Example Speaker",
+  "purpose": "Demonstrate the consent gate of the avatar studio example with a synthetic recording.",
+  "date": "2025-12-01",
+  "scope": ["voice-cloning"],
+  "expiresOn": "2026-12-31"
+}

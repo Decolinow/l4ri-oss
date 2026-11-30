@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "The resolution of the video is too low",
+    "type": "OAuthException",
+    "code": 1363127,
+    "fbtrace_id": "trace-1"
+  }
+}

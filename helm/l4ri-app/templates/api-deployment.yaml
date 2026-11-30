@@ -1,0 +1,397 @@
+{{- if .Values.api.enabled }}
+{{- range .Values.api.extraEnv }}
+  {{- if or (eq .name "ASPNETCORE_HTTP_PORTS") (eq .name "LARI_ENCRYPTION_KEY") (eq .name "ConnectionStrings__Redis") (eq .name "ConnectionStrings__Mongo") (eq .name "ConnectionStrings__Postgres") (eq .name "Modules__neo4j__Password") }}
+    {{- fail (printf "api.extraEnv cannot override chart-owned variable %s." .name) }}
+  {{- end }}
+{{- end }}
+{{- $fullName := include "l4ri-app.api.fullname" . -}}
+{{- $secretName := default (printf "%s-secrets" $fullName) .Values.api.secrets.name -}}
+{{- if .Values.api.secrets.existingSecret -}}
+  {{- $secretName = .Values.api.secrets.existingSecret -}}
+{{- end }}
+{{- /* api.secrets.injectAllKeys=false injects only LARI_ENCRYPTION_KEY and api.secrets.allowedKeys instead of the whole Secret. */ -}}
+{{- $injectAllKeys := ne (toString .Values.api.secrets.injectAllKeys) "false" -}}
+{{- $allowedKeys := list -}}
+{{- if not $injectAllKeys -}}
+  {{- $allowedKeys = .Values.api.secrets.allowedKeys | default list -}}
+  {{- $reservedNames := list -}}
+  {{- range .Values.api.extraEnv -}}
+    {{- $reservedNames = append $reservedNames .name -}}
+  {{- end -}}
+  {{- range $allowedKeys -}}
+    {{- if eq . "LARI_ENCRYPTION_KEY" -}}
+      {{- fail "api.secrets.allowedKeys cannot list LARI_ENCRYPTION_KEY: it is always injected when api.secrets.injectAllKeys is false." -}}
+    {{- end -}}
+    {{- if has . $reservedNames -}}
+      {{- fail (printf "api.secrets.allowedKeys lists %s, which api.extraEnv already sets." .) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $extraEnvNames := list -}}
+{{- range .Values.api.extraEnv -}}
+  {{- $extraEnvNames = append $extraEnvNames .name -}}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  {{- with .Values.api.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: api
+      annotations:
+        checksum/config: {{ toJson (dict "config" .Values.api.config "environment" .Values.api.environment "observability" .Values.observability.stack "scrapePort" (include "l4ri-app.obs.scrapePort" .)) | sha256sum }}
+        checksum/secrets-ref: {{ toJson (dict "secretName" $secretName "rolloutNonce" .Values.api.secrets.rolloutNonce) | sha256sum }}
+        checksum/extensions-ref: {{ toJson (dict "envNames" $extraEnvNames "envFrom" .Values.api.extraEnvFrom "rolloutNonce" .Values.api.extensionRolloutNonce) | sha256sum }}
+        {{- if include "l4ri-app.mongodb.internal" . }}
+        checksum/mongodb-credentials: {{ include "l4ri-app.mongodb.authChecksum" . }}
+        {{- end }}
+        {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+        checksum/mongodb-tls: {{ include "l4ri-app.mongodb.tlsChecksum" . }}
+        {{- end }}
+        {{- $annotationPort := include "l4ri-app.obs.scrapePort" . | trim | default "8080" }}
+        {{- if and .Values.api.config.observability.enabled .Values.api.config.observability.scrape.enabled .Values.api.config.observability.scrape.annotations }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $annotationPort | quote }}
+        prometheus.io/path: {{ .Values.api.config.observability.scrape.path | quote }}
+        {{- end }}
+        {{- with .Values.api.podAnnotations }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.api.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if include "l4ri-app.mongodb.internal" . }}
+      initContainers:
+        # The host fails its start when MongoDB is unreachable and Helm has no depends_on: wait here (bounded) until the bundled
+        # MongoDB's port accepts connections, so a first install does not crash-loop the API while MongoDB initialises.
+        - name: wait-for-mongo
+          image: "{{ .Values.mongodb.waitImage.repository }}:{{ .Values.mongodb.waitImage.tag }}"
+          imagePullPolicy: {{ .Values.mongodb.waitImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              i=0
+              until nc -z -w 2 {{ include "l4ri-app.mongodb.fullname" . }} 27017; do
+                i=$((i + 1))
+                if [ "$i" -ge {{ div (int .Values.mongodb.waitTimeoutSeconds) 2 | max 1 }} ]; then
+                  echo "MongoDB {{ include "l4ri-app.mongodb.fullname" . }}:27017 is not reachable after {{ .Values.mongodb.waitTimeoutSeconds }}s" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+        # Idempotent user setup: creates (or updates, rotating the password) the application user lari_app (readWrite and dbAdmin on the
+        # application database only) and the backup user lari_backup, as root, over TLS. Runs on every pod start, so it works on a
+        # fresh volume and on one that already holds data (the image's initdb scripts only run on an empty volume). The root password
+        # is used here and by the backup CronJob only; the API container never receives it.
+        - name: mongodb-init
+          image: "{{ .Values.mongodb.image.repository }}:{{ .Values.mongodb.image.tag }}"
+          imagePullPolicy: {{ .Values.mongodb.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              i=0
+              until mongosh --quiet --norc {{ include "l4ri-app.mongodb.clientTlsFlags" . }} --host {{ include "l4ri-app.mongodb.fullname" . }} --file /init/init-users.js; do
+                i=$((i + 1))
+                if [ "$i" -ge {{ div (int .Values.mongodb.waitTimeoutSeconds) 3 | max 1 }} ]; then
+                  echo "mongodb-init did not succeed within {{ .Values.mongodb.waitTimeoutSeconds }}s" >&2
+                  exit 1
+                fi
+                sleep 3
+              done
+          env:
+            - name: HOME
+              value: /tmp
+            - name: MONGO_ROOT_USER
+              value: root
+            - name: MONGO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.passwordKey | quote }}
+            - name: MONGO_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.appPasswordKey | quote }}
+            - name: MONGO_BACKUP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.backupPasswordKey | quote }}
+            # Optional: the key exists only with the MongoDB exporter (observability.exporters.mongodb.enabled); the init script creates the
+            # monitoring user lari_monitor (clusterMonitor) only when it is set.
+            - name: MONGO_MONITOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.monitorPasswordKey | quote }}
+                  optional: true
+            - name: MONGO_DATABASE
+              value: {{ include "l4ri-app.mongodb.database" . | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            {{- toYaml .Values.mongodb.init.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: mongo-init
+              mountPath: /init
+              readOnly: true
+            {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+            - name: mongo-ca
+              mountPath: /etc/lari/mongo-tls
+              readOnly: true
+            {{- end }}
+      {{- end }}
+      containers:
+        - name: api
+          image: "{{ .Values.api.image.repository }}:{{ required "api.image.tag must identify an immutable API image build." .Values.api.image.tag }}"
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.api.securityContext | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ $fullName }}-config
+            {{- with .Values.api.extraEnvFrom }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+            {{- if $injectAllKeys }}
+            - secretRef:
+                name: {{ $secretName }}
+            {{- end }}
+          {{- $obs := .Values.api.config.observability }}
+          {{- $obsEndpointRef := and $obs.enabled $obs.otlp.endpointSecretRef.name }}
+          {{- $obsHeadersRef := and $obs.enabled $obs.otlp.headersSecretRef.name }}
+          {{- $exportKeyRef := and .Values.api.config.billing.export.enabled .Values.api.config.billing.export.userKeySecretRef.name }}
+          {{- $obsUserHashRef := $obs.userHashKeySecretRef.name }}
+          {{- if or (include "l4ri-app.mongodb.internal" .) (include "l4ri-app.neo4j.internal" .) (include "l4ri-app.qdrant.authEnabled" .) (include "l4ri-app.redis.internal" .) .Values.api.extraEnv $obsEndpointRef $obsHeadersRef $exportKeyRef $obsUserHashRef (not $injectAllKeys) }}
+          env:
+            {{- if not $injectAllKeys }}
+            - name: LARI_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: LARI_ENCRYPTION_KEY
+            {{- range $allowedKeys }}
+            - name: {{ . | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: {{ . | quote }}
+                  optional: true
+            {{- end }}
+            {{- end }}
+            {{- if $exportKeyRef }}
+            - name: Billing__Export__UserKeySecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.config.billing.export.userKeySecretRef.name | quote }}
+                  key: {{ required "api.config.billing.export.userKeySecretRef.key is required with a Secret name" .Values.api.config.billing.export.userKeySecretRef.key | quote }}
+            {{- end }}
+            {{- if $obsUserHashRef }}
+            - name: Lari__Observability__UserHashKey
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $obs.userHashKeySecretRef.name | quote }}
+                  key: {{ required "api.config.observability.userHashKeySecretRef.key is required with a Secret name" $obs.userHashKeySecretRef.key | quote }}
+            {{- end }}
+            {{- if $obsEndpointRef }}
+            - name: Lari__Observability__Otlp__Endpoint
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $obs.otlp.endpointSecretRef.name | quote }}
+                  key: {{ required "api.config.observability.otlp.endpointSecretRef.key is required with a Secret name" $obs.otlp.endpointSecretRef.key | quote }}
+            {{- end }}
+            {{- if $obsHeadersRef }}
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $obs.otlp.headersSecretRef.name | quote }}
+                  key: {{ required "api.config.observability.otlp.headersSecretRef.key is required with a Secret name" $obs.otlp.headersSecretRef.key | quote }}
+            {{- end }}
+            {{- if include "l4ri-app.mongodb.internal" . }}
+            - name: ConnectionStrings__Mongo
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.connectionStringKey | quote }}
+            {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+            - name: Lari__Persistence__Mongo__TlsCaFile
+              value: {{ include "l4ri-app.mongodb.caPath" . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if include "l4ri-app.qdrant.authEnabled" . }}
+            - name: Modules__qdrant__ApiKey
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.qdrant.authSecretName" . }}
+                  key: {{ .Values.qdrant.auth.apiKeyKey | quote }}
+            {{- end }}
+            {{- if include "l4ri-app.redis.internal" . }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.redis.authSecretName" . }}
+                  key: {{ .Values.redis.auth.passwordKey | quote }}
+            - name: ConnectionStrings__Redis
+              value: "{{ include "l4ri-app.redis.fullname" . }}:6379,password=$(REDIS_PASSWORD),abortConnect=false"
+            {{- end }}
+            {{- if include "l4ri-app.neo4j.internal" . }}
+            - name: Modules__neo4j__Password
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.neo4j.authSecretName" . }}
+                  key: {{ .Values.neo4j.auth.passwordKey | quote }}
+            {{- end }}
+            {{- with .Values.api.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- $scrapePort := include "l4ri-app.obs.scrapePort" . | trim }}
+            {{- if $scrapePort }}
+            - name: metrics
+              containerPort: {{ int $scrapePort }}
+              protocol: TCP
+            {{- end }}
+          startupProbe:
+            {{- include "l4ri-app.httpProbe" .Values.api.probes.startup | nindent 12 }}
+          readinessProbe:
+            {{- include "l4ri-app.httpProbe" .Values.api.probes.readiness | nindent 12 }}
+          livenessProbe:
+            {{- include "l4ri-app.httpProbe" .Values.api.probes.liveness | nindent 12 }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - name: storage
+              mountPath: {{ .Values.api.config.storageRootPath | quote }}
+            - name: workspace
+              mountPath: {{ .Values.api.config.workspacePath | quote }}
+              {{- with .Values.api.workspace.persistence.subPath }}
+              subPath: {{ . | quote }}
+              {{- end }}
+            {{- if .Values.api.config.cliAgents.enabled }}
+            - name: cli-workspace
+              mountPath: {{ .Values.api.config.cliAgents.workspaceRoot | quote }}
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+            {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+            - name: mongo-ca
+              mountPath: /etc/lari/mongo-tls
+              readOnly: true
+            {{- end }}
+            {{- with .Values.api.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: storage
+          {{- if .Values.api.storage.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-storage" $fullName) .Values.api.storage.persistence.name }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: workspace
+          {{- if .Values.api.workspace.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.api.workspace.persistence.existingClaim | default (.Values.api.workspace.persistence.name | default (printf "%s-workspace" $fullName)) }}
+          {{- else if .Values.api.workspace.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.api.workspace.sizeLimit }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.api.config.cliAgents.enabled }}
+        # The attempt folder of CLI agents is per pod: a child process works in it directly, so it is never the network volume.
+        - name: cli-workspace
+          emptyDir: {}
+        {{- end }}
+        - name: tmp
+          {{- if .Values.api.tmp.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.api.tmp.sizeLimit }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if include "l4ri-app.mongodb.internal" . }}
+        - name: mongo-init
+          configMap:
+            name: {{ include "l4ri-app.mongodb.fullname" . }}-init
+        {{- end }}
+        {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
+        {{- include "l4ri-app.mongodb.caVolume" . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.api.extraVolumes }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+{{- end }}

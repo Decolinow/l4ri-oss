@@ -1,0 +1,24 @@
+<svg width="214" height="64" viewBox="0 0 214 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="lariTitle lariDescription">
+  <title id="lariTitle">LARI</title>
+  <desc id="lariDescription">LARI symbol and wordmark</desc>
+  <defs>
+    <linearGradient id="lariGradientLight" x1="10" y1="8" x2="58" y2="57" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B7AF8"/>
+      <stop offset="0.56" stop-color="#6957EF"/>
+      <stop offset="1" stop-color="#27BED0"/>
+    </linearGradient>
+    <linearGradient id="lariHighlightLight" x1="23" y1="17" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="#D9D5FF"/>
+    </linearGradient>
+    <filter id="lariShadowLight" x="0" y="0" width="72" height="72" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#0C1022" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+  <g filter="url(#lariShadowLight)">
+    <rect x="7" y="6" width="52" height="52" rx="17" fill="url(#lariGradientLight)"/>
+    <path d="M23 18V37.5C23 42.1944 26.8056 46 31.5 46H44" stroke="url(#lariHighlightLight)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42.5 17.5L43.874 21.126L47.5 22.5L43.874 23.874L42.5 27.5L41.126 23.874L37.5 22.5L41.126 21.126L42.5 17.5Z" fill="white"/>
+  </g>
+  <text x="77" y="43" fill="#171c33" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="800" letter-spacing="5">LARI</text>
+</svg>

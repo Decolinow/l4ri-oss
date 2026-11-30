@@ -1,0 +1,2424 @@
+{
+   "annotations": {
+      "list": [
+         {
+            "datasource": {
+               "type": "loki",
+               "uid": "${DS_LOKI}"
+            },
+            "enable": true,
+            "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} |= \"Application started\"",
+            "iconColor": "#56B4E9",
+            "name": "API started",
+            "titleFormat": "API started"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "changes(container_start_time_seconds{service=~\"api|mongodb|redis|qdrant|neo4j\"}[$__interval]) > 0",
+            "iconColor": "#E69F00",
+            "name": "Container restarted",
+            "step": "1m",
+            "titleFormat": "{{service}} restarted"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "increase(lari_budget_outcomes_total{outcome=\"exceeded\", environment=~\"$environment\"}[$__interval]) > 0",
+            "iconColor": "#D55E00",
+            "name": "Budget exceeded",
+            "step": "1m",
+            "titleFormat": "Budget exceeded"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Lari.*\"}",
+            "iconColor": "#CC79A7",
+            "name": "Alert firing",
+            "step": "1m",
+            "titleFormat": "{{alertname}}"
+         }
+      ]
+   },
+   "description": "How runs behave per agent: where they fail, what waits for a person, how tools, delegation and context compaction behave.",
+   "editable": false,
+   "fiscalYearStartMonth": 0,
+   "graphTooltip": 1,
+   "id": null,
+   "links": [
+      {
+         "asDropdown": true,
+         "icon": "external link",
+         "includeVars": true,
+         "keepTime": true,
+         "tags": [
+            "lari"
+         ],
+         "targetBlank": false,
+         "title": "Lari dashboards",
+         "tooltip": "",
+         "type": "dashboards",
+         "url": ""
+      }
+   ],
+   "liveNow": false,
+   "panels": [
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Runs started in the selected range. Volume for the chosen agents; a resume after an approval is not counted as a start.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 201,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_agent_runs_total{environment=~\"$environment\", agent=~\"$agent\"}[$__range]))",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Runs started",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Completed runs as a share of finished runs in the range. Vermillion below 80 percent, orange below 95 percent: open the failure ratio by agent.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#D55E00",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 0.80000000000000004
+                     },
+                     {
+                        "color": "#0072B2",
+                        "value": 0.94999999999999996
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 202,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_agent_run_outcomes_total{status=\"completed\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])) / clamp_min(sum(increase(lari_agent_run_outcomes_total{status=~\"completed|failed|timedout|cancelled\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])), 1)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Success rate",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Runs that failed or timed out in the range: how many users were hit. Orange from 1, vermillion from 10.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 10
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 203,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_agent_run_outcomes_total{status=~\"failed|timedout\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])) or vector(0)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Failed and timed-out runs",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Runs paused until a person approves or rejects. Orange from 1, vermillion from 10: is someone blocking runs.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 10
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 204,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(lari_runs_active{state=\"waitingforapproval\", environment=~\"$environment\"})",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Runs waiting for approval now",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Age of the oldest approval or deferred action nobody decided. Orange after 1 hour, vermillion after 4: escalate a stuck approval.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 3600
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 14400
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 205,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "max(lari_background_actions_oldest_pending_age_seconds{environment=~\"$environment\"})",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Oldest pending action",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Share of tool calls that failed validation or execution in the range. Orange above 5 percent, vermillion above 20 percent: a tool is broken.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 0.050000000000000003
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 0.20000000000000001
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 206,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(sum(increase(lari_tool_invocations_total{outcome=~\"error|invalid_arguments\", environment=~\"$environment\", tool=~\"$tool\"}[$__range])) or vector(0)) / clamp_min(sum(increase(lari_tool_invocations_total{environment=~\"$environment\", tool=~\"$tool\"}[$__range])), 1)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Tool failure ratio",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Runs per step by final status, stacked. When failures started: compare with deploys and budget events in the annotations.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "completed"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#0072B2",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "failed"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#D55E00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "cancelled"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#999999",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "timedout"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#E69F00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "waitingforapproval"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#56B4E9",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 4
+         },
+         "id": 207,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [
+                  "mean",
+                  "max",
+                  "lastNotNull"
+               ],
+               "displayMode": "table",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (status) (increase(lari_agent_run_outcomes_total{environment=~\"$environment\", agent=~\"$agent\", status=~\"$status\"}[$interval]))",
+               "instant": false,
+               "interval": "$interval",
+               "legendFormat": "{{status}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Runs by outcome",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Run duration percentiles in seconds. Longer runs mean slower models or tools: tune timeouts and the model choice.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 4
+         },
+         "id": 208,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [
+                  "mean",
+                  "max",
+                  "lastNotNull"
+               ],
+               "displayMode": "table",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "histogram_quantile(0.5, sum by (le) (rate(lari_agent_run_duration_seconds_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval])))",
+               "instant": false,
+               "legendFormat": "p50",
+               "range": true,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "histogram_quantile(0.95, sum by (le) (rate(lari_agent_run_duration_seconds_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval])))",
+               "instant": false,
+               "legendFormat": "p95",
+               "range": true,
+               "refId": "B"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "histogram_quantile(0.99, sum by (le) (rate(lari_agent_run_duration_seconds_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval])))",
+               "instant": false,
+               "legendFormat": "p99",
+               "range": true,
+               "refId": "C"
+            }
+         ],
+         "title": "Run duration p50, p95, p99",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "The 95th percentile of run duration for the ten slowest agents, in seconds. Which agent is slow.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 12
+         },
+         "id": 209,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": false
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(10, histogram_quantile(0.95, sum by (le, agent) (rate(lari_agent_run_duration_seconds_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval]))))",
+               "instant": false,
+               "legendFormat": "{{agent}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Run duration p95 by agent",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Failed and timed-out runs as a share of runs, per agent over the range (top 15), next to the run count. Fix the agent at the top first.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                     "type": "auto"
+                  },
+                  "inspect": false
+               },
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "agent"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "Agent name. Click to open this dashboard for the agent."
+                     },
+                     {
+                        "id": "links",
+                        "value": [
+                           {
+                              "targetBlank": true,
+                              "title": "Open agent dashboard",
+                              "url": "/d/lari-agents?var-agent=${__value.raw}&${__url_time_range}"
+                           }
+                        ]
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Failure ratio"
+                  },
+                  "properties": [
+                     {
+                        "id": "unit",
+                        "value": "percentunit"
+                     },
+                     {
+                        "id": "decimals",
+                        "value": 1
+                     },
+                     {
+                        "id": "description",
+                        "value": "Failed and timed-out runs divided by all runs of the agent in the range."
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Runs"
+                  },
+                  "properties": [
+                     {
+                        "id": "decimals",
+                        "value": 0
+                     },
+                     {
+                        "id": "description",
+                        "value": "Runs of the agent in the range."
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 9,
+            "w": 8,
+            "x": 8,
+            "y": 12
+         },
+         "id": 210,
+         "links": [ ],
+         "options": {
+            "cellHeight": "sm",
+            "footer": {
+               "fields": "",
+               "reducer": [
+                  "sum"
+               ],
+               "show": false
+            },
+            "showHeader": true
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(15, sum by (agent) (increase(lari_agent_run_outcomes_total{status=~\"failed|timedout\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])) / clamp_min(sum by (agent) (increase(lari_agent_run_outcomes_total{environment=~\"$environment\", agent=~\"$agent\"}[$__range])), 1))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(15, sum by (agent) (increase(lari_agent_run_outcomes_total{environment=~\"$environment\", agent=~\"$agent\"}[$__range])))",
+               "format": "table",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "B"
+            }
+         ],
+         "title": "Failure ratio by agent",
+         "transformations": [
+            {
+               "id": "joinByField",
+               "options": {
+                  "byField": "agent",
+                  "mode": "outer"
+               }
+            },
+            {
+               "id": "organize",
+               "options": {
+                  "excludeByName": {
+                     "Time": true
+                  },
+                  "indexByName": { },
+                  "renameByName": {
+                     "Value #A": "Failure ratio",
+                     "Value #B": "Runs"
+                  }
+               }
+            },
+            {
+               "id": "sortBy",
+               "options": {
+                  "fields": { },
+                  "sort": [
+                     {
+                        "desc": true,
+                        "field": "Failure ratio"
+                     }
+                  ]
+               }
+            }
+         ],
+         "type": "table"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Run starts per minute for the ten busiest agents. Which agents carry the load.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "opm"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 12
+         },
+         "id": 211,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": false
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(10, sum by (agent) (rate(lari_agent_runs_total{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval])) * 60)",
+               "instant": false,
+               "legendFormat": "{{agent}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Runs per minute by agent",
+         "type": "timeseries"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 21
+         },
+         "id": 901,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Tool calls per minute for the ten most used tools. Which tools matter and which are never used.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "opm"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 22
+               },
+               "id": 212,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": false
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, sum by (tool) (rate(lari_tool_invocations_total{environment=~\"$environment\", tool=~\"$tool\"}[$__rate_interval])) * 60)",
+                     "instant": false,
+                     "legendFormat": "{{tool}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Tool calls per minute by tool",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Tool calls per minute by outcome, stacked: invalid arguments, denied, rejected and limited calls show what kind of failure it is.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 20,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "opm"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 22
+               },
+               "id": 213,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (outcome) (rate(lari_tool_invocations_total{environment=~\"$environment\", tool=~\"$tool\"}[$__rate_interval])) * 60",
+                     "instant": false,
+                     "legendFormat": "{{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Tool calls by outcome",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "The 95th percentile of tool duration for the ten slowest tools, in seconds. Which tool slows runs.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 22
+               },
+               "id": 214,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": false
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, histogram_quantile(0.95, sum by (le, tool) (rate(lari_tool_duration_seconds_bucket{environment=~\"$environment\", tool=~\"$tool\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{tool}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Tool latency p95 by tool",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Tools",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 22
+         },
+         "id": 902,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Approval requests per step by outcome, stacked. Approval load and how many expire.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 23
+               },
+               "id": 215,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (outcome) (increase(lari_approval_requests_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Approval requests by outcome",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "How long runs wait for a person to decide, in seconds. Use it to set the approval expiry.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 23
+               },
+               "id": 216,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.5, sum by (le) (rate(lari_approval_wait_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "p50",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le) (rate(lari_approval_wait_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "p95",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Approval wait p50 and p95",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Deferred actions per step by state, stacked. Failures and expiry of actions that run later.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 23
+               },
+               "id": 217,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (state) (increase(lari_background_actions_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{state}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Background actions by state",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Approvals and background actions",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 23
+         },
+         "id": 903,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Distribution of the depth of delegation chains per step. Are agents delegating deeper than intended.",
+               "fieldConfig": {
+                  "defaults": {
+                     "mappings": [ ],
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 8,
+                  "x": 0,
+                  "y": 24
+               },
+               "id": 218,
+               "links": [ ],
+               "options": {
+                  "calculate": false,
+                  "cellGap": 1,
+                  "color": {
+                     "exponent": 0.5,
+                     "fill": "dark-blue",
+                     "mode": "scheme",
+                     "reverse": false,
+                     "scale": "exponential",
+                     "scheme": "Blues",
+                     "steps": 64
+                  },
+                  "legend": {
+                     "show": true
+                  },
+                  "tooltip": {
+                     "show": true,
+                     "yHistogram": false
+                  },
+                  "yAxis": {
+                     "axisPlacement": "left",
+                     "reverse": false
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (le) (increase(lari_agent_delegation_depth_bucket{environment=~\"$environment\"}[$interval]))",
+                     "format": "heatmap",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Delegation depth",
+               "type": "heatmap"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Context compactions per step by kind and strategy, stacked. Reactive compactions mean a provider rejected a prompt: tune the thresholds.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 24
+               },
+               "id": 219,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (kind, strategy) (increase(lari_context_compactions_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{kind}} {{strategy}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Context compactions by kind",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "CLI agent attempts per step by execution kind and outcome, stacked. CLI agents failing, timing out or refused by a budget.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 24
+               },
+               "id": 220,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (kind, outcome) (increase(lari_cli_attempts_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{kind}} {{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "CLI agent attempts by outcome",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Delegation, compaction and CLI",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 24
+         },
+         "id": 904,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Runs that are created, queued, running or waiting, stacked. A backlog that does not fall means runs are stuck.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 20,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 0,
+                  "y": 25
+               },
+               "id": 221,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (state) (lari_runs_active{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "{{state}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Active runs by state",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Why runs failed in the range: provider, budget, tool, timeout or configuration. Fix the biggest bar first.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "thresholds"
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 6,
+                  "w": 12,
+                  "x": 12,
+                  "y": 25
+               },
+               "id": 222,
+               "links": [ ],
+               "options": {
+                  "displayMode": "gradient",
+                  "minVizHeight": 10,
+                  "minVizWidth": 0,
+                  "namePlacement": "auto",
+                  "orientation": "horizontal",
+                  "reduceOptions": {
+                     "calcs": [
+                        "lastNotNull"
+                     ],
+                     "fields": "",
+                     "values": false
+                  },
+                  "showUnfilled": true,
+                  "sizing": "auto",
+                  "valueMode": "color"
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (reason) (increase(lari_agent_run_failures_total{environment=~\"$environment\"}[$__range]))",
+                     "instant": true,
+                     "legendFormat": "{{reason}}",
+                     "range": false,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Failures by reason",
+               "type": "bargauge"
+            }
+         ],
+         "title": "Backlog and failure reasons",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 25
+         },
+         "id": 905,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "description": "Error log lines that belong to a run, newest first. Open a failed run from its run id; the trace id opens the trace.",
+               "fieldConfig": {
+                  "defaults": { },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 12,
+                  "w": 12,
+                  "x": 0,
+                  "y": 26
+               },
+               "id": 224,
+               "links": [ ],
+               "options": {
+                  "dedupStrategy": "none",
+                  "enableLogDetails": true,
+                  "prettifyLogMessage": false,
+                  "showLabels": false,
+                  "showTime": true,
+                  "sortOrder": "Descending",
+                  "wrapLogMessage": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "loki",
+                        "uid": "${DS_LOKI}"
+                     },
+                     "editorMode": "code",
+                     "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"error|Error|fatal|Fatal\"} | json | run_id != \"\" | (agent_name=~\"$agent\" or agent=~\"$agent\")",
+                     "legendFormat": "",
+                     "queryType": "range",
+                     "refId": "A"
+                  }
+               ],
+               "title": "Recent failed runs",
+               "type": "logs"
+            },
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "Runs longer than 60 seconds from the traces (needs Tempo). Open the trace of a slow run to see which step took the time.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "No run longer than 60 seconds, or Tempo is off: enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 12,
+                  "x": 12,
+                  "y": 26
+               },
+               "id": 225,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ name = \"AgentRun\" && duration > 60s && span.lari.agent.name =~ \"$agent\" }",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Slowest runs",
+               "type": "table"
+            }
+         ],
+         "title": "Failed and slow runs",
+         "type": "row"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 39,
+   "tags": [
+      "lari",
+      "lari-set-0.1",
+      "agents"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": {
+               "selected": false,
+               "text": "Prometheus",
+               "value": "lari-prometheus"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Prometheus",
+            "multi": false,
+            "name": "DS_PROMETHEUS",
+            "options": [ ],
+            "query": "prometheus",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Loki",
+               "value": "lari-loki"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Loki",
+            "multi": false,
+            "name": "DS_LOKI",
+            "options": [ ],
+            "query": "loki",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Tempo",
+               "value": "lari-tempo"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Tempo",
+            "multi": false,
+            "name": "DS_TEMPO",
+            "options": [ ],
+            "query": "tempo",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(up{job=\"lari-api\"}, environment)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Environment",
+            "multi": true,
+            "name": "environment",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(up{job=\"lari-api\"}, environment)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_agent_runs_total{environment=~\"$environment\"}, agent)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Agent",
+            "multi": true,
+            "name": "agent",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_agent_runs_total{environment=~\"$environment\"}, agent)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "hide": 0,
+            "includeAll": true,
+            "label": "Status",
+            "multi": true,
+            "name": "status",
+            "options": [ ],
+            "query": "completed,failed,cancelled,timedout,waitingforapproval",
+            "skipUrlSync": false,
+            "type": "custom"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_tool_invocations_total{environment=~\"$environment\"}, tool)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Tool",
+            "multi": true,
+            "name": "tool",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_tool_invocations_total{environment=~\"$environment\"}, tool)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "auto": true,
+            "auto_count": 30,
+            "auto_min": "10s",
+            "current": {
+               "selected": false,
+               "text": "auto",
+               "value": "$__auto_interval_interval"
+            },
+            "hide": 0,
+            "label": "Step",
+            "name": "interval",
+            "options": [ ],
+            "query": "1m,5m,15m,1h",
+            "refresh": 2,
+            "skipUrlSync": false,
+            "type": "interval"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-6h",
+      "to": "now"
+   },
+   "timepicker": {
+      "refresh_intervals": [
+         "30s",
+         "1m",
+         "5m",
+         "15m"
+      ],
+      "time_options": [
+         "5m",
+         "15m",
+         "1h",
+         "6h",
+         "12h",
+         "24h",
+         "2d",
+         "7d",
+         "14d",
+         "30d"
+      ]
+   },
+   "timezone": "browser",
+   "title": "Agents and runs",
+   "uid": "lari-agents",
+   "version": 1
+}

@@ -1,0 +1,237 @@
+{{- if .Values.api.enabled }}
+{{- $fullName := include "l4ri-app.api.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-config
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+data:
+  ASPNETCORE_ENVIRONMENT: {{ .Values.api.environment | quote }}
+  {{- $observability := .Values.api.config.observability }}
+  {{- $scrapePort := include "l4ri-app.obs.scrapePort" . | trim }}
+  ASPNETCORE_HTTP_PORTS: {{ ternary (printf "8080;%s" $scrapePort) "8080" (ne $scrapePort "") | quote }}
+  HOME: /tmp
+  AllowedHosts: {{ .Values.api.config.allowedHosts | quote }}
+  OpenTelemetry__Exporter__Otlp__Enabled: {{ .Values.api.config.openTelemetry.enabled | quote }}
+  Lari__Observability__Enabled: {{ $observability.enabled | quote }}
+  Lari__RateLimiting__Enabled: {{ .Values.api.config.rateLimiting.enabled | quote }}
+  Lari__RateLimiting__Store: {{ .Values.api.config.rateLimiting.store | toString | lower | quote }}
+  Lari__RateLimiting__Runs__PermitPerMinute: {{ .Values.api.config.rateLimiting.runs.permitPerMinute | quote }}
+  Lari__RateLimiting__Auth__PermitPerMinute: {{ .Values.api.config.rateLimiting.auth.permitPerMinute | quote }}
+  {{- if $observability.enabled }}
+  {{- with $observability.serviceName }}
+  Lari__Observability__ServiceName: {{ . | quote }}
+  {{- end }}
+  {{- with $observability.environment }}
+  Lari__Observability__Environment: {{ . | quote }}
+  {{- end }}
+  {{- if $observability.captureContent }}
+  Lari__Observability__CaptureContent: "true"
+  {{- end }}
+  {{- with $observability.logLevel }}
+  Logging__LogLevel__Default: {{ . | quote }}
+  {{- end }}
+  {{- with $observability.metricsMode }}
+  Lari__Observability__Metrics__Mode: {{ . | quote }}
+  {{- end }}
+  {{- /* With the tail-sampling collector the API samples every trace and the collector decides (a different ratio is refused by the validation). */}}
+  {{- if include "l4ri-app.obs.collector.enabled" $ }}
+  Lari__Observability__Traces__SamplingRatio: "1"
+  {{- else }}
+  {{- with (toString $observability.traces.samplingRatio | trim) }}
+  Lari__Observability__Traces__SamplingRatio: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- /* OTLP: non-secret endpoints here; an endpoint kept in a Secret and the headers are injected as env from secretKeyRef by the Deployment. */}}
+  {{- with $observability.otlp.protocol }}
+  Lari__Observability__Otlp__Protocol: {{ . | quote }}
+  {{- end }}
+  {{- with ($observability.otlp.endpoint | trim) }}
+  Lari__Observability__Otlp__Endpoint: {{ . | quote }}
+  {{- end }}
+  {{- with (include "l4ri-app.obs.tracesEndpoint" $) }}
+  Lari__Observability__Otlp__Traces__Endpoint: {{ . | quote }}
+  {{- end }}
+  {{- with ($observability.otlp.logsEndpoint | trim) }}
+  Lari__Observability__Otlp__Logs__Endpoint: {{ . | quote }}
+  {{- end }}
+  {{- with ($observability.otlp.metricsEndpoint | trim) }}
+  Lari__Observability__Otlp__Metrics__Endpoint: {{ . | quote }}
+  {{- end }}
+  {{- /* Logs: the Loki sink (the bundled Loki when no url is set). */}}
+  {{- with (include "l4ri-app.obs.lokiUrl" $) }}
+  Logging__Loki__Url: {{ . | quote }}
+  {{- end }}
+  {{- if $observability.loki.labels }}
+  Logging__Loki__Labels: {{ join "," $observability.loki.labels | quote }}
+  {{- end }}
+  {{- with $observability.loki.tenantId }}
+  Logging__Loki__TenantId: {{ . | quote }}
+  {{- end }}
+  {{- if $observability.scrape.enabled }}
+  Lari__Observability__Metrics__Scrape__Enabled: "true"
+  Lari__Observability__Metrics__Scrape__Path: {{ $observability.scrape.path | quote }}
+  {{- if ne $scrapePort "" }}
+  Lari__Observability__Metrics__Scrape__Port: {{ $scrapePort | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- with (include "l4ri-app.obs.prometheusProbeUrl" $) }}
+  System__Status__Probes__PrometheusUrl: {{ . | quote }}
+  {{- end }}
+  Lari__Persistence__Provider: {{ include "l4ri-app.persistence.provider" . | quote }}
+  {{- /* With the memory provider the audit store is in-process; the bundled Qdrant and Neo4j are durable, so the start check would refuse. */}}
+  {{- if eq (include "l4ri-app.persistence.provider" .) "memory" }}
+  Memory__Audit__RequireDurable: "false"
+  {{- end }}
+  {{- /* Required only matters (and only holds) with the mongodb provider; compose does the same for its other providers. */}}
+  Lari__Persistence__Mongo__Required: {{ and .Values.api.config.persistence.mongo.required (eq (include "l4ri-app.persistence.provider" .) "mongodb") | quote }}
+  Lari__Persistence__Mongo__Database: {{ .Values.api.config.persistence.mongo.database | quote }}
+  Lari__Persistence__Redis__Required: {{ .Values.api.config.persistence.redis.required | quote }}
+  {{- /* Replicated mode: the host checks these prerequisites at startup. Keys are rendered only when they differ from the single-replica defaults. */}}
+  {{- if include "l4ri-app.deployment.replicated" . }}
+  Lari__Deployment__MultiReplica: "true"
+  {{- end }}
+  {{- if ne (.Values.api.config.runs.eventBus | toString | lower) "auto" }}
+  Lari__Runs__EventBus: {{ .Values.api.config.runs.eventBus | toString | lower | quote }}
+  {{- end }}
+  {{- if ne (.Values.api.config.runs.orchestration | toString | lower) "auto" }}
+  Lari__Runs__Orchestration: {{ .Values.api.config.runs.orchestration | toString | lower | quote }}
+  {{- end }}
+  {{- if ne (.Values.api.config.holds.mode | toString | lower) "auto" }}
+  Lari__Billing__Holds__Mode: {{ .Values.api.config.holds.mode | toString | lower | quote }}
+  {{- end }}
+  {{- if ne (.Values.api.config.runs.sequenceAllocator | default "auto" | toString | lower) "auto" }}
+  Lari__Runs__SequenceAllocator: {{ .Values.api.config.runs.sequenceAllocator | toString | lower | quote }}
+  {{- end }}
+  {{- /* Access cache and module store cache: each key is rendered only when it differs from the host default (docs/persistence/index.md#access-cache-redis). */}}
+  {{- with .Values.api.config.accessCache }}
+  {{- if ne (.mode | default "auto" | toString | lower) "auto" }}
+  Lari__Access__Cache__Mode: {{ .mode | toString | lower | quote }}
+  {{- end }}
+  {{- if ne (.l2TtlSeconds | toString) "30" }}
+  Lari__Access__Cache__L2TtlSeconds: {{ .l2TtlSeconds | toString | quote }}
+  {{- end }}
+  {{- if ne (.l1TtlSeconds | toString) "5" }}
+  Lari__Access__Cache__L1TtlSeconds: {{ .l1TtlSeconds | toString | quote }}
+  {{- end }}
+  {{- if ne (.l1MaxEntries | toString) "10000" }}
+  Lari__Access__Cache__L1MaxEntries: {{ .l1MaxEntries | toString | quote }}
+  {{- end }}
+  {{- if ne (.redisTimeoutMilliseconds | toString) "150" }}
+  Lari__Access__Cache__RedisTimeoutMilliseconds: {{ .redisTimeoutMilliseconds | toString | quote }}
+  {{- end }}
+  {{- if ne (.circuitOpenSeconds | toString) "10" }}
+  Lari__Access__Cache__CircuitOpenSeconds: {{ .circuitOpenSeconds | toString | quote }}
+  {{- end }}
+  {{- if .strict }}
+  Lari__Access__Cache__Strict: "true"
+  {{- end }}
+  {{- end }}
+  {{- with .Values.api.config.moduleStoreCache }}
+  {{- if not .enabled }}
+  Lari__Modules__StoreCache__Enabled: "false"
+  {{- end }}
+  {{- if ne (.ttlSeconds | toString) "5" }}
+  Lari__Modules__StoreCache__TtlSeconds: {{ .ttlSeconds | toString | quote }}
+  {{- end }}
+  {{- end }}
+  {{- with .Values.api.config.billing }}
+  {{- if .analytics.rollupsEnabled }}
+  Billing__Analytics__Rollups__Enabled: "true"
+  {{- end }}
+  {{- if ne (.analytics.graceMinutes | toString) "60" }}
+  Billing__Analytics__Rollups__GraceMinutes: {{ .analytics.graceMinutes | toString | quote }}
+  {{- end }}
+  {{- if ne (.analytics.retentionRawDays | toString) "0" }}
+  Billing__Analytics__Retention__RawDays: {{ .analytics.retentionRawDays | toString | quote }}
+  {{- end }}
+  {{- if .export.enabled }}
+  Billing__Export__Enabled: "true"
+  Billing__Export__Datasets: {{ .export.datasets | toString | replace " " "" | quote }}
+  Billing__Export__Schedule: {{ .export.schedule | toString | quote }}
+  Billing__Export__Compression: {{ .export.compression | toString | lower | quote }}
+  Billing__Export__Prefix: {{ .export.prefix | toString | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if .Values.api.config.dataProtection.keysPath }}
+  Lari__DataProtection__KeysPath: {{ .Values.api.config.dataProtection.keysPath | quote }}
+  {{- else if include "l4ri-app.deployment.replicated" . }}
+  Lari__DataProtection__KeysPath: {{ printf "%s/.dataprotection" (.Values.api.config.workspacePath | trimSuffix "/") | quote }}
+  {{- end }}
+  {{- if ne (.Values.api.config.chat.quotaStore | toString | lower) "auto" }}
+  Lari__Chat__QuotaStore: {{ .Values.api.config.chat.quotaStore | toString | lower | quote }}
+  {{- end }}
+  {{- if .Values.api.config.cliAgents.enabled }}
+  Runtime__CliAgents__Enabled: "true"
+  Runtime__CliAgents__WorkspaceRoot: {{ .Values.api.config.cliAgents.workspaceRoot | quote }}
+  Runtime__CliAgents__SessionsRoot: {{ default (printf "%s/cli-sessions" (.Values.api.config.workspacePath | trimSuffix "/")) .Values.api.config.cliAgents.sessionsRoot | quote }}
+  {{- end }}
+  Frontend__BaseUrl: {{ .Values.api.config.frontendBaseUrl | quote }}
+  Lari__Security__HttpsRedirectionEnabled: {{ .Values.api.config.httpsRedirectionEnabled | quote }}
+  STORAGE_LOCAL_ROOT_PATH: {{ .Values.api.config.storageRootPath | quote }}
+  Agent__WorkspaceDirectory: {{ .Values.api.config.workspacePath | quote }}
+  Modules__storage__TenantPrefix: {{ .Values.api.config.storage.tenantPrefix | toString | quote }}
+  {{- range $provider, $basePath := .Values.api.config.storage.basePath }}
+  {{- if $basePath }}
+  Modules__storage__{{ $provider }}__BasePath: {{ $basePath | toString | quote }}
+  {{- end }}
+  {{- end }}
+  {{- range $provider, $ignore := .Values.api.config.storage.ignoreExistingObjects }}
+  Modules__storage__{{ $provider }}__IgnoreExistingObjects: {{ $ignore | toString | quote }}
+  {{- end }}
+  Lari__Modules__SeedDefaults: {{ .Values.modules.seedDefaults | quote }}
+  Lari__Modules__DefaultEnabled: {{ join "," .Values.modules.defaultEnabled | quote }}
+  Rag__EmbeddingDimensions: {{ .Values.api.config.rag.embeddingDimensions | quote }}
+  Rag__DefaultEmbeddingModule: {{ .Values.api.config.rag.defaultEmbeddingModule | quote }}
+  Rag__EntityExtraction__Enabled: {{ .Values.api.config.rag.entityExtractionEnabled | quote }}
+  Lari__Runtime__Mcp__AllowedHosts: {{ join "," .Values.api.config.mcp.allowedHosts | quote }}
+  Lari__Runtime__Mcp__OAuth__Enabled: {{ .Values.api.config.mcp.oauth.enabled | quote }}
+  Lari__Runtime__Mcp__OAuth__AllowedAuthorizationServerHosts: {{ join "," .Values.api.config.mcp.oauth.allowedAuthorizationServerHosts | quote }}
+  Lari__Runtime__Mcp__OAuth__PublicBaseUrl: {{ .Values.api.config.mcp.oauth.publicBaseUrl | toString | trim | quote }}
+  Lari__Runtime__Mcp__OAuth__AllowDynamicRegistration: {{ .Values.api.config.mcp.oauth.allowDynamicRegistration | quote }}
+  Lari__Runtime__Mcp__OAuth__AttemptLifetimeMinutes: {{ .Values.api.config.mcp.oauth.attemptLifetimeMinutes | quote }}
+  Lari__Runtime__Mcp__OAuth__RefreshSkewSeconds: {{ .Values.api.config.mcp.oauth.refreshSkewSeconds | quote }}
+  Rag__EntityExtraction__BatchSize: {{ .Values.api.config.rag.entityExtractionBatchSize | quote }}
+  Rag__EntityExtraction__MaxEntitiesPerChunk: {{ .Values.api.config.rag.entityExtractionMaxEntitiesPerChunk | quote }}
+  Rag__EntityExtraction__MinChunkCharacters: {{ .Values.api.config.rag.entityExtractionMinChunkCharacters | quote }}
+  Rag__EntityExtraction__MinMentions: {{ .Values.api.config.rag.entityExtractionMinMentions | quote }}
+  Memory__Graph__Enabled: {{ .Values.api.config.memoryGraph.enabled | quote }}
+  Memory__Graph__Extraction__ChatClient: {{ .Values.api.config.memoryGraph.extractionChatClient | toString | quote }}
+  Memory__Graph__Extraction__Model: {{ .Values.api.config.memoryGraph.extractionModel | toString | quote }}
+  Memory__Graph__Verification__ChatClient: {{ .Values.api.config.memoryGraph.verificationChatClient | toString | quote }}
+  Memory__Graph__Verification__Model: {{ .Values.api.config.memoryGraph.verificationModel | toString | quote }}
+  Memory__Graph__Extraction__MinConfidence: {{ .Values.api.config.memoryGraph.minConfidence | quote }}
+  Memory__Graph__Verification__Mode: {{ .Values.api.config.memoryGraph.verificationMode | quote }}
+  Memory__Graph__Recall__Enabled: {{ .Values.api.config.memoryGraph.recallEnabled | quote }}
+  Memory__Graph__Recall__MaxAdded: {{ .Values.api.config.memoryGraph.recallMaxAdded | quote }}
+  Memory__Graph__Retention__FailedJobDays: {{ .Values.api.config.memoryGraph.failedJobRetentionDays | quote }}
+  DefaultAgent__ChatClientName: {{ .Values.api.config.defaultAgent.chatClientName | quote }}
+  DefaultAgent__ModelId: {{ .Values.api.config.defaultAgent.modelId | quote }}
+  DefaultAgent__ProviderPreference: {{ .Values.api.config.defaultAgent.providerPreference | quote }}
+  Lari__Providers__LocalEcho__Enabled: {{ .Values.api.config.defaultAgent.localEchoEnabled | quote }}
+  {{- /* Module parameters: chart defaults first, then modules.<id>.parameters, which win. */}}
+  {{- $params := dict }}
+  {{- $_ := set $params "qdrant" (dict "Host" (include "l4ri-app.qdrant.host" .) "Port" (include "l4ri-app.qdrant.port" .) "Https" (include "l4ri-app.qdrant.https" .)) }}
+  {{- if include "l4ri-app.qdrant.authEnabled" . }}
+  {{- /* The bundled Qdrant is reached over plain HTTP inside the cluster; the API refuses a key over HTTP unless told this hop is trusted (the NetworkPolicy restricts who can reach it). */}}
+  {{- $_ := set (get $params "qdrant") "AllowInsecureApiKey" "true" }}
+  {{- end }}
+  {{- $_ := set $params "neo4j" (dict "Uri" (include "l4ri-app.neo4j.uri" .) "User" (include "l4ri-app.neo4j.user" .)) }}
+  {{- $_ := set $params "openrouter" (dict "Model" .Values.api.config.openrouter.model "BaseUrl" .Values.api.config.openrouter.baseUrl "SiteName" .Values.api.config.openrouter.siteName "SiteUrl" .Values.api.config.openrouter.siteUrl) }}
+  {{- range $name, $module := .Values.modules }}
+  {{- if and (kindIs "map" $module) $module.parameters }}
+  {{- $_ := set $params $name (mergeOverwrite ((get $params $name) | default dict) $module.parameters) }}
+  {{- end }}
+  {{- if and (kindIs "map" $module) (hasKey $module "enabled") }}
+  Modules__{{ $name }}__Enabled: {{ $module.enabled | quote }}
+  {{- end }}
+  {{- end }}
+  {{- range $name, $values := $params }}
+  {{- range $parameter, $value := $values }}
+  Modules__{{ $name }}__{{ $parameter }}: {{ $value | toString | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}

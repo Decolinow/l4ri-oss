@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>PostgreSQL core-storage adapter for LARI — a second core-storage implementation (chat sessions, tenant settings, users, module enablement/config) proving the storage-segregation work (spec section 6.3.1) actually decouples core contracts from a specific backend. Memory policy-template, ranking-policy, RAG policy and storage preference stores are opt-in. The RAG catalog and cleanup tasks, the managed integration catalog, memory governance and the failed-login counters are separate registrations of this package.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lari.AI.Runtime.Tests" />
+    <InternalsVisibleTo Include="Lari.AI.Integration.Tests" />
+    <InternalsVisibleTo Include="Lari.AI.ContractTests" />
+    <InternalsVisibleTo Include="Lari.AI.Api.Host.Tests" />
+  </ItemGroup>
+
+</Project>

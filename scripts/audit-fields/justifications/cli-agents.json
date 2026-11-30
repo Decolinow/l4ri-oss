@@ -1,0 +1,9 @@
+{
+  "descriptors": {
+    "claude-code.OpusModel": "A model id of the profile connection's list, which is host configuration (Runtime:CliAgents), not a module catalog, so there is no model-options endpoint to choose from; the value is checked against that list when the attempt starts.",
+    "claude-code.SonnetModel": "A model id of the profile connection's list, which is host configuration (Runtime:CliAgents), not a module catalog, so there is no model-options endpoint to choose from; the value is checked against that list when the attempt starts.",
+    "claude-code.HaikuModel": "A model id of the profile connection's list, which is host configuration (Runtime:CliAgents), not a module catalog, so there is no model-options endpoint to choose from; the value is checked against that list when the attempt starts.",
+    "claude-code.SubagentModel": "A model id of the profile connection's list, which is host configuration (Runtime:CliAgents), not a module catalog, so there is no model-options endpoint to choose from; the value is checked against that list when the attempt starts."
+  },
+  "frontend": {}
+}

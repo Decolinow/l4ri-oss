@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "(#4) Application request limit reached",
+    "type": "OAuthException",
+    "code": 4,
+    "fbtrace_id": "trace-1"
+  }
+}

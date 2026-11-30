@@ -1,0 +1,35 @@
+# Test cluster with telemetry: the API wired to a bundled Loki (logs), Prometheus (metrics) and Grafana (dashboards), plus Tempo (traces).
+# Not for production: single replicas, filesystem storage, small volumes (see the observability section of the chart README).
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/defaults.yaml -f helm/l4ri-app/values-examples/observability.yaml
+#   kubectl port-forward svc/lari-grafana 3000:3000   # then sign in as admin; the password is in the Secret lari-grafana-auth:
+#   kubectl get secret lari-grafana-auth -o jsonpath='{.data.admin-password}' | base64 -d
+# Per-container CPU and memory need the kubelet scrape (kubeletScrape.enabled below: a ClusterRole for nodes). Set it to false on a cluster
+# where you cannot create cluster-scoped RBAC; the Infrastructure dashboard then shows no container panels.
+api:
+  config:
+    observability:
+      enabled: true
+      serviceName: lari-api
+      environment: test
+      logLevel: Information
+      scrape:
+        enabled: true
+      traces:
+        samplingRatio: "1"
+observability:
+  stack:
+    enabled: true
+    prometheus:
+      kubeletScrape:
+        enabled: true
+    tempo:
+      enabled: true
+    # Tail sampling: keep every error trace and every slow trace, and a fraction of the rest (off by default; one replica). The API then
+    # samples every trace and the collector decides; traces go to Tempo through it. Uncomment to try it, then see the sizing note in
+    # docs/observability/index.md#tail-sampling-collector.
+    # collector:
+    #   enabled: true
+    #   keepRatio: 0.1          # fraction of the other traces that is kept
+    #   slowThresholdMs: 30000  # traces at least this long are always kept
+    #   decisionWaitSeconds: 10 # how long a trace is held before the decision
+    #   maxTraces: 50000        # traces held in memory

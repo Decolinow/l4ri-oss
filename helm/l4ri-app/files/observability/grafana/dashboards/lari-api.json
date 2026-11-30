@@ -1,0 +1,2905 @@
+{
+   "annotations": {
+      "list": [
+         {
+            "datasource": {
+               "type": "loki",
+               "uid": "${DS_LOKI}"
+            },
+            "enable": true,
+            "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} |= \"Application started\"",
+            "iconColor": "#56B4E9",
+            "name": "API started",
+            "titleFormat": "API started"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "changes(container_start_time_seconds{service=~\"api|mongodb|redis|qdrant|neo4j\"}[$__interval]) > 0",
+            "iconColor": "#E69F00",
+            "name": "Container restarted",
+            "step": "1m",
+            "titleFormat": "{{service}} restarted"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "increase(lari_budget_outcomes_total{outcome=\"exceeded\", environment=~\"$environment\"}[$__interval]) > 0",
+            "iconColor": "#D55E00",
+            "name": "Budget exceeded",
+            "step": "1m",
+            "titleFormat": "Budget exceeded"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Lari.*\"}",
+            "iconColor": "#CC79A7",
+            "name": "Alert firing",
+            "step": "1m",
+            "titleFormat": "{{alertname}}"
+         }
+      ]
+   },
+   "description": "Request health by route group, rate limiting, authentication pressure, live connections, the .NET process and the calls to providers.",
+   "editable": false,
+   "fiscalYearStartMonth": 0,
+   "graphTooltip": 1,
+   "id": null,
+   "links": [
+      {
+         "asDropdown": true,
+         "icon": "external link",
+         "includeVars": true,
+         "keepTime": true,
+         "tags": [
+            "lari"
+         ],
+         "targetBlank": false,
+         "title": "Lari dashboards",
+         "tooltip": "",
+         "type": "dashboards",
+         "url": ""
+      }
+   ],
+   "liveNow": false,
+   "panels": [
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Share of API responses with a 5xx status in the last 15 minutes. Orange above 1 percent, vermillion above 5 percent: the host itself is failing, read the error templates in Logs and traces.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 0.01
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 0.050000000000000003
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 601,
+         "links": [
+            {
+               "targetBlank": true,
+               "title": "Open Logs and traces",
+               "url": "/d/lari-logs?${__url_time_range}&${__all_variables}"
+            }
+         ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\", environment=~\"$environment\"}[15m])) or vector(0)) / clamp_min(sum(increase(http_server_request_duration_seconds_count{environment=~\"$environment\"}[15m])), 1)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "5xx ratio, 15 min",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "The 95th percentile of API request duration in seconds, without the SignalR hub. Orange above 1 second, vermillion above 3: the host is slow.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "noValue": "No requests in range",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 3
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 602,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route!~\"(?i)/?hubs/.*\", environment=~\"$environment\"}[$__rate_interval]))) >= 0",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Latency p95 without streaming routes",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Share of requests answered 429 in the last 15 minutes. Orange above 2 percent, vermillion above 10: legitimate users hit the limit, raise PermitPerMinute of the policy.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 0.02
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 0.10000000000000001
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 603,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "(sum(increase(http_server_request_duration_seconds_count{http_response_status_code=\"429\", environment=~\"$environment\"}[15m])) or vector(0)) / clamp_min(sum(increase(http_server_request_duration_seconds_count{environment=~\"$environment\"}[15m])), 1)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Rate-limited share, 15 min",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Unauthorized and forbidden responses in the last 15 minutes. Orange from 20, vermillion from 100: credential stuffing or a broken client.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 20
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 100
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 604,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(http_server_request_duration_seconds_count{http_response_status_code=~\"401|403\", environment=~\"$environment\"}[15m]))",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "401 and 403 responses, 15 min",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Failed and locked login attempts in the last 15 minutes. Orange from 10, vermillion from 50: an attack, or users locked out.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 10
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 50
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 605,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_auth_login_total{outcome=~\"failed|locked\", environment=~\"$environment\"}[15m]))",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Failed logins and lockouts, 15 min",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Live run subscriptions open now. A drop right after a deploy is expected; a drop on its own is not.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 606,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(signalr_server_active_connections{environment=~\"$environment\"}) or vector(0)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "SignalR connections open",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "API responses per second by status class, stacked. A 4xx or 5xx band that grows after a deploy shows client or host errors.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 20,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "reqps"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "2xx"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#0072B2",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "3xx"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#999999",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "4xx"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#E69F00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "5xx"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#D55E00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 4
+         },
+         "id": 607,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [
+                  "mean",
+                  "max",
+                  "lastNotNull"
+               ],
+               "displayMode": "table",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (class) (label_replace(rate(http_server_request_duration_seconds_count{environment=~\"$environment\"}[$__rate_interval]), \"class\", \"${1}xx\", \"http_response_status_code\", \"(.)..\"))",
+               "instant": false,
+               "legendFormat": "{{class}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Responses per second by class",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "The 95th percentile of request duration in seconds for the ten slowest routes of the selected route group. Which endpoint is slow.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "s"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 4
+         },
+         "id": 608,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{http_route=~\"${route_group:raw}\", environment=~\"$environment\"}[$__rate_interval]))))",
+               "instant": false,
+               "legendFormat": "{{http_route}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Latency p95 by route",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Server errors per second for the ten routes that fail most in the selected route group. Which endpoint fails.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 0,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "none"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 2,
+               "mappings": [ ],
+               "min": 0,
+               "noValue": "No 5xx response in the range.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "ops"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 4
+         },
+         "id": 609,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "topk(10, sum by (http_route) (rate(http_server_request_duration_seconds_count{http_route=~\"${route_group:raw}\", http_response_status_code=~\"5..\", environment=~\"$environment\"}[$__rate_interval])))",
+               "instant": false,
+               "legendFormat": "{{http_route}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "5xx per second by route",
+         "type": "timeseries"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 12
+         },
+         "id": 901,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Rate-limited responses per minute by route. Which limit is hit: runs, uploads or authentication.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No request was rate limited in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "opm"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 0,
+                  "y": 13
+               },
+               "id": 610,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (http_route) (rate(http_server_request_duration_seconds_count{http_route=~\"${route_group:raw}\", http_response_status_code=\"429\", environment=~\"$environment\"}[$__rate_interval])) * 60",
+                     "instant": false,
+                     "legendFormat": "{{http_route}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "429 per minute by route",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Requests per second seen by the rate limiter, by policy and result. Authentication, runs and upload policy pressure.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "reqps"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 6,
+                  "y": 13
+               },
+               "id": 611,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (aspnetcore_rate_limiting_policy, aspnetcore_rate_limiting_result) (rate(aspnetcore_rate_limiting_requests_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "{{aspnetcore_rate_limiting_policy}} {{aspnetcore_rate_limiting_result}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Rate limiter results by policy",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Unauthorized and forbidden responses per minute by route and status. Where authentication fails.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No 401 or 403 response in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "opm"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 12,
+                  "y": 13
+               },
+               "id": 612,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (http_route, http_response_status_code) (rate(http_server_request_duration_seconds_count{http_route=~\"${route_group:raw}\", http_response_status_code=~\"401|403\", environment=~\"$environment\"}[$__rate_interval])) * 60",
+                     "instant": false,
+                     "legendFormat": "{{http_route}} {{http_response_status_code}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "401 and 403 per minute by route",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Successful, failed and locked logins per step, stacked. A rising failed or locked share is an attack or a broken client.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "failed"
+                        },
+                        "properties": [
+                           {
+                              "id": "color",
+                              "value": {
+                                 "fixedColor": "#D55E00",
+                                 "mode": "fixed"
+                              }
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 18,
+                  "y": 13
+               },
+               "id": 613,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (outcome) (increase(lari_auth_login_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Login outcomes",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Limits and authentication",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 13
+         },
+         "id": 902,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Open SignalR connections by transport and the median connection duration in seconds (right axis). Connection churn.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "median connection duration"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "s"
+                           },
+                           {
+                              "id": "custom.axisPlacement",
+                              "value": "right"
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 14
+               },
+               "id": 614,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (signalr_transport) (signalr_server_active_connections{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "{{signalr_transport}}",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.5, sum by (le) (rate(signalr_server_connection_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "median connection duration",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "SignalR connections and duration",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "HTTP requests being served right now. Saturation: a value that keeps climbing means the host cannot keep up.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 14
+               },
+               "id": 615,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(http_server_active_requests{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "in flight",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Requests in flight",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Active Kestrel connections and connections rejected per second. Rejections mean the connection limit was reached.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 14
+               },
+               "id": 616,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(kestrel_active_connections{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "active",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(kestrel_rejected_connections_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "rejected per second",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Kestrel connections and rejections",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Live connections",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 14
+         },
+         "id": 903,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "CPU cores used by the API process; the dashed line is the container CPU limit. A CPU bound host runs near the limit.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "none"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byRegexp",
+                           "options": "^limit$"
+                        },
+                        "properties": [
+                           {
+                              "id": "custom.lineStyle",
+                              "value": {
+                                 "dash": [
+                                    10,
+                                    10
+                                 ],
+                                 "fill": "dash"
+                              }
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 15
+               },
+               "id": 617,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(dotnet_process_cpu_time_seconds_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "used",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(container_spec_cpu_quota{service=\"api\", compose_project=~\"$project\"} / container_spec_cpu_period{service=\"api\", compose_project=~\"$project\"} > 0)",
+                     "instant": false,
+                     "legendFormat": "limit",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "API CPU against limit",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Working set of the API process and the managed heap after the last collection, in bytes. Growth that never falls is a leak.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "bytes"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 15
+               },
+               "id": 618,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(dotnet_process_memory_working_set_bytes{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "working set",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(dotnet_gc_last_collection_heap_size_bytes{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "GC heap",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Working set and GC heap",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Seconds per second spent paused by the garbage collector and collections per second by generation. Allocation pressure.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 3,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 15
+               },
+               "id": 619,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(dotnet_gc_pause_time_seconds_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "pause seconds per second",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (gc_heap_generation) (rate(dotnet_gc_collections_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "collections {{gc_heap_generation}}",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "GC pause and collections by generation",
+               "type": "timeseries"
+            }
+         ],
+         "title": ".NET runtime",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 15
+         },
+         "id": 904,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Work items waiting in the thread pool and the thread count. A queue that grows while threads rise means thread starvation (sync over async).",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 16
+               },
+               "id": 620,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(dotnet_thread_pool_queue_length{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "queue length",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(dotnet_thread_pool_thread_count{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "threads",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Thread pool queue and threads",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Exceptions thrown per second in the API process. A new failure mode after a deploy shows as a step here.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "ops"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 16
+               },
+               "id": 621,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(rate(dotnet_exceptions_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "exceptions",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Exceptions per second",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "The 95th percentile of outbound HTTP calls in seconds for the eight slowest servers (model providers, stores). Provider or network slowness.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 16
+               },
+               "id": 622,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(8, histogram_quantile(0.95, sum by (le, server_address) (rate(http_client_request_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{server_address}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Outbound calls p95 by server",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Runtime pressure",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 16
+         },
+         "id": 905,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Outbound calls answered 402 (credit exhausted) or 429 (throttled) per step, by server. Top up the credit or lower the concurrency.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No provider answered 402 or 429 in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 0,
+                  "y": 17
+               },
+               "id": 623,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (server_address, http_response_status_code) (increase(http_client_request_duration_seconds_count{http_response_status_code=~\"402|429\", environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{server_address}} {{http_response_status_code}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Provider 402 and 429 responses",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Stored secrets the API refused to read, per step, by module and reason. A provider key that cannot be decrypted or is stored in plain text.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No stored secret was refused in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 12,
+                  "y": 17
+               },
+               "id": 624,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (module, reason) (increase(lari_secrets_refused_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{module}} {{reason}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Stored secrets refused",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Providers and secrets",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 17
+         },
+         "id": 906,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Share of effective-access lookups answered by each layer (in-process l1, Redis l2, the stores). A low l1 or l2 ratio means the cache is not saving store reads. Present when the cache is on.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No data: the access cache is off (Lari:Access:Cache:Mode) or no request was made in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "percentunit"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 18
+               },
+               "id": 625,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (layer) (rate(lari_access_cache_requests_total{outcome=\"hit\", environment=~\"$environment\"}[$__rate_interval])) / clamp_min(sum by (layer) (rate(lari_access_cache_requests_total{environment=~\"$environment\"}[$__rate_interval])), 1e-9)",
+                     "instant": false,
+                     "legendFormat": "{{layer}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Access cache hit ratio by layer",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Redis calls bypassed because Redis failed (the stores answered), values that failed the integrity check, invalidations Redis could not take and subscription failures, per step. Any tamper or failed invalidation needs attention: a revoked access may live up to the Redis entry lifetime.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "None in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 18
+               },
+               "id": 626,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (operation) (increase(lari_access_cache_fallback_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "fallback {{operation}}",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(increase(lari_access_cache_tamper_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "tamper",
+                     "range": true,
+                     "refId": "B"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(increase(lari_access_cache_invalidation_failures_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "invalidation failures",
+                     "range": true,
+                     "refId": "C"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(increase(lari_access_cache_subscribe_failures_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "subscribe failures",
+                     "range": true,
+                     "refId": "D"
+                  }
+               ],
+               "title": "Access cache fallbacks, tamper and failed invalidations",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Invalidations requested by a profile, membership, account or tenant write, per step. A steady flow with no admin work is worth a look.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "noValue": "No access change in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 18
+               },
+               "id": 627,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (reason) (increase(lari_access_cache_invalidations_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{reason}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Access cache invalidations by reason",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "The 95th percentile of an effective-access lookup in milliseconds, by where it was answered (l1, l2 or the stores). The stores line rising means cache misses are expensive.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "ms"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 0,
+                  "y": 26
+               },
+               "id": 628,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, source) (rate(lari_access_cache_resolve_duration_milliseconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "{{source}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Access lookup duration p95 by source",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Entries held by the in-process layer (maximum across pods) and entries not cached per step by reason (pressure: Redis is slow or busy; epoch_changed: an invalidation happened during the read).",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 12,
+                  "y": 26
+               },
+               "id": 629,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(lari_access_cache_l1_entries{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "in-process entries",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (reason) (increase(lari_access_cache_populate_skipped_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "skipped {{reason}}",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "In-process entries and skipped fills",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Access cache",
+         "type": "row"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 39,
+   "tags": [
+      "lari",
+      "lari-set-0.1",
+      "api"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": {
+               "selected": false,
+               "text": "Prometheus",
+               "value": "lari-prometheus"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Prometheus",
+            "multi": false,
+            "name": "DS_PROMETHEUS",
+            "options": [ ],
+            "query": "prometheus",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Loki",
+               "value": "lari-loki"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Loki",
+            "multi": false,
+            "name": "DS_LOKI",
+            "options": [ ],
+            "query": "loki",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Tempo",
+               "value": "lari-tempo"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Tempo",
+            "multi": false,
+            "name": "DS_TEMPO",
+            "options": [ ],
+            "query": "tempo",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(up{job=\"lari-api\"}, environment)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Environment",
+            "multi": true,
+            "name": "environment",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(up{job=\"lari-api\"}, environment)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(container_memory_working_set_bytes, compose_project)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Project or namespace",
+            "multi": true,
+            "name": "project",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(container_memory_working_set_bytes, compose_project)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": "All",
+               "value": "$__all"
+            },
+            "hide": 0,
+            "includeAll": true,
+            "label": "Route group",
+            "multi": false,
+            "name": "route_group",
+            "options": [ ],
+            "query": "Runs : (?i)/?api/lari/runs.*,Approvals : (?i)/?api/lari/(approvals|cli-approvals).*,Budgets : (?i)/?api/lari/budgets.*,Memories : (?i)/?api/lari/memories.*,Agents and sessions : (?i)/?api/lari/(agents|sessions|chat|status).*,Administration : (?i)/?api/admin.*,Authentication : (?i)/?api/auth.*,Modules : (?i)/?api/modules.*,Uploads : (?i)/?api/fileupload.*,Run hub : (?i)/?hubs/lari/runs.*,Demos : (?i)/?api/demo.*,Health : (?i)/?health.*",
+            "skipUrlSync": false,
+            "type": "custom"
+         },
+         {
+            "auto": true,
+            "auto_count": 30,
+            "auto_min": "10s",
+            "current": {
+               "selected": false,
+               "text": "auto",
+               "value": "$__auto_interval_interval"
+            },
+            "hide": 0,
+            "label": "Step",
+            "name": "interval",
+            "options": [ ],
+            "query": "1m,5m,15m,1h",
+            "refresh": 2,
+            "skipUrlSync": false,
+            "type": "interval"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-6h",
+      "to": "now"
+   },
+   "timepicker": {
+      "refresh_intervals": [
+         "30s",
+         "1m",
+         "5m",
+         "15m"
+      ],
+      "time_options": [
+         "5m",
+         "15m",
+         "1h",
+         "6h",
+         "12h",
+         "24h",
+         "2d",
+         "7d",
+         "14d",
+         "30d"
+      ]
+   },
+   "timezone": "browser",
+   "title": "API and platform",
+   "uid": "lari-api",
+   "version": 1
+}

@@ -1,0 +1,1000 @@
+nameOverride: ""
+
+# Secrets the chart generates (API encryption key, bundled MongoDB, Neo4j and Qdrant credentials).
+secrets:
+  # true adds helm.sh/resource-policy: keep so an uninstall leaves them: the Neo4j data volume (a PVC, also kept by Helm)
+  # keeps the password it first started with, and the encryption key opens the data the API encrypted. A reinstall with the
+  # same release name and namespace finds the kept Secret and reuses it. Set false only to delete them with the release.
+  # Renderers that cannot call the cluster (helm template, Argo CD, Flux) get a new random value on every render:
+  # use api.secrets.existingSecret, mongodb.auth.existingSecret, neo4j.auth.existingSecret and qdrant.auth.existingSecret there.
+  keepOnUninstall: true
+
+# NetworkPolicy for the bundled MongoDB, Qdrant, Neo4j and Redis: ingress only from the API pods of this release. It has no effect on a
+# cluster whose CNI does not enforce NetworkPolicy; set enabled=false there.
+networkPolicy:
+  enabled: true
+
+replicaCount: 1
+imagePullSecrets: []
+
+api:
+  enabled: true
+  fullnameOverride: ""
+  image:
+    repository: lari-api
+    # Set an immutable build tag. Empty intentionally fails rendering.
+    tag: ""
+    pullPolicy: IfNotPresent
+  environment: Production
+  config:
+    frontendBaseUrl: http://localhost:3000
+    # ASP.NET Core host filter. Keep '*' only for deployments that intentionally
+    # accept any host; production charts should list the API's public DNS names.
+    allowedHosts: "*"
+    httpsRedirectionEnabled: false
+    # The storage-local provider root only (STORAGE_LOCAL_ROOT_PATH): durable objects (WhatsApp stores, generated and social media).
+    storageRootPath: /var/lib/lari/storage
+    # The agent workspace (Agent__WorkspaceDirectory) and the mount path of its volume (api.workspace.persistence): uploads, large
+    # inputs, tool output, and with replicas the key ring and the sealed CLI sessions. Its own volume, never inside storageRootPath:
+    # the chart fails the render when the two paths overlap. A replicated release mounts a ReadWriteMany volume here.
+    workspacePath: /var/lib/lari/workspace
+    # Layout of the object providers (Modules__storage__*). Lari stores objects under <basePath>/<tenant folder>/<key>.
+    # The layout is chosen once and recorded in a marker object in the store; the API refuses to start when the settings
+    # disagree with it or when the store already holds objects the layout would hide (Lari never moves objects; see
+    # docs/storage/providers.md for the three ways out).
+    storage:
+      # auto (default): a tenant folder when the store is empty, and what the marker says otherwise. "true" or "false" force it.
+      tenantPrefix: auto
+      # Sub-folder or key prefix per provider (letters, digits, '.', '_', '-' separated by '/'); empty stores at the root.
+      basePath:
+        local: ""
+        aws-s3: ""
+        azure-blob: ""
+        gcp-gcs: ""
+      # A shared bucket: acknowledge that objects outside the layout are not Lari data, for example { aws-s3: "true" }.
+      ignoreExistingObjects: {}
+    defaultAgent:
+      # Empty keeps the default agent automatic: it uses the first provider of providerPreference that the tenant has enabled
+      # and configured. A name (for example OpenRouter) pins it; modelId then pairs with it.
+      chatClientName: ""
+      modelId: ""
+      # Comma-separated module ids, in order. Empty keeps the built-in order (anthropic, google-gemini, openrouter, amazon,
+      # google, openai, zai, pollinations, local-echo).
+      providerPreference: ""
+      # Registers the offline echo provider (no key, not a model) so it can be the last fallback.
+      localEchoEnabled: false
+    # Rate limits (Lari__RateLimiting__*). The defaults are the limits the API always had. Raise runs.permitPerMinute for a load run from few
+    # users; enabled=false turns every limit off (behind a gateway that limits in front of the API).
+    rateLimiting:
+      enabled: true
+      # Where the windows live (Lari__RateLimiting__Store). process (default): in each API pod, so with several replicas every replica
+      # admits the full limit. redis: in the Redis of the release (the bundled one or the external one), so a limit holds across replicas
+      # at the price of one Redis round trip per limited request; needs Redis (redis.enabled or an external connection string).
+      # When Redis does not answer within 50 ms the pod judges the request itself (counted in lari.ratelimit.fallback).
+      store: process
+      runs:
+        permitPerMinute: 30
+      auth:
+        permitPerMinute: 10
+    openTelemetry:
+      enabled: false
+    # Reference API observability (Lari__Observability__*, Logging__*). Off by default; when enabled the host uses the redacted
+    # logging pipeline, the correlation id and the Lari:Observability:* settings. Redaction stays on and has no switch here. The three
+    # signals have one path each: logs go to Loki (loki.url) or, when an OTLP endpoint is set, to OTLP; traces go to OTLP; metrics
+    # are scraped (scrape.*) or pushed (metricsMode=otlp). Details: docs/observability/index.md and this chart's README.
+    observability:
+      enabled: false
+      # service.name of logs, traces and metrics and the Loki service_name label. The shipped dashboards query "lari-api".
+      serviceName: lari-api
+      # deployment.environment (Loki label deployment_environment). Empty keeps the host environment name.
+      environment: ""
+      # Minimum log level for every sink, the console included (Logging__LogLevel__Default): Trace, Debug, Information, Warning,
+      # Error or Critical. Empty keeps the host default (Information).
+      logLevel: ""
+      # true attaches the prompt and the response, truncated and redacted, to the model-call spans (Lari__Observability__CaptureContent). Off by default:
+      # spans and metrics carry provider, model, tokens, cost and timing, never content. Turn it on only while debugging.
+      captureContent: false
+      # "scrape" (default of the host) or "otlp". Empty keeps the host default.
+      metricsMode: ""
+      # Opt-in metrics scrape endpoint. It is anonymous: never expose it through
+      # the public ingress. The reference API image serves Prometheus text here;
+      # an image without a scrape endpoint implementation refuses to start.
+      scrape:
+        enabled: false
+        path: /metrics
+        # Optional dedicated port. When set the API also listens on it, the pod
+        # and the Service get a port named "metrics", and the endpoint answers
+        # 404 on every other port. With the bundled Prometheus or a ServiceMonitor (observability.*) and no value here the
+        # chart uses 9464.
+        port: ""
+        # true adds prometheus.io/scrape, prometheus.io/port and prometheus.io/path annotations to the API pods, for a Prometheus that
+        # discovers pods by annotation. The port is the scrape port when there is one, else the API port 8080.
+        annotations: false
+      # Traces: head sampling ratio from 0 to 1 (parent-based). Empty keeps the host default (1 = every trace). Traces are exported
+      # only when an OTLP traces endpoint is configured (otlp.* below, or the bundled Tempo with observability.stack.tempo.enabled).
+      traces:
+        samplingRatio: ""
+      # OTLP (Lari__Observability__Otlp__*). A shared endpoint also moves LOGS to OTLP (the Loki sink is then unused); to send only
+      # traces, set tracesEndpoint and leave endpoint empty. Endpoints that carry a token or credentials belong in endpointSecretRef.
+      otlp:
+        # "grpc" (default) or "http/protobuf". Empty keeps the host default.
+        protocol: ""
+        endpoint: ""
+        tracesEndpoint: ""
+        logsEndpoint: ""
+        metricsEndpoint: ""
+        # Secret references (the value never appears in a ConfigMap or in the rendered manifests).
+        endpointSecretRef:
+          name: ""
+          key: ""
+        # OTEL_EXPORTER_OTLP_HEADERS ("key1=value1,key2=value2") from a Secret. Read by the OpenTelemetry SDK exporters (traces
+        # and metrics) and by the Serilog OTLP log sink (which prefers OTEL_EXPORTER_OTLP_LOGS_HEADERS, set through api.extraEnv, when it exists).
+        headersSecretRef:
+          name: ""
+          key: ""
+      # The key of the user hash (Lari__Observability__UserHashKey, at least 32 characters) from a Secret: every run log line then carries user_hash,
+      # a 16 character keyed hash of the user, so one user can be followed in Loki without the id. Without it user_hash is omitted and the API logs one
+      # Warning at start. The value never appears in a ConfigMap or in the rendered manifests.
+      userHashKeySecretRef:
+        name: ""
+        key: ""
+      # Logs: the direct Loki sink (Logging__Loki__*). Used when no OTLP endpoint is set. With the bundled Loki
+      # (observability.stack.loki.enabled) an empty url points at it.
+      loki:
+        url: ""
+        # Index labels. Empty keeps service_name, deployment_environment, level. At most 8; high-cardinality fields (tenant_id,
+        # user, run or trace ids) are rejected at render time: they stay in the structured body and metadata.
+        labels: []
+        # Static X-Scope-OrgID for a multi-tenant Loki; empty (the default) is a single tenant.
+        tenantId: ""
+    # Replicated mode (several API pods). auto: replicated when replicaCount is above 1 or api.autoscaling.enabled is true;
+    # single and replicated force the mode. A replicated release is rejected at render time unless it has a durable provider
+    # (mongodb or postgresql), Redis, a shared volume (ReadWriteMany) and no process-local runs, events or budget holds.
+    deployment:
+      mode: auto
+    runs:
+      # auto: redis when replicated, else memory (Lari__Runs__EventBus). memory or redis force it.
+      eventBus: auto
+      # auto: distributed when replicated, else single-node (Lari__Runs__Orchestration).
+      orchestration: auto
+      # auto: redis when the bus is redis, else local (Lari__Runs__SequenceAllocator). local or redis force it; local is rejected when replicated.
+      sequenceAllocator: auto
+    holds:
+      # auto, local, durable or redis (Lari__Billing__Holds__Mode). local is rejected when replicated.
+      mode: auto
+    # Cache of the effective access of a user (Lari__Access__Cache__*; docs/persistence/index.md#access-cache-redis). Every key is rendered
+    # only when it differs from the host default, so an untouched release keeps them. The cached values carry an HMAC keyed from the
+    # encryption key (LARI_ENCRYPTION_KEY of the API Secret, api.secrets.existingSecret included): every API pod must see the same key.
+    accessCache:
+      # auto: redis when the release has Redis (the bundled one or an external connection string), else process (the in-process cache alone:
+      # correct for one pod; with several pods a revoked access can live on the others for up to l1TtlSeconds). off reads the stores on every
+      # request. process forces the in-process cache. redis needs Redis and fails the render without it.
+      mode: auto
+      # Lifetime of a Redis entry, 5 to 300 seconds (L2TtlSeconds): the upper bound of the window in which a revocation can be missed when
+      # an invalidation fails.
+      l2TtlSeconds: 30
+      # Lifetime of an in-process entry, 0 to 30 seconds (L1TtlSeconds); 0 turns the in-process layer off. With Redis it is how long a pod that
+      # missed the invalidation message keeps an entry; without Redis it is the longest another pod can serve a revoked access.
+      l1TtlSeconds: 5
+      # Entries kept in the process, 100 to 200000 (L1MaxEntries).
+      l1MaxEntries: 10000
+      # Bound of one Redis call, 20 to 2000 milliseconds (RedisTimeoutMilliseconds); a slower Redis counts as down for that call.
+      redisTimeoutMilliseconds: 150
+      # After a Redis failure no call asks Redis for this long, 1 to 120 seconds (CircuitOpenSeconds); the stores answer meanwhile.
+      circuitOpenSeconds: 10
+      # true removes the in-process layer and makes an access change fail with 503 access_cache_unavailable when its invalidation cannot
+      # reach Redis (Strict). Use it when a revoked access must never outlive the request that revoked it; write requests then fail while Redis is down.
+      strict: false
+    # Short in-process read cache in front of the module enablement and configuration stores (Lari__Modules__StoreCache__*). A change made
+    # through the same pod is seen at once, a change made by another pod or directly in the database within ttlSeconds, which is the longest
+    # a module disabled elsewhere keeps working on a pod. enabled=false or ttlSeconds=0 reads the stores on every call.
+    moduleStoreCache:
+      enabled: true
+      ttlSeconds: 5
+    # Usage analytics, retention and Parquet export (Billing__Analytics__*, Billing__Export__*). Every key is rendered only when it
+    # differs from the host default, so an untouched release keeps the defaults (rollups off, no retention, no export).
+    billing:
+      analytics:
+        # Billing__Analytics__Rollups__Enabled. Off by default: turn it on after the benchmark in docs/core/billing-and-pricing.md
+        # shows the raw scan is too slow for your volume.
+        rollupsEnabled: false
+        # Billing__Analytics__Rollups__GraceMinutes (0 to 1440): how long after midnight UTC a day stays open. The export uses it too.
+        graceMinutes: 60
+        # Billing__Analytics__Retention__RawDays: 0 keeps every raw row. Above 0 it needs rollupsEnabled and export.enabled with the
+        # ledger and generation datasets, and at least 31 (the default VerifyDays 30 + 1); the render fails otherwise.
+        retentionRawDays: 0
+      export:
+        # Billing__Export__Enabled: the daily Parquet export of the usage ledger, generations and rollups to object storage
+        # (storage usage usage-export of each tenant; the tenant module usage-export-parquet must be on).
+        enabled: false
+        # Billing__Export__Datasets: comma list of ledger, generation, rollup.
+        datasets: "ledger,generation,rollup"
+        # Billing__Export__Schedule: HH:mm UTC.
+        schedule: "02:30"
+        # Billing__Export__Compression: snappy or zstd.
+        compression: snappy
+        # Billing__Export__Prefix: the key prefix inside the usage-export storage.
+        prefix: usage
+        # Secret that holds the HMAC secret for the user keys (Billing__Export__UserKeySecret, at least 32 characters). Required when
+        # enabled; the value never goes into a ConfigMap. Keep it: changing it changes every user key of the later files.
+        userKeySecretRef:
+          name: ""
+          key: ""
+    chat:
+      # Where the counters of the saved long chat messages live (Lari__Chat__QuotaStore). auto (default): the atomic quota store of the
+      # durable provider (mongodb or postgresql), so the per-session and per-user caps hold across replicas. local counts in each pod
+      # (usage.json) and is rejected when replicated. durable demands the provider's store.
+      quotaStore: auto
+    dataProtection:
+      # Lari__DataProtection__KeysPath. Empty and replicated: <api.config.workspacePath>/.dataprotection on the shared workspace volume.
+      keysPath: ""
+    # CLI agents (Runtime__CliAgents__*). The image carries no CLI, so this only sets the folders when you add one and its profiles
+    # (extraEnv or an extra ConfigMap). Rendered only when enabled. Each attempt works in workspaceRoot, a per-pod emptyDir
+    # (a child process opens files there directly, so it is never the network volume); the sealed, resumable sessions live in
+    # sessionsRoot on the shared workspace volume, so a conversation resumes on any pod.
+    cliAgents:
+      enabled: false
+      workspaceRoot: /var/lib/lari/cli
+      # Empty: <api.config.workspacePath>/cli-sessions. Must be inside api.config.workspacePath.
+      sessionsRoot: ""
+    persistence:
+      # Which store holds the API's state: mongodb (default: the bundled MongoDB below), postgresql or memory
+      # (Lari__Persistence__Provider). The provider is never changed silently: mongodb without a bundled or external MongoDB,
+      # and postgresql without its connection string, fail the render. memory keeps everything in the API process
+      # and loses it on restart (demos, tests).
+      provider: mongodb
+      mongo:
+        # MongoDB holds the API's own state (users, module configuration, secrets, agents, chat sessions, run history,
+        # ...). true makes the host fail startup when ConnectionStrings__Mongo is missing (only applied with provider mongodb).
+        required: true
+        # Database name (Lari__Persistence__Mongo__Database); created on first use.
+        database: lari
+      redis:
+        # Redis holds locks, cancellation flags and coordination only, never state. When true, Helm requires Redis
+        # settings and the host fails startup if ConnectionStrings__Redis is absent from an externally managed Secret.
+        required: false
+    # Hosts a remote MCP server URL may use (Lari:Runtime:Mcp:AllowedHosts; an entry also allows its subdomains). Empty: no remote MCP
+    # server can be saved or called. Example: [learn.microsoft.com].
+    mcp:
+      allowedHosts: []
+      # OAuth sign-in for remote MCP servers (Lari:Runtime:Mcp:OAuth), off by default. Enabling it needs allowedHosts above (the MCP server
+      # host), allowedAuthorizationServerHosts and publicBaseUrl; the chart refuses to render otherwise.
+      oauth:
+        enabled: false
+        # Hosts the authorization server endpoints (metadata, authorization, token, registration, revocation) may use (an entry also allows its
+        # subdomains). Empty: no flow can start. Example: [login.example.com].
+        allowedAuthorizationServerHosts: []
+        # The https address users reach the web console at (http only for localhost or a loopback address); builds the callback
+        # {publicBaseUrl}/oauth/mcp/callback that is registered with the authorization server. Never taken from a request header.
+        publicBaseUrl: ""
+        # Whether a dynamic client registration request (RFC 7591) may be sent to the authorization server.
+        allowDynamicRegistration: false
+        # Validity of an authorization attempt in minutes (1 to 30) and how many seconds before expiry a token is refreshed (0 to 600).
+        attemptLifetimeMinutes: 10
+        refreshSkewSeconds: 60
+    # RAG host settings (Rag__*). The embedding dimension must equal the output size of the embedding model; the default
+    # module serves every collection that names none (the admin console offers no choice). openrouter with its default
+    # model returns 1536 values; google-gemini with gemini-embedding-2 returns 3072 unless its EmbedDimensions is set.
+    rag:
+      embeddingDimensions: 1536
+      defaultEmbeddingModule: openrouter
+      # true (the default of this chart): an LLM extracts named entities into the Neo4j graph (needs a configured chat provider). Chunks without prose are skipped and several chunks share one call, so about one extra chat call per four chunks. false makes no extraction call at all.
+      entityExtractionEnabled: true
+      # Extraction thresholds: chunks per call (1 to 16), entities kept per chunk, minimum characters of prose for a chunk to be sent,
+      # and the chunks of a document that must mention a technology or concept before it is kept (people, organizations, products and locations are kept at 1).
+      entityExtractionBatchSize: 4
+      entityExtractionMaxEntitiesPerChunk: 8
+      entityExtractionMinChunkCharacters: 80
+      entityExtractionMinMentions: 2
+    # Memory graph (Memory__Graph__*): entities and relations extracted from saved memories, drawn in Administration, Memory, Graph.
+    # Off by default: with enabled false no extraction call is ever made and no job is queued (the memory map still works, it reads
+    # the audit store). Turning it on adds one chat call per saved memory, plus one for the relation check, billed to the tenant under
+    # the purposes memory_graph_extraction and memory_graph_verification. Only memories saved after it is turned on are extracted.
+    memoryGraph:
+      enabled: false
+      # Chat module for the extraction; empty uses the default chat provider of the tenant. A smaller, cheaper model is enough.
+      # These are host defaults: a tenant can choose its own provider and model in Administration, Memory policy, Memory graph extraction.
+      extractionChatClient: ""
+      # Model passed to that chat module (or to the default provider of the tenant); empty is the provider's default model.
+      extractionModel: ""
+      # Chat module and model for the relation check; empty uses the extraction provider and model.
+      verificationChatClient: ""
+      verificationModel: ""
+      # Facts below this confidence (0 to 1) are dropped.
+      minConfidence: 0.6
+      # Relation check by a second call: Off, Relations (default) or All.
+      verificationMode: Relations
+      # true lets the memory recall use the graph (a small boost, at most recallMaxAdded extra memories). Off keeps the recall as it was.
+      recallEnabled: false
+      recallMaxAdded: 2
+      # Days failed and dead extraction jobs are kept before they are purged (1 to 365).
+      failedJobRetentionDays: 7
+    # System status screen (System__Status__*). The API probes its dependencies in the background; the Prometheus row needs a URL:
+    # empty uses the bundled Prometheus when observability.stack.prometheus is enabled, otherwise there is no Prometheus row.
+    status:
+      probes:
+        prometheusUrl: ""
+    modules:
+      # Explicit endpoint of an existing Qdrant (gRPC). When empty, qdrant.external.* or the bundled qdrant.* block decides.
+      # Any configured endpoint enables the module for the bootstrap tenant and pins it against tenant overrides.
+      qdrant:
+        host: ""
+        port: 6334
+        https: false
+      # Explicit Neo4j Bolt URI; when empty, neo4j.external.* or the bundled neo4j.* block decides.
+      neo4j:
+        uri: ""
+        user: neo4j
+    openrouter:
+      model: google/gemini-3.5-flash-lite
+      baseUrl: https://openrouter.ai/api/v1
+      siteName: L4ri
+      siteUrl: http://localhost:3000
+  secrets:
+    # When empty, the chart creates and retains an encryption key in a Secret.
+    # Set existingSecret to let a wrapper own the Secret while keeping the same
+    # environment contract. It must contain LARI_ENCRYPTION_KEY and the keys for
+    # every configured adapter, including ConnectionStrings__Redis when enabled.
+    existingSecret: ""
+    name: ""
+    # Bump this non-secret value to restart the API after any managed or
+    # externally managed Secret data changes. It is hashed with the Secret name,
+    # never with Secret data.
+    rolloutNonce: ""
+    encryptionKey: ""
+    openrouterApiKey: ""
+    # Full MongoDB connection string of an EXTERNAL MongoDB (credentials and TLS options included; same as
+    # mongodb.external.uri); emitted only in the API Secret as ConnectionStrings__Mongo. Setting it disables the bundled MongoDB.
+    mongoConnectionString: ""
+    # Npgsql connection string for provider postgresql; emitted only in the API Secret as ConnectionStrings__Postgres.
+    postgresConnectionString: ""
+    # Full Redis connection string; emitted only in the API Secret.
+    redisConnectionString: ""
+    neo4jPassword: ""
+    # Optional Qdrant API key; needs config.modules.qdrant.host and https=true.
+    qdrantApiKey: ""
+    openTelemetryOtlpEndpoint: ""
+    # true (default): the whole API Secret is injected as environment variables (envFrom). false: only LARI_ENCRYPTION_KEY and the keys
+    # listed in allowedKeys are injected, each as an optional secretKeyRef (a missing key is skipped), so a shared Secret can hold data
+    # the pod must not see.
+    injectAllKeys: true
+    # Used only when injectAllKeys is false: the Secret keys (also the environment variable names) to inject besides LARI_ENCRYPTION_KEY,
+    # for example ConnectionStrings__Mongo or Modules__openrouter__ApiKey. May not list LARI_ENCRYPTION_KEY or a name set in extraEnv.
+    allowedKeys: []
+  service:
+    type: ClusterIP
+    port: 8080
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+    tls: []
+  storage:
+    # true: the files live in object storage only, so a replicated release may disable the volume below.
+    objectStorageOnly: false
+    persistence:
+      enabled: true
+      # true acknowledges that every replica runs on one node, so a ReadWriteOnce claim is shared safely (k3d, one-node clusters).
+      singleNodeCluster: false
+      name: ""
+      storageClassName: ""
+      accessModes:
+        - ReadWriteOnce
+      size: 5Gi
+  # Size limit of the emptyDir mounted at /tmp (the read-only root filesystem needs it). An empty value renders no limit.
+  tmp:
+    sizeLimit: 64Mi
+  # The agent workspace volume, mounted at api.config.workspacePath (separate from the storage volume above): uploads, saved long chat
+  # messages, tool output, the data protection key ring and the sealed CLI sessions. It is the shared volume of a replicated install
+  # Several replicas need ReadWriteMany (an EFS volume on EKS, an NFS or CephFS class elsewhere); the render fails otherwise.
+  workspace:
+    # Size limit of the emptyDir used when persistence.enabled is false. Empty renders no limit.
+    sizeLimit: ""
+    persistence:
+      # false mounts an emptyDir (one pod only; a replicated release is rejected).
+      enabled: true
+      name: ""
+      # Use a claim that already exists (for example a ReadWriteMany one); nothing is created.
+      existingClaim: ""
+      # What the existing claim really offers (the chart cannot read it when the cluster is not reachable): ReadWriteMany,
+      # ReadWriteOnce, ReadOnlyMany or ReadWriteOncePod. A replicated release with an existingClaim must declare ReadWriteMany.
+      # When the cluster answers, the chart also reads the claim and rejects one that is not ReadWriteMany.
+      existingClaimAccessMode: ""
+      # For the claim the chart creates; empty is the cluster default class.
+      storageClassName: ""
+      # The single-replica default is ReadWriteOnce; a replicated release sets [ReadWriteMany].
+      accessModes:
+        - ReadWriteOnce
+      size: 5Gi
+      # Mounts only this sub-folder of the volume at api.config.workspacePath (relative, no '..'); empty mounts the whole volume.
+      subPath: ""
+      # true acknowledges that every replica runs on one node, so a ReadWriteOnce claim is shared safely (k3d, one-node clusters).
+      singleNodeCluster: false
+  # Measured on the community stack (docs/operations/resource-sizing.md; one tenant, light data, 4h25 of samples): memory average 294Mi,
+  # p95 346Mi, maximum 351Mi; CPU average 1.9 percent of one core, p95 6 percent, maximum 110 percent (startup). The request is about 1.4
+  # times the memory p95 and 2.5 times the CPU p95; the limits leave room for startup bursts, large contexts and many parallel runs.
+  resources:
+    requests:
+      cpu: 150m
+      memory: 512Mi
+    limits:
+      cpu: 2
+      memory: 1Gi
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+  podSecurityContext:
+    fsGroup: 1654
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  # Probe paths and timings. Startup and liveness never depend on dependencies;
+  # readiness uses the tagged "ready" health checks. Set a path to
+  # /api/lari/status to restore the previous status-report probes. An empty
+  # initialDelaySeconds is omitted from the rendered probe.
+  probes:
+    startup:
+      path: /health/live
+      initialDelaySeconds: ""
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 36
+    readiness:
+      path: /health/ready
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+    liveness:
+      path: /health/live
+      initialDelaySeconds: 30
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 6
+  # Deployment update strategy, rendered under spec.strategy when set (for example type: Recreate with a ReadWriteOnce volume). Empty keeps the
+  # Kubernetes default (RollingUpdate).
+  strategy: {}
+  # Rendered through tpl: a value may use Helm templates, for example a ConfigMap name built from .Release.Name or a checksum annotation.
+  podAnnotations: {}
+  serviceAccountName: ""
+  extraEnv: []
+  # Rendered through tpl (like podAnnotations and extraVolumes): a source name may use Helm templates.
+  extraEnvFrom: []
+  # Bump after changing a literal extraEnv value; the pod annotation hashes
+  # variable names and references, never the supplied values.
+  extensionRolloutNonce: ""
+  # Rendered through tpl.
+  extraVolumes: []
+  extraVolumeMounts: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+# Module enablement of the bootstrap tenant, rendered into the API configuration.
+modules:
+  # Enable the default module set for the first tenant at first start (Lari__Modules__SeedDefaults). Modules a tenant
+  # already has a record for are never changed. false keeps every module off until an administrator enables it.
+  seedDefaults: true
+  # Replaces the built-in default set (comma-separated module ids in the API: Lari__Modules__DefaultEnabled). Empty keeps
+  # the built-in set: usage-analytics, documents, in-memory-eventbus, prompts, skills, storage-local, redis (when configured), openrouter, anthropic,
+  # google-gemini, local-echo (when selected), plus qdrant and neo4j when they are configured.
+  defaultEnabled: []
+  # Per-module overrides, keyed by module id:
+  #   <id>.enabled     true or false (Modules__<id>__Enabled); false keeps the module off even if it is in the default set.
+  #   <id>.parameters  non-secret module parameters (Modules__<id>__<Parameter>); they pin the value against tenant overrides.
+  # Credentials are never accepted here; use api.secrets or api.secrets.existingSecret.
+  # Example:
+  #   openrouter:
+  #     enabled: true
+  #     parameters:
+  #       Model: google/gemini-3.5-flash-lite
+  #   anthropic:
+  #     enabled: false
+
+# Bundled MongoDB: the API's primary persistence (users, tenants, module configuration, secrets, agents, chat sessions, run
+# history), like the compose install. One StatefulSet pod with a PVC, authentication always on (--auth, root user, generated
+# password), reachable from the API pods only. Rendered when api.config.persistence.provider is mongodb (the default),
+# mongodb.enabled is true and nothing supplies a connection string (mongodb.external.uri, api.secrets.mongoConnectionString;
+# api.secrets.existingSecret also disables it, see auth.existingSecret). The API waits (init container) for its port.
+mongodb:
+  enabled: true
+  image:
+    repository: mongo
+    # The tag the compose install and the integration suites pin.
+    tag: 8.0.32
+    pullPolicy: IfNotPresent
+  # Cache of the storage engine in GB (mongod --wiredTigerCacheSizeGB; compose: LARI_MONGO_CACHE_GB, default 0.5). Keep it well
+  # below resources.limits.memory.
+  wiredTigerCacheSizeGB: 0.5
+  persistence:
+    # false puts the data in an emptyDir: the state is lost when the pod is rescheduled. Only for throwaway clusters.
+    enabled: true
+    storageClassName: ""
+    size: 5Gi
+  # mongod needs a high open-file limit (compose raises nofile to 64000). Kubernetes cannot set ulimits: containerd and CRI-O
+  # normally start containers with a high limit, check `ulimit -n` in the pod on an unusual runtime.
+  # Measured (docs/operations/resource-sizing.md): memory p95 379Mi, maximum 504Mi; CPU average 12.9 percent, p95 62 percent, maximum 118 percent.
+  # The request is 1.35 times the memory p95; the limit leaves room for the WiredTiger cache (wiredTigerCacheSizeGB below) and the
+  # connections. values-examples/small.yaml is a smaller profile.
+  resources:
+    requests:
+      cpu: 1
+      memory: 512Mi
+    limits:
+      cpu: 2
+      memory: 1536Mi
+  auth:
+    # Secret with the three MongoDB credentials and the connection string the API uses. Keys: passwordKey (the root password, used
+    # only by the mongodb-init init container of the API pods and by the backup), appPasswordKey (the application user lari_app:
+    # readWrite and dbAdmin on the application database only: the API connects as this user, never as root), backupPasswordKey
+    # (lari_backup: backup and restore roles) and connectionStringKey (mongodb://lari_app:...@<service>:27017/<database>?authSource=<database>&tls=true,
+    # passwords percent-encoded). Empty existingSecret: the chart generates <release>-mongodb-auth and keeps it across upgrades
+    # (lookup; keys missing from an older Secret are added). With an existingSecret (GitOps, helm template) YOU provide all four keys,
+    # and the API then needs no api.secrets.mongoConnectionString. The data volume keeps the root password it was first initialised
+    # with; the application and backup users are created or updated (password rotation) by the mongodb-init container on every start.
+    existingSecret: ""
+    passwordKey: password
+    appPasswordKey: app-password
+    backupPasswordKey: backup-password
+    # Key of the password of the optional monitoring user lari_monitor (role clusterMonitor on admin) that the MongoDB exporter uses
+    # (observability.exporters.mongodb.enabled). The chart adds it to the generated Secret only when the exporter is on; with an
+    # existingSecret YOU provide it. The mongodb-init container creates the user only when the key exists.
+    monitorPasswordKey: monitor-password
+    connectionStringKey: connection-string
+    # Optional fixed root password instead of a generated one (not with existingSecret). Any characters; the chart percent-encodes
+    # it where it is used in a URI. Prefer an existingSecret over a value in a values file.
+    password: ""
+    # Optional fixed application-user password (not with existingSecret); same advice as password.
+    appPassword: ""
+  # TLS between the API (and the init and backup containers) and the bundled MongoDB: mongod runs with --tlsMode requireTLS and a server
+  # certificate signed by a CA the chart generates (genCA and genSignedCert; cert-manager is not needed) in <release>-mongodb-tls, kept
+  # across upgrades like the other generated Secrets (secrets.keepOnUninstall). The API trusts only that CA
+  # (Lari:Persistence:Mongo:TlsCaFile); the server certificate names the service, its pod and localhost. Renewal: see "MongoDB TLS" in
+  # the chart README (delete the Secret and upgrade; the pods restart through a checksum annotation). enabled=false is an opt-out
+  # (plaintext inside the cluster, the NetworkPolicy still limits who can connect). With an existingSecret YOU provide the keys
+  # caKey (the CA certificate, PEM) and serverPemKey (server certificate then private key, PEM) with a certificate that names the
+  # service, for example <release>-mongodb and localhost.
+  tls:
+    enabled: true
+    existingSecret: ""
+    caKey: ca.crt
+    serverPemKey: server.pem
+    validityDays: 730
+    caValidityDays: 1825
+  # Scheduled mongodump of the application database (off by default): a CronJob writes mongodump --archive --gzip files, as lari_backup over
+  # TLS, to a PVC and keeps the newest `keep`. The PVC is on the same cluster as the data: copy the files off it for real protection.
+  # Restore: see "MongoDB backup and restore" in the chart README.
+  backup:
+    enabled: false
+    schedule: "17 3 * * *"
+    keep: 7
+    persistence:
+      # An existing claim to write to, else the chart creates <release>-mongodb-backup (kept on uninstall unless keepOnUninstall=false).
+      existingClaim: ""
+      storageClassName: ""
+      size: 5Gi
+      keepOnUninstall: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  # Resources of the mongodb-init init container (the idempotent user setup, mongosh).
+  init:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+  # Use an existing MongoDB instead of the bundled one. Full connection string with credentials and TLS options, for example
+  # mongodb://user:password@host:27017/?authSource=admin&tls=true; written only to the API Secret as ConnectionStrings__Mongo
+  # (same as api.secrets.mongoConnectionString, which wins when both are set). Use api.secrets.existingSecret for a GitOps flow.
+  external:
+    uri: ""
+  # Wait-for-MongoDB init container of the API pods (bundled MongoDB only): `nc` on the service port, bounded, then the pod
+  # restarts the init container.
+  waitImage:
+    repository: busybox
+    tag: 1.37.0
+    pullPolicy: IfNotPresent
+  waitTimeoutSeconds: 300
+
+# Bundled Redis for distributed locks and cache (not persistence): one ephemeral pod (emptyDir, no append-only file), password in a
+# generated Secret, reachable from the API pods only. Skipped when api.secrets.redisConnectionString or api.secrets.existingSecret
+# supplies a Redis. noeviction with a size cap: lock fencing counters have no TTL.
+redis:
+  enabled: true
+  image:
+    repository: redis
+    tag: 8.12.0-alpine
+    pullPolicy: IfNotPresent
+  maxmemory: 64mb
+  # Measured memory p95 11Mi, maximum 12Mi (docs/operations/resource-sizing.md). Kept above the maxmemory cap (64mb plus the server and
+  # client buffers): the limit is 3 times the cap, see docs/operations/redis-alerts.md. values-examples/small.yaml is a smaller profile.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 192Mi
+  # Used instead of maxmemory and resources when the release is replicated (several API replicas): the run event bus then shares this
+  # Redis with the locks, and its streams are capped and expire. The rule behind the figure, worst case:
+  #   bytes = 700 * ((ActiveRuns + RunsFinishedPerSecond * TerminalRetentionSeconds) * RunStreamMaxLength + AllRunsStreamMaxLength * FeedPartitions)
+  # With the defaults (100 active runs, one run finished per second, Lari:Redis:EventBus) that is about 283 MB, so 512mb leaves room; the
+  # container limit is maxmemory plus 50 percent. noeviction stays (the fencing counters must not be evicted); the alerts and the shedding
+  # of delta events above 85 percent are the guard. See docs/persistence/index.md.
+  eventBus:
+    maxmemory: 512mb
+    resources:
+      requests:
+        cpu: 100m
+        memory: 384Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+  auth:
+    existingSecret: ""
+    passwordKey: password
+
+# Bundled Qdrant (vector search for RAG). Deployed as a single-replica StatefulSet and wired into the API when enabled,
+# unless an endpoint is given (qdrant.external.host or api.config.modules.qdrant.host).
+qdrant:
+  enabled: true
+  image:
+    repository: qdrant/qdrant
+    tag: v1.20.2
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    storageClassName: ""
+    size: 5Gi
+  # Measured (docs/operations/resource-sizing.md): memory p95 913Mi and maximum 918Mi, the collections loading right after a restart
+  # (steady state 65 to 230Mi); CPU p95 5 percent, maximum 37 percent. The request is 1.4 times the p95, the limit 2Gi. Qdrant memory grows
+  # with the vectors. values-examples/small.yaml is a smaller profile.
+  resources:
+    requests:
+      cpu: 150m
+      memory: 1280Mi
+    limits:
+      cpu: 2
+      memory: 2Gi
+  auth:
+    # The bundled Qdrant requires an API key and the API sends it (over plain HTTP inside the cluster, which the NetworkPolicy
+    # below limits to the API pods). Secret that holds the key (key below); empty existingSecret: the chart generates
+    # <release>-qdrant-auth and keeps it across upgrades.
+    enabled: true
+    existingSecret: ""
+    apiKeyKey: api-key
+  # Use an existing Qdrant instead of the bundled one (gRPC endpoint). An API key goes in api.secrets.qdrantApiKey and needs https.
+  external:
+    host: ""
+    port: 6334
+    https: false
+
+# Bundled Neo4j Community (graph retrieval for RAG). Same rules as Qdrant.
+neo4j:
+  enabled: true
+  image:
+    repository: neo4j
+    tag: 2026.10.2-community
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    storageClassName: ""
+    size: 5Gi
+  memory:
+    # Heap plus page cache plus about 500Mi of off-heap memory (metaspace, direct buffers, threads) must fit inside resources.limits.memory:
+    # 768m + 512m + about 500Mi is about 1.8Gi of the 2Gi limit. Raise heapMax and pagecache together with the limit.
+    heapInitial: 512m
+    heapMax: 768m
+    pagecache: 512m
+  # Sized from a measurement of the community stack (docs/operations/resource-sizing.md): memory p95 985Mi, maximum 986Mi with a 512m heap
+  # and a 256m page cache. The request is 1.3 times the p95, the limit 2Gi; values-examples/small.yaml is a smaller profile.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1280Mi
+    limits:
+      cpu: 1
+      memory: 2Gi
+  auth:
+    # Secret that holds the password (key below). Empty: the chart generates one, keeps it across upgrades and passes it to
+    # Neo4j and the API through secretKeyRef. The Neo4j data volume keeps the password it first started with.
+    existingSecret: ""
+    passwordKey: password
+  # Use an existing Neo4j instead of the bundled one. The password then comes from api.secrets.neo4jPassword, or from
+  # api.secrets.existingSecret (key Modules__neo4j__Password).
+  external:
+    uri: ""
+    user: neo4j
+
+# Observability backends for TEST clusters. Off by default and not meant for production: a single-replica Loki (logs), Prometheus
+# (metrics), Grafana (dashboards) and optionally Tempo (traces), each with a small PVC (or emptyDir), security contexts, resource
+# limits and an ingress NetworkPolicy. Grafana is a ClusterIP Service: reach it with
+#   kubectl port-forward svc/<release>-grafana 3000:3000
+# and sign in as admin with the password in the Secret <release>-grafana-auth (generated once, kept on uninstall like the other generated
+# Secrets). The API is wired to the bundled Loki, Prometheus and Tempo when api.config.observability.enabled is true and the matching
+# url / endpoint is empty: see values-examples/observability.yaml. Images are pinned to tags checked against the registries.
+observability:
+  stack:
+    enabled: false
+    loki:
+      enabled: true
+      image:
+        repository: grafana/loki
+        tag: 3.6.11
+        pullPolicy: IfNotPresent
+      # Single binary, filesystem storage under /loki, 7 days of retention (files/observability/loki.yaml). false: emptyDir.
+      persistence:
+        enabled: true
+        storageClassName: ""
+        size: 5Gi
+      # Memory p95 70Mi, maximum 91Mi (docs/operations/resource-sizing.md); the earlier, roomier 128Mi / 512Mi is kept on purpose:
+      # Loki grows with the log volume so it is given headroom.
+      resources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+    prometheus:
+      enabled: true
+      image:
+        repository: prom/prometheus
+        tag: v3.15.1
+        pullPolicy: IfNotPresent
+      scrapeInterval: 15s
+      # 15 days: the rightsizing view needs a window that long. The volume below was sized for 3 days:
+      # check the TSDB size panel of the Infrastructure dashboard after a real run and raise persistence.size if it is close to full.
+      retention: 15d
+      persistence:
+        enabled: true
+        storageClassName: ""
+        size: 5Gi
+      # Per-container CPU and memory for the Infrastructure dashboard: scrapes the kubelet cAdvisor endpoint of every node through the API
+      # server proxy. Needs a ClusterRole (get/list/watch on nodes, nodes/proxy and nodes/metrics) and a ServiceAccount, so it is off
+      # by default. It also turns on the kubelet volume job: the Infrastructure panels D5-05 and D5-14 and the alert LariVolumeNearlyFull need it
+      # (until then those panels show a no-data text that names this switch). Not verified on a real cluster in this repository.
+      kubeletScrape:
+        enabled: false
+      # Native metrics of the bundled Qdrant (GET /metrics on 6333: collections, vectors, gRPC calls and their duration, resident memory) for the
+      # RAG and Infrastructure dashboards. The endpoint needs the Qdrant API key: the chart mounts the existing <release>-qdrant-auth Secret (or
+      # qdrant.auth.existingSecret) into the Prometheus pod as a file and sends it as the api-key header, so the key is never in a ConfigMap and
+      # never in the rendered manifests. The Qdrant NetworkPolicy then also admits Prometheus on 6333. Only applies to the bundled Qdrant
+      # (qdrant.external.* and api.config.modules.qdrant.host name an instance the chart does not own). Not verified on a real cluster in this repository.
+      qdrantScrape:
+        enabled: true
+      # Memory p95 93Mi, maximum 96Mi (docs/operations/resource-sizing.md); it grows with the series and the retention above, so the
+      # limit is 8 times the measured maximum.
+      resources:
+        requests:
+          cpu: 100m
+          memory: 192Mi
+        limits:
+          cpu: 500m
+          memory: 768Mi
+    # Optional kube-state-metrics (off by default): pod readiness and restarts, container requests, node allocatable and HPA replicas. The
+    # Rightsizing dashboard shows requests against use and the LariContainerRestarting alert fires only with it. Needs a ClusterRole (list and
+    # watch on pods, nodes and horizontalpodautoscalers) and the bundled Prometheus. Panels that need it: Infrastructure D5-06, Rightsizing D8-02,
+    # D8-04, D8-05, D8-06, D8-15 and D8-16 (until then they show a no-data text that names this switch). Not verified on a real cluster in this repository.
+    kubeStateMetrics:
+      enabled: false
+      image:
+        repository: registry.k8s.io/kube-state-metrics/kube-state-metrics
+        tag: v2.15.0
+        pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 10m
+          memory: 48Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+    grafana:
+      enabled: true
+      image:
+        repository: grafana/grafana
+        tag: 12.4.16
+        pullPolicy: IfNotPresent
+      service:
+        type: ClusterIP
+        port: 3000
+      # Admin credentials. Empty existingSecret: the chart generates <release>-grafana-auth (admin-user, admin-password) and keeps it.
+      auth:
+        existingSecret: ""
+        userKey: admin-user
+        passwordKey: admin-password
+      persistence:
+        enabled: false
+        storageClassName: ""
+        size: 1Gi
+      # Memory p95 102Mi, maximum 127Mi (docs/operations/resource-sizing.md).
+      resources:
+        requests:
+          cpu: 50m
+          memory: 160Mi
+        limits:
+          cpu: 500m
+          memory: 384Mi
+    tempo:
+      enabled: false
+      image:
+        repository: grafana/tempo
+        tag: 2.9.0
+        pullPolicy: IfNotPresent
+      persistence:
+        enabled: true
+        storageClassName: ""
+        size: 5Gi
+      # Not part of the measurement (Tempo was off): the earlier initial sizing is kept.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+    # Optional OpenTelemetry Collector with tail sampling in front of the bundled Tempo (off by default). The API then samples every trace
+    # (api.config.observability.traces.samplingRatio stays empty or 1) and the collector decides once a trace is complete: every trace that
+    # has an error span is kept, every trace at least slowThresholdMs long is kept, and keepRatio of the other traces is kept. One replica:
+    # tail sampling needs every span of a trace in one process, and the traces still being decided are lost when the pod restarts. Needs
+    # stack.enabled and stack.tempo.enabled (its only exporter target is the bundled Tempo). Memory: maxTraces times the average trace size
+    # (a few KiB to a few hundred KiB) must fit the memory limit (docs/observability/index.md#tail-sampling-collector).
+    collector:
+      enabled: false
+      image:
+        # Tag 0.165.0 (released 2026-11-07, 19 days before it was pinned) was checked against the Docker Hub registry, and the release's
+        # contrib manifest lists the tail_sampling processor. A moving tag (latest, empty) is refused.
+        repository: otel/opentelemetry-collector-contrib
+        tag: 0.165.0
+        pullPolicy: IfNotPresent
+      # How long a trace is held before the keep or drop decision (1 to 120). Spans that arrive later than this are decided alone.
+      decisionWaitSeconds: 10
+      # Traces held in memory while they wait for the decision (1000 to 1000000).
+      maxTraces: 50000
+      # A trace at least this long is always kept (milliseconds).
+      slowThresholdMs: 30000
+      # Fraction of the other traces that is kept, from 0 to 1.
+      keepRatio: 0.1
+      # Not measured (the collector is off by default): sized for the default maxTraces.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 192Mi
+        limits:
+          cpu: 500m
+          memory: 768Mi
+  # Optional exporters for datastores that expose no Prometheus endpoint of their own (off by default; each adds an image, a Deployment, a
+  # NetworkPolicy rule and a Prometheus job of the bundled stack). Not verified on a real cluster in this repository.
+  exporters:
+    # Percona mongodb_exporter for the bundled MongoDB (connections, WiredTiger cache, operations per second: Infrastructure dashboard). It connects
+    # over TLS as the monitoring user lari_monitor (clusterMonitor), created by the mongodb-init container from the generated Secret; the password
+    # never appears in a ConfigMap. Needs the bundled MongoDB (mongodb.auth, not an external URI) and the bundled Prometheus; the render fails otherwise.
+    mongodb:
+      enabled: false
+      image:
+        # Tag 0.43.1 was not checked against the registry here (no Docker or network in the build environment): run docker manifest inspect
+        # before the first install. A moving tag (latest, empty) is refused.
+        repository: percona/mongodb_exporter
+        tag: 0.43.1
+        pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+  # ServiceMonitor for the API metrics endpoint (Prometheus Operator). Rendered only when the monitoring.coreos.com/v1 API exists on
+  # the cluster, or forceRender is true (helm template, GitOps). Needs api.config.observability.enabled and scrape.enabled.
+  serviceMonitor:
+    enabled: false
+    forceRender: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+  # Alert rules: the groups generated from the metric inventory (platform, models, API, infrastructure: docs/operations/alerts.md) and the
+  # Redis memory and event bus rules (docs/operations/redis-alerts.md). Off by default. The bundled Prometheus loads them (it has no
+  # Alertmanager: they show as firing in Prometheus and in Grafana's alert list); prometheusRule also renders a PrometheusRule object for
+  # an operator's own Prometheus (rendered only when the monitoring.coreos.com/v1 API exists, or forceRender is true). The recording rules
+  # of the Rightsizing dashboard are not alerts: they are always loaded by the bundled Prometheus.
+  alerts:
+    enabled: false
+    prometheusRule:
+      enabled: false
+      forceRender: false
+      labels: {}
+
+web:
+  enabled: true
+  fullnameOverride: ""
+  image:
+    repository: lari-oss-web
+    # Set an immutable build tag. Empty intentionally fails rendering.
+    tag: ""
+    pullPolicy: IfNotPresent
+  config:
+    # This URL is read by browsers. Use the externally reachable API URL in shared environments.
+    apiUrl: http://localhost:8080
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+    tls: []
+  # Measured memory p95 15Mi (docs/operations/resource-sizing.md); the request is kept at 64Mi (nginx workers). values-examples/small.yaml is a smaller profile.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  # The web image is nginx-unprivileged: numeric user 101, port 8080, pid file and
+  # temporary paths under /tmp. The chart mounts an emptyDir at /tmp (runtime
+  # config.js lives under /tmp/lari-runtime) so the root filesystem is read-only.
+  # No capability is added; the chart rejects web.securityContext.capabilities.add.
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  probes:
+    readiness:
+      path: /
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+    liveness:
+      path: /
+      initialDelaySeconds: 20
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 6
+  podAnnotations: {}
+  serviceAccountName: ""
+  extraEnv: []
+  extraVolumeMounts: []
+  extraVolumes: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80

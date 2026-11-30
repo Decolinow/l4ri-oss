@@ -1,0 +1,152 @@
+← [Social](index.md) · [Documentation home](../README.md)
+
+# Meta: Facebook Page and Instagram
+
+> Social adapter: publishes to a public social network account. It is not a messaging channel; see [Channels versus Social](channels-versus-social.md).
+
+`Lari.AI.Social.Meta` contains two independent publishing adapters over the Meta Graph API: Facebook Page publishing (module `meta`, `AddMeta`) and Instagram publishing (module `instagram`, `AddInstagram`). Each has its own options, token and status adapter, and a host can register one or both. Neither has inbound events, comments or insights; a Facebook post or Reel can be deleted through `IFacebookPostDeleteClient`, Instagram has no deletion. WhatsApp is a separate package ([WhatsApp](../channels/whatsapp.md)). The host owns Meta app review, token issuance and rotation, account selection and tenant policy. The parent page is [Social packages](index.md).
+
+## Capabilities
+
+| Adapter | Network | Formats | Notes |
+| --- | --- | --- | --- |
+| Facebook Page (`MetaContentPublishingAdapter`) | `facebook` | `text`, `link`, `photo` (one stored image, by public URL or binary upload), `reel` (one video) | `facebook.format` selects the flow; `facebook.publish_mode=unpublished` creates an unpublished post or a Reel draft. Native scheduling (`facebook.scheduled_publish_at`, or `PublishableContent.ScheduledFor`) works for every Facebook format. The branded content sponsor (`facebook.branded_sponsor_id`, photo) and the AI label (`facebook.is_ai_generated`, Reel) are sent only where a Graph field is documented; any other combination fails instead of being dropped. |
+| Instagram (`InstagramContentPublishingAdapter`) | `instagram` | one image or one video (feed or Reel) | Exactly one media attachment and a caption of at most 2,200 characters (`InstagramAssetSpec`); media is passed to Instagram as a temporary public URL from storage. |
+
+`MetaPublishingStatusAdapter` and `InstagramPublishingStatusAdapter` reconcile posts. Instagram maps the container `status_code` (`FINISHED` to `Published` with the `permalink`, `IN_PROGRESS` to `Processing`, `ERROR` to `Failed`, `EXPIRED` to `NotFound`, anything else `Unknown`). The Facebook status mapping and error codes are described below.
+
+## Execution flow
+
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant A as Instagram or Facebook adapter
+    participant S as Tenant social-media storage
+    participant G as Graph API
+    H->>A: PublishAsync(PublishableContent)
+    A->>A: validate metadata, tenant, idempotency key
+    A->>S: GetInfoAsync, TryGetPublicUrlAsync
+    A->>G: create container (Instagram) / feed, photos, video_reels (Facebook)
+    G-->>A: container or session id
+    A->>G: poll status until FINISHED / upload complete
+    A->>G: media_publish / video_reels finish
+    A-->>H: PublishResult (external post id)
+    H->>G: later: status adapter
+```
+
+Instagram creates a container, polls it and calls `media_publish` only when it is `FINISHED`. A Facebook Reel starts an upload session, uploads the bytes (or a file URL), polls the session and finishes it. Instagram and Facebook Reel retries reuse the container or session kept in a store keyed by tenant and idempotency key.
+
+## Registration
+
+```csharp
+services.AddMeta(configuration);       // Facebook Page, module "meta"
+services.AddInstagram(configuration);  // Instagram, module "instagram"
+```
+
+Package `Lari.AI.Social.Meta`. It references Storage: register a storage implementation and a `social-media` usage for each tenant that publishes media (see [Storage integration](../storage/channel-integration.md)). `AddMeta` registers `IFacebookReelSessionStore` and `AddInstagram` registers `IInstagramContainerStore`; both default to in-memory implementations through `TryAddSingleton`, so a host registers its shared store before calling them.
+
+## Configuration
+
+Facebook Page: module `meta` (`Modules:meta:*`, fallback `META_*`).
+
+| Key | Required / default | Secret | Effect |
+| --- | --- | --- | --- |
+| `ApiBaseUrl` | `https://graph.facebook.com` | no | Graph base address. |
+| `ApiVersion` | `v27.0` | no | `v27.0` or `27.0`; any other value fails with `invalid_api_version`. |
+| `AccessToken` | required | yes | Long-lived Page access token. |
+| `PageId` | required | no | Page id, 1 to 32 digits. |
+| `ReelUploadBaseUrl` | `https://rupload.facebook.com` | no | Reel upload host when `start` returns no usable URL. |
+| `ReelUploadViaFileUrl` | `false` | no | Ask Facebook to fetch a public URL instead of streaming the bytes. |
+| `ReelPollAttempts` | 30 | no | Reel status reads before `facebook_reel_not_ready`, 1 to 1000. |
+| `ReelPollIntervalSeconds` | 10 | no | Seconds between those reads, 0 to 3600. |
+| `RequestTimeoutSeconds` | 15 | no | Time limit of one Graph call, 1 to 3600. Environment fallback `META_REQUEST_TIMEOUT_SECONDS`. |
+| `ReelUploadTimeoutSeconds` | 600 | no | Time limit of the Reel binary upload, 1 to 3600. |
+| `PhotoUploadMode` | `Auto` | no | `Auto` (public URL when the storage has one, multipart upload otherwise), `Url` (public URL only) or `Binary` (always upload). Environment fallback `META_PHOTO_UPLOAD_MODE`; any other value fails options validation. |
+| `MaxPhotoUploadBytes` | 20 MiB | no | Host-side safety cap for a binary photo upload, 1 byte to 1 GiB. **Not a Meta limit.** |
+| `PhotoUploadTimeoutSeconds` | 120 | no | Time limit of the photo binary upload, 1 to 3600. |
+| `ReelSessionLifetimeHours` | 23 | no | 1 to 168; how long a Reel session is remembered. |
+
+Instagram: module `instagram` (`Modules:instagram:*`, fallback `INSTAGRAM_*`).
+
+| Key | Required / default | Secret | Effect |
+| --- | --- | --- | --- |
+| `ApiBaseUrl` | `https://graph.facebook.com` | no | Graph base address. |
+| `ApiVersion` | `v19.0` | no | `v19.0` or `19.0`; any other value (for example one with a path or query part) fails before any request with `invalid_api_version`. |
+| `AccessToken` | required | yes | Instagram-scoped token (through a linked Facebook Page). |
+| `IgUserId` | required | no | Instagram Business or Creator account id, digits only. |
+| `ContainerPollAttempts` | 30 | no | Status reads before `container_not_ready`. |
+| `ContainerPollIntervalSeconds` | 10 | no | Seconds between status reads, 0 to 3600. |
+| `RequestTimeoutSeconds` | 15 | no | Time limit of one Graph call, 1 to 3600. Environment fallback `INSTAGRAM_REQUEST_TIMEOUT_SECONDS`. |
+
+Per-post fields (`facebook.*`, `instagram.*`) are listed in the [platform metadata table](platform-metadata.md#keys). The Facebook adapter reads `Modules:meta:AccessToken` and Instagram reads its own token; the two tokens are configured separately.
+
+## Security, limits and failures
+
+**Instagram.** After creating the container the client polls its `status_code` (`InstagramOptions.ContainerPollAttempts`, default 30, every `ContainerPollIntervalSeconds`, default 10) and calls `media_publish` only when it is `FINISHED`. `ERROR` and `EXPIRED` fail permanently with `container_error`; a container still processing when the attempts run out fails with a retryable `container_not_ready`. The container is remembered per tenant and idempotency key in `IInstagramContainerStore` for 23 hours, so a retry reuses it instead of creating a second one. The default `InMemoryInstagramContainerStore` is process-local: replace it with a shared store when more than one replica publishes. The adapter reads the media type with `GetInfoAsync` and never downloads the object. A cover (`instagram.cover_asset_key`) goes through the same tenant storage and public-URL rule as the media and applies to a reel only. Every Instagram call runs under `InstagramOptions.RequestTimeoutSeconds` (default 15) with a linked deadline, reads at most 256 KiB of response and uses a handler that never follows redirects; the Instagram account id, the container id and the media id must be digits before they reach a Graph path (`invalid_ig_user_id`, `invalid_media_id`; a remembered non-numeric container id is discarded). A timeout or an ambiguous transport failure of `media_publish` is the non-retryable `instagram_outcome_unknown` with `ErrorKind` `outcome_unknown` (the result carries no `ReconciliationId`: the container id exists, but the status adapter reads a `FINISHED` container as published, so it cannot tell a ready container from a published one; check the account before publishing again; the container stays remembered, and a status poll that reports it `PUBLISHED` fails with the non-retryable `instagram_container_already_published` instead of publishing twice). A timeout of the container create or status read is the retryable `request_timeout` (`transport_error`); a status read answered 429 or 5xx is retryable, any other status read failure is not. Instagram has no platform codes of its own, so an HTTP failure takes the uniform code (`rate_limited`, `unauthorized`, `forbidden`, `invalid_request`, `server_error`) with `HttpStatus`, the description `HTTP {status}: ...` and `RetryAfter` from `Retry-After` when sent; the general Graph codes for rate limiting, a rejected token and a missing permission are honoured although Graph answers them with HTTP 400. A 5xx is retryable when creating the container and reading its status (nothing was published) and not on `media_publish`. Failure text has the token redacted before it is truncated, including transport errors.
+
+**Facebook Page.** `MetaContentPublishingAdapter` routes by `facebook.format`. `text` (the default for content without media) and `link` (also the default when only `facebook.link` is set) go to `POST /{page-id}/feed` with `message` and, for a link, `link`; `photo` goes to `POST /{page-id}/photos` and its `ExternalPostId` is the `post_id` of the response (the photo `id` when there is none). The image comes from the tenant's `social-media` storage (`GetInfoAsync`, then `TryGetPublicUrlAsync`); the adapter needs the `IStorageUsageResolver` for this (without it a photo fails with `storage_not_configured`). `MetaOptions.PhotoUploadMode` chooses how the image reaches Facebook. With `Auto` (the default) a storage that returns a public URL keeps the JSON body with `url`, `published`, `caption` and the token, unchanged; a storage that returns none gets a **binary upload**. `Url` sends the public URL only (no public URL fails with `public_url_unsupported`, nothing is sent) and `Binary` always uploads. The binary upload is `multipart/form-data` to the same endpoint: the image as the file part `source`, streamed from `OpenReadAsync` and never loaded whole, plus the form fields `published`, `caption` (when present) and `scheduled_publish_time` (when scheduled); the token is sent as `Authorization: Bearer` and never in the URL. An image larger than `MaxPhotoUploadBytes` fails with `asset_too_large` before the stream is opened, an object that is gone at open time with `asset_not_found`, the upload runs under `PhotoUploadTimeoutSeconds`, a timeout after the request was sent is the non-retryable `facebook_outcome_unknown` (`outcome_unknown`, no `ReconciliationId`: the post id comes only in the answer), Graph errors use the normal mapping, and the stream is disposed on every path. The part name `source`, the bearer header for multipart, Meta's maximum photo size and the response shape follow Meta's documentation and depend on your app. A photo needs exactly one image (`invalid_asset`). `facebook.publish_mode = unpublished` sends `published=false`. Media is never dropped silently: media together with `text`, `link` or no format fails with `media_not_supported` before any request. **Branded content and the AI label.** One internal per-format table (`FacebookPostFields`) maps the metadata to the Graph field, from Meta's public Page documentation: a **photo** sends `sponsor_id` (the sponsor Page id; `facebook.branded_sponsor_id`, digits only, `invalid_facebook_branded_sponsor_id` otherwise) in the JSON body or as a form field in a binary upload, and a **Reel** sends `is_ai_generated` on `finish` (unchanged, `true` or `false` whenever set). No field is documented for branded content on text, link and Reel posts or for the AI label on text, link and photo posts, so those combinations fail before any request with `facebook_branded_content_not_supported` and `facebook_ai_label_not_supported` (`facebook.is_ai_generated=false` sends nothing there, and an absent key changes nothing). `facebook.is_ai_generated=true` on a text, link or photo post fails; it is never dropped silently. Which Pages may post branded content, the permission or review it needs, `sponsor_relationship` (not sent) and the response for an ineligible Page depend on Meta; a Graph rejection goes through the normal mapping (a permission error is `facebook_permission_missing`).
+
+**Native scheduling.** The instant is read from `facebook.scheduled_publish_at` (ISO 8601) first and from `PublishableContent.ScheduledFor` second; the metadata value wins when both are set. For a text, link or photo post the body gets `published=false` and `scheduled_publish_time` in Unix seconds, and the `ExternalPostId` is the id Graph returns; for a Reel see below. The instant must be in the future (`facebook_schedule_in_past`, checked against `TimeProvider`, nothing is sent) and cannot be combined with `facebook.publish_mode = unpublished` (`facebook_schedule_conflicts_with_unpublished`); a value that is not ISO 8601 fails with `invalid_facebook_scheduled_publish_at` from the validator. The minimum lead time and the maximum horizon are **not** checked by the adapter: a Graph rejection goes through the normal error mapping. A host that schedules itself and publishes at the due time must leave `ScheduledFor` empty, otherwise the adapter returns `facebook_schedule_in_past`. An existing scheduled post cannot be edited or rescheduled: delete it and publish again with a new idempotency key. Whether the photo endpoint accepts `published=false` with `scheduled_publish_time`, whether `video_state=SCHEDULED` is the accepted Reel value, the allowed window and the error returned outside it depend on Meta.
+
+**Deleting posts.** `IFacebookPostDeleteClient.DeletePostAsync(FacebookPostDeleteRequest, ...)` (implemented by `FacebookPostDeleteClient`, registered by `AddMeta`) removes a Page post, a scheduled post, an unpublished post or a Reel with `DELETE /{version}/{post-id}`; the token is sent as `Authorization: Bearer` and never in the URL. All of them use the same request: the Reel `video_id` goes on the same route, and deleting a published post removes it from the Page. The request carries the `ExternalPostId`, an optional `TenantId` and the `PlatformMetadata` of the publish: a `socialAccountId` selects the account credential through `ISocialAccountCredentialResolver` (a missing or inactive account fails with `channel_account_not_authorized` before any request), otherwise `MetaOptions.AccessToken` is used (`provider_not_configured` without one). The result is `Deleted` (`{"success":true}`), `AlreadyGone` (HTTP 404 only) or `Failed` with a stable code and `Retryable`: `facebook_delete_rejected` for `{"success":false}`, `invalid_delete_response` for an unrecognised success body, `invalid_post_id` before any request when the id is not 1 to 64 characters of digits and underscore, and the `FacebookErrorCodes` of the normal mapping for token, permission and rate-limit errors (redacted; an unknown code keeps the HTTP status and is not retryable). Because `DELETE` is idempotent, a timeout (`request_timeout`) or a transport failure (`transport_error`) is retryable; the call runs under `RequestTimeoutSeconds`, reads at most 256 KiB and never follows a redirect. A caller cancellation surfaces as `OperationCanceledException`. The shared `IContentPublishingAdapter` contract has no delete operation.
+
+**Facebook Reel.** `facebook.format = reel` publishes one video (exactly one `video/*` asset; an image fails with `invalid_asset`) through `POST /{page-id}/video_reels`: `upload_phase=start` returns a `video_id` and an `upload_url`; the video is uploaded as binary (`Authorization: OAuth`, `offset: 0`, `file_size`, streamed from the tenant's `social-media` storage with `OpenReadAsync`, never loaded whole) or, with `MetaOptions.ReelUploadViaFileUrl = true` and a storage that can produce a public URL, by sending that URL as `file_url`; then `GET /{video_id}?fields=status` is read (`MetaOptions.ReelPollAttempts`, default 30, every `ReelPollIntervalSeconds`, default 10) until the upload is complete (`video_status` `upload_complete` or `ready`, or a completed `uploading_phase`); only then `upload_phase=finish` is sent with `video_state` (`PUBLISHED`; `DRAFT` for `facebook.publish_mode = unpublished`; `SCHEDULED` together with `scheduled_publish_time` in Unix seconds when a schedule is set, nothing schedule-related is sent on `start`), `description` (the caption), `title` (`facebook.title`) and `is_ai_generated` (`facebook.is_ai_generated`, only when set). The `video_id` is the `ExternalPostId`. The `upload_url` is used only when it is an https URL on `facebook.com` (the page token is sent to it); otherwise the upload goes to `MetaOptions.ReelUploadBaseUrl` (default `https://rupload.facebook.com`). A `status` of `error` fails permanently with `facebook_processing_failed` and `expired` with `facebook_upload_failed`; a Reel still receiving when the attempts run out fails with the retryable `facebook_reel_not_ready`. The session (`video_id`, and whether the upload was accepted) is kept per tenant, Page and idempotency key in `IFacebookReelSessionStore` (in-memory by default, 23 hours, `MetaOptions.ReelSessionLifetimeHours`; the store key is the idempotency key prefixed with the Page id). The session is reserved atomically before the start request (`TryReserveAsync`): a second concurrent attempt with the same key does not open a second session and fails with the retryable `facebook_reel_in_progress`; the reservation is released when the start fails. The default interface implementation of `TryReserveAsync` is a non-atomic get-then-set, so a store shared by several replicas must override it with a conditional insert. A retry with the same key never opens a second session, skips an upload that was already accepted and re-sends a failed upload from offset 0 to the same session. The in-memory store is process-local: use a shared store when more than one replica publishes. The Reel session store is keyed by tenant and idempotency key (a nonblank key is required for every Facebook publish); without a store, or with a different key, each attempt opens a new session. The exact `status` field values, the `DRAFT` visibility, whether a draft can be published later through the API and the lifetime of an upload session depend on Meta. The adapter does not check the Reel spec (3-90 s, 9:16, 540x960); the host preflight does. Resuming a partial binary upload from a server-reported offset is not supported.
+
+**Facebook timeouts, response size and Page id.** The Meta client has no client-wide timeout: every call, including the feed and photo posts, runs under `MetaOptions.RequestTimeoutSeconds` (default 15 s; the Reel binary upload under `ReelUploadTimeoutSeconds`) with a linked deadline, reads the response within 256 KiB (a larger one fails with `transport_error`, not retryable for a feed or photo post) and uses a handler that never follows a redirect, so the page token cannot leave Facebook. A feed or photo post that times out after the request was sent may have been published: it fails with the non-retryable `facebook_outcome_unknown` (`ErrorKind` `outcome_unknown`, no `ReconciliationId`) and the caller must check the Page before publishing again; a Reel timeout before the finish stays a retryable `transport_error` because the session is reused, while a lost, 5xx or unconfirmed **finish** is `facebook_outcome_unknown` (or `invalid_finish_response`) with the `video_id` in `ReconciliationId`: read it with `MetaPublishingStatusAdapter` and `facebook.format = reel`. A connection that never opened is a retryable `transport_error` for every format. **The Facebook feed request carries no idempotency header:** the Graph API documents none for Page feed posts, so the key is local, a repeat of the same key is a second post, and a host that lost its ledger must reconcile by listing the Page posts. The Page id (host configuration or the selected account's external id) must be 1 to 32 digits; anything else fails with `invalid_page_id` before any request, so it can never alter a Graph path.
+
+**Facebook errors and status.** A failed Graph call is mapped to a stable `ErrorCode` and a `Retryable` decision (`FacebookErrorCodes`): Graph code `100` gives `facebook_invalid_parameter`; `1363040` (aspect ratio), `1363127` (resolution), `1363128` (duration) and `1363129` (frame rate) give `facebook_video_spec_unsupported`; the upload errors `OffsetInvalidError` and `PartialRequestError` give `facebook_upload_failed` (retryable, the retry re-uses the Reel session) and `ProcessingFailedError` gives `facebook_processing_failed`; all of these except the upload errors are permanent. Token (`190`), permission (`10`, `200` to `299`) and rate limit (`4`, `17`, `32`, `613`) use the general Graph API codes and give `facebook_token_invalid`, `facebook_permission_missing` and `facebook_rate_limited` (only the last is retryable); these are the general Graph API codes and may differ for Pages; the upload-host error bodies are read from `debug_info.type` or `error.type`. Every one of these also carries the uniform `ErrorKind` (`facebook_token_invalid` `unauthorized`, `facebook_permission_missing` `forbidden`, `facebook_rate_limited` `rate_limited`, the parameter, spec and processing codes `invalid_request`, `facebook_upload_failed` `server_error`) and `HttpStatus`. Any other response takes the uniform code of its HTTP status (`429` `rate_limited`, `401` `unauthorized`, `403` `forbidden`, another 4xx `invalid_request`, 5xx `server_error`), is retryable only for a `429`, and carries the raw response text cut to 1,000 characters after `HTTP {status}: `. `RetryAfter` is read from `Retry-After` when Graph sends one (it usually does not: Graph signals rate limits in its error codes and usage headers, which the adapter does not read). Every failure text is redacted: the page token, an `access_token` field and a `Bearer` or `OAuth` credential never appear in an error, whatever Facebook echoes. The token is sent in the JSON body of the feed, photo and `video_reels` calls, as `Authorization: Bearer` on status reads and as `Authorization: OAuth` on the upload; it is never placed in a URL, and the adapter does not log. `MetaPublishingStatusAdapter` reads the endpoint chosen by `facebook.format`: a Reel reads `?fields=status` and maps `video_status` (`ready` to `Published`, or `Processing` with `not_published` while a reported `publishing_phase` is not complete; `error` and `expired` to `Failed`; anything else to `Processing`) and returns no permalink; every other format reads `id,is_published,permalink_url,scheduled_publish_time` (`Published`, `Processing` with `scheduled` when a future time is set, otherwise `Processing`). A rejected token or permission is `Failed` with the stable code, a rate limit or an unknown error is `Unknown`, a `404` is `NotFound`.
+
+Idempotency: Instagram and Facebook both require a nonblank key and fail with `missing_idempotency_key` otherwise (Facebook checks it after `unsupported_channel` and metadata validation and before any storage call; no fallback key is derived); see [Media publishing](index.md#media-publishing). Instagram sends no idempotency header to Graph; the container store is what prevents a second container.
+
+## Limitations
+
+`Lari.AI.Social.Meta.Tests` cover the adapters, clients, stores, error mapping, status adapters and hardening paths against fake HTTP handlers and recorded fixtures. The Facebook Page adapter follows Meta's published documentation. The points below depend on your Page, app and Graph API version and are not covered by tests against the real service.
+
+**Facebook behavior that depends on your Page and app.**
+
+| Topic | What the adapter does | What depends on Meta |
+| --- | --- | --- |
+| Native scheduling window | Sends `published=false` or `video_state=SCHEDULED` with `scheduled_publish_time` and checks only that the instant is in the future. | Minimum lead time, horizon, value type and the out-of-window error. |
+| AI label | Reel `is_ai_generated` only; other formats fail with `facebook_ai_label_not_supported`. | Whether other formats have a field. |
+| Branded content | Photos only (`sponsor_id`); other formats fail with `facebook_branded_content_not_supported`. | Eligibility, permission and the response for an ineligible Page. |
+| Access level | Does not check development mode visibility, access level or Page Publishing Authorization. | Whether the app and Page may publish. |
+| Unpublished posts and drafts | `unpublished` only sends `published=false` or `video_state=DRAFT`. | Visibility of those objects and publishing a draft later by API. |
+| Reel permalink and delete | A Reel status has no permalink. Delete uses the Reel `video_id` route. | The error for an already deleted object and the success body shape. |
+| Limits | Nothing is enforced here; the host preflight owns the daily post limit, `description` length and maximum Reel size. | The real limits. |
+| Binary photo upload | Multipart `source` part; `MaxPhotoUploadBytes` is a host-side cap, not a Meta limit. | Authorization form for multipart, real size limit and response shape. |
+| Numeric error codes | `190`, `10`, `200` to `299`, `4`, `17`, `32` and `613` are the general Graph API codes; an unknown code is never retryable. | Which codes Pages return. |
+| Graph API version | The default is `v27.0`; `ApiVersion` is configurable. | Which version your app accepts. |
+| Tokens | The Facebook adapter reads `Modules:meta:AccessToken` and Instagram reads its own token. | Whether one Page token serves both. |
+
+### Live tests
+
+The opt-in suites `MetaLiveContractTests` and `InstagramLiveContractTests` call the real Graph API with your own tokens, a dedicated test Page and a private test Instagram account; see the [runbook](../operations/live-provider-tests.md#meta-facebook-page-suite). They are skipped unless `LARI_TEST_LIVE_META=1` (or `LARI_TEST_LIVE_INSTAGRAM=1`) and the tokens are set. `LARI_TEST_LIVE_META_MAX_ACTIONS` (default 60) and `LARI_TEST_LIVE_INSTAGRAM_MAX_ACTIONS` (default 6) cap the provider actions of a run. The Facebook suite never publishes to the Page: posts are unpublished, scheduled 72 hours ahead or Reel drafts, and each is deleted at the end of its scenario. The Instagram suite publishes real posts and needs `LARI_TEST_LIVE_INSTAGRAM_ALLOW_PUBLIC_POST=1`. Observations the suite cannot assert (such as a field name or route) are written to the report instead.
+
+| Live test | What it checks | Notes |
+| --- | --- | --- |
+| `unpublished-text`, `unpublished-link`, `unpublished-photo` | Unpublished text, link and public-URL photo posts | Deleted afterwards |
+| `scheduled-text`, `scheduled-photo`, `scheduled-reel` | Native scheduling, including the out-of-window error (`video_state=SCHEDULED` for Reels) | The 3-minute probe needs `LARI_TEST_LIVE_META_ALLOW_PUBLIC_POST=1` |
+| `delete-scheduled`, `delete-reel` | Deletion, the already-gone answer and the Reel `video_id` route | |
+| `binary-photo` | Multipart `source` upload and its authorization form | |
+| `branded-content` | `sponsor_id` and eligibility | |
+| `ai-label` | Reel `is_ai_generated` | |
+| `reel-draft` | Reel status values and draft visibility | |
+| `bad-token` | Numeric error codes map to the uniform codes | Read-only |
+| Instagram `container-and-status` | Publish one image, read status and permalink | Leaves one post to remove by hand |
+| Instagram `retry-reuses-container` | A same-key retry after a simulated failure reuses the container | At most two posts remain |
+| Instagram `bad-token` | Error mapping | Read-only |
+| Same-key second publish | Whether a second publish with the same key duplicates the object | The adapter sends no idempotency header |
+
+**Facebook limits.**
+
+- An existing scheduled post cannot be edited or rescheduled: delete it and publish again with a new idempotency key.
+- A partial Reel upload cannot be resumed from a server-reported offset; a failed upload is re-sent from offset 0 to the same session.
+- The host preflight owns the daily post limit, the `description` length, the maximum Reel size and the Reel spec (3-90 s, 9:16, 540x960); the adapter does not enforce them.
+
+**Facebook Page metadata.** `FacebookMetadataValidator` (`Lari.AI.Social.Meta.Application`; `Validate(metadata)` on `FacebookMetadataValidator.Instance`, or `PlatformMetadataValidatorRegistry.Validate("facebook", metadata)` once `AddMeta` has registered it) checks the `facebook.*` keys and returns issues with stable codes, constants of `FacebookMetadataErrorCodes` (`invalid_facebook_format`, `invalid_facebook_publish_mode`, `invalid_facebook_link`, `facebook_link_required`, `facebook_link_not_allowed`, `invalid_facebook_is_ai_generated`, `invalid_facebook_scheduled_publish_at`, `invalid_facebook_branded_sponsor_id`); the adapter also fails before any request with `facebook_schedule_in_past`, `facebook_schedule_conflicts_with_unpublished`, `facebook_ai_label_not_supported` and `facebook_branded_content_not_supported` (constants of `FacebookErrorCodes`); the Meta adapter runs it first, so an invalid value fails before any storage or network call. Keys of other networks are ignored, and the validator does not check another network's keys. `FacebookPublishMetadata.Read` returns the typed values.
+
+**Graph API version.** `MetaOptions.ApiVersion` defaults to `MetaOptions.DefaultApiVersion` (`v27.0`) and is configurable through `Modules:meta:ApiVersion` or `META_API_VERSION`; `v27.0` and `27.0` are accepted, and an invalid value fails with `invalid_api_version` before a request. Set the version explicitly if your app needs another one. `InstagramOptions.ApiVersion` (default `v19.0`) is validated the same way (`v19.0` or `19.0`, otherwise `invalid_api_version` before any request).
+
+## Related documentation
+
+[Social packages](index.md), [media publishing and idempotency](index.md#media-publishing), [WhatsApp](../channels/whatsapp.md), [package inventory](../packages/index.md).

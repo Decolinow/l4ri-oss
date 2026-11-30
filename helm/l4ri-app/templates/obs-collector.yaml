@@ -1,0 +1,115 @@
+{{- /*
+  Optional OpenTelemetry Collector with tail sampling (observability.stack.collector), in front of the bundled Tempo. One replica on purpose:
+  tail sampling needs every span of a trace in one process, and the traces still being decided are lost when the pod restarts. The API sends
+  every trace here (api-configmap.yaml sets the head sampling ratio to 1) and the collector keeps all error traces, all slow traces and a
+  fraction of the others (files/observability/otel-collector.yaml). The image is built FROM scratch, so the probes are HTTP only.
+*/ -}}
+{{- if include "l4ri-app.obs.collector.enabled" . }}
+{{- $name := include "l4ri-app.obs.collector.fullname" . }}
+{{- $cfg := .Values.observability.stack.collector }}
+{{- $collectorConfig := tpl (.Files.Get "files/observability/otel-collector.yaml") (dict
+      "decisionWaitSeconds" (int64 $cfg.decisionWaitSeconds)
+      "maxTraces" (int64 $cfg.maxTraces)
+      "slowThresholdMs" (int64 $cfg.slowThresholdMs)
+      "samplingPercentage" (printf "%.6g" (mulf (float64 $cfg.keepRatio) 100))
+      "tempoEndpoint" (printf "%s:4317" (include "l4ri-app.obs.tempo.fullname" .))
+      "Template" $.Template) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+data:
+  config.yaml: |
+    {{- $collectorConfig | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "l4ri-app.obs.selector" (dict "root" . "component" "collector") | nindent 4 }}
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: otlp-grpc
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  replicas: 1
+  # Recreate: two collectors side by side during a rollout would each see part of a trace and decide on it separately.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "l4ri-app.obs.selector" (dict "root" . "component" "collector") | nindent 8 }}
+      annotations:
+        checksum/config: {{ $collectorConfig | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "l4ri-app.obs.podSecurityContext" (dict "uid" 10001) | nindent 8 }}
+      containers:
+        - name: collector
+          image: "{{ $cfg.image.repository }}:{{ $cfg.image.tag }}"
+          imagePullPolicy: {{ $cfg.image.pullPolicy }}
+          args:
+            - --config=/etc/otelcol/config.yaml
+          securityContext:
+            {{- include "l4ri-app.obs.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}-config
+{{- end }}

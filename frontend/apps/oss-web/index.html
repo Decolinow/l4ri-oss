@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="description" content="Lari.AI community AI workspace" />
+    <title>Lari.AI</title>
+    <!--
+      Pre-React splash: inline CSS and a tiny inline script only, so it paints with the very first bytes of the
+      page. The app calls window.__lariSplashDone() once it has something to show (see packages/web/src/app/splash.ts);
+      the splash then fades out after a minimum display time. Same mark and timings as LariLoader.
+    -->
+    <style id="lari-splash-css">
+      :root {
+        --lari-splash-bg: #f6f7fb;
+        --lari-splash-ink: #646c86;
+        --lari-splash-track: rgba(23, 28, 51, 0.12);
+        --lari-splash-strong: #171c33;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --lari-splash-bg: #0e1116;
+          --lari-splash-ink: #8f98a8;
+          --lari-splash-track: rgba(232, 235, 240, 0.16);
+          --lari-splash-strong: #e8ebf0;
+        }
+      }
+      :root[data-splash-theme='light'] {
+        --lari-splash-bg: #f6f7fb;
+        --lari-splash-ink: #646c86;
+        --lari-splash-track: rgba(23, 28, 51, 0.12);
+        --lari-splash-strong: #171c33;
+      }
+      :root[data-splash-theme='dark'] {
+        --lari-splash-bg: #0e1116;
+        --lari-splash-ink: #8f98a8;
+        --lari-splash-track: rgba(232, 235, 240, 0.16);
+        --lari-splash-strong: #e8ebf0;
+      }
+      html { background: var(--lari-splash-bg); }
+      #lari-splash {
+        position: fixed;
+        z-index: 2147483000;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--lari-splash-bg);
+        color: var(--lari-splash-ink);
+        font: 400 13px/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        opacity: 1;
+        transition: opacity 300ms ease, visibility 0s linear 300ms;
+      }
+      #lari-splash.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+      .lari-splash__stage {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        padding: 0 16px;
+      }
+      .lari-splash__mark { display: block; width: 72px; height: 72px; overflow: visible; }
+      .lari-splash__text { margin: 0; letter-spacing: 0.01em; }
+      .lari-splash__slow,
+      .lari-splash__failed {
+        position: absolute;
+        top: 100%;
+        display: none;
+        width: max-content;
+        max-width: min(320px, 86vw);
+        margin: 14px 0 0;
+        text-align: center;
+      }
+      .lari-splash__slow p,
+      .lari-splash__failed p { margin: 0 0 12px; color: var(--lari-splash-strong); }
+      #lari-splash.is-slow .lari-splash__slow { display: block; }
+      #lari-splash.is-failed .lari-splash__failed { display: block; }
+      #lari-splash.is-failed .lari-splash__text,
+      #lari-splash.is-failed .lari-splash__slow { display: none; }
+      #lari-splash.is-failed .lari-splash__arc { display: none; }
+      #lari-splash.is-failed .lari-splash__l { animation: none; stroke-dashoffset: 0; }
+      #lari-splash.is-failed .lari-splash__spark { animation: none; opacity: 1; }
+      #lari-splash.is-failed .lari-splash__glow { animation: none; opacity: 0.5; }
+      .lari-splash__button {
+        min-height: 40px;
+        padding: 8px 20px;
+        border: 0;
+        border-radius: 10px;
+        background: #6957ef;
+        color: #fff;
+        font: 600 14px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        cursor: pointer;
+      }
+      .lari-splash__button:focus-visible { outline: 2px solid #8b7af8; outline-offset: 2px; }
+      .lari-splash__track { stroke: var(--lari-splash-track); }
+      .lari-splash__arc {
+        stroke-dasharray: 26 74;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: lari-splash-orbit 1.9s linear infinite;
+      }
+      .lari-splash__glow {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: lari-splash-glow 2.6s ease-in-out infinite;
+      }
+      .lari-splash__l {
+        stroke-dasharray: 1 2;
+        animation: lari-splash-draw 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+      }
+      .lari-splash__spark {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: lari-splash-spark 2.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+      }
+      @keyframes lari-splash-orbit { to { transform: rotate(360deg); } }
+      @keyframes lari-splash-glow {
+        0%, 100% { opacity: 0.35; transform: scale(0.94); }
+        50% { opacity: 0.9; transform: scale(1.04); }
+      }
+      @keyframes lari-splash-draw {
+        0% { stroke-dashoffset: 1; opacity: 0; }
+        4% { opacity: 1; }
+        46%, 84% { stroke-dashoffset: 0; opacity: 1; }
+        96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+      }
+      @keyframes lari-splash-spark {
+        0%, 42% { opacity: 0; transform: scale(0) rotate(-40deg); }
+        58% { opacity: 1; transform: scale(1.15) rotate(0deg); }
+        66%, 84% { opacity: 1; transform: scale(1) rotate(0deg); }
+        96%, 100% { opacity: 0; transform: scale(0.6) rotate(20deg); }
+      }
+      @keyframes lari-splash-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        #lari-splash { transition: opacity 150ms ease, visibility 0s linear 150ms; }
+        .lari-splash__arc { display: none; }
+        .lari-splash__glow,
+        .lari-splash__l,
+        .lari-splash__spark { animation: none; }
+        .lari-splash__l { stroke-dashoffset: 0; }
+        .lari-splash__mark { animation: lari-splash-breathe 2.4s ease-in-out infinite; animation-duration: 2.4s !important; animation-iteration-count: infinite !important; }
+      }
+    </style>
+    <script id="lari-splash-script">
+      (function () {
+        var doc = document;
+        var root = doc.documentElement;
+        var started = Date.now();
+        var MIN_VISIBLE_MS = 250;
+        var FADE_MS = 300;
+        var SLOW_AFTER_MS = 15000;
+        var finished = false;
+        var failed = false;
+        var slowTimer;
+        // The same key LariThemeProvider writes, so a dark-theme user never sees a light flash.
+        try {
+          var stored = window.localStorage.getItem('lari.theme-mode');
+          if (stored === 'light' || stored === 'dark') root.setAttribute('data-splash-theme', stored);
+        } catch (ignored) { /* storage blocked: fall back to prefers-color-scheme */ }
+        function splash() { return doc.getElementById('lari-splash'); }
+        function remove() {
+          var element = splash();
+          if (element && element.parentNode) element.parentNode.removeChild(element);
+          // The splash styles must not outlive it: the app paints the page itself and follows its own theme toggle.
+          var style = doc.getElementById('lari-splash-css');
+          if (style && style.parentNode) style.parentNode.removeChild(style);
+          root.removeAttribute('data-splash-theme');
+        }
+        window.__lariSplashDone = function () {
+          if (finished) return;
+          finished = true;
+          window.clearTimeout(slowTimer);
+          window.setTimeout(function () {
+            var element = splash();
+            if (!element) return;
+            element.className += ' is-done';
+            window.setTimeout(remove, FADE_MS + 50);
+          }, Math.max(0, MIN_VISIBLE_MS - (Date.now() - started)));
+        };
+        window.__lariSplashFail = function () {
+          if (finished || failed) return;
+          failed = true;
+          window.clearTimeout(slowTimer);
+          var element = splash();
+          if (element) element.className += ' is-failed';
+        };
+        // A script or module-preload that fails to load (offline, 404 after a deployment) never reaches React: say so.
+        // Resource errors do not bubble, so listen in the capture phase. The optional runtime config is not fatal.
+        window.addEventListener('error', function (event) {
+          var target = event.target;
+          if (!target || target === window || !target.tagName) return;
+          var tag = target.tagName.toUpperCase();
+          var url = String(target.src || target.href || '');
+          var isBundle = (tag === 'SCRIPT' && target.type === 'module') || (tag === 'LINK' && target.rel === 'modulepreload');
+          if (isBundle && url.indexOf('/config.js') === -1) window.__lariSplashFail();
+        }, true);
+        slowTimer = window.setTimeout(function () {
+          var element = splash();
+          if (element && !finished) element.className += ' is-slow';
+        }, SLOW_AFTER_MS);
+      })();
+    </script>
+    <script src="/config.js" defer></script>
+  </head>
+  <body>
+    <div id="lari-splash">
+      <div class="lari-splash__stage">
+        <svg class="lari-splash__mark" viewBox="-3 -4 72 72" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="lsf" x1="10" y1="8" x2="58" y2="57" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#8B7AF8" />
+              <stop offset="0.56" stop-color="#6957EF" />
+              <stop offset="1" stop-color="#27BED0" />
+            </linearGradient>
+            <linearGradient id="lss" x1="23" y1="17" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FFFFFF" />
+              <stop offset="1" stop-color="#D9D5FF" />
+            </linearGradient>
+            <linearGradient id="lsr" x1="0" y1="0" x2="66" y2="64" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#8B7AF8" />
+              <stop offset="1" stop-color="#27BED0" />
+            </linearGradient>
+            <radialGradient id="lsh" cx="33" cy="32" r="33" gradientUnits="userSpaceOnUse">
+              <stop offset="0.55" stop-color="#8B7AF8" stop-opacity="0.75" />
+              <stop offset="1" stop-color="#27BED0" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <circle class="lari-splash__glow" cx="33" cy="32" r="33" fill="url(#lsh)" />
+          <circle class="lari-splash__track" cx="33" cy="32" r="34" fill="none" stroke-width="1.5" />
+          <circle class="lari-splash__arc" cx="33" cy="32" r="34" fill="none" stroke="url(#lsr)" stroke-width="2" stroke-linecap="round" pathLength="100" />
+          <rect x="7" y="6" width="52" height="52" rx="17" fill="url(#lsf)" />
+          <path class="lari-splash__l" d="M23 18V37.5C23 42.1944 26.8056 46 31.5 46H44" fill="none" stroke="url(#lss)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" pathLength="1" />
+          <path class="lari-splash__spark" d="M42.5 17.5L43.874 21.126L47.5 22.5L43.874 23.874L42.5 27.5L41.126 23.874L37.5 22.5L41.126 21.126L42.5 17.5Z" fill="#FFFFFF" />
+        </svg>
+        <p class="lari-splash__text" role="status" aria-live="polite">Loading Lari.AI</p>
+        <div class="lari-splash__slow">
+          <p>This is taking longer than expected.</p>
+          <button type="button" class="lari-splash__button" onclick="window.location.reload()">Reload</button>
+        </div>
+        <div class="lari-splash__failed" role="alert">
+          <p>Lari.AI could not be loaded. Check your connection and try again.</p>
+          <button type="button" class="lari-splash__button" onclick="window.location.reload()">Reload</button>
+        </div>
+        <noscript>
+          <style>
+            .lari-splash__text, .lari-splash__arc, .lari-splash__slow { display: none !important; }
+            .lari-splash__noscript { position: absolute; top: 100%; margin: 14px 0 0; width: max-content; max-width: min(320px, 86vw); text-align: center; }
+          </style>
+          <p class="lari-splash__noscript">Lari.AI needs JavaScript. Enable it in your browser and reload the page.</p>
+        </noscript>
+      </div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

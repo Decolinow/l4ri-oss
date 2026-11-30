@@ -1,0 +1,44 @@
+<svg width="960" height="240" viewBox="0 0 960 240" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title description">
+  <title id="title">LARI</title>
+  <desc id="description">LARI — Lifecycle for Agent Reasoning and Interaction</desc>
+  <defs>
+    <linearGradient id="background" x1="64" y1="18" x2="900" y2="230" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#11152A"/>
+      <stop offset="0.52" stop-color="#171B35"/>
+      <stop offset="1" stop-color="#0D2430"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="96" y1="56" x2="244" y2="200" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9A8BFF"/>
+      <stop offset="0.52" stop-color="#6C5CE7"/>
+      <stop offset="1" stop-color="#20C4D5"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="139" y1="83" x2="195" y2="169" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#D8D4FF"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="294" y1="186" x2="852" y2="186" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8B7AF8"/>
+      <stop offset="1" stop-color="#27BED0"/>
+    </linearGradient>
+    <filter id="shadow" x="68" y="36" width="204" height="204" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#050714" flood-opacity="0.42"/>
+    </filter>
+    <filter id="glow" x="31" y="-31" width="278" height="278" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="36"/>
+    </filter>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="238" rx="30" fill="url(#background)"/>
+  <rect x="1" y="1" width="958" height="238" rx="30" stroke="#2A3156" stroke-width="2"/>
+  <circle cx="170" cy="108" r="103" fill="#7161F1" fill-opacity="0.14" filter="url(#glow)"/>
+
+  <g filter="url(#shadow)">
+    <rect x="91" y="52" width="158" height="158" rx="48" fill="url(#brand)"/>
+    <path d="M139 85V145.5C139 159.583 150.417 171 164.5 171H204" stroke="url(#mark)" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M198 81L202.328 92.672L214 97L202.328 101.328L198 113L193.672 101.328L182 97L193.672 92.672L198 81Z" fill="white"/>
+  </g>
+
+  <text x="294" y="132" fill="#FFFFFF" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="13">LARI</text>
+  <text x="299" y="170" fill="#BFC6E4" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="20" font-weight="500" letter-spacing="1.2">LIFECYCLE FOR AGENT REASONING &amp; INTERACTION</text>
+  <rect x="299" y="187" width="553" height="3" rx="1.5" fill="url(#accent)"/>
+</svg>

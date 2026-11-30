@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Testing.Http\Lari.AI.Testing.Http.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.GoogleGemini\Lari.AI.Providers.GoogleGemini.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Providers.GoogleGemini" Condition="'$(LariUseModulePackages)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\LiveSuiteShared\*.cs" Exclude="..\LiveSuiteShared\LiveMediaStorage.cs;..\LiveSuiteShared\LiveTextPostScenarios.cs;..\LiveSuiteShared\LiveSendGuard.cs;..\LiveSuiteShared\LiveHeaderProbe.cs" Link="Live\Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

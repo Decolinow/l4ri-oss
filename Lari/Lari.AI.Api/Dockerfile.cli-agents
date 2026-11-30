@@ -1,0 +1,48 @@
+# Lari API image with the Claude Code, Codex and OpenCode CLIs installed at pinned versions.
+# Build from the repository root:
+#   docker build -f Lari/Lari.AI.Api/Dockerfile.cli-agents -t lari-api-cli-agents .
+ARG DOTNET_VERSION=10.0
+ARG NODE_VERSION=24
+ARG CLAUDE_CODE_VERSION=2.1.325
+ARG CODEX_VERSION=0.169.0
+ARG OPENCODE_VERSION=2.3.0
+
+FROM node:${NODE_VERSION}-bookworm-slim AS clis
+ARG CLAUDE_CODE_VERSION
+ARG CODEX_VERSION
+ARG OPENCODE_VERSION
+RUN npm install --global --prefix /opt/cli-agents --no-fund --no-audit \
+        --allow-scripts=@anthropic-ai/claude-code,@opencode/cli \
+        @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+        @openai/codex@${CODEX_VERSION} \
+        @opencode/cli@${OPENCODE_VERSION} \
+    && /opt/cli-agents/bin/claude --version \
+    && /opt/cli-agents/bin/codex --version \
+    && /opt/cli-agents/bin/opencode --version
+
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS build
+WORKDIR /src
+COPY . .
+RUN dotnet restore Lari/Lari.AI.Api/Lari.AI.Api.csproj
+RUN dotnet publish Lari/Lari.AI.Api/Lari.AI.Api.csproj \
+    --configuration Release \
+    --no-restore \
+    --output /out \
+    /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS final
+WORKDIR /app
+# The CLIs are Node programs; the runtime and the pinned installs are copied in, nothing else from the Node image.
+COPY --from=clis /usr/local/bin/node /usr/local/bin/node
+COPY --from=clis /opt/cli-agents /opt/cli-agents
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    Runtime__CliAgents__WorkspaceRoot=/var/lib/lari/cli-workspaces
+# Same writable data directory as the standard image (chat files, long messages and the agent workspace; a volume is mounted on it, and a
+# new volume takes its ownership from here, so a clean install can write). Per-attempt CLI workspaces live under it, are removed after
+# every attempt and are mounted as a tmpfs by compose.cli-agents.yaml.
+RUN mkdir -p /var/lib/lari/storage /var/lib/lari/workspace /var/lib/lari/cli-workspaces && chown -R $APP_UID:$APP_UID /var/lib/lari
+EXPOSE 8080
+COPY --from=build --chown=$APP_UID:$APP_UID /out/ .
+USER $APP_UID
+# Profiles must point at /opt/cli-agents/bin/claude, /opt/cli-agents/bin/codex and /opt/cli-agents/bin/opencode.
+ENTRYPOINT ["dotnet", "Lari.AI.Api.dll"]

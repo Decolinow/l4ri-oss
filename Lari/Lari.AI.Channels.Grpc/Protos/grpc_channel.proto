@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package lari.channels.grpc.v1;
+
+option csharp_namespace = "Lari.AI.Channels.Grpc.Protos";
+
+service GrpcChannel {
+  rpc Execute (GrpcExecuteRequest) returns (GrpcExecuteResponse);
+  rpc ExecuteStream (GrpcExecuteRequest) returns (stream GrpcStreamEvent);
+  rpc ListEndpoints (GrpcListEndpointsRequest) returns (GrpcListEndpointsResponse);
+  rpc GetEndpointMetadata (GrpcEndpointMetadataRequest) returns (GrpcEndpointMetadataResponse);
+}
+
+message GrpcExecuteRequest {
+  string endpoint_name = 1;
+  string conversation_key = 2;
+  string session_key = 3;
+  string correlation_id = 4;
+  string payload = 5;
+  map<string, string> metadata = 6;
+}
+
+message GrpcExecuteResponse {
+  string endpoint_name = 1;
+  string correlation_id = 2;
+  string conversation_key = 3;
+  string session_key = 4;
+  string run_id = 5;
+  string status = 6;
+  string output = 7;
+  string error_message = 8;
+}
+
+message GrpcStreamEvent {
+  oneof event {
+    GrpcStreamMeta meta = 1;
+    GrpcStreamOutputDelta output_delta = 2;
+    GrpcStreamResult result = 3;
+  }
+
+  // Full-fidelity runtime event. The legacy oneof fields remain populated
+  // for existing clients, while new clients can consume every event type in
+  // a recursive execution tree without inferring state from text deltas.
+  GrpcAgentRunEvent agent_event = 4;
+}
+
+message GrpcAgentRunEvent {
+  string event_id = 1;
+  int32 schema_version = 2;
+  string type = 3;
+  string message = 4;
+  string timestamp = 5;
+  int64 sequence = 6;
+  string run_id = 7;
+  string root_run_id = 8;
+  string parent_run_id = 9;
+  string source_run_id = 10;
+  string agent_name = 11;
+  string tenant_id = 12;
+  string session_id = 13;
+  string data_json = 14;
+}
+
+message GrpcStreamMeta {
+  string endpoint_name = 1;
+  string correlation_id = 2;
+  string conversation_key = 3;
+  string session_key = 4;
+  string run_id = 5;
+}
+
+message GrpcStreamOutputDelta {
+  string text = 1;
+}
+
+message GrpcStreamResult {
+  string run_id = 1;
+  string status = 2;
+  string output = 3;
+  string error_message = 4;
+}
+
+message GrpcListEndpointsRequest {}
+
+message GrpcEndpointInfo {
+  string name = 1;
+  string description = 2;
+  bool supports_unary = 3;
+  bool supports_streaming = 4;
+}
+
+message GrpcListEndpointsResponse {
+  repeated GrpcEndpointInfo endpoints = 1;
+}
+
+message GrpcEndpointMetadataRequest {
+  string endpoint_name = 1;
+}
+
+message GrpcEndpointMetadataResponse {
+  GrpcEndpointInfo endpoint = 1;
+}

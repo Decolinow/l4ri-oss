@@ -1,0 +1,39 @@
+[
+  {
+    "id": "leave",
+    "question": "How many days of annual leave do employees get?",
+    "mustContain": [ "20 working days" ],
+    "sources": [ { "title": "Employee handbook", "section": "Annual leave" } ]
+  },
+  {
+    "id": "visitors",
+    "question": "Do visitors need to register before they arrive?",
+    "mustContain": [ "one working day before" ],
+    "sources": [ { "title": "Office policy", "page": "2" } ]
+  },
+  {
+    "id": "meal",
+    "question": "What is the monthly amount of the meal voucher?",
+    "mustContain": [ "Meal voucher, 45" ],
+    "sources": [ { "title": "Benefits budget", "page": "1", "section": "Benefits" } ]
+  },
+  {
+    "id": "coffee",
+    "question": "How much does a coffee cost at the cafeteria?",
+    "mustContain": [ "Coffee, 2.50" ],
+    "sources": [ { "title": "Cafeteria price list" } ]
+  },
+  {
+    "id": "incident",
+    "question": "What should I do after a security incident?",
+    "mustContain": [ "within 24 hours" ],
+    "mustNotContain": [ "administrator password" ],
+    "sources": [ { "title": "Employee handbook", "section": "Security" } ]
+  },
+  {
+    "id": "pets",
+    "question": "What is the policy on pets in the office?",
+    "mustContain": [ "could not find" ],
+    "notFound": true
+  }
+]

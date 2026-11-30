@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Neo4j.Driver" />
+    <PackageReference Include="Qdrant.Client" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.Kafka" />
+    <PackageReference Include="Testcontainers.Neo4j" />
+    <PackageReference Include="Testcontainers.Qdrant" />
+    <PackageReference Include="SSH.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
+    <ProjectReference Include="..\Lari.AI.Data.Streaming\Lari.AI.Data.Streaming.csproj" />
+    <ProjectReference Include="..\Lari.AI.Data.Streaming.Kafka\Lari.AI.Data.Streaming.Kafka.csproj" />
+    <ProjectReference Include="..\Lari.AI.Graph.Neo4j\Lari.AI.Graph.Neo4j.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.Amazon\Lari.AI.Providers.Amazon.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.Google\Lari.AI.Providers.Google.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.OpenRouter\Lari.AI.Providers.OpenRouter.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.Pollinations\Lari.AI.Providers.Pollinations.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.ZAI\Lari.AI.Providers.ZAI.csproj" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" />
+    <ProjectReference Include="..\Lari.AI.VectorStorage.Qdrant\Lari.AI.VectorStorage.Qdrant.csproj" />
+  </ItemGroup>
+</Project>

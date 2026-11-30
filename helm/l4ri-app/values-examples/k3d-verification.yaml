@@ -1,0 +1,32 @@
+# The values profile of the k3d cluster verification: layer it over defaults.yaml.
+# It is for a disposable test cluster, never for production. What it changes from defaults.yaml:
+#   - the default agent is automatic (no pin to OpenRouter): it follows the providers the tenant configures in the admin console
+#     (Anthropic first, then Google Gemini, then OpenRouter), and the embeddings use Google Gemini at 1536 dimensions;
+#   - the offline local-echo provider is registered (no key, no cost) so the load helper scripts/load-local-echo-runs.mjs has a model;
+#   - the run rate limit is raised from 30 to 600 per user per minute (one test administrator drives the whole load);
+#   - the NetworkPolicies are on (they are the point of the negative tests; k3s enforces them with its embedded controller);
+#   - the web console reaches the API through the port-forward on localhost:8080.
+# The provider keys are entered by an administrator in the admin console after the bootstrap, never in a file.
+#   helm upgrade --install l4ri helm/l4ri-app -n l4ri --create-namespace \
+#     -f helm/l4ri-app/values-examples/defaults.yaml -f helm/l4ri-app/values-examples/k3d-verification.yaml \
+#     -f helm/l4ri-app/values-examples/observability.yaml -f helm/l4ri-app/values-examples/mongodb-backup.yaml \
+#     --set-string api.image.tag="$TAG" --set-string web.image.tag="$TAG" --wait --timeout 10m
+# scripts/verify-l4ri-cluster.sh install runs exactly this.
+networkPolicy:
+  enabled: true
+api:
+  config:
+    defaultAgent:
+      chatClientName: ""
+      modelId: ""
+      # Registers the offline echo provider (Lari__Providers__LocalEcho__Enabled); api.extraEnv cannot set it, the chart owns that variable.
+      localEchoEnabled: true
+    rag:
+      defaultEmbeddingModule: google-gemini
+      embeddingDimensions: 1536
+    rateLimiting:
+      runs:
+        permitPerMinute: 600
+web:
+  config:
+    apiUrl: http://localhost:8080

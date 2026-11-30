@@ -1,0 +1,132 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+
+    <PackageVersion Include="Lari.AI.Core" Version="$(LariCorePackageVersion)" Condition="'$(LariUseCorePackage)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Runtime" Version="$(LariRuntimePackageVersion)" Condition="'$(LariUseRuntimePackage)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Documents" Version="$(LariDocumentsPackageVersion)" Condition="'$(LariUseDocumentsPackage)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Ocr.Tesseract" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Storage" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Storage.Local" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Storage.Aws.S3" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Storage.Azure.Blob" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Storage.Google.Gcs" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.VectorStorage.InMemory" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Amazon" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Google" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.GoogleGemini" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.OpenAI" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.OpenRouter" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Pollinations" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.ElevenLabs" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Fal" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.ComfyUi" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.HeyGen" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.MuseTalk" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.VoiceStudio" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Runway" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.Anthropic" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.ZAI" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Persistence.MongoDB" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Persistence.MongoDB.Rag" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Persistence.MongoDB.Integrations" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Persistence.PostgreSql" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Distribution.Redis" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Graph.Neo4j" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.VectorStorage.Qdrant" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Data.Streaming" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Data.Streaming.Kafka" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.Logging" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.Logging.Sinks.ElasticSearch" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.Logging.Sinks.Loki" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.Logging.Sinks.Otlp" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.Hosting" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Observability.OpenTelemetry" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Extensions.Web" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Hosting" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Hosting.Status" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.LocalEcho" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Analytics.Parquet" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels.Email" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels.Grpc" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels.WhatsApp" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.LinkedIn" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.Meta" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.TikTok" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.X" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.YouTube" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Distribution" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Distribution.Grpc" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Distribution.Memory" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Distribution.Retrieval" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="10.9.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.9.0" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.11" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.11" />
+    <PackageVersion Include="Grpc.AspNetCore" Version="2.83.0" />
+    <PackageVersion Include="Grpc.Net.Client" Version="2.83.0" />
+    <PackageVersion Include="Grpc.Tools" Version="2.83.0" />
+    <PackageVersion Include="Grpc.Core.Testing" Version="2.46.6" />
+    <PackageVersion Include="Moq" Version="4.20.72" />
+    <PackageVersion Include="coverlet.collector" Version="10.0.1" />
+    <!-- Usage export (Lari.AI.Analytics.Parquet): MIT licence, pinned to 6.1.0 (a 6.1.1 pre-release exists and is not used). -->
+    <PackageVersion Include="Parquet.Net" Version="6.1.0" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+    <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
+    <PackageVersion Include="ExcelDataReader" Version="3.9.0" />
+    <PackageVersion Include="ExcelDataReader.DataSet" Version="3.9.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry.Api" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.18.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
+    <!-- Reference API only (not packed). The exporter has only pre-release builds on NuGet; 1.18.0-beta.1 is the one released with OpenTelemetry 1.18.0. -->
+    <PackageVersion Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.18.0-beta.1" />
+    <PackageVersion Include="Confluent.Kafka" Version="2.15.0" />
+    <PackageVersion Include="Serilog" Version="4.2.0" />
+    <PackageVersion Include="Serilog.AspNetCore" Version="9.0.0" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.0.0" />
+    <PackageVersion Include="Serilog.Enrichers.Span" Version="3.1.0" />
+    <PackageVersion Include="Serilog.Sinks.Elasticsearch" Version="10.0.0" />
+    <PackageVersion Include="Serilog.Sinks.OpenTelemetry" Version="4.2.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.0" />
+    <PackageVersion Include="Google.Cloud.AIPlatform.V1" Version="3.76.0" />
+    <PackageVersion Include="Google.Cloud.Storage.V1" Version="4.15.0" />
+    <PackageVersion Include="AWSSDK.Bedrock" Version="4.0.101" />
+    <PackageVersion Include="AWSSDK.BedrockRuntime" Version="4.0.101.4" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.0.102.4" />
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.29.2" />
+    <PackageVersion Include="Testcontainers" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.Kafka" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.MongoDb" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.Redis" Version="4.14.0" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="Tesseract" Version="5.2.0" />
+    <PackageVersion Include="Testcontainers.Azurite" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.Neo4j" Version="4.14.0" />
+    <PackageVersion Include="Testcontainers.Qdrant" Version="4.14.0" />
+    <PackageVersion Include="SSH.NET" Version="2026.0.0" />
+    <PackageVersion Include="MongoDB.Driver" Version="3.11.0" />
+    <PackageVersion Include="Polly.Core" Version="8.7.0" />
+    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.1.31" />
+    <PackageVersion Include="System.Threading.RateLimiting" Version="10.0.11" />
+    <PackageVersion Include="Neo4j.Driver" Version="6.3.0" />
+    <PackageVersion Include="Qdrant.Client" Version="1.19.0" />
+  </ItemGroup>
+</Project>

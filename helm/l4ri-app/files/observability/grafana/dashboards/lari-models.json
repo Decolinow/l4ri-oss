@@ -1,0 +1,2289 @@
+{
+   "annotations": {
+      "list": [
+         {
+            "datasource": {
+               "type": "loki",
+               "uid": "${DS_LOKI}"
+            },
+            "enable": true,
+            "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} |= \"Application started\"",
+            "iconColor": "#56B4E9",
+            "name": "API started",
+            "titleFormat": "API started"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "changes(container_start_time_seconds{service=~\"api|mongodb|redis|qdrant|neo4j\"}[$__interval]) > 0",
+            "iconColor": "#E69F00",
+            "name": "Container restarted",
+            "step": "1m",
+            "titleFormat": "{{service}} restarted"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "increase(lari_budget_outcomes_total{outcome=\"exceeded\", environment=~\"$environment\"}[$__interval]) > 0",
+            "iconColor": "#D55E00",
+            "name": "Budget exceeded",
+            "step": "1m",
+            "titleFormat": "Budget exceeded"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Lari.*\"}",
+            "iconColor": "#CC79A7",
+            "name": "Alert firing",
+            "step": "1m",
+            "titleFormat": "{{alertname}}"
+         }
+      ]
+   },
+   "description": "What is spent and where, whether a provider is healthy, and whether a cheaper or faster model would do. Amounts are per currency, never added together.",
+   "editable": false,
+   "fiscalYearStartMonth": 0,
+   "graphTooltip": 1,
+   "id": null,
+   "links": [
+      {
+         "asDropdown": true,
+         "icon": "external link",
+         "includeVars": true,
+         "keepTime": true,
+         "tags": [
+            "lari"
+         ],
+         "targetBlank": false,
+         "title": "Lari dashboards",
+         "tooltip": "",
+         "type": "dashboards",
+         "url": ""
+      }
+   ],
+   "liveNow": false,
+   "panels": [
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Estimated model spend in the range, one value per currency. Compare it with your own budget; unpriced calls are not included.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 6,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 301,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value_and_name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (currency) (increase(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__range]))",
+               "instant": false,
+               "legendFormat": "{{currency}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Cost in the range",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "The spend of the last 6 hours extrapolated to 30 days, per currency. This is an extrapolation, not a forecast.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 6,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 302,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value_and_name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (currency) (rate(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[6h])) * 86400 * 30",
+               "instant": false,
+               "legendFormat": "{{currency}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Projected 30 days (from the last 6 h)",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Input and output tokens the providers reported in the range. Volume, to read together with the cost.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 303,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value_and_name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_model_tokens_total{direction=\"input\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range]))",
+               "instant": false,
+               "legendFormat": "input",
+               "range": true,
+               "refId": "A"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_model_tokens_total{direction=\"output\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range]))",
+               "instant": false,
+               "legendFormat": "output",
+               "range": true,
+               "refId": "B"
+            }
+         ],
+         "title": "Tokens in and out",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Cache read tokens divided by input plus cache read plus cache write, valid for providers that report input as the uncached part. Vermillion below 30 percent: check prompt prefix stability.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#D55E00",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 0.29999999999999999
+                     },
+                     {
+                        "color": "#0072B2",
+                        "value": 0.59999999999999998
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 304,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_model_tokens_total{direction=\"cache_read\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) / clamp_min(sum(increase(lari_model_tokens_total{direction=~\"input|cache_read|cache_write\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])), 1)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Cache hit ratio",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Model calls that reported usage but have no price, so their cost is unknown and not zero. Any value: add a price under Admin, Pricing.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 305,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_model_unpriced_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) or vector(0)",
+               "instant": false,
+               "legendFormat": "",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Unpriced calls",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Usage ledger rows the store did not accept at once. Parked rows are replayed; a lost row is unrecoverable cost data: check the store.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 10
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 306,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "value_and_name"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (outcome) (increase(lari_ledger_write_failures_total{environment=~\"$environment\"}[$__range]))",
+               "instant": false,
+               "legendFormat": "{{outcome}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Ledger writes lost or parked",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Estimated cost per hour by provider, model and currency, stacked. Which model drives the spend, and when.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 20,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 6,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 4
+         },
+         "id": 307,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (provider, model, currency) (rate(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__rate_interval])) * 3600",
+               "instant": false,
+               "legendFormat": "{{provider}} {{model}} {{currency}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Cost per hour by model",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Tokens per minute by direction (input, output, cache read, cache write, reasoning), stacked.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "line",
+                  "fillOpacity": 20,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "input"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#0072B2",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "output"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#E69F00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "cache_read"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#56B4E9",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "cache_write"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#CC79A7",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "reasoning"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#009E73",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 4
+         },
+         "id": 308,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [
+                  "mean",
+                  "max",
+                  "lastNotNull"
+               ],
+               "displayMode": "table",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (direction) (rate(lari_model_tokens_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])) * 60",
+               "instant": false,
+               "legendFormat": "{{direction}}",
+               "range": true,
+               "refId": "A"
+            }
+         ],
+         "title": "Tokens per minute by direction",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Share of the spend of each model within its currency over the range. Where a model switch would pay off.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 1,
+               "mappings": [ ],
+               "max": 1,
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "percentunit"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 6,
+            "w": 12,
+            "x": 0,
+            "y": 12
+         },
+         "id": 310,
+         "links": [ ],
+         "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 10,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "color"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (provider, model, currency) (increase(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__range])) / on (currency) group_left sum by (currency) (increase(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__range]))",
+               "instant": true,
+               "legendFormat": "{{provider}} {{model}} {{currency}}",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Cost share by model",
+         "type": "bargauge"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Cost divided by output tokens in thousands, per model and currency. A price comparison at equal output.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 6,
+               "mappings": [ ],
+               "min": 0,
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "none"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 6,
+            "w": 12,
+            "x": 12,
+            "y": 12
+         },
+         "id": 311,
+         "links": [ ],
+         "options": {
+            "displayMode": "gradient",
+            "minVizHeight": 10,
+            "minVizWidth": 0,
+            "namePlacement": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "showUnfilled": true,
+            "sizing": "auto",
+            "valueMode": "color"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (provider, model, currency) (increase(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__range])) / on (provider, model) group_left () (sum by (provider, model) (increase(lari_model_tokens_total{direction=\"output\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) / 1000)",
+               "instant": true,
+               "legendFormat": "{{provider}} {{model}} {{currency}}",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Cost per 1,000 output tokens by model",
+         "type": "bargauge"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 18
+         },
+         "id": 901,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Median and 95th percentile of model call duration in seconds, per provider and model. Slow models.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 19
+               },
+               "id": 312,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.5, sum by (le, provider, model) (rate(lari_model_call_duration_seconds_bucket{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "p50 {{provider}} {{model}}",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, provider, model) (rate(lari_model_call_duration_seconds_bucket{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "p95 {{provider}} {{model}}",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Call latency p50 and p95 by model",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "The 95th percentile of the time until the first token, in seconds. The responsiveness a user feels.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 19
+               },
+               "id": 313,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, provider, model) (rate(lari_model_time_to_first_token_seconds_bucket{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "{{provider}} {{model}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Time to first token p95 by model",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Share of model calls that ended in error, per provider. A provider above 10 percent needs a key, credit or model change.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "percentunit"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 19
+               },
+               "id": 314,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider) (rate(lari_model_calls_total{outcome=\"error\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])) / clamp_min(sum by (provider) (rate(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])), 1e-9)",
+                     "instant": false,
+                     "legendFormat": "{{provider}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Error ratio by provider",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Provider health",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 19
+         },
+         "id": 902,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Model calls per second by model and outcome, stacked. The cancelled and failed mix.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 20,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "ops"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 20
+               },
+               "id": 315,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (model, outcome) (rate(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "{{model}} {{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Calls by outcome and model",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Output tokens per second after the first token, per model. Approximate: output tokens divided by call time minus time to first token.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "none"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 20
+               },
+               "id": 316,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model) (rate(lari_model_tokens_total{direction=\"output\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])) / clamp_min(sum by (provider, model) (rate(lari_model_call_duration_seconds_sum{outcome=\"ok\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])) - sum by (provider, model) (rate(lari_model_time_to_first_token_seconds_sum{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__rate_interval])), 1e-9)",
+                     "instant": false,
+                     "legendFormat": "{{provider}} {{model}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Generation speed by model",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Cost per hour of image, speech, video and avatar generation by kind, provider and currency, stacked.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 20,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 6,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "none"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 20
+               },
+               "id": 317,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (kind, provider, currency) (rate(lari_generation_cost_total{environment=~\"$environment\", provider=~\"$provider\", currency=~\"$currency\"}[$__rate_interval])) * 3600",
+                     "instant": false,
+                     "legendFormat": "{{kind}} {{provider}} {{currency}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Generation cost per hour by kind",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Throughput and generation",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 20
+         },
+         "id": 903,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Budget alerts and budget stops per step, stacked. Runs stopped by budgets over time.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "alert"
+                        },
+                        "properties": [
+                           {
+                              "id": "color",
+                              "value": {
+                                 "fixedColor": "#E69F00",
+                                 "mode": "fixed"
+                              }
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "exceeded"
+                        },
+                        "properties": [
+                           {
+                              "id": "color",
+                              "value": {
+                                 "fixedColor": "#D55E00",
+                                 "mode": "fixed"
+                              }
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 21
+               },
+               "id": 318,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (outcome) (increase(lari_budget_outcomes_total{environment=~\"$environment\"}[$interval]))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{outcome}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Budget outcomes",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Live budget holds, refused holds and fallbacks to the local check. Are holds working and shared between replicas.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 21
+               },
+               "id": 319,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(lari_budget_holds_live{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "live",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum(increase(lari_budget_holds_refused_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "refused",
+                     "range": true,
+                     "refId": "B"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (to) (increase(lari_budget_holds_fallback_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "fallback {{to}}",
+                     "range": true,
+                     "refId": "C"
+                  }
+               ],
+               "title": "Budget holds: live, refused, fallback",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Spend by purpose (chat, compaction, embedding, entity extraction, query expansion, reranking) per currency over the range.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "thresholds"
+                     },
+                     "decimals": 6,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "none"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 6,
+                  "w": 8,
+                  "x": 16,
+                  "y": 21
+               },
+               "id": 320,
+               "links": [ ],
+               "options": {
+                  "displayMode": "gradient",
+                  "minVizHeight": 10,
+                  "minVizWidth": 0,
+                  "namePlacement": "auto",
+                  "orientation": "horizontal",
+                  "reduceOptions": {
+                     "calcs": [
+                        "lastNotNull"
+                     ],
+                     "fields": "",
+                     "values": false
+                  },
+                  "showUnfilled": true,
+                  "sizing": "auto",
+                  "valueMode": "color"
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (purpose, currency) (increase(lari_model_cost_total{environment=~\"$environment\", currency=~\"$currency\"}[$__range]))",
+                     "instant": true,
+                     "legendFormat": "{{purpose}} {{currency}}",
+                     "range": false,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Cost share by purpose",
+               "type": "bargauge"
+            }
+         ],
+         "title": "Budgets and purpose",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 21
+         },
+         "id": 904,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "One row per provider and model over the range: calls, errors, latency, price and cache. Use it to choose between models.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "decimals": 6,
+                     "mappings": [ ],
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "model"
+                        },
+                        "properties": [
+                           {
+                              "id": "description",
+                              "value": "Model name. Click to filter this dashboard to the model."
+                           },
+                           {
+                              "id": "links",
+                              "value": [
+                                 {
+                                    "targetBlank": true,
+                                    "title": "Open Models and cost for this model",
+                                    "url": "/d/lari-models?var-provider=${__data.fields.provider}&var-model=${__value.raw}&${__url_time_range}"
+                                 }
+                              ]
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "provider"
+                        },
+                        "properties": [
+                           {
+                              "id": "description",
+                              "value": "Provider of the model."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Calls"
+                        },
+                        "properties": [
+                           {
+                              "id": "decimals",
+                              "value": 0
+                           },
+                           {
+                              "id": "description",
+                              "value": "Model calls in the range."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Error ratio"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "percentunit"
+                           },
+                           {
+                              "id": "decimals",
+                              "value": 1
+                           },
+                           {
+                              "id": "description",
+                              "value": "Calls that ended in error divided by all calls."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "p95 latency"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "s"
+                           },
+                           {
+                              "id": "decimals",
+                              "value": 2
+                           },
+                           {
+                              "id": "description",
+                              "value": "The 95th percentile of call duration in seconds."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "p95 first token"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "s"
+                           },
+                           {
+                              "id": "decimals",
+                              "value": 2
+                           },
+                           {
+                              "id": "description",
+                              "value": "The 95th percentile of the time to the first token in seconds."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Cost per 1,000 output tokens"
+                        },
+                        "properties": [
+                           {
+                              "id": "decimals",
+                              "value": 6
+                           },
+                           {
+                              "id": "description",
+                              "value": "Cost divided by output tokens in thousands, in the currency column."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Cache hit ratio"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "percentunit"
+                           },
+                           {
+                              "id": "decimals",
+                              "value": 1
+                           },
+                           {
+                              "id": "description",
+                              "value": "Cache read tokens divided by input plus cache read plus cache write."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Unpriced calls"
+                        },
+                        "properties": [
+                           {
+                              "id": "decimals",
+                              "value": 0
+                           },
+                           {
+                              "id": "description",
+                              "value": "Calls without a price: their cost is unknown, not zero."
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 24,
+                  "x": 0,
+                  "y": 22
+               },
+               "id": 321,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model) (increase(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range]))",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model) (increase(lari_model_calls_total{outcome=\"error\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) / clamp_min(sum by (provider, model) (increase(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])), 1)",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "B"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, provider, model) (rate(lari_model_call_duration_seconds_bucket{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])))",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "C"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, provider, model) (rate(lari_model_time_to_first_token_seconds_bucket{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])))",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "D"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model, currency) (increase(lari_model_cost_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\", currency=~\"$currency\"}[$__range])) / on (provider, model) group_left () (sum by (provider, model) (increase(lari_model_tokens_total{direction=\"output\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) / 1000)",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "E"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model) (increase(lari_model_tokens_total{direction=\"cache_read\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])) / clamp_min(sum by (provider, model) (increase(lari_model_tokens_total{direction=~\"input|cache_read|cache_write\", environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range])), 1)",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "F"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (provider, model) (increase(lari_model_unpriced_calls_total{environment=~\"$environment\", provider=~\"$provider\", model=~\"$model\"}[$__range]))",
+                     "format": "table",
+                     "instant": true,
+                     "legendFormat": "",
+                     "range": false,
+                     "refId": "G"
+                  }
+               ],
+               "title": "Model scorecard",
+               "transformations": [
+                  {
+                     "id": "merge",
+                     "options": { }
+                  },
+                  {
+                     "id": "organize",
+                     "options": {
+                        "excludeByName": {
+                           "Time": true
+                        },
+                        "indexByName": { },
+                        "renameByName": {
+                           "Value #A": "Calls",
+                           "Value #B": "Error ratio",
+                           "Value #C": "p95 latency",
+                           "Value #D": "p95 first token",
+                           "Value #E": "Cost per 1,000 output tokens",
+                           "Value #F": "Cache hit ratio",
+                           "Value #G": "Unpriced calls"
+                        }
+                     }
+                  }
+               ],
+               "type": "table"
+            }
+         ],
+         "title": "Scorecard",
+         "type": "row"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 39,
+   "tags": [
+      "lari",
+      "lari-set-0.1",
+      "models",
+      "cost"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": {
+               "selected": false,
+               "text": "Prometheus",
+               "value": "lari-prometheus"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Prometheus",
+            "multi": false,
+            "name": "DS_PROMETHEUS",
+            "options": [ ],
+            "query": "prometheus",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Loki",
+               "value": "lari-loki"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Loki",
+            "multi": false,
+            "name": "DS_LOKI",
+            "options": [ ],
+            "query": "loki",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Tempo",
+               "value": "lari-tempo"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Tempo",
+            "multi": false,
+            "name": "DS_TEMPO",
+            "options": [ ],
+            "query": "tempo",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(up{job=\"lari-api\"}, environment)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Environment",
+            "multi": true,
+            "name": "environment",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(up{job=\"lari-api\"}, environment)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_model_calls_total{environment=~\"$environment\"}, provider)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Provider",
+            "multi": true,
+            "name": "provider",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_model_calls_total{environment=~\"$environment\"}, provider)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\"}, model)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Model",
+            "multi": true,
+            "name": "model",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_model_calls_total{environment=~\"$environment\", provider=~\"$provider\"}, model)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "allValue": ".*",
+            "current": { },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_model_cost_total{environment=~\"$environment\"}, currency)",
+            "hide": 0,
+            "includeAll": false,
+            "label": "Currency",
+            "multi": false,
+            "name": "currency",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_model_cost_total{environment=~\"$environment\"}, currency)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "auto": true,
+            "auto_count": 30,
+            "auto_min": "10s",
+            "current": {
+               "selected": false,
+               "text": "auto",
+               "value": "$__auto_interval_interval"
+            },
+            "hide": 0,
+            "label": "Step",
+            "name": "interval",
+            "options": [ ],
+            "query": "1m,5m,15m,1h",
+            "refresh": 2,
+            "skipUrlSync": false,
+            "type": "interval"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-6h",
+      "to": "now"
+   },
+   "timepicker": {
+      "refresh_intervals": [
+         "30s",
+         "1m",
+         "5m",
+         "15m"
+      ],
+      "time_options": [
+         "5m",
+         "15m",
+         "1h",
+         "6h",
+         "12h",
+         "24h",
+         "2d",
+         "7d",
+         "14d",
+         "30d"
+      ]
+   },
+   "timezone": "browser",
+   "title": "Models and cost",
+   "uid": "lari-models",
+   "version": 1
+}

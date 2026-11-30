@@ -1,0 +1,15 @@
+# Inspection overlay: publishes the MongoDB port on this machine only, so a tool such as mongosh or Compass can look at
+# the API's state. MongoDB requires TLS, so the client needs the CA certificate ($LARI_STATE_DIR/mongo-tls/ca.pem, i.e.
+# ~/.local/state/lari-local/mongo-tls/ca.pem; the server certificate names localhost and 127.0.0.1):
+#   docker compose -f compose.yaml -f compose.persistence-inspect.yaml --profile web up -d
+#   mongosh "mongodb://root:<MONGO_PASSWORD>@localhost:27017/?authSource=admin" --tls --tlsCAFile ~/.local/state/lari-local/mongo-tls/ca.pem
+# (database: lari). Use the root password only to look around; the API itself connects as lari_app. Bound to 127.0.0.1
+# and still behind TLS and authentication. Use it for a local check, not on a shared host. The service also joins the
+# default network because a container that is only on an internal network cannot publish ports.
+services:
+  mongo:
+    ports:
+      - "127.0.0.1:${LARI_MONGO_PORT:-27017}:27017"
+    networks:
+      - default
+      - stores

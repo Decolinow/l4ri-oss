@@ -1,0 +1,364 @@
+services:
+  api:
+    image: ${LARI_API_IMAGE:-lari-api:local}
+    build:
+      context: ../..
+      dockerfile: Lari/Lari.AI.Api/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      HOME: /tmp
+      Frontend__BaseUrl: ${LARI_FRONTEND_ORIGIN:-http://localhost:${LARI_FRONTEND_PORT:-3000}}
+      LARI_ENCRYPTION_KEY: ${LARI_ENCRYPTION_KEY:?Set LARI_ENCRYPTION_KEY to a unique secret of at least 32 characters}
+      # Persistence: MongoDB (below) holds users, tenants, module configuration, secrets, agents, chat sessions, run history
+      # and the other core state, so it survives a restart. The API connects as the application user lari_app (readWrite and
+      # dbAdmin on the application database only, never root) over TLS: MONGO_APP_PASSWORD (letters and digits: it goes into
+      # this connection string as it is) and the CA certificate mounted below. The root password is used only by mongo-init
+      # and by the backup. compose.no-persistence.yaml blanks both settings and returns to in-memory state.
+      # Which store holds the API's state: mongodb (default), postgresql (compose.postgres.yaml) or memory
+      # (compose.no-persistence.yaml). The overlays set it; see "Persistence" in Lari/Lari.AI.Api/README.md.
+      Lari__Persistence__Provider: ${LARI_PERSISTENCE_PROVIDER:-mongodb}
+      # Redis here is locks and cache only (distributed locks, run cancellation flags): it holds nothing that must survive a restart.
+      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD:?Set REDIS_PASSWORD to a password of letters and digits (scripts/local-stack.sh generates one)},abortConnect=false
+      ConnectionStrings__Mongo: mongodb://lari_app:${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD to a password of letters and digits (scripts/local-stack.sh generates one)}@mongo:27017/${LARI_MONGO_DATABASE:-lari}?authSource=${LARI_MONGO_DATABASE:-lari}&tls=true&appName=lari-api
+      # The CA that signed the MongoDB server certificate (the driver cannot read tlsCAFile from the connection string).
+      Lari__Persistence__Mongo__TlsCaFile: /run/mongo-tls/ca.pem
+      Lari__Persistence__Mongo__Required: "true"
+      Lari__Persistence__Mongo__Database: ${LARI_MONGO_DATABASE:-lari}
+      # Files the API writes (uploaded chat files, long messages saved as files, the agent workspace) live on the api-data volume: the container itself is read-only.
+      STORAGE_LOCAL_ROOT_PATH: /var/lib/lari/storage
+      Agent__WorkspaceDirectory: /var/lib/lari/workspace
+      # Layout of the object providers (docs/storage/providers.md). Objects are stored under <base path>/<tenant folder>/<key>; the
+      # layout is chosen once and recorded in a marker object in the store, and the API refuses to start when these settings
+      # disagree with it or when the store already holds objects the layout would hide (Lari never moves objects). Uncomment to set:
+      # STORAGE_TENANT_PREFIX: auto            # auto (default), true or false
+      # STORAGE_LOCAL_BASE_PATH: lari          # sub-folder of the storage root; also STORAGE_AWS_S3_BASE_PATH, STORAGE_AZURE_BLOB_BASE_PATH, STORAGE_GCP_GCS_BASE_PATH
+      # Rate limits (Lari:RateLimiting:*). Defaults are the limits the API always had: 30 run starts per user per minute and
+      # 10 authentication requests per client address per minute. Raise the first for a load run from few users; false turns every limit off.
+      Lari__RateLimiting__Enabled: ${LARI_RATE_LIMITING_ENABLED:-true}
+      Lari__RateLimiting__Runs__PermitPerMinute: ${LARI_RATE_LIMIT_RUNS_PER_MINUTE:-30}
+      Lari__RateLimiting__Auth__PermitPerMinute: ${LARI_RATE_LIMIT_AUTH_PER_MINUTE:-10}
+      # Where the windows live: process (default, in the API) or redis (the Redis of this stack: a limit then holds across several API replicas,
+      # at the price of one Redis round trip per limited request; when Redis does not answer within 50 ms the API judges the request itself).
+      Lari__RateLimiting__Store: ${LARI_RATE_LIMIT_STORE:-process}
+      # Cache of the effective access of a user (Lari:Access:Cache:*, docs/persistence/index.md#access-cache-redis). Mode auto (default) is redis
+      # here (ConnectionStrings:Redis is set) and process without it; off reads the stores on every request; process is the in-process cache
+      # alone; redis fails the start without Redis. Cached values carry an HMAC keyed from LARI_ENCRYPTION_KEY above (every replica needs the same key).
+      # L2 is the lifetime of a Redis entry (5 to 300 s), L1 of an in-process one (0 to 30 s, 0 turns it off), L1 max entries bounds the process cache
+      # (100 to 200000), the timeout bounds one Redis call (20 to 2000 ms) and the circuit stays open after a Redis failure (1 to 120 s) while the stores answer.
+      # LARI_ACCESS_CACHE_STRICT=true removes the in-process layer and makes an access change fail (503 access_cache_unavailable) when its invalidation cannot reach Redis.
+      Lari__Access__Cache__Mode: ${LARI_ACCESS_CACHE_MODE:-auto}
+      Lari__Access__Cache__L2TtlSeconds: ${LARI_ACCESS_CACHE_L2_TTL_SECONDS:-30}
+      Lari__Access__Cache__L1TtlSeconds: ${LARI_ACCESS_CACHE_L1_TTL_SECONDS:-5}
+      Lari__Access__Cache__L1MaxEntries: ${LARI_ACCESS_CACHE_L1_MAX_ENTRIES:-10000}
+      Lari__Access__Cache__RedisTimeoutMilliseconds: ${LARI_ACCESS_CACHE_REDIS_TIMEOUT_MS:-150}
+      Lari__Access__Cache__CircuitOpenSeconds: ${LARI_ACCESS_CACHE_CIRCUIT_OPEN_SECONDS:-10}
+      Lari__Access__Cache__Strict: ${LARI_ACCESS_CACHE_STRICT:-false}
+      # Short in-process read cache in front of the module enablement and configuration stores. A change made through this API is seen at once;
+      # one made by another API replica or directly in the database within the TTL (seconds). Enabled=false or TTL 0 reads the stores on every call.
+      Lari__Modules__StoreCache__Enabled: ${LARI_MODULE_STORE_CACHE_ENABLED:-true}
+      Lari__Modules__StoreCache__TtlSeconds: ${LARI_MODULE_STORE_CACHE_TTL_SECONDS:-5}
+      # Run infrastructure and budget holds. auto (default) chooses by deployment: this single API gets the in-memory run event bus, the single-node
+      # orchestrator and the durable (with Redis, Redis-fronted) budget holds. Other values: EventBus memory or redis, Orchestration single-node or
+      # distributed, SequenceAllocator local or redis, Holds mode local, durable or redis. Several API replicas are a chart topic (docs/operations/replicated-install.md).
+      Lari__Runs__EventBus: ${LARI_RUNS_EVENT_BUS:-auto}
+      Lari__Runs__Orchestration: ${LARI_RUNS_ORCHESTRATION:-auto}
+      Lari__Runs__SequenceAllocator: ${LARI_RUNS_SEQUENCE_ALLOCATOR:-auto}
+      Lari__Billing__Holds__Mode: ${LARI_BILLING_HOLDS_MODE:-auto}
+      # Default agent. ChatClientName empty (the default) keeps it automatic: at run time it uses the first provider of
+      # DefaultAgent__ProviderPreference (default: anthropic, google-gemini, openrouter, amazon, google, openai, zai,
+      # pollinations, local-echo) that is enabled for the tenant and configured with a key (Admin > Modules). A name pins it.
+      # Lari__Providers__LocalEcho__Enabled=true adds the offline echo provider (no key, not a model) as the last fallback.
+      # See the "First chat" section of Lari/Lari.AI.Api/README.md.
+      DefaultAgent__ModelId: ${DefaultAgent__ModelId:-}
+      DefaultAgent__ChatClientName: ${DefaultAgent__ChatClientName:-}
+      DefaultAgent__ProviderPreference: ${DefaultAgent__ProviderPreference:-}
+      Lari__Providers__LocalEcho__Enabled: ${Lari__Providers__LocalEcho__Enabled:-false}
+      Modules__openrouter__ApiKey: ${Modules__openrouter__ApiKey:-}
+      Modules__openrouter__Model: ${Modules__openrouter__Model:-}
+      Modules__openrouter__BaseUrl: ${Modules__openrouter__BaseUrl:-}
+      # Comma-separated host names an OpenRouter-compatible base URL may use (empty means openrouter.ai only).
+      Lari__Providers__OpenRouter__AllowedBaseHosts: ${Lari__Providers__OpenRouter__AllowedBaseHosts:-}
+      # Diagnostic: one log line per Anthropic request with hashes (never content) of the tools, the system text and each message, to find where a cached prefix breaks. Off by default.
+      Lari__Diagnostics__AnthropicRequestFingerprints: ${LARI_ANTHROPIC_REQUEST_FINGERPRINTS:-false}
+      # Hosts a remote MCP server URL may use (comma-separated; an entry also allows its subdomains). Empty: no remote MCP server can be saved or called.
+      Lari__Runtime__Mcp__AllowedHosts: ${LARI_MCP_ALLOWED_HOSTS:-}
+      # Accepts http and a loopback address for a loopback host also listed in LARI_MCP_ALLOWED_HOSTS. Only for local validation; keep false in production.
+      Lari__Runtime__Mcp__AllowInsecureLoopback: ${LARI_MCP_ALLOW_INSECURE_LOOPBACK:-false}
+      # OAuth sign-in for remote MCP servers (off by default). Enabling needs LARI_MCP_ALLOWED_HOSTS, LARI_MCP_OAUTH_ALLOWED_HOSTS (hosts of the authorization
+      # server endpoints, comma-separated) and LARI_MCP_OAUTH_PUBLIC_BASE_URL (the https address of the web console, http only for localhost; the callback is
+      # {base}/oauth/mcp/callback). Attempt lifetime 1 to 30 minutes and refresh skew 0 to 600 seconds; an empty value keeps the default (10 and 60).
+      Lari__Runtime__Mcp__OAuth__Enabled: ${LARI_MCP_OAUTH_ENABLED:-false}
+      Lari__Runtime__Mcp__OAuth__AllowedAuthorizationServerHosts: ${LARI_MCP_OAUTH_ALLOWED_HOSTS:-}
+      Lari__Runtime__Mcp__OAuth__PublicBaseUrl: ${LARI_MCP_OAUTH_PUBLIC_BASE_URL:-}
+      Lari__Runtime__Mcp__OAuth__AllowDynamicRegistration: ${LARI_MCP_OAUTH_ALLOW_DYNAMIC_REGISTRATION:-false}
+      Lari__Runtime__Mcp__OAuth__AttemptLifetimeMinutes: ${LARI_MCP_OAUTH_ATTEMPT_LIFETIME_MINUTES:-}
+      Lari__Runtime__Mcp__OAuth__RefreshSkewSeconds: ${LARI_MCP_OAUTH_REFRESH_SKEW_SECONDS:-}
+      # Fresh-install module seeding for the bootstrap tenant: the keyless core modules, the providers that only need a key,
+      # Qdrant and Neo4j are enabled at first start. LARI_DEFAULT_MODULES replaces the built-in list (comma-separated ids);
+      # Modules__<id>__Enabled=false keeps one module off. See "Default modules" in Lari/Lari.AI.Api/README.md.
+      Lari__Modules__SeedDefaults: ${LARI_SEED_DEFAULT_MODULES:-true}
+      Lari__Modules__DefaultEnabled: ${LARI_DEFAULT_MODULES:-}
+      # Usage analytics, raw-row retention and the daily Parquet export (docs/core/billing-and-pricing.md, docs/operations/usage-export.md).
+      # The defaults are the host defaults: rollups off, no retention, no export. The export needs LARI_USAGE_EXPORT_USER_KEY_SECRET
+      # (at least 32 characters, keep it: it keys the HMAC of the user ids) and the usage-export storage of the tenant.
+      # LARI_USAGE_RETENTION_RAW_DAYS above 0 needs the rollups and the export with the ledger and generation datasets.
+      Billing__Analytics__Rollups__Enabled: ${LARI_USAGE_ROLLUPS_ENABLED:-false}
+      Billing__Analytics__Rollups__GraceMinutes: ${LARI_USAGE_GRACE_MINUTES:-60}
+      Billing__Analytics__Retention__RawDays: ${LARI_USAGE_RETENTION_RAW_DAYS:-0}
+      Billing__Export__Enabled: ${LARI_USAGE_EXPORT_ENABLED:-false}
+      Billing__Export__Datasets: ${LARI_USAGE_EXPORT_DATASETS:-ledger,generation,rollup}
+      Billing__Export__Schedule: ${LARI_USAGE_EXPORT_SCHEDULE:-02:30}
+      Billing__Export__UserKeySecret: ${LARI_USAGE_EXPORT_USER_KEY_SECRET:-}
+      # RAG backends: Qdrant (vector search) and Neo4j (graph retrieval), started below. Host configuration pins the
+      # endpoints, so a tenant cannot redirect them, and both modules are enabled for the bootstrap tenant at start.
+      # Rag__EmbeddingDimensions must equal the output size of your embedding model (docs/rag/validate-locally.md).
+      Rag__EmbeddingDimensions: ${Rag__EmbeddingDimensions:-1536}
+      # Embedding provider (module) for collections that name none; the admin console does not offer a choice per collection.
+      # openrouter (1536 dimensions with its default model) or google-gemini (3072 by default). Enable it for the tenant and add its key.
+      Rag__DefaultEmbeddingModule: ${Rag__DefaultEmbeddingModule:-openrouter}
+      # true (the default of this install): an LLM extracts named entities into the Neo4j graph (needs a configured chat provider for the default agent). Chunks without prose are skipped and 4 chunks share one call, so about one extra chat call per four chunks. false turns it off and saves those calls.
+      Rag__EntityExtraction__Enabled: ${Rag__EntityExtraction__Enabled:-true}
+      # Thresholds of the extraction (docs/rag/index.md): chunks per call, entities kept per chunk, minimum characters of prose for a chunk to be sent, chunks of a document that must mention a technology or concept before it is kept.
+      Rag__EntityExtraction__BatchSize: ${Rag__EntityExtraction__BatchSize:-4}
+      Rag__EntityExtraction__MaxEntitiesPerChunk: ${Rag__EntityExtraction__MaxEntitiesPerChunk:-8}
+      Rag__EntityExtraction__MinChunkCharacters: ${Rag__EntityExtraction__MinChunkCharacters:-80}
+      Rag__EntityExtraction__MinMentions: ${Rag__EntityExtraction__MinMentions:-2}
+      # Memory graph (docs/core/budgets-memory-identity.md): entities and relations extracted from saved memories. false (the default) makes no extraction call and queues no job; the memory map still works. true costs one chat call per saved memory, plus one for the relation check.
+      Memory__Graph__Enabled: ${Memory__Graph__Enabled:-false}
+      Memory__Graph__Extraction__ChatClient: ${Memory__Graph__Extraction__ChatClient:-}
+      Memory__Graph__Extraction__Model: ${Memory__Graph__Extraction__Model:-}
+      Memory__Graph__Verification__ChatClient: ${Memory__Graph__Verification__ChatClient:-}
+      Memory__Graph__Verification__Model: ${Memory__Graph__Verification__Model:-}
+      Memory__Graph__Extraction__MinConfidence: ${Memory__Graph__Extraction__MinConfidence:-0.6}
+      Memory__Graph__Verification__Mode: ${Memory__Graph__Verification__Mode:-Relations}
+      Memory__Graph__Recall__Enabled: ${Memory__Graph__Recall__Enabled:-false}
+      Modules__qdrant__Host: ${LARI_QDRANT_HOST:-qdrant}
+      Modules__qdrant__Port: ${LARI_QDRANT_PORT:-6334}
+      Modules__qdrant__Https: ${LARI_QDRANT_HTTPS:-false}
+      Modules__neo4j__Uri: ${LARI_NEO4J_URI:-bolt://neo4j:7687}
+      Modules__neo4j__User: neo4j
+      Modules__neo4j__Password: ${NEO4J_PASSWORD:?Set NEO4J_PASSWORD to a unique password of at least 8 characters}
+    ports:
+      - "127.0.0.1:${LARI_API_PORT:-8080}:8080"
+    volumes:
+      - api-data:/var/lib/lari
+      - ${MONGO_TLS_DIR:?Set MONGO_TLS_DIR to the directory scripts/mongo-tls.sh generated (scripts/local-stack.sh does it)}:/run/mongo-tls:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - default
+      - stores
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+  mongo:
+    # Core persistence of the API (users, modules, secrets, agents, chat sessions, runs). Internal "stores" network only:
+    # no published port (compose.persistence-inspect.yaml can publish it on 127.0.0.1). The image is the one the integration
+    # suites pin. The root user and password are created when the data volume is first initialised; changing
+    # MONGO_PASSWORD later does not change an existing volume. Runs as the image's mongodb user (999) with every
+    # capability dropped and a read-only root filesystem. mongod requires authentication AND TLS (requireTLS) with the
+    # server certificate that scripts/mongo-tls.sh signed with a local CA (mounted read-only from MONGO_TLS_DIR); there is no
+    # plaintext listener. MongoDB 8 needs a chain of trust (--tlsCAFile); clients are not asked for a certificate (--tlsAllowConnectionsWithoutCertificates): they authenticate with a password.
+    image: ${LARI_MONGO_IMAGE:-mongo:8.0.32}
+    user: "999:999"
+    command: ["mongod", "--auth", "--bind_ip_all", "--tlsMode", "requireTLS", "--tlsCertificateKeyFile", "/run/mongo-tls/server.pem", "--tlsCAFile", "/run/mongo-tls/ca.pem", "--tlsAllowConnectionsWithoutCertificates", "--wiredTigerCacheSizeGB", "${LARI_MONGO_CACHE_GB:-0.5}"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Set MONGO_PASSWORD to a unique password of letters and digits (at least 8 characters)}
+    # MongoDB aborts under the 1024 open-file limit some Docker engines start containers with.
+    ulimits:
+      nofile:
+        soft: 64000
+        hard: 64000
+    volumes:
+      - mongo-data:/data/db
+      - ${MONGO_TLS_DIR:?Set MONGO_TLS_DIR to the directory scripts/mongo-tls.sh generated (scripts/local-stack.sh does it)}:/run/mongo-tls:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /data/configdb:rw,noexec,nosuid,size=8m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    healthcheck:
+      # An authenticated ping over TLS (the certificate names localhost): mongosh reads the password from the container
+      # environment, not the command line.
+      test:
+        - CMD-SHELL
+        - HOME=/tmp mongosh --quiet --tls --tlsCAFile /run/mongo-tls/ca.pem --host localhost -u root -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+  mongo-init:
+    # One-shot, idempotent user setup: creates (or updates, rotating the password) the application user lari_app (readWrite and
+    # dbAdmin on the application database only) and the backup user lari_backup (backup and restore roles) as root, then exits.
+    # It works on a fresh data volume and on an existing one (docker-entrypoint-initdb.d scripts only run on an empty volume).
+    # The API starts after it completed. The root password is used here and by the backup, nowhere else.
+    image: ${LARI_MONGO_IMAGE:-mongo:8.0.32}
+    user: "999:999"
+    entrypoint: ["mongosh", "--quiet", "--tls", "--tlsCAFile", "/run/mongo-tls/ca.pem", "--host", "mongo", "--norc", "--file", "/init/init-users.js"]
+    environment:
+      HOME: /tmp
+      MONGO_ROOT_USER: root
+      MONGO_ROOT_PASSWORD: ${MONGO_PASSWORD:?Set MONGO_PASSWORD to a unique password of letters and digits (at least 8 characters)}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?Set MONGO_APP_PASSWORD to a password of letters and digits (scripts/local-stack.sh generates one)}
+      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?Set MONGO_BACKUP_PASSWORD to a password of letters and digits (scripts/local-stack.sh generates one)}
+      MONGO_DATABASE: ${LARI_MONGO_DATABASE:-lari}
+      # Optional monitoring user lari_monitor (clusterMonitor) for the MongoDB exporter of compose.observability.yaml (profile mongo-exporter):
+      # created only when this is set (scripts/local-stack.sh --mongo-exporter generates it). Empty: no such user.
+      MONGO_MONITOR_PASSWORD: ${MONGO_MONITOR_PASSWORD:-}
+    volumes:
+      - ./mongo/init-users.js:/init/init-users.js:ro
+      - ${MONGO_TLS_DIR:?Set MONGO_TLS_DIR to the directory scripts/mongo-tls.sh generated (scripts/local-stack.sh does it)}:/run/mongo-tls:ro
+    # The image declares /data/db and /data/configdb as volumes; tmpfs keeps Docker from creating anonymous volumes for this one-shot.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /data/db:rw,noexec,nosuid,size=8m
+      - /data/configdb:rw,noexec,nosuid,size=8m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+  redis:
+    # Locks and cache for the API (distributed locks with a TTL, run cancellation flags with a TTL). NOT persistence and
+    # EPHEMERAL on purpose: no append-only file, no snapshots, no data volume (/data is a tmpfs), so a restart empties it and
+    # nothing the API needs afterwards is lost. noeviction with a size cap: the lock fencing counters (lari:lock:epoch:*)
+    # have no TTL and must never be evicted, so a full Redis refuses writes (locks then fail closed) instead of dropping keys.
+    # Internal "stores" network only, password required.
+    image: ${LARI_REDIS_IMAGE:-redis:8.12.0-alpine}
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "${LARI_REDIS_MAXMEMORY:-64mb}", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD to a password of letters and digits (scripts/local-stack.sh generates one)}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks:
+      - stores
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /data:rw,noexec,nosuid,size=96m
+    # The stock image starts as root, fixes the ownership of /data and drops to the redis user (su-exec): that needs these three
+    # capabilities. Everything else stays dropped.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Authenticates through REDISCLI_AUTH (not on the command line) and requires a real PONG.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  qdrant:
+    # Vector store for RAG. Reachable only on the internal "stores" network: no published port, no internet egress.
+    image: qdrant/qdrant:v1.20.2
+    volumes:
+      - qdrant-storage:/qdrant/storage
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /qdrant/snapshots:rw,noexec,nosuid,size=256m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    healthcheck:
+      # The image has no curl or wget; bash reads the REST readiness endpoint through /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3 && grep -q ' 200 ' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+  neo4j:
+    # Graph store for RAG (Community Edition, no plugins). Internal "stores" network only. The password is applied
+    # when the data volume is first created; changing NEO4J_PASSWORD later does not change an existing volume.
+    # Do not add other NEO4J_* variables here unless they are Neo4j settings: the image turns each one into a setting.
+    image: neo4j:2026.10.2-community
+    user: "7474:7474"
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD to a unique password of at least 8 characters}
+      NEO4J_server_memory_heap_initial__size: ${LARI_NEO4J_HEAP_INITIAL:-256m}
+      NEO4J_server_memory_heap_max__size: ${LARI_NEO4J_HEAP_MAX:-512m}
+      NEO4J_server_memory_pagecache_size: ${LARI_NEO4J_PAGECACHE:-256m}
+    volumes:
+      - neo4j-data:/data
+      - neo4j-logs:/logs
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --spider http://127.0.0.1:7474/"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+  frontend:
+    image: ${LARI_FRONTEND_IMAGE:-lari-oss-web:local}
+    build:
+      context: ../..
+      dockerfile: frontend/apps/oss-web/Dockerfile
+    environment:
+      LARI_API_URL: ${LARI_API_URL:-http://localhost:${LARI_API_PORT:-8080}}
+    ports:
+      - "127.0.0.1:${LARI_FRONTEND_PORT:-3000}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      - api
+    profiles:
+      - web
+networks:
+  # No external connectivity: the data stores are reachable from the API only.
+  stores:
+    internal: true
+volumes:
+  api-data:
+  mongo-data:
+  qdrant-storage:
+  neo4j-data:
+  neo4j-logs:

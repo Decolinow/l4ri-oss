@@ -1,0 +1,21 @@
+# Opt-out overlay: runs the API without the bundled Qdrant and Neo4j (no RAG vector or graph backend).
+#   docker compose -f compose.yaml -f compose.no-rag-stores.yaml --profile web up --build
+# The stores stay defined but sit in a profile nobody activates, the API stops waiting for them, and the API's
+# Modules__qdrant__*/Modules__neo4j__* settings are blanked, which means "not configured". NEO4J_PASSWORD still
+# has to be set (to any value of 8 or more characters) because Compose checks it while reading compose.yaml.
+# MongoDB is not a RAG store: it stays, so the API keeps its state (see compose.no-persistence.yaml to remove it).
+services:
+  api:
+    depends_on:
+      qdrant: !reset null
+      neo4j: !reset null
+    environment:
+      Modules__qdrant__Host: ""
+      Modules__neo4j__Uri: ""
+      Modules__neo4j__Password: ""
+  qdrant:
+    profiles:
+      - rag-stores-disabled
+  neo4j:
+    profiles:
+      - rag-stores-disabled

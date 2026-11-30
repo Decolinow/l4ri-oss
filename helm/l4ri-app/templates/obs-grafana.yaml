@@ -1,0 +1,243 @@
+{{- /*
+  Optional bundled Grafana (observability.stack.grafana) with provisioned datasources (Loki, Prometheus, optionally Tempo) and the Lari
+  dashboards from files/observability/grafana, shared with the compose overlay. Every dashboard file gets its own ConfigMap
+  (<grafana>-dash-<uid>, so no single object nears the 1 MiB limit) and one projected volume puts them all in /var/lib/grafana/dashboards.
+  The home dashboard is the Environment overview. ClusterIP only; the admin password lives in a generated Secret that is kept on uninstall.
+*/ -}}
+{{- if include "l4ri-app.obs.grafana.enabled" . }}
+{{- $name := include "l4ri-app.obs.grafana.fullname" . }}
+{{- $cfg := .Values.observability.stack.grafana }}
+{{- $authSecret := include "l4ri-app.obs.grafana.authSecretName" . }}
+{{- if not $cfg.auth.existingSecret }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
+{{- $existingData := (get $existing "data") | default dict -}}
+{{- $existingPassword := get $existingData ($cfg.auth.passwordKey | toString) -}}
+{{- $password := "" -}}
+{{- if $existingPassword -}}
+  {{- $password = $existingPassword | b64dec -}}
+{{- else -}}
+  {{- $password = randAlphaNum 24 -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecret }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+  annotations:
+    lari.dev/purpose: "Generated Grafana admin credentials, retained across upgrades."
+    {{- with (include "l4ri-app.keepSecretAnnotation" .) }}
+    {{ . }}
+    {{- end }}
+type: Opaque
+data:
+  {{ $cfg.auth.userKey }}: {{ "admin" | b64enc | quote }}
+  {{ $cfg.auth.passwordKey }}: {{ $password | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-datasources
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  datasources.yaml: |
+    {{- .Files.Get "files/observability/grafana/datasources.yaml" | nindent 4 }}
+  {{- if include "l4ri-app.obs.tempo.enabled" . }}
+  datasources-tempo.yaml: |
+    {{- .Files.Get "files/observability/grafana/datasources-tempo.yaml" | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-dashboard-provider
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  dashboards.yaml: |
+    {{- .Files.Get "files/observability/grafana/dashboards.yaml" | nindent 4 }}
+---
+{{- /* The dashboard JSON is data: it is never passed through tpl, so its {{ }} and $ characters stay literal. */}}
+{{- range $path, $_ := .Files.Glob "files/observability/grafana/dashboards/*.json" }}
+{{- $content := $.Files.Get $path }}
+{{- if gt (len $content) 307200 }}
+{{- fail (printf "Grafana dashboard %s is %d bytes; the limit is 307200" (base $path) (len $content)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-dash-{{ base $path | trimSuffix ".json" }}
+  labels:
+    {{- include "l4ri-app.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: grafana
+data:
+  {{ base $path }}: |
+    {{- $content | nindent 4 }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  type: {{ $cfg.service.type }}
+  selector:
+    {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $cfg.service.port }}
+      targetPort: http
+---
+{{- if $cfg.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with $cfg.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $cfg.persistence.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 8 }}
+      annotations:
+        checksum/provisioning: {{ toJson (dict "datasources" (.Files.Get "files/observability/grafana/datasources.yaml") "tempo" (include "l4ri-app.obs.tempo.enabled" .) "tempoFile" (.Files.Get "files/observability/grafana/datasources-tempo.yaml") "provider" (.Files.Get "files/observability/grafana/dashboards.yaml") "dashboards" (.Files.Glob "files/observability/grafana/dashboards/*.json" | toJson)) | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "l4ri-app.obs.podSecurityContext" (dict "uid" 472) | nindent 8 }}
+      containers:
+        - name: grafana
+          image: "{{ $cfg.image.repository }}:{{ $cfg.image.tag }}"
+          imagePullPolicy: {{ $cfg.image.pullPolicy }}
+          securityContext:
+            {{- include "l4ri-app.obs.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ $cfg.auth.userKey | quote }}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ $cfg.auth.passwordKey | quote }}
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "false"
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: "false"
+            - name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES
+              value: "false"
+            - name: GF_NEWS_NEWS_FEED_ENABLED
+              value: "false"
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /var/lib/grafana/dashboards/lari-overview.json
+            - name: LOKI_URL
+              value: {{ include "l4ri-app.obs.lokiUrl" . | default "http://localhost:3100" | quote }}
+            - name: PROMETHEUS_URL
+              value: {{ ternary (printf "http://%s:9090" (include "l4ri-app.obs.prometheus.fullname" .)) "http://localhost:9090" (eq (include "l4ri-app.obs.prometheus.enabled" .) "true") | quote }}
+            {{- if include "l4ri-app.obs.tempo.enabled" . }}
+            - name: TEMPO_URL
+              value: {{ printf "http://%s:3200" (include "l4ri-app.obs.tempo.fullname" .) | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if $cfg.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: datasources
+          configMap:
+            name: {{ $name }}-datasources
+        - name: dashboard-provider
+          configMap:
+            name: {{ $name }}-dashboard-provider
+        - name: dashboards
+          projected:
+            sources:
+              {{- range $path, $_ := .Files.Glob "files/observability/grafana/dashboards/*.json" }}
+              - configMap:
+                  name: {{ $name }}-dash-{{ base $path | trimSuffix ".json" }}
+              {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

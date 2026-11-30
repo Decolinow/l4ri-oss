@@ -1,0 +1,92 @@
+# Smaller resource profile for single-node test clusters (k3d, kind, a laptop). Initial values, to be tuned from measurements
+# (scripts/observability/monitor-resources.sh and summarize-resources.mjs, docs/observability/index.md). Below these figures the
+# JVM-based Neo4j and MongoDB's cache start to thrash: Neo4j heap and page cache are lowered with its memory limit.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/defaults.yaml -f helm/l4ri-app/values-examples/small.yaml
+api:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+web:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
+mongodb:
+  wiredTigerCacheSizeGB: 0.25
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 640Mi
+redis:
+  maxmemory: 32mb
+  resources:
+    requests:
+      cpu: 20m
+      memory: 48Mi
+    limits:
+      cpu: 250m
+      memory: 96Mi
+qdrant:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+neo4j:
+  memory:
+    heapInitial: 128m
+    heapMax: 256m
+    pagecache: 128m
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: 500m
+      memory: 768Mi
+observability:
+  stack:
+    loki:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 96Mi
+        limits:
+          cpu: 250m
+          memory: 384Mi
+    prometheus:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 96Mi
+        limits:
+          cpu: 250m
+          memory: 384Mi
+    grafana:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 96Mi
+        limits:
+          cpu: 250m
+          memory: 320Mi
+    tempo:
+      resources:
+        requests:
+          cpu: 25m
+          memory: 96Mi
+        limits:
+          cpu: 250m
+          memory: 384Mi

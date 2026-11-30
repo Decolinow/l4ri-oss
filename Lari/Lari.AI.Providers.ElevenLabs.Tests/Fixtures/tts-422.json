@@ -1,0 +1,9 @@
+{
+  "detail": [
+    {
+      "loc": ["body", "text"],
+      "msg": "Text is too long for the selected model",
+      "type": "value_error"
+    }
+  ]
+}

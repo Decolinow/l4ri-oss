@@ -1,0 +1,65 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Authors>Andre Castro</Authors>
+    <Company>Andre Castro</Company>
+    <Copyright>Copyright © 2026 Lari.AI contributors and respective copyright holders.</Copyright>
+    <PackageTags>lari;ai;agents;llm;microsoft-extensions-ai;dotnet</PackageTags>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionSuffix>beta-01</VersionSuffix>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/Decolinow/l4ri-oss</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Decolinow/l4ri-oss</PackageProjectUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)PACKAGE-README.md" Pack="true" PackagePath="README.md" />
+    <None Include="$(MSBuildThisFileDirectory)LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)NOTICE" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+  <Target Name="ValidateLariCorePackageVersion"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseCorePackage)' == 'true' and '$(LariCorePackageVersion)' == ''">
+    <Error Text="LariUseCorePackage=true requires an explicit LariCorePackageVersion." />
+  </Target>
+  <Target Name="ValidateLariRuntimePackageTransition"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseRuntimePackage)' == 'true' and '$(LariUseCorePackage)' != 'true'">
+    <Error Text="LariUseRuntimePackage=true requires LariUseCorePackage=true to avoid mixing Core assemblies." />
+  </Target>
+  <Target Name="ValidateLariRuntimePackageVersion"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseRuntimePackage)' == 'true' and '$(LariRuntimePackageVersion)' == ''">
+    <Error Text="LariUseRuntimePackage=true requires an explicit LariRuntimePackageVersion." />
+  </Target>
+  <Target Name="ValidateLariDocumentsPackageTransition"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseDocumentsPackage)' == 'true' and '$(LariUseCorePackage)' != 'true'">
+    <Error Text="LariUseDocumentsPackage=true requires LariUseCorePackage=true to avoid mixing Core assemblies." />
+  </Target>
+  <Target Name="ValidateLariDocumentsPackageVersion"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseDocumentsPackage)' == 'true' and '$(LariDocumentsPackageVersion)' == ''">
+    <Error Text="LariUseDocumentsPackage=true requires an explicit LariDocumentsPackageVersion." />
+  </Target>
+  <Target Name="ValidateLariModulePackageTransition"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseModulePackages)' == 'true' and '$(LariUseCorePackage)' != 'true'">
+    <Error Text="LariUseModulePackages=true requires LariUseCorePackage=true to avoid mixing Core assemblies." />
+  </Target>
+  <Target Name="ValidateLariModulePackageVersion"
+          BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(LariUseModulePackages)' == 'true' and '$(LariModulePackageVersion)' == ''">
+    <Error Text="LariUseModulePackages=true requires an explicit LariModulePackageVersion." />
+  </Target>
+</Project>
+

@@ -1,0 +1,1998 @@
+{
+   "annotations": {
+      "list": [
+         {
+            "datasource": {
+               "type": "loki",
+               "uid": "${DS_LOKI}"
+            },
+            "enable": true,
+            "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} |= \"Application started\"",
+            "iconColor": "#56B4E9",
+            "name": "API started",
+            "titleFormat": "API started"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "changes(container_start_time_seconds{service=~\"api|mongodb|redis|qdrant|neo4j\"}[$__interval]) > 0",
+            "iconColor": "#E69F00",
+            "name": "Container restarted",
+            "step": "1m",
+            "titleFormat": "{{service}} restarted"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "increase(lari_budget_outcomes_total{outcome=\"exceeded\", environment=~\"$environment\"}[$__interval]) > 0",
+            "iconColor": "#D55E00",
+            "name": "Budget exceeded",
+            "step": "1m",
+            "titleFormat": "Budget exceeded"
+         },
+         {
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "enable": true,
+            "expr": "ALERTS{alertstate=\"firing\", alertname=~\"Lari.*\"}",
+            "iconColor": "#CC79A7",
+            "name": "Alert firing",
+            "step": "1m",
+            "titleFormat": "{{alertname}}"
+         }
+      ]
+   },
+   "description": "From something failed to the run, its log lines and its trace, and the health of the telemetry pipeline that makes this possible.",
+   "editable": false,
+   "fiscalYearStartMonth": 0,
+   "graphTooltip": 1,
+   "id": null,
+   "links": [
+      {
+         "asDropdown": true,
+         "icon": "external link",
+         "includeVars": true,
+         "keepTime": true,
+         "tags": [
+            "lari"
+         ],
+         "targetBlank": false,
+         "title": "Lari dashboards",
+         "tooltip": "",
+         "type": "dashboards",
+         "url": ""
+      }
+   ],
+   "liveNow": false,
+   "panels": [
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "Log lines at level error or fatal in the range. Anything above 0 deserves a look at the templates below.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 50
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 0,
+            "y": 0
+         },
+         "id": 701,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "sum(count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)error|fatal\"}[$__range]))",
+               "legendFormat": "",
+               "queryType": "instant",
+               "refId": "A"
+            }
+         ],
+         "title": "Error and fatal lines",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "Log lines at level warning in the range. Configuration gaps and recoveries: read the warning templates below.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 4,
+            "y": 0
+         },
+         "id": 702,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "sum(count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)warn.*\"}[$__range]))",
+               "legendFormat": "",
+               "queryType": "instant",
+               "refId": "A"
+            }
+         ],
+         "title": "Warning lines",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "How many different error messages (templates, ids removed) were logged in the range. One fault or many.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 8,
+            "y": 0
+         },
+         "id": 703,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "count(sum by (template) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)error|fatal\"} | json [$__range])))",
+               "legendFormat": "",
+               "queryType": "instant",
+               "refId": "A"
+            }
+         ],
+         "title": "Distinct error templates",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Runs that ended failed in the range. Runs lost: open Agents and runs for the reasons.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 10
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 12,
+            "y": 0
+         },
+         "id": 704,
+         "links": [
+            {
+               "targetBlank": true,
+               "title": "Open Agents and runs",
+               "url": "/d/lari-agents?${__url_time_range}&${__all_variables}"
+            }
+         ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_agent_run_outcomes_total{status=\"failed\", environment=~\"$environment\"}[$__range])) or vector(0)",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Failed runs",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Log events dropped before reaching Loki in the range. Any value means errors may be missing from this page.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#E69F00",
+                        "value": 1
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 100
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 16,
+            "y": 0
+         },
+         "id": 705,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_logs_loki_dropped_total{environment=~\"$environment\"}[$__range])) or vector(0)",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Dropped log events",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+         },
+         "description": "Log events dropped because redaction failed. Any value is a systematic fault: events are dropped rather than leaked.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "thresholds"
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "0",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     },
+                     {
+                        "color": "#D55E00",
+                        "value": 1
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 4,
+            "w": 4,
+            "x": 20,
+            "y": 0
+         },
+         "id": 706,
+         "links": [ ],
+         "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "reduceOptions": {
+               "calcs": [
+                  "lastNotNull"
+               ],
+               "fields": "",
+               "values": false
+            },
+            "textMode": "auto"
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "editorMode": "code",
+               "expr": "sum(increase(lari_logs_redaction_failures_total{environment=~\"$environment\"}[$__range])) or vector(0)",
+               "instant": true,
+               "legendFormat": "",
+               "range": false,
+               "refId": "A"
+            }
+         ],
+         "title": "Redaction failures",
+         "type": "stat"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "Error and fatal lines per minute by the component that logged them. Which component fails and when it started.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "min": 0,
+               "noValue": "No error line in the range.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 4
+         },
+         "id": 707,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (source_context) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)error|fatal\"}[1m]))",
+               "legendFormat": "{{source_context}}",
+               "queryType": "range",
+               "refId": "A"
+            }
+         ],
+         "title": "Errors per minute by source",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "Log lines that carry an error code, per step and code (provider not configured, budget, store). Failure classes. The field is error_code.",
+         "fieldConfig": {
+            "defaults": {
+               "color": {
+                  "mode": "palette-classic"
+               },
+               "custom": {
+                  "axisPlacement": "auto",
+                  "drawStyle": "bars",
+                  "fillOpacity": 60,
+                  "lineInterpolation": "linear",
+                  "lineWidth": 1,
+                  "showPoints": "auto",
+                  "spanNulls": false,
+                  "stacking": {
+                     "group": "A",
+                     "mode": "normal"
+                  },
+                  "thresholdsStyle": {
+                     "mode": "off"
+                  }
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "min": 0,
+               "noValue": "No log line with an error code in the range.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [ ]
+         },
+         "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 4
+         },
+         "id": 708,
+         "links": [ ],
+         "options": {
+            "legend": {
+               "calcs": [ ],
+               "displayMode": "list",
+               "placement": "bottom",
+               "showLegend": true
+            },
+            "tooltip": {
+               "mode": "multi",
+               "sort": "desc"
+            }
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "sum by (error_code) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\"} | json | error_code != \"\" [$__interval]))",
+               "legendFormat": "{{error_code}}",
+               "queryType": "range",
+               "refId": "A"
+            }
+         ],
+         "title": "Errors by code",
+         "type": "timeseries"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "The fifteen most frequent error messages in the range, grouped by template so a failure that mentions many ids is one row.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                     "type": "auto"
+                  },
+                  "inspect": false
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "No error line in the range.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "template"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "The message template of the log line, with the ids removed."
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Lines"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "How many lines of this template were logged in the range."
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 0,
+            "y": 12
+         },
+         "id": 709,
+         "links": [ ],
+         "options": {
+            "cellHeight": "sm",
+            "footer": {
+               "fields": "",
+               "reducer": [
+                  "sum"
+               ],
+               "show": false
+            },
+            "showHeader": true
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "topk(15, sum by (template) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)error|fatal\"} | json [$__range])))",
+               "legendFormat": "",
+               "queryType": "instant",
+               "refId": "A"
+            }
+         ],
+         "title": "Top error templates",
+         "transformations": [
+            {
+               "id": "labelsToFields",
+               "options": {
+                  "mode": "columns"
+               }
+            },
+            {
+               "id": "merge",
+               "options": { }
+            },
+            {
+               "id": "organize",
+               "options": {
+                  "excludeByName": {
+                     "Time": true
+                  },
+                  "indexByName": { },
+                  "renameByName": {
+                     "Value": "Lines"
+                  }
+               }
+            }
+         ],
+         "type": "table"
+      },
+      {
+         "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+         },
+         "description": "The fifteen most frequent warning messages in the range. Recurrent warnings to fix or to silence.",
+         "fieldConfig": {
+            "defaults": {
+               "custom": {
+                  "align": "auto",
+                  "cellOptions": {
+                     "type": "auto"
+                  },
+                  "inspect": false
+               },
+               "decimals": 0,
+               "mappings": [ ],
+               "noValue": "No warning line in the range.",
+               "thresholds": {
+                  "mode": "absolute",
+                  "steps": [
+                     {
+                        "color": "#0072B2",
+                        "value": null
+                     }
+                  ]
+               },
+               "unit": "short"
+            },
+            "overrides": [
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "template"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "The message template of the log line, with the ids removed."
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "Lines"
+                  },
+                  "properties": [
+                     {
+                        "id": "description",
+                        "value": "How many lines of this template were logged in the range."
+                     }
+                  ]
+               }
+            ]
+         },
+         "gridPos": {
+            "h": 9,
+            "w": 12,
+            "x": 12,
+            "y": 12
+         },
+         "id": 710,
+         "links": [ ],
+         "options": {
+            "cellHeight": "sm",
+            "footer": {
+               "fields": "",
+               "reducer": [
+                  "sum"
+               ],
+               "show": false
+            },
+            "showHeader": true
+         },
+         "targets": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "editorMode": "code",
+               "expr": "topk(15, sum by (template) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\", level=~\"(?i)warn.*\"} | json [$__range])))",
+               "legendFormat": "",
+               "queryType": "instant",
+               "refId": "A"
+            }
+         ],
+         "title": "Top warning templates",
+         "transformations": [
+            {
+               "id": "labelsToFields",
+               "options": {
+                  "mode": "columns"
+               }
+            },
+            {
+               "id": "merge",
+               "options": { }
+            },
+            {
+               "id": "organize",
+               "options": {
+                  "excludeByName": {
+                     "Time": true
+                  },
+                  "indexByName": { },
+                  "renameByName": {
+                     "Value": "Lines"
+                  }
+               }
+            }
+         ],
+         "type": "table"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 21
+         },
+         "id": 901,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "description": "Log lines of the environment filtered by tenant hash, user hash, session id and agent. A filter left at its default matches every line; a specific one matches only the lines that carry that field (the user hash is logged only when a user hash key is configured).",
+               "fieldConfig": {
+                  "defaults": { },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 12,
+                  "w": 24,
+                  "x": 0,
+                  "y": 22
+               },
+               "id": 711,
+               "links": [ ],
+               "options": {
+                  "dedupStrategy": "none",
+                  "enableLogDetails": true,
+                  "prettifyLogMessage": false,
+                  "showLabels": false,
+                  "showTime": true,
+                  "sortOrder": "Descending",
+                  "wrapLogMessage": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "loki",
+                        "uid": "${DS_LOKI}"
+                     },
+                     "editorMode": "code",
+                     "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} | json | tenant_hash=~\"$tenant_hash\" | user_hash=~\"$user_hash\" | session_id=~\"$session_id\" | (agent_name=~\"$agent\" or agent=~\"$agent\")",
+                     "legendFormat": "",
+                     "queryType": "range",
+                     "refId": "A"
+                  }
+               ],
+               "title": "Logs for the current filters",
+               "type": "logs"
+            },
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "description": "All log lines that carry the run id typed into the Run id variable (the panel is empty until it is set). A successful run writes none: its trace is the record.",
+               "fieldConfig": {
+                  "defaults": { },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 12,
+                  "w": 24,
+                  "x": 0,
+                  "y": 34
+               },
+               "id": 712,
+               "links": [ ],
+               "options": {
+                  "dedupStrategy": "none",
+                  "enableLogDetails": true,
+                  "prettifyLogMessage": false,
+                  "showLabels": false,
+                  "showTime": true,
+                  "sortOrder": "Descending",
+                  "wrapLogMessage": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "loki",
+                        "uid": "${DS_LOKI}"
+                     },
+                     "editorMode": "code",
+                     "expr": "{service_name=\"lari-api\", deployment_environment=~\"$environment\"} | json | run_id != \"\" | run_id=\"$run_id\"",
+                     "legendFormat": "",
+                     "queryType": "range",
+                     "refId": "A"
+                  }
+               ],
+               "title": "Every log line of one run",
+               "type": "logs"
+            }
+         ],
+         "title": "Log lines",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 22
+         },
+         "id": 902,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "The trace of the run id typed into the Run id variable: open the trace id to see tools, delegation and model calls. Needs Tempo and a sampled run.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "Type a run id into the Run id variable, and enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 24,
+                  "x": 0,
+                  "y": 23
+               },
+               "id": 713,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ span.lari.run.id = \"$run_id\" }",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Trace of one run",
+               "type": "table"
+            },
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "Runs whose trace ended in error. Open the trace of a failed run. With a sampling ratio below 1 the unsampled runs are missing here.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "No failed run in the traces, or Tempo is off: enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 12,
+                  "x": 0,
+                  "y": 32
+               },
+               "id": 714,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ name = \"AgentRun\" && status = error && span.lari.agent.name =~ \"$agent\" }",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Failed runs in traces",
+               "type": "table"
+            },
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "Model calls longer than 30 seconds with their provider and model. Find the call behind a latency spike. Sampling hides some calls.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "No model call longer than 30 seconds, or Tempo is off: enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 12,
+                  "x": 12,
+                  "y": 32
+               },
+               "id": 715,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ name =~ \"chat .*\" && duration > 30s } | select(span.gen_ai.provider.name, span.gen_ai.request.model, duration)",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Slow model calls",
+               "type": "table"
+            },
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "Model calls that ended in error with the provider, the HTTP status and the error type. Credit, key, throttling and server errors by provider.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "No failed model call in the traces, or Tempo is off: enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 12,
+                  "x": 0,
+                  "y": 41
+               },
+               "id": 716,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ name =~ \"chat .*\" && status = error } | select(span.gen_ai.provider.name, span.http.response.status_code, span.error.type)",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Provider errors by status",
+               "type": "table"
+            },
+            {
+               "datasource": {
+                  "type": "tempo",
+                  "uid": "${DS_TEMPO}"
+               },
+               "description": "Tool calls that ended in error with the tool name. Which tool fails and in which run.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "mappings": [ ],
+                     "noValue": "No failed tool call in the traces, or Tempo is off: enable observability.stack.tempo.enabled (Helm) or the tracing profile (Compose).",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 12,
+                  "x": 12,
+                  "y": 41
+               },
+               "id": 717,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "tempo",
+                        "uid": "${DS_TEMPO}"
+                     },
+                     "limit": 20,
+                     "query": "{ name = \"ToolCall\" && status = error } | select(span.lari.tool.name)",
+                     "queryType": "traceql",
+                     "refId": "A",
+                     "tableType": "traces"
+                  }
+               ],
+               "title": "Tool failures",
+               "type": "table"
+            }
+         ],
+         "title": "Traces",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 23
+         },
+         "id": 903,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "description": "Log lines per minute by level, stacked. A noisy release, or logs that went missing.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 20,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "error"
+                        },
+                        "properties": [
+                           {
+                              "id": "color",
+                              "value": {
+                                 "fixedColor": "#D55E00",
+                                 "mode": "fixed"
+                              }
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 0,
+                  "y": 24
+               },
+               "id": 718,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "loki",
+                        "uid": "${DS_LOKI}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (level) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\"}[1m]))",
+                     "legendFormat": "{{level}}",
+                     "queryType": "range",
+                     "refId": "A"
+                  }
+               ],
+               "title": "Log volume per minute by level",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "loki",
+                  "uid": "${DS_LOKI}"
+               },
+               "description": "The fifteen most frequent log templates of any level in the range. Candidates to lower to Debug.",
+               "fieldConfig": {
+                  "defaults": {
+                     "custom": {
+                        "align": "auto",
+                        "cellOptions": {
+                           "type": "auto"
+                        },
+                        "inspect": false
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "noValue": "No log line in the range.",
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "template"
+                        },
+                        "properties": [
+                           {
+                              "id": "description",
+                              "value": "The message template of the log line, with the ids removed."
+                           }
+                        ]
+                     },
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "Lines"
+                        },
+                        "properties": [
+                           {
+                              "id": "description",
+                              "value": "How many lines of this template were logged in the range."
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 9,
+                  "w": 6,
+                  "x": 6,
+                  "y": 24
+               },
+               "id": 719,
+               "links": [ ],
+               "options": {
+                  "cellHeight": "sm",
+                  "footer": {
+                     "fields": "",
+                     "reducer": [
+                        "sum"
+                     ],
+                     "show": false
+                  },
+                  "showHeader": true
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "loki",
+                        "uid": "${DS_LOKI}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(15, sum by (template) (count_over_time({service_name=\"lari-api\", deployment_environment=~\"$environment\"} | json [$__range])))",
+                     "legendFormat": "",
+                     "queryType": "instant",
+                     "refId": "A"
+                  }
+               ],
+               "title": "Noisiest templates",
+               "transformations": [
+                  {
+                     "id": "labelsToFields",
+                     "options": {
+                        "mode": "columns"
+                     }
+                  },
+                  {
+                     "id": "merge",
+                     "options": { }
+                  },
+                  {
+                     "id": "organize",
+                     "options": {
+                        "excludeByName": {
+                           "Time": true
+                        },
+                        "indexByName": { },
+                        "renameByName": {
+                           "Value": "Lines"
+                        }
+                     }
+                  }
+               ],
+               "type": "table"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Events waiting in the log sink queue and events dropped per second by reason. Pipeline saturation: queue_full means Loki is slow or down.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 2,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 12,
+                  "y": 24
+               },
+               "id": 720,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(lari_logs_loki_queue_depth{environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "queue depth",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "sum by (reason) (rate(lari_logs_loki_dropped_total{environment=~\"$environment\"}[$__rate_interval]))",
+                     "instant": false,
+                     "legendFormat": "dropped {{reason}}",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Log sink queue and drops",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Samples per scrape of the API and the scrape duration in seconds (right axis). The cost of the metrics endpoint.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [
+                     {
+                        "matcher": {
+                           "id": "byName",
+                           "options": "scrape duration"
+                        },
+                        "properties": [
+                           {
+                              "id": "unit",
+                              "value": "s"
+                           },
+                           {
+                              "id": "custom.axisPlacement",
+                              "value": "right"
+                           }
+                        ]
+                     }
+                  ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 6,
+                  "x": 18,
+                  "y": 24
+               },
+               "id": 721,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [ ],
+                     "displayMode": "list",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(scrape_samples_scraped{job=\"lari-api\", environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "samples per scrape",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "max(scrape_duration_seconds{job=\"lari-api\", environment=~\"$environment\"})",
+                     "instant": false,
+                     "legendFormat": "scrape duration",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Scrape size and duration",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Pipeline",
+         "type": "row"
+      }
+   ],
+   "refresh": "30s",
+   "schemaVersion": 39,
+   "tags": [
+      "lari",
+      "lari-set-0.1",
+      "logs",
+      "traces"
+   ],
+   "templating": {
+      "list": [
+         {
+            "current": {
+               "selected": false,
+               "text": "Prometheus",
+               "value": "lari-prometheus"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Prometheus",
+            "multi": false,
+            "name": "DS_PROMETHEUS",
+            "options": [ ],
+            "query": "prometheus",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Loki",
+               "value": "lari-loki"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Loki",
+            "multi": false,
+            "name": "DS_LOKI",
+            "options": [ ],
+            "query": "loki",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "Tempo",
+               "value": "lari-tempo"
+            },
+            "hide": 2,
+            "includeAll": false,
+            "label": "Tempo",
+            "multi": false,
+            "name": "DS_TEMPO",
+            "options": [ ],
+            "query": "tempo",
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "type": "datasource"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(up{job=\"lari-api\"}, environment)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Environment",
+            "multi": true,
+            "name": "environment",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(up{job=\"lari-api\"}, environment)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": ".*",
+               "value": ".*"
+            },
+            "hide": 0,
+            "label": "Tenant hash (12 hex characters)",
+            "name": "tenant_hash",
+            "options": [
+               {
+                  "selected": true,
+                  "text": ".*",
+                  "value": ".*"
+               }
+            ],
+            "query": ".*",
+            "skipUrlSync": false,
+            "type": "textbox"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": ".*",
+               "value": ".*"
+            },
+            "hide": 0,
+            "label": "User hash (16 hex characters)",
+            "name": "user_hash",
+            "options": [
+               {
+                  "selected": true,
+                  "text": ".*",
+                  "value": ".*"
+               }
+            ],
+            "query": ".*",
+            "skipUrlSync": false,
+            "type": "textbox"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": ".*",
+               "value": ".*"
+            },
+            "hide": 0,
+            "label": "Session id",
+            "name": "session_id",
+            "options": [
+               {
+                  "selected": true,
+                  "text": ".*",
+                  "value": ".*"
+               }
+            ],
+            "query": ".*",
+            "skipUrlSync": false,
+            "type": "textbox"
+         },
+         {
+            "current": {
+               "selected": false,
+               "text": "",
+               "value": ""
+            },
+            "hide": 0,
+            "label": "Run id",
+            "name": "run_id",
+            "options": [
+               {
+                  "selected": true,
+                  "text": "",
+                  "value": ""
+               }
+            ],
+            "query": "",
+            "skipUrlSync": false,
+            "type": "textbox"
+         },
+         {
+            "allValue": ".*",
+            "current": {
+               "selected": true,
+               "text": [
+                  "All"
+               ],
+               "value": [
+                  "$__all"
+               ]
+            },
+            "datasource": {
+               "type": "prometheus",
+               "uid": "${DS_PROMETHEUS}"
+            },
+            "definition": "label_values(lari_agent_runs_total{environment=~\"$environment\"}, agent)",
+            "hide": 0,
+            "includeAll": true,
+            "label": "Agent",
+            "multi": true,
+            "name": "agent",
+            "options": [ ],
+            "query": {
+               "qryType": 1,
+               "query": "label_values(lari_agent_runs_total{environment=~\"$environment\"}, agent)",
+               "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            },
+            "refresh": 1,
+            "regex": "",
+            "skipUrlSync": false,
+            "sort": 1,
+            "type": "query"
+         }
+      ]
+   },
+   "time": {
+      "from": "now-6h",
+      "to": "now"
+   },
+   "timepicker": {
+      "refresh_intervals": [
+         "30s",
+         "1m",
+         "5m",
+         "15m"
+      ],
+      "time_options": [
+         "5m",
+         "15m",
+         "1h",
+         "6h",
+         "12h",
+         "24h",
+         "2d",
+         "7d",
+         "14d",
+         "30d"
+      ]
+   },
+   "timezone": "browser",
+   "title": "Logs and traces",
+   "uid": "lari-logs",
+   "version": 1
+}

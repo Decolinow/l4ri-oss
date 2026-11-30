@@ -1,0 +1,129 @@
+{{- /*
+  Optional MongoDB exporter (observability.exporters.mongodb.enabled, off by default). mongod has no Prometheus endpoint, so the Percona
+  mongodb_exporter reads getDiagnosticData as the monitoring user lari_monitor (role clusterMonitor on admin, created by the mongodb-init
+  container from the generated Secret key monitor-password) and publishes connections, the WiredTiger cache and the operation counters that the
+  Infrastructure dashboard shows. It connects over TLS when the bundled MongoDB uses it (the CA certificate only is mounted) and the password
+  reaches the container as an environment variable from the Secret: it is not in a ConfigMap, a rendered manifest or the command line. The
+  bundled Prometheus scrapes it (job mongodb-exporter, obs-prometheus.yaml) and the MongoDB NetworkPolicy admits it (stores-networkpolicy.yaml).
+  Not verified on a real cluster in this repository.
+*/ -}}
+{{- if include "l4ri-app.obs.mongoExporter.enabled" . }}
+{{- $name := include "l4ri-app.obs.mongoExporter.fullname" . }}
+{{- $cfg := .Values.observability.exporters.mongodb }}
+{{- $tls := include "l4ri-app.mongodb.tlsEnabled" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb-exporter
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "l4ri-app.obs.selector" (dict "root" . "component" "mongodb-exporter") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 9216
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "mongodb-exporter") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "l4ri-app.obs.selector" (dict "root" . "component" "mongodb-exporter") | nindent 8 }}
+      annotations:
+        checksum/mongodb-tls: {{ include "l4ri-app.mongodb.tlsChecksum" . }}
+        checksum/mongodb-auth: {{ include "l4ri-app.mongodb.authChecksum" . }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "l4ri-app.obs.podSecurityContext" (dict "uid" 65534) | nindent 8 }}
+      containers:
+        - name: mongodb-exporter
+          image: "{{ $cfg.image.repository }}:{{ $cfg.image.tag }}"
+          imagePullPolicy: {{ $cfg.image.pullPolicy }}
+          args:
+            - --web.listen-address=:9216
+            - --collector.diagnosticdata
+          securityContext:
+            {{- include "l4ri-app.obs.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: MONGO_MONITOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "l4ri-app.mongodb.authSecretName" . }}
+                  key: {{ .Values.mongodb.auth.monitorPasswordKey | quote }}
+            # $(MONGO_MONITOR_PASSWORD) is expanded by Kubernetes from the variable above. The password is percent-safe: the chart generates
+            # letters and digits; a password of an existingSecret must be too.
+            - name: MONGODB_URI
+              value: "mongodb://lari_monitor:$(MONGO_MONITOR_PASSWORD)@{{ include "l4ri-app.mongodb.fullname" . }}:27017/admin?authSource=admin{{ if $tls }}&tls=true&tlsCAFile={{ include "l4ri-app.mongodb.caPath" . }}{{ end }}"
+          ports:
+            - name: metrics
+              containerPort: 9216
+          readinessProbe:
+            tcpSocket:
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          {{- if $tls }}
+          volumeMounts:
+            - name: mongo-ca
+              mountPath: /etc/lari/mongo-tls
+              readOnly: true
+          {{- end }}
+      {{- if $tls }}
+      volumes:
+        {{- include "l4ri-app.mongodb.caVolume" . | nindent 8 }}
+      {{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb-exporter
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "mongodb-exporter") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # The bundled Prometheus only.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9216
+{{- end }}
+{{- end }}

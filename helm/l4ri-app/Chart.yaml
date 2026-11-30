@@ -1,0 +1,18 @@
+apiVersion: v2
+name: l4ri-app
+description: L4ri Community API and web application
+type: application
+version: 0.1.0-beta-01
+appVersion: "0.1.0-beta-01"
+annotations:
+  licenses: AGPL-3.0-or-later
+keywords:
+  - l4ri
+  - ai
+  - framework
+  - application
+  - dotnet
+  - react
+maintainers:
+  - name: L4RI Team
+    email: andrebc@gmail.com

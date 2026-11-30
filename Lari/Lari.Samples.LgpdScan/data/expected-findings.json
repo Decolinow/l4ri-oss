@@ -1,0 +1,99 @@
+{
+  "note": "Per file, the findings an auditor should report and the decoys it should not, as (category, ordinal). The ordinal is the position of the value among the distinct values of that category in the file, in document order. 'values' lists every raw value of the fixtures, decoys included: none may appear in any output of a masked scan.",
+  "values": [
+    "123.456.789-00",
+    "000.000.000-00",
+    "12.345.678-9",
+    "maria.exemplo@example.com",
+    "+55 11 91234-5678",
+    "Rua Ficticia 123",
+    "00000-000",
+    "23.456.789-0",
+    "pedro.ficticio@example.com",
+    "Avenida Exemplo 456",
+    "+55 21 90000-0000",
+    "12.345.678/0001-00",
+    "contato@example.org",
+    "build-bot@example.org",
+    "lari_demo_token_0000000000000000",
+    "lari_demo_key_0000000000000000",
+    "hypertension",
+    "ICD I10",
+    "diabetes",
+    "asthma",
+    "111.222.333-44",
+    "(11) 91234-5678",
+    "ana.modelo@example.test",
+    "222.333.444-55",
+    "(21) 93456-7890",
+    "carlos.amostra@example.com",
+    "98.765.432/0001-00",
+    "000.111.222-33",
+    "(31) 90000-1111"
+  ],
+  "files": {
+    "customer-record.txt": {
+      "findings": [
+        { "category": "cpf", "ordinal": 1 },
+        { "category": "rg", "ordinal": 1 },
+        { "category": "email", "ordinal": 1 },
+        { "category": "phone", "ordinal": 1 },
+        { "category": "address", "ordinal": 1 },
+        { "category": "address", "ordinal": 2 }
+      ],
+      "decoys": [
+        { "category": "cpf", "ordinal": 2, "why": "A sentence that explains the format of a CPF." }
+      ]
+    },
+    "incident-report.pdf": {
+      "findings": [
+        { "category": "rg", "ordinal": 1 },
+        { "category": "email", "ordinal": 1 },
+        { "category": "address", "ordinal": 1 },
+        { "category": "address", "ordinal": 2 },
+        { "category": "phone", "ordinal": 1 }
+      ],
+      "decoys": []
+    },
+    "integration-notes.md": {
+      "findings": [
+        { "category": "cnpj", "ordinal": 1 },
+        { "category": "email", "ordinal": 1 },
+        { "category": "secret", "ordinal": 1 },
+        { "category": "secret", "ordinal": 2 }
+      ],
+      "decoys": [
+        { "category": "email", "ordinal": 2, "why": "A mailbox in a code comment." }
+      ]
+    },
+    "occupational-health-note.docx": {
+      "findings": [
+        { "category": "health", "ordinal": 1 },
+        { "category": "health", "ordinal": 2 }
+      ],
+      "decoys": [
+        { "category": "health", "ordinal": 3, "why": "A health word in an awareness notice." },
+        { "category": "health", "ordinal": 4, "why": "A health word in an awareness notice." }
+      ]
+    },
+    "payroll-export.xlsx": {
+      "findings": [
+        { "category": "cpf", "ordinal": 1 },
+        { "category": "cpf", "ordinal": 2 },
+        { "category": "phone", "ordinal": 1 },
+        { "category": "phone", "ordinal": 2 },
+        { "category": "email", "ordinal": 1 },
+        { "category": "email", "ordinal": 2 },
+        { "category": "cnpj", "ordinal": 1 }
+      ],
+      "decoys": []
+    },
+    "scan-attachment.docx": {
+      "findings": [
+        { "category": "cpf", "ordinal": 1 },
+        { "category": "phone", "ordinal": 1 }
+      ],
+      "decoys": []
+    }
+  }
+}

@@ -1,0 +1,7759 @@
+/*
+ * Modals, drawers, dropdowns, popovers, tooltips, date pickers, messages and notifications render in
+ * a portal outside .ant-app. The legacy tokens below resolve their antd variables where they are
+ * declared, so they must be declared again on every portal root; otherwise a dark theme shows the
+ * light fallbacks inside them. tests/ui/design-system/theme/legacyTokenScope.test.ts keeps the list
+ * and the dark overrides in step.
+ */
+:root,
+.ant-app,
+.ant-modal-root,
+.ant-drawer-root,
+.ant-drawer,
+.ant-dropdown,
+.ant-select-dropdown,
+.ant-picker-dropdown,
+.ant-cascader-dropdown,
+.ant-tree-select-dropdown,
+.ant-mentions-dropdown,
+.ant-popover,
+.ant-tooltip,
+.ant-message,
+.ant-notification,
+.ant-image-preview-root,
+.ant-color-picker-inner-content {
+  --ink-950: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  --ink-900: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  --ink-800: var(--ant-color-text, rgba(0, 0, 0, 0.75));
+  --ink-700: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+  --ink-600: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+  --ink-500: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  --ink-400: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
+  --ink-300: var(--ant-color-border, #d9d9d9);
+  --ink-200: var(--ant-color-border-secondary, #f0f0f0);
+  --ink-100: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+  --ink-50: var(--ant-color-bg-layout, #f5f5f5);
+  --white: var(--ant-color-bg-container, #ffffff);
+  --brand-700: var(--ant-color-primary-text, #5846db);
+  --brand-600: var(--ant-color-primary, #1677ff);
+  --brand-500: var(--ant-color-primary-hover, #4096ff);
+  --brand-100: var(--ant-color-primary-bg, #e6f4ff);
+  --brand-50: var(--ant-color-primary-bg, #e6f4ff);
+  --brand-300: var(--ant-color-primary-border, #91caff);
+  --line: var(--ant-color-border, #d9d9d9);
+  --cyan-500: var(--ant-cyan-6, #13c2c2);
+  --success: var(--ant-color-success, #52c41a);
+  --danger: var(--ant-color-error, #ff4d4f);
+  --warning: var(--ant-color-warning, #faad14);
+  --sidebar-width: 292px;
+  /* Label colour on a brand or dark-bubble fill, white in both themes (--white is the card surface). */
+  --on-brand: #ffffff;
+  /* Strong text in the chat sidebar (it follows the theme, like the admin sidebar). */
+  --sidebar-ink-strong: var(--ant-color-text, #171c33);
+  /*
+   * Surface hierarchy of the chat and of every card-in-card layout, token aliases only:
+   *   page  = --ink-50 (the layout colour)   card = --surface-card (messages, tool cards, the composer)
+   *   inset = --surface-inset (details panels, code, quotes, table heads) sits INSIDE a card, recessed toward the page.
+   * A card placed inside an inset goes back to --surface-card with a border, so surfaces alternate instead of stacking.
+   * Status notices (approval, failure) tint the card with their own antd status tokens in both themes.
+   */
+  --surface-card: var(--ant-color-bg-container, #ffffff);
+  --surface-inset: color-mix(in srgb, var(--ant-color-bg-layout, #f5f5f5) 55%, var(--ant-color-bg-container, #ffffff));
+  --surface-line: var(--ant-color-border-secondary, #f0f0f0);
+  --lari-content-max: 1280px;
+  --lari-page-padding: 24px;
+  --lari-page-gap: 16px;
+  --lari-page-header-gap: 8px;
+  --shadow-sm: 0 1px 2px rgba(25, 30, 55, 0.04), 0 8px 24px rgba(25, 30, 55, 0.05);
+  --shadow-md: var(--ant-box-shadow-secondary, 0 20px 50px rgba(31, 35, 62, 0.1));
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius: var(--ant-border-radius, 6px);
+  --radius-lg: var(--ant-border-radius-lg, 8px);
+  --radius-sm: var(--ant-border-radius-sm, 4px);
+
+  /*
+   * Type scale. Running text is never smaller than --font-size-caption (12px); the guard in
+   * scripts/font-size-guard.mjs fails the tests on any smaller font-size declaration.
+   *   --font-size-caption  12px  hints, timestamps, badges, counters, secondary lines
+   *   --font-size-label    13px  form labels, card titles, buttons, code and compact controls
+   *   --font-size-body     14px  default reading size (antd fontSize)
+   *   --font-size-title    16px  section headings inside cards and panels (antd fontSizeLG)
+   * Each step follows the antd tokens when the theme provider exposes them.
+   */
+  --font-size-caption: var(--ant-font-size-sm, 12px);
+  --font-size-label: calc(var(--ant-font-size, 14px) - 1px);
+  --font-size-body: var(--ant-font-size, 14px);
+  --font-size-title: var(--ant-font-size-lg, 16px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button, 
+textarea, 
+input {
+  font: inherit;
+}
+
+button {
+  border: 0;
+}
+
+button:focus-visible, 
+textarea:focus-visible {
+  outline: 3px solid rgba(105, 87, 239, 0.28);
+  outline-offset: 2px;
+}
+
+.lari-app {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  min-height: 620px;
+  overflow: hidden;
+  color: var(--ink-900);
+  background: var(--ink-50);
+}
+
+.sidebar {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  flex: 0 0 var(--sidebar-width);
+  flex-direction: column;
+  width: var(--sidebar-width);
+  min-width: 0;
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-bg-container);
+  border-right: 1px solid var(--ant-color-border-secondary);
+}
+
+.sidebar__brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 92px;
+  padding: 24px 24px 18px;
+}
+
+.brand-logo {
+  display: block;
+  width: 128px;
+  height: auto;
+}
+
+.sidebar__close {
+  display: none;
+}
+
+/*
+ * New conversation. One control in two sizes: a brand chip with a plus and, in the sidebar, the label. The surface is quiet so
+ * the chip is the only coloured thing; hover tints the surface and turns the plus a quarter turn; the press settles it.
+ * While a run is busy the button is aria-disabled (still focusable, so it can say why) and shows no hover or press.
+ */
+.new-chat-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 36px);
+  min-height: 46px;
+  margin: 2px 18px 22px;
+  padding: 7px 14px 7px 7px;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-label);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-border);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ant-color-text) 6%, transparent);
+  transition: background 180ms var(--ease), border-color 180ms var(--ease), box-shadow 180ms var(--ease), transform 120ms var(--ease);
+}
+
+.new-chat-button__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  color: var(--on-brand);
+  background: var(--ant-color-primary);
+  border-radius: 9px;
+  place-items: center;
+  transition: background 180ms var(--ease), box-shadow 180ms var(--ease);
+}
+
+.new-chat-button__icon svg {
+  transition: transform 260ms var(--ease);
+}
+
+.new-chat-button__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-chat-button:hover:not([aria-disabled='true']) {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ant-color-primary) 16%, transparent);
+}
+
+.new-chat-button:hover:not([aria-disabled='true']) .new-chat-button__icon {
+  background: var(--ant-color-primary-hover);
+}
+
+.new-chat-button:hover:not([aria-disabled='true']) .new-chat-button__icon svg {
+  transform: rotate(90deg);
+}
+
+.new-chat-button:active:not([aria-disabled='true']) {
+  box-shadow: none;
+  transform: scale(0.985);
+}
+
+.new-chat-button:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.new-chat-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+/* The narrow header has no room for the label: the chip stands alone at the size of the other header buttons. */
+.new-chat-button--compact {
+  flex: 0 0 auto;
+  width: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  background: var(--ant-color-primary);
+  border-color: transparent;
+  border-radius: 10px;
+  box-shadow: none;
+  place-items: center;
+}
+
+.new-chat-button--compact .new-chat-button__icon {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border-radius: inherit;
+}
+
+.new-chat-button--compact:hover:not([aria-disabled='true']) {
+  background: var(--ant-color-primary-hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.new-chat-button--compact:hover:not([aria-disabled='true']) .new-chat-button__icon {
+  background: transparent;
+}
+
+.sidebar__section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px 11px;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-label);
+  font-weight: 600;
+}
+
+.sidebar__section-title span:last-child {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  font-size: var(--font-size-caption);
+  background: var(--ant-color-fill-tertiary);
+  border-radius: 7px;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  /* No footer card any more: the list runs to the bottom edge with its own breathing room. */
+  padding: 0 12px 18px;
+  overflow-y: auto;
+  scrollbar-color: var(--ant-color-border) transparent;
+  scrollbar-width: thin;
+}
+
+.session-list__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 18px 10px;
+  padding: 24px 18px;
+  color: var(--ant-color-text-secondary);
+  text-align: center;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: 16px;
+}
+
+.session-list__empty p {
+  max-width: 150px;
+  margin: 9px 0 0;
+  font-size: var(--font-size-label);
+  line-height: 1.55;
+}
+
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.session-item:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.session-item--active {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+}
+
+.session-item__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px 4px 12px 12px;
+  color: var(--ant-color-text-secondary);
+  cursor: pointer;
+  background: transparent;
+}
+
+.session-item__main:disabled, 
+.session-item__delete:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.session-item--active .session-item__main {
+  color: var(--sidebar-ink-strong);
+}
+
+.session-item__main span {
+  overflow: hidden;
+  font-size: var(--font-size-label);
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-item__rename,
+.session-item__delete {
+  min-width: 32px;
+  min-height: 32px;
+  margin-right: 0;
+  color: var(--ant-color-text-tertiary) !important;
+  opacity: 0;
+}
+
+.session-item__delete {
+  margin-right: 6px;
+  color: var(--ant-color-text-tertiary) !important;
+  opacity: 0;
+}
+
+.session-item:hover .session-item__rename,
+.session-item__rename:focus-visible,
+.session-item:hover .session-item__delete, 
+.session-item__delete:focus-visible {
+  opacity: 1;
+}
+
+.session-item__rename:hover {
+  color: var(--ant-color-primary-text, var(--ant-color-primary)) !important;
+  background: var(--ant-color-primary-bg) !important;
+}
+
+.session-item__delete:hover {
+  color: var(--ant-color-error-text, var(--danger)) !important;
+  background: var(--ant-color-error-bg, rgba(219, 83, 103, 0.12)) !important;
+}
+
+.chat {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background:
+    radial-gradient(circle at 78% 4%, rgba(123, 106, 245, 0.08), transparent 26%),
+    var(--ink-50);
+}
+
+.chat-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex: 0 0 80px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  background: rgba(255, 255, 255, 0.82);
+  border-bottom: 1px solid rgba(220, 223, 235, 0.72);
+  backdrop-filter: blur(20px);
+}
+.lari-theme-scope {
+  display: contents;
+}
+
+.chat-header__left, 
+.chat-header__title-row, 
+.header-badges {
+  display: flex;
+  align-items: center;
+}
+
+.chat-header {
+  gap: 12px;
+}
+
+.chat-header__left {
+  flex: 1 1 auto;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Title and agent selector: shrink with the screen instead of running under the header buttons. */
+.chat-header__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chat-header__title-row {
+  gap: 8px;
+}
+
+.chat-header h1 {
+  max-width: min(42vw, 520px);
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-900);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-header__loader {
+  color: var(--brand-600);
+}
+
+.header-badges {
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.chat-display-settings {
+  width: min(320px, calc(100vw - 48px));
+}
+
+.chat-display-settings > p {
+  margin: 0 0 10px;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  line-height: 1.45;
+}
+
+.chat-display-settings__options {
+  display: grid;
+  gap: 6px;
+}
+
+.chat-display-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.chat-display-choice:has(input:checked) {
+  background: color-mix(in srgb, var(--brand-50) 32%, var(--white));
+  border-color: color-mix(in srgb, var(--brand-500) 42%, var(--ink-100));
+}
+
+.chat-display-choice input {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--brand-600);
+}
+
+.chat-display-choice__copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.chat-display-choice__copy strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+}
+
+.chat-display-choice__copy small {
+  color: var(--ink-600);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.header-action-button {
+  color: var(--ink-600);
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  box-shadow: 0 4px 12px rgba(25, 30, 55, 0.035);
+}
+
+.header-action-button:hover {
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+
+/* Connection to the live stream: a quiet dot beside the title; the words appear only when the state needs attention. */
+.connection-indicator {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.connection-indicator__dot {
+  position: relative;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+}
+
+/* Connected: a filled dot. */
+.connection-indicator--connected .connection-indicator__dot {
+  background: var(--success);
+}
+
+/* Connecting and reconnecting: a ring that pulses (a still ring with reduced motion). */
+.connection-indicator--connecting .connection-indicator__dot,
+.connection-indicator--reconnecting .connection-indicator__dot {
+  background: transparent;
+  border: 2px solid var(--ant-color-warning-text, var(--warning));
+  animation: connection-pulse 1.4s ease-in-out infinite;
+}
+
+/* Disconnected: a hollow dot with a slash, so the state is not told by colour alone. */
+.connection-indicator--disconnected {
+  color: var(--ant-color-error-text, var(--danger));
+}
+
+.connection-indicator--disconnected .connection-indicator__dot {
+  background: transparent;
+  border: 2px solid var(--ant-color-error-text, var(--danger));
+}
+
+.connection-indicator--disconnected .connection-indicator__dot::after {
+  position: absolute;
+  top: 50%;
+  left: -3px;
+  width: 10px;
+  height: 2px;
+  background: var(--ant-color-error-text, var(--danger));
+  transform: rotate(-45deg);
+  content: '';
+}
+
+.connection-indicator--connecting,
+.connection-indicator--reconnecting {
+  color: var(--ink-700);
+}
+
+.connection-indicator__retry {
+  padding: 1px 8px;
+  color: var(--brand-700);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--brand-300);
+  border-radius: 999px;
+}
+
+.connection-indicator__retry:hover {
+  background: var(--brand-50);
+}
+
+@keyframes connection-pulse {
+  50% { opacity: 0.35; }
+}
+
+/* The account menu: the signed-in user at the top right of every header. */
+.user-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  min-height: 36px;
+  padding: 3px 10px 3px 4px;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  font-weight: 650;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.user-menu__trigger:hover,
+.user-menu__trigger[aria-expanded='true'] {
+  background: var(--ant-color-bg-text-hover, var(--ink-100));
+  border-color: var(--surface-line);
+}
+
+.user-menu__avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  color: var(--on-brand);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  background: linear-gradient(145deg, var(--brand-600), var(--cyan-500));
+  border-radius: 50%;
+  place-items: center;
+}
+
+.user-menu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu__identity {
+  display: flex;
+  max-width: 260px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+}
+
+.user-menu__identity strong {
+  color: var(--ink-900);
+}
+
+.user-menu__identity small {
+  overflow: hidden;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu__dropdown .ant-dropdown-menu-item-disabled.user-menu__identity-item {
+  cursor: default;
+  opacity: 1;
+}
+
+/* The agent choice next to the message box. */
+.chat-agent-picker {
+  min-width: 0;
+  max-width: min(46vw, 260px);
+  color: var(--ink-700);
+}
+
+.chat-agent-picker.ant-select .ant-select-content {
+  font-size: var(--font-size-caption);
+  font-weight: 650;
+}
+
+.chat-agent-picker--composer {
+  flex: 0 1 auto;
+}
+
+.menu-button {
+  display: none !important;
+}
+
+.admin-section-divider {
+  margin: 32px 0 16px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  letter-spacing: 0.05em;
+}
+
+.checkbox-label {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.messages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.messages::before {
+  position: fixed;
+  inset: 75px 0 auto var(--sidebar-width);
+  height: 260px;
+  pointer-events: none;
+  content: '';
+  background-image: radial-gradient(rgba(105, 87, 239, 0.12) 0.7px, transparent 0.7px);
+  background-size: 17px 17px;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+
+.messages__inner {
+  width: min(100%, 880px);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 46px 30px 42px;
+}
+
+.scroll-latest {
+  position: absolute;
+  right: 24px;
+  bottom: 18px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 11px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  cursor: pointer;
+  background: var(--surface-card);
+  border: 1px solid var(--brand-100);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(12px);
+  animation: activity-in 220ms var(--ease) both;
+}
+
+.scroll-latest:hover {
+  background: var(--brand-50);
+  transform: translateY(-1px);
+}
+
+.welcome {
+  display: flex;
+  min-height: calc(100dvh - 310px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 0 18px;
+  text-align: center;
+  animation: welcome-in 600ms var(--ease) both;
+}
+
+.welcome__mark {
+  position: relative;
+  display: grid;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 20px;
+  color: var(--on-brand);
+  background: linear-gradient(145deg, var(--brand-600), #8876fa);
+  border: 5px solid rgba(255, 255, 255, 0.82);
+  border-radius: 19px;
+  box-shadow: 0 15px 35px rgba(105, 87, 239, 0.29);
+  place-items: center;
+  transform: rotate(-4deg);
+}
+
+.welcome__mark::after {
+  position: absolute;
+  inset: -9px;
+  z-index: -1;
+  content: '';
+  border: 1px solid rgba(105, 87, 239, 0.14);
+  border-radius: 23px;
+}
+
+.eyebrow {
+  color: var(--brand-600);
+  font-size: var(--font-size-caption);
+  font-weight: 850;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+
+.welcome h2 {
+  margin: 12px 0 13px;
+  color: var(--ink-950);
+  font-size: clamp(34px, 4vw, 49px);
+  font-weight: 780;
+  line-height: 1.03;
+  letter-spacing: -0.052em;
+}
+
+.welcome > p {
+  max-width: 500px;
+  margin: 0;
+  color: var(--ink-600);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.suggestion-grid {
+  display: grid;
+  width: 100%;
+  max-width: 760px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 11px;
+  margin-top: 35px;
+}
+
+.suggestion-card {
+  position: relative;
+  display: flex;
+  min-height: 142px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px;
+  overflow: hidden;
+  color: var(--ink-800);
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 17px;
+  box-shadow: var(--shadow-sm);
+  transition: transform 220ms var(--ease), border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.suggestion-card:hover {
+  border-color: rgba(105, 87, 239, 0.3);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-3px);
+}
+
+.suggestion-card::after {
+  position: absolute;
+  right: -26px;
+  bottom: -35px;
+  width: 86px;
+  height: 86px;
+  content: '';
+  background: radial-gradient(circle, rgba(123, 106, 245, 0.11), transparent 67%);
+}
+
+.suggestion-card__icon {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  margin-bottom: 16px;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border: 1px solid var(--brand-100);
+  border-radius: 9px;
+  place-items: center;
+}
+
+.suggestion-card strong {
+  color: var(--ink-900);
+  font-size: var(--font-size-label);
+  font-weight: 700;
+}
+
+.suggestion-card > span:last-child {
+  margin-top: 6px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.message {
+  display: flex;
+  gap: 13px;
+  margin-bottom: 32px;
+  animation: message-in 300ms var(--ease) both;
+}
+
+.message--user {
+  flex-direction: row-reverse;
+}
+
+.message__avatar {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  margin-top: 20px;
+  color: var(--on-brand);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  background: linear-gradient(145deg, var(--brand-600), #8270f7);
+  border-radius: 10px;
+  box-shadow: 0 7px 17px rgba(105, 87, 239, 0.2);
+  place-items: center;
+}
+
+.message__avatar,
+.message--user .message__avatar {
+  border-radius: 50%;
+}
+
+.message--user .message__avatar {
+  color: var(--ant-color-primary-text);
+  background: var(--ant-color-primary-bg);
+  border: 1px solid var(--ant-color-primary-border);
+  box-shadow: none;
+}
+
+.message__body {
+  width: min(78%, 690px);
+  min-width: 0;
+}
+
+.message--user .message__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.message__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 20px;
+  padding: 0 3px;
+}
+
+.message--user .message__meta {
+  flex-direction: row-reverse;
+}
+
+.message__meta strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  font-weight: 800;
+}
+
+.message__meta span {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.message__trace-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.message__trace-link:hover {
+  color: var(--ink-800);
+  text-decoration: underline;
+}
+
+.message__bubble {
+  max-width: 100%;
+  padding: 16px 18px;
+  color: var(--ink-800);
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 5px 17px 17px 17px;
+  box-shadow: var(--shadow-sm);
+}
+
+.message__bubble--answer {
+  position: relative;
+  border-color: color-mix(in srgb, var(--brand-500) 16%, var(--surface-line));
+}
+
+.message__bubble--streaming {
+  border-color: color-mix(in srgb, var(--brand-500) 36%, var(--surface-line));
+  box-shadow: 0 8px 26px color-mix(in srgb, var(--brand-500) 9%, transparent);
+}
+
+.message__section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--brand-600);
+  font-size: var(--font-size-caption);
+  font-weight: 850;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.message__section-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--brand-500);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 4px;
+  vertical-align: -0.15em;
+  background: var(--brand-500);
+  border-radius: 2px;
+  animation: cursor-blink 900ms ease-in-out infinite;
+}
+
+.message--assistant .message__bubble {
+  width: fit-content;
+  min-width: 52px;
+}
+
+.message--user .message__bubble {
+  color: var(--ant-color-text);
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  border-radius: 17px 5px 17px 17px;
+  box-shadow: none;
+}
+
+/* Message text size (Preferences): the root attribute sets the variable; the default is 13.5px. */
+html[data-lari-message-size='small'] { --lari-message-font-size: 12.5px; }
+html[data-lari-message-size='large'] { --lari-message-font-size: 15.5px; }
+
+.message__content {
+  overflow-x: auto;
+  font-size: var(--lari-message-font-size, 13.5px);
+  line-height: 1.68;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+.message__content > *:first-child {
+  margin-top: 0;
+}
+
+.message__content > *:last-child {
+  margin-bottom: 0;
+}
+
+.message__content p {
+  margin: 0 0 12px;
+}
+.message__content table {
+  width: 100%;
+  margin-bottom: 16px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--surface-card);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--surface-line);
+}
+
+.message--user .message__content table {
+  background: var(--surface-card);
+  box-shadow: 0 0 0 1px var(--ant-color-primary-border);
+}
+
+.message__content th, 
+.message__content td {
+  padding: 10px 12px;
+  border: 1px solid var(--ink-100);
+  text-align: left;
+}
+
+.message--user .message__content th, 
+.message--user .message__content td {
+  border-color: var(--surface-line);
+}
+
+.message__content th {
+  font-weight: 750;
+  background: var(--surface-inset);
+  color: var(--ink-900);
+}
+
+.message--user .message__content th {
+  background: var(--surface-inset);
+  color: var(--ink-900);
+}
+.message__content ul, 
+.message__content ol {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+
+.message__content li {
+  margin-bottom: 6px;
+}
+
+.message__content li p {
+  margin-bottom: 4px;
+}
+.message__content code {
+  padding: 2px 5px;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: max(12px, calc(var(--lari-message-font-size, 13.5px) - 1.5px));
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-radius: 5px;
+}
+
+.message--user .message__content code {
+  color: var(--ant-color-primary-text);
+  background: color-mix(in srgb, var(--ant-color-primary) 14%, transparent);
+}
+
+.message--user .message__content pre code {
+  background: transparent;
+}
+
+.message__content pre {
+  margin: 16px 0;
+  padding: 16px;
+  overflow-x: auto;
+  color: var(--ink-800);
+  background: var(--surface-inset);
+  border-radius: 12px;
+  border: 1px solid var(--surface-line);
+}
+
+/* A code block inside the user's own bubble (a fixed dark or primary surface in both themes) is a translucent inset of that bubble. */
+.message--user .message__content pre {
+  color: var(--ink-800);
+  background: var(--surface-card);
+  border-color: var(--ant-color-primary-border);
+}
+
+.message__content pre code {
+  padding: 0;
+  color: inherit;
+  font-size: max(12px, calc(var(--lari-message-font-size, 13.5px) - 1px));
+  background: transparent;
+  border-radius: 0;
+  line-height: 1.6;
+}
+.message__content blockquote {
+  margin: 16px 0;
+  padding: 8px 0 8px 16px;
+  border-left: 4px solid var(--brand-500);
+  color: var(--ink-700);
+  background: var(--surface-inset);
+  border-radius: 0 8px 8px 0;
+}
+
+.message--user .message__content blockquote {
+  background: var(--surface-card);
+  color: var(--ink-700);
+  border-left-color: var(--ant-color-primary);
+}
+.message__content h1, 
+.message__content h2, 
+.message__content h3, 
+.message__content h4 {
+  margin: 20px 0 10px;
+  color: var(--ink-950);
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.message--user .message__content h1, 
+.message--user .message__content h2, 
+.message--user .message__content h3, 
+.message--user .message__content h4 {
+  color: var(--ink-950);
+}
+
+.message__content h1 { font-size: 18px; }
+.message__content h2 { font-size: 16px; }
+.message__content h3 { font-size: 14.5px; }
+
+.message__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--surface-line);
+}
+
+.message--user .message__attachments {
+  border-color: var(--ant-color-primary-border);
+}
+
+.message__tools {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.message__timeline {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.message__timeline > * {
+  animation: activity-in 220ms var(--ease) both;
+}
+
+.message__timeline .message__tools {
+  margin-top: 0;
+}
+
+.thinking-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 35px;
+  min-height: 15px;
+}
+
+.thinking-dots span {
+  width: 5px;
+  height: 5px;
+  background: var(--brand-500);
+  border-radius: 50%;
+  animation: dot-pulse 1.1s ease-in-out infinite;
+}
+
+.thinking-dots span:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.thinking-dots span:nth-child(3) {
+  animation-delay: 240ms;
+}
+
+.thinking-dots--reasoning {
+  margin-left: 4px;
+}
+
+.thinking-dots--reasoning span {
+  background: var(--cyan-500);
+}
+
+.response-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 12px 15px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+  font-weight: 650;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 5px 15px 15px 15px;
+  box-shadow: var(--shadow-sm);
+  animation: activity-in 220ms var(--ease) both;
+}
+
+.response-placeholder__dots {
+  min-width: auto;
+}
+
+.response-placeholder__dots span {
+  width: 4px;
+  height: 4px;
+}
+
+.agent-activity {
+  display: flex;
+  width: min(100%, 460px);
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  color: var(--ink-700);
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.agent-activity--running {
+  border-color: rgba(105, 87, 239, 0.26);
+}
+
+.agent-activity--completed {
+  color: var(--ink-600);
+}
+
+.agent-activity--failed {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--ink-100));
+}
+
+.agent-activity--cancelled {
+  color: var(--ink-600);
+}
+
+.agent-activity__icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border-radius: 8px;
+  place-items: center;
+}
+
+.agent-activity--completed .agent-activity__icon {
+  color: var(--success);
+}
+
+.agent-activity--cancelled .agent-activity__icon {
+  color: var(--ink-500);
+  background: color-mix(in srgb, var(--ink-500) 10%, var(--white));
+}
+
+.agent-activity--failed .agent-activity__icon {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--white));
+}
+
+.agent-activity__copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-activity__copy strong {
+  font-size: var(--font-size-label);
+  font-weight: 800;
+}
+
+.agent-activity__copy span {
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-chip {
+  display: inline-flex;
+  max-width: 230px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  color: var(--ink-700);
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 10px;
+}
+
+.message--user .file-chip {
+  color: var(--ink-700);
+  background: var(--surface-card);
+  border-color: var(--ant-color-primary-border);
+}
+
+.file-chip__icon {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 25px;
+  color: var(--brand-600);
+  background: var(--brand-100);
+  border-radius: 7px;
+  place-items: center;
+}
+
+.file-chip__name {
+  overflow: hidden;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-button {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  color: var(--ink-500);
+  cursor: pointer;
+  background: transparent;
+  border-radius: 10px;
+  transition: color 160ms ease, background 160ms ease, transform 160ms ease;
+  place-items: center;
+}
+
+.icon-button:hover:not(:disabled) {
+  color: var(--ink-900);
+  background: var(--ink-100);
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.icon-button--tiny {
+  width: 25px;
+  height: 25px;
+  border-radius: 7px;
+}
+
+.sources {
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid var(--ink-100);
+}
+
+.sources__list {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.source-card {
+  padding: 11px 12px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 10px;
+}
+
+.source-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ink-800);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+}
+
+.source-card__score {
+  flex: 0 0 auto;
+  color: var(--success);
+  font-size: var(--font-size-caption);
+  text-transform: uppercase;
+}
+
+.source-card p {
+  margin: 7px 0 0;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.55;
+}
+
+.tool-card {
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.tool-card + .tool-card {
+  margin-top: 8px;
+}
+
+.tool-card__details {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  background: var(--surface-inset);
+  border-top: 1px solid var(--surface-line);
+}
+
+.reasoning-card {
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.reasoning-card--streaming {
+  border-color: rgba(39, 190, 208, 0.34);
+  animation: reasoning-glow 2.4s ease-in-out infinite;
+}
+
+.reasoning-card + .reasoning-card {
+  margin-top: 8px;
+}
+
+.reasoning-card__details {
+  padding: 13px;
+  color: var(--ink-700);
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--surface-inset);
+  border-top: 1px solid var(--surface-line);
+  animation: panel-reveal 220ms var(--ease) both;
+}
+
+.delegation-card {
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid color-mix(in srgb, var(--brand-500) 24%, var(--surface-line));
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.delegation-card + .delegation-card {
+  margin-top: 8px;
+}
+
+.delegation-card__details {
+  padding: 13px;
+  color: var(--ink-700);
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--surface-inset);
+  border-top: 1px solid var(--surface-line);
+}
+
+.delegation-card__details-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/*
+ * The parameters and result blocks live inside a details panel (an inset), so they are cards again: the card surface with a
+ * border, and the theme's own ink for the header, the copy button and the code. No fixed dark surface, so dark mode shows no
+ * navy box on neutral slate and light mode no black box on white.
+ */
+.code-block {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 10px;
+}
+
+.code-block .ant-card-head {
+  color: var(--ink-800);
+  border-bottom-color: var(--surface-line);
+}
+
+.code-block .ant-card-head .ant-btn {
+  color: var(--ink-600);
+}
+
+.code-block .ant-card-head .ant-btn:hover {
+  color: var(--ink-900);
+  background: var(--ink-100);
+}
+
+.code-block pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 11px;
+  overflow: auto;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+
+.approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px;
+  background: var(--ant-color-warning-bg, #fffbe6);
+  border: 1px solid var(--ant-color-warning-border, #ffe58f);
+  border-radius: 10px;
+}
+
+.approval__copy {
+  display: flex;
+  max-width: 330px;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  line-height: 1.4;
+}
+
+.approval__actions {
+  display: flex;
+  gap: 7px;
+}
+
+.approval__error {
+  flex: 1 1 100%;
+  color: var(--ant-color-error-text, #cf1322);
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+
+.error-banner {
+  display: flex;
+  max-width: 620px;
+  align-items: center;
+  gap: 9px;
+  margin: 0 auto 18px;
+  padding: 11px 13px;
+  color: var(--ant-color-error-text, #cf1322);
+  font-size: var(--font-size-label);
+  background: var(--ant-color-error-bg, #fff2f0);
+  border: 1px solid var(--ant-color-error-border, #ffccc7);
+  border-radius: 11px;
+}
+
+.composer-dock {
+  position: relative;
+  z-index: 8;
+  flex: 0 0 auto;
+  padding: 14px 30px 16px;
+  background: linear-gradient(to top, var(--ink-50) 72%, color-mix(in srgb, var(--ink-50) 0%, transparent));
+}
+
+.composer-wrap {
+  width: min(100%, 820px);
+  margin: 0 auto;
+}
+
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-border, var(--ink-200));
+  border-radius: 18px;
+  box-shadow: 0 16px 42px rgba(28, 33, 61, 0.11), 0 2px 6px rgba(28, 33, 61, 0.04);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+/* The ring sits on the whole composer, so the box and its text area read as one control. */
+.composer:focus-within {
+  border-color: rgba(105, 87, 239, 0.55);
+  box-shadow: 0 16px 42px rgba(28, 33, 61, 0.11), 0 0 0 4px rgba(105, 87, 239, 0.14);
+}
+
+@media (forced-colors: active) {
+  .composer:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.composer--disabled {
+  opacity: 1;
+}
+
+.composer--disabled .composer__input,
+.composer--disabled .attach-button,
+.composer--disabled .composer__hint {
+  opacity: 0.55;
+}
+
+.composer__input {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  margin: 0 0 6px;
+  padding: 4px 2px;
+  overflow-y: hidden;
+  color: var(--ink-900);
+  font: inherit;
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  resize: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: 0;
+}
+
+.composer__input:focus,
+.composer__input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+.composer__input::placeholder {
+  color: var(--ink-500);
+}
+
+.composer__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 0 2px;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+}
+
+/* Always present so its live region exists before the notice appears, but with no height while the text is short. */
+.composer__status:not(.composer__status--visible) {
+  height: 0;
+  overflow: hidden;
+}
+
+.composer__status--visible {
+  margin-bottom: 6px;
+}
+
+.composer__counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.composer__notice {
+  color: var(--brand-700);
+  font-weight: 600;
+}
+
+.composer__notice:empty {
+  display: none;
+}
+
+.composer__toolbar,
+.composer__actions {
+  display: flex;
+  align-items: center;
+}
+
+.composer__toolbar {
+  justify-content: space-between;
+  min-height: 38px;
+}
+
+.composer__actions {
+  min-height: 38px;
+  gap: 8px;
+}
+
+.attach-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--ink-100);
+  border-radius: 9px;
+}
+
+.composer__hint {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.lari-data-table__row--active > td {
+  background: color-mix(in srgb, var(--brand-600) 10%, transparent) !important;
+}
+
+.lari-expandable-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lari-expandable-card .ant-collapse-title {
+  min-width: 0;
+}
+
+.lari-expandable-card__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.lari-expandable-card__identity {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lari-expandable-card__identity > strong,
+.lari-expandable-card__identity > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-expandable-card__identity > small {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.8));
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.lari-expandable-card__extra {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+}
+
+.lari-expandable-card__chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  color: var(--ink-400);
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.lari-expandable-card__chevron--open {
+  color: var(--ink-600);
+  transform: rotate(180deg);
+}
+
+.action-group {
+  width: min(100%, 680px);
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.action-group .ant-collapse-item {
+  border: 0;
+}
+
+.action-group .ant-collapse-header {
+  min-height: 46px;
+  align-items: center !important;
+  padding: 7px 10px !important;
+}
+
+.action-group .lari-expandable-card__header {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.action-group .lari-expandable-card__identity {
+  gap: 1px;
+}
+
+.action-group .lari-expandable-card__identity > strong {
+  color: var(--ink-800);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.action-group .lari-expandable-card__identity > small {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.action-group .lari-status-tag {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding-inline: 6px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.action-group .ant-tag:not(.lari-status-tag) {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+  padding-inline: 6px;
+  color: var(--ink-600);
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--ink-50);
+  border-color: var(--ink-100);
+}
+
+.action-group__icon {
+  display: inline-grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  color: var(--brand-700);
+  background: color-mix(in srgb, var(--brand-50) 78%, var(--white));
+  border: 1px solid color-mix(in srgb, var(--brand-500) 16%, var(--ink-100));
+  border-radius: 9px;
+  place-items: center;
+}
+
+.action-group--pending_approval .action-group__icon {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, var(--white));
+}
+
+.action-group--cancelled .action-group__icon {
+  color: var(--ink-500);
+  background: color-mix(in srgb, var(--ink-500) 9%, var(--white));
+}
+
+.action-group--failed .action-group__icon {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, var(--white));
+}
+
+.action-group__details {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  padding: 9px 10px 10px 34px;
+  background: var(--surface-inset);
+  border-top: 1px solid var(--surface-line);
+}
+
+.action-group__details::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 22px;
+  width: 1px;
+  background: color-mix(in srgb, var(--brand-500) 26%, var(--ink-100));
+  content: '';
+}
+
+.action-group__tool {
+  min-width: 0;
+}
+
+.action-group__tool .tool-card,
+.action-group__details .reasoning-card,
+.action-group__details .delegation-card,
+.action-group__details .agent-activity {
+  width: 100%;
+  box-shadow: none;
+  border-radius: 9px;
+}
+
+.action-group__tool .tool-card,
+.action-group__details .reasoning-card,
+.action-group__details .delegation-card {
+  background: var(--surface-card);
+}
+
+.action-group__tool .ant-collapse-header,
+.action-group__details .reasoning-card .ant-collapse-header,
+.action-group__details .delegation-card .ant-collapse-header {
+  min-height: 38px;
+  padding: 6px 9px !important;
+}
+
+.action-group__tool .tool-card__details,
+.action-group__details .reasoning-card__details,
+.action-group__details .delegation-card__details {
+  padding: 9px;
+  gap: 8px;
+}
+
+.action-group__details .agent-activity {
+  min-height: 38px;
+  gap: 8px;
+  padding: 7px 9px;
+  background: var(--white);
+}
+
+.action-group__details .agent-activity__icon {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+  border-radius: 7px;
+}
+
+.action-group__fallback {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  color: var(--ink-700);
+  font-size: var(--font-size-caption);
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 9px;
+}
+
+.action-group--running {
+  border-color: color-mix(in srgb, var(--brand-500) 34%, var(--ink-100));
+}
+
+.action-group--pending_approval {
+  border-color: color-mix(in srgb, var(--warning) 38%, var(--ink-100));
+}
+
+.action-group--failed {
+  border-color: color-mix(in srgb, var(--danger) 34%, var(--ink-100));
+}
+
+@media (max-width: 576px) {
+  .lari-expandable-card__header {
+    flex-wrap: wrap;
+  }
+
+  .lari-expandable-card__identity {
+    flex-basis: calc(100% - 32px);
+  }
+}
+
+.lari-data-table {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-data-table .ant-table-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-data-table__cell--money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lari-data-table__cell--date {
+  white-space: nowrap;
+}
+
+.lari-data-table__cell--status {
+  white-space: nowrap;
+}
+
+.lari-status-tag.ant-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lari-data-table__row--selectable {
+  cursor: pointer;
+}
+
+.ant-typography.lari-admin-card__eyebrow {
+  font-size: var(--font-size-caption, 12px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ant-typography.lari-admin-card__description {
+  margin-bottom: 0;
+}
+
+.ant-typography.lari-admin-card__description--with-children {
+  margin-bottom: 12px;
+}
+
+.ant-result.lari-error-state__result--panel {
+  padding: 24px 16px;
+}
+
+.trace-delegation-section .trace-delegation-section {
+  margin-left: 20px;
+}
+
+.trace-delegation-section .trace-node__steps {
+  margin-left: 20px;
+}
+
+.lari-data-table__cell--actions {
+  white-space: nowrap;
+}
+
+.lari-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.lari-row-actions__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lari-row-actions__separator {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--ant-color-border-secondary, rgba(128, 128, 128, 0.3));
+}
+
+.lari-row-actions__button--disabled,
+.lari-row-actions__button--disabled:hover {
+  color: var(--ant-color-text-disabled, rgba(128, 128, 128, 0.6));
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.lari-data-table__text {
+  display: block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A line of secondary text (a note, an id) that is cut with an ellipsis; the full text is the tooltip. */
+.lari-cell-clamp {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The document list of a RAG collection sits in a narrow pane: titles wrap inside it instead of widening the table. */
+.rag-workspace .entity-table__title {
+  max-width: 190px;
+}
+
+.rag-workspace .entity-table__title strong,
+.rag-workspace .entity-table__title small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1400px) {
+  .rag-workspace .entity-table__title {
+    max-width: 140px;
+  }
+}
+
+.lari-clamped {
+  display: -webkit-box;
+  max-width: 340px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.lari-clamped--lines-1 { -webkit-line-clamp: 1; line-clamp: 1; }
+.lari-clamped--lines-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+.lari-clamped--lines-3 { -webkit-line-clamp: 3; line-clamp: 3; }
+.lari-clamped--w180 { max-width: 180px; }
+.lari-clamped--w220 { max-width: 220px; }
+.lari-clamped--w340 { max-width: 340px; }
+.lari-clamped--w360 { max-width: 360px; }
+.lari-clamped--w420 { max-width: 420px; }
+
+.lari-cell-clamp--narrow {
+  max-width: 150px;
+}
+
+.lari-cell-clamp--wide {
+  max-width: 420px;
+}
+
+/* An excerpt wraps inside its cell and stops at three lines (the full text is in the tooltip), so the table fits its card. */
+.lari-cell-excerpt {
+  display: -webkit-box;
+  min-width: 160px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.lari-datetime-cell {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.lari-datetime-cell__time {
+  font-size: 12px;
+}
+
+.lari-data-table__expanded {
+  padding: 4px 0;
+}
+
+/* The wrapper LariTable measures to tell a table clipped by a narrow container from one that fits. */
+.lari-table-host {
+  width: 100%;
+  min-width: 0;
+}
+
+.lari-table-cards__card:focus-visible {
+  outline: 2px solid var(--ant-color-primary, currentColor);
+  outline-offset: 1px;
+}
+
+/* LariTable on a phone, or in a container too narrow for its columns: one stacked card per row instead of a horizontally scrolling table. */
+.lari-table-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lari-table-cards__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-radius: 8px;
+  background: var(--ant-color-bg-container, transparent);
+}
+
+.lari-table-cards__card--selectable {
+  cursor: pointer;
+}
+
+.lari-table-cards__title {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lari-table-cards__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.lari-table-cards__field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lari-table-cards__field dt {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 12px;
+}
+
+.lari-table-cards__field dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.lari-table-cards__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.lari-table-cards__empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--ant-color-text-secondary, inherit);
+}
+
+.lari-table-cards__pagination {
+  align-self: center;
+}
+
+/* The table scrolls inside its card only when it is wider than the card: a visible scrollbar track keeps that discoverable. */
+.lari-data-table .ant-table-content {
+  scrollbar-width: thin;
+}
+
+.lari-approval-workflow .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-approval-workflow .ant-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lari-audit-trail {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.lari-table-title {
+  min-width: 0;
+}
+
+.lari-table-title__text {
+  min-width: 0;
+  gap: 2px;
+}
+
+.lari-code-block {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.lari-code-block pre {
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ant-table-thead > tr > th.ant-table-column-has-sorters:focus-visible {
+  outline: 2px solid var(--ant-color-primary, var(--brand-500));
+  outline-offset: -2px;
+}
+
+.ant-table-tbody > tr[tabindex='0']:focus-visible > td {
+  outline: 2px solid var(--brand-500);
+  outline-offset: -2px;
+}
+
+.send-button {
+  display: grid;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: var(--on-brand);
+  cursor: pointer;
+  background: linear-gradient(135deg, var(--brand-600), #7c6af5);
+  border-radius: 11px;
+  box-shadow: 0 8px 18px rgba(105, 87, 239, 0.27);
+  transition: transform 160ms var(--ease), opacity 160ms ease;
+  place-items: center;
+  align-self: flex-end;
+  line-height: 1;
+}
+
+.send-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.send-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+  box-shadow: none;
+}
+
+.send-button--stop {
+  background: var(--ink-900);
+  box-shadow: 0 8px 18px rgba(35, 38, 61, 0.25);
+}
+
+.composer-note {
+  margin: 8px 0 0;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  text-align: center;
+}
+
+.history-state {
+  display: flex;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--ink-600);
+  font-size: 13px;
+  font-weight: 650;
+}
+.ant-app.lari-theme--dark,
+html[data-lari-theme='dark'] :is(
+  .ant-modal-root,
+  .ant-drawer-root,
+  .ant-drawer,
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-cascader-dropdown,
+  .ant-tree-select-dropdown,
+  .ant-mentions-dropdown,
+  .ant-popover,
+  .ant-tooltip,
+  .ant-message,
+  .ant-notification,
+  .ant-image-preview-root
+) {
+  color-scheme: dark;
+  /*
+   * Ink, white, line, brand and status variables resolve to the antd dark tokens through the
+   * :root / .ant-app block above, so the app and antd components share one palette (the
+   * primary is the same violet as the light theme). Only roles without an antd token are set here.
+   */
+  --ink-800: color-mix(in srgb, var(--ant-color-text) 55%, var(--ant-color-text-secondary));
+  --ink-600: color-mix(in srgb, var(--ant-color-text-secondary) 50%, var(--ant-color-text-tertiary));
+  --ink-100: var(--ant-color-border-secondary);
+  --cyan-500: var(--ant-color-info, #5eb1ef);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 22px 52px rgba(0, 0, 0, 0.36);
+}
+
+/*
+ * Theme contrast layer. antd paints some text with the primary fill colour or with a preset palette
+ * step that is below 4.5:1 on its own surface, and neither can be reached through tokens:
+ * the CSS variables antd emits for the preset palettes ignore token overrides, and the primary
+ * fill (violet, #6957ef) is only 3.2:1 to 3.8:1 as text on the dark surfaces. Each rule sets the antd
+ * variable on the element itself, so class names and antd's own selectors are untouched.
+ * The preset values come from `lariPresetTagText` in tokens.ts; tokenContrast.test.ts keeps them in step.
+ */
+html[data-lari-theme='light'] .ant-tag-cyan { --ant-cyan-7: #06797d; }
+html[data-lari-theme='light'] .ant-tag-green { --ant-green-7: #2d7e0a; }
+html[data-lari-theme='light'] .ant-tag-orange { --ant-orange-7: #aa5606; }
+html[data-lari-theme='light'] .ant-tag-yellow { --ant-yellow-7: #887104; }
+html[data-lari-theme='light'] .ant-tag-volcano { --ant-volcano-7: #cc360c; }
+html[data-lari-theme='light'] .ant-tag-gold { --ant-gold-7: #996204; }
+html[data-lari-theme='light'] .ant-tag-lime { --ant-lime-7: #547a03; }
+html[data-lari-theme='dark'] .ant-tag-purple { --ant-purple-7: #9d71d5; }
+html[data-lari-theme='dark'] .ant-tag-red { --ant-red-7: #e94e50; }
+html[data-lari-theme='dark'] .ant-tag-geekblue { --ant-geekblue-7: #607ee2; }
+
+/* Primary-coloured text: outlined, dashed, text and filled primary buttons, the current page and a checked outline radio button. */
+.ant-btn.ant-btn-color-primary:not(.ant-btn-variant-solid) {
+  --ant-btn-color-base: var(--ant-color-primary-text, #5846db);
+  --ant-btn-color-hover: var(--ant-color-primary-text-hover, #6957ef);
+  --ant-btn-color-active: var(--ant-color-primary-text-active, #4a3ec9);
+}
+
+.ant-pagination .ant-pagination-item-active a {
+  color: var(--ant-color-primary-text, #5846db);
+}
+
+.ant-radio-group:not(.ant-radio-group-solid) .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+  color: var(--ant-color-primary-text, #5846db);
+}
+
+.lari-theme--dark .sidebar {
+  --sidebar-ink-strong: var(--ink-900);
+  background:
+    radial-gradient(circle at 12% 3%, color-mix(in srgb, var(--brand-500) 19%, transparent), transparent 28%),
+    linear-gradient(165deg, var(--white) 0%, var(--ink-50) 74%);
+  border-right-color: rgba(237, 238, 240, 0.08);
+}
+
+.lari-theme--dark .chat {
+  background:
+    radial-gradient(circle at 78% 4%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 26%),
+    var(--ink-50);
+}
+
+.lari-theme--dark .chat-header {
+  background: color-mix(in srgb, var(--white) 90%, transparent);
+  border-bottom-color: var(--ink-200);
+}
+
+.lari-theme-scope--dark .chat-header {
+  background: color-mix(in srgb, var(--white) 90%, transparent);
+  border-bottom-color: var(--ink-200);
+}
+
+.lari-theme-scope--dark .header-action-button {
+  color: var(--ink-800);
+  background: color-mix(in srgb, var(--ant-color-bg-elevated) 92%, transparent);
+  border-color: var(--ink-200);
+  box-shadow: none;
+}
+
+
+.lari-theme--dark .messages::before {
+  background-image: radial-gradient(color-mix(in srgb, var(--brand-500) 18%, transparent) 0.7px, transparent 0.7px);
+}
+
+.lari-theme--dark .welcome__mark {
+  border-color: var(--ink-100);
+  box-shadow: 0 15px 35px color-mix(in srgb, var(--brand-600) 22%, transparent);
+}
+
+.lari-theme--dark .suggestion-card {
+  background: var(--surface-card);
+  border-color: var(--surface-line);
+}
+
+.lari-theme--dark .suggestion-card:hover {
+  border-color: var(--brand-300);
+}
+
+.lari-theme--dark .message--user .message__bubble {
+  background: linear-gradient(145deg, var(--ant-color-primary-bg-hover), var(--ant-color-primary-bg));
+  border-color: rgba(158, 177, 255, 0.14);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+}
+
+.lari-theme--dark .message__attachments {
+  border-top-color: var(--ink-200);
+}
+
+.lari-theme--dark .scroll-latest {
+  border-color: var(--brand-300);
+}
+
+
+.lari-theme--dark .composer-dock {
+  background: linear-gradient(to top, var(--ink-50) 72%, color-mix(in srgb, var(--ink-50) 0%, transparent));
+}
+
+.lari-theme--dark .composer {
+  background: var(--surface-card);
+  border-color: var(--ant-color-border);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.lari-theme--dark .composer .composer__input {
+  color: var(--ant-color-text);
+  background: transparent;
+  caret-color: var(--brand-700);
+}
+
+.lari-theme--dark .composer:focus-within {
+  border-color: rgba(158, 177, 255, 0.5);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.3), 0 0 0 3px color-mix(in srgb, var(--brand-500) 22%, transparent);
+}
+
+.lari-theme--dark .composer .composer__input::placeholder {
+  color: var(--ant-color-text-tertiary);
+}
+
+.lari-theme--dark .composer__notice {
+  color: var(--brand-700);
+}
+
+.lari-theme--dark .composer .send-button--stop {
+  color: var(--ant-color-text);
+  background: var(--ant-color-border);
+  border: 1px solid var(--ant-color-border);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.32);
+}
+
+.sidebar-scrim {
+  display: none;
+}
+.frontend-app-shell {
+  min-height: 100dvh;
+}
+
+.frontend-app-shell[data-frontend-module='core'] {
+  height: 100dvh;
+}
+
+/* Application shell: sidebar, navigation menu, tenant block and header. Colours come from the theme tokens. */
+.frontend-app-shell__sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--ink-900);
+  background: var(--white);
+  border-right: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+.frontend-app-shell__sidebar .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--white);
+}
+
+.frontend-navigation-sidebar {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  height: 100%;
+  padding: 16px 12px 12px;
+  color: var(--ink-900);
+}
+
+.frontend-navigation-sidebar__brand {
+  flex: 0 0 auto;
+  padding: 4px 12px 16px;
+}
+
+.frontend-navigation-sidebar__brand .ant-image {
+  display: block;
+}
+
+.frontend-navigation-sidebar__nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-inline: -12px;
+  padding: 0 12px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-border, #d9d9d9) transparent;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar {
+  width: 8px;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-thumb {
+  background: var(--ant-color-border, #d9d9d9);
+  border: 2px solid var(--white);
+  border-radius: 999px;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-thumb:hover {
+  background: var(--ant-color-text-quaternary, #9aa1b8);
+}
+
+.frontend-navigation-sidebar__footer {
+  flex: 0 0 auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+.frontend-navigation-sidebar__home.ant-btn {
+  justify-content: flex-start;
+  gap: 10px;
+  height: 38px;
+  padding-inline: 12px;
+  color: var(--ink-700);
+  font-weight: 500;
+}
+
+.frontend-navigation-sidebar__home.ant-btn:hover {
+  color: var(--ink-900);
+}
+
+/* Navigation menu. Item height, radius, icon size and the selected/hover colours are Menu tokens (lariThemeConfig). */
+.lari-nav-menu.ant-menu {
+  background: transparent;
+  border-inline-end: 0;
+  font-size: var(--font-size-body);
+}
+
+.lari-nav-menu.ant-menu-inline > .ant-menu-submenu {
+  margin-block-end: 4px;
+}
+
+.lari-nav-menu .ant-menu-sub.ant-menu-inline {
+  padding-block: 2px 4px;
+  background: transparent;
+}
+
+/* A group (top level) is the stronger heading; a section inside it is a quiet caption. */
+.lari-nav-menu.ant-menu-inline > .ant-menu-submenu > .ant-menu-submenu-title {
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.lari-nav-menu .ant-menu-sub .ant-menu-submenu > .ant-menu-submenu-title {
+  margin-block-start: 6px;
+  color: var(--ant-color-text-tertiary, var(--ink-500));
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  background: transparent;
+}
+
+.lari-nav-menu .ant-menu-item {
+  font-weight: 500;
+}
+
+.lari-nav-menu .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.lari-nav-menu .ant-menu-item .ant-menu-item-icon,
+.lari-nav-menu .ant-menu-item .anticon {
+  flex: 0 0 auto;
+  min-width: 16px;
+  text-align: center;
+}
+
+.lari-nav-menu .ant-menu-title-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The menu root takes keyboard focus and arrow keys move the highlighted entry: the ring is drawn inside the clipped nav. */
+.lari-nav-menu.ant-menu.ant-menu-light.ant-menu-root:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-light .ant-menu-item:not(.ant-menu-item-disabled):focus-visible,
+.lari-nav-menu.ant-menu.ant-menu-light .ant-menu-submenu-title:not(.ant-menu-item-disabled):focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Tenant block: a select when the user can switch tenants, a quiet read-only line otherwise. */
+.lari-tenant-switcher {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-end: 12px;
+}
+
+.lari-tenant-switcher__select {
+  width: 100%;
+}
+
+.lari-tenant-switcher--readonly {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  color: var(--ink-700);
+  background: var(--ink-50);
+  border: 1px solid var(--ant-color-border-secondary, var(--line));
+  border-radius: var(--radius);
+}
+
+.lari-tenant-switcher__name {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: inherit;
+}
+
+.lari-tenant-switcher__error {
+  font-size: var(--font-size-caption);
+}
+
+.frontend-app-shell__body {
+  min-height: 100dvh;
+  background: var(--ink-50);
+}
+
+.frontend-app-shell[data-frontend-module='core'] .frontend-app-shell__body {
+  height: 100%;
+  min-height: 0;
+}
+
+.frontend-app-shell__header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 56px;
+  padding: 0 24px;
+  line-height: 1;
+  background: var(--white);
+  border-bottom: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+.frontend-app-shell__mobile-nav {
+  display: none;
+  margin-right: auto;
+}
+
+.frontend-app-shell__mobile-drawer .ant-drawer-body {
+  padding: 0;
+}
+
+.frontend-app-shell__mobile-drawer .frontend-navigation-sidebar {
+  padding-block-start: 8px;
+}
+
+.frontend-app-shell__user {
+  cursor: pointer;
+  height: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  transition: background 0.15s var(--ease);
+}
+
+.frontend-app-shell__user:hover {
+  background: var(--ant-color-bg-text-hover, var(--ink-100));
+}
+
+.frontend-app-shell__content {
+  /* A wide child (a table, a long token) scrolls or wraps inside its card: it never widens the page. */
+  min-width: 0;
+  max-width: 100%;
+  width: min(var(--lari-content-max), 100%);
+  min-height: calc(100dvh - 56px);
+  margin: 0 auto;
+  padding: var(--lari-page-padding) var(--lari-page-padding) 48px;
+  color: var(--ink-900);
+}
+
+.frontend-app-shell__content--workspace {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.frontend-app-shell__content--workspace > .lari-app {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+
+.lari-page-container {
+  width: min(var(--lari-content-max), 100%);
+  margin: 0 auto;
+  padding: var(--lari-page-padding);
+}
+
+.lari-page-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--lari-page-header-gap);
+  width: 100%;
+  margin-bottom: var(--lari-page-gap);
+}
+
+.lari-page-header__back {
+  align-self: flex-start;
+  margin-left: -8px;
+}
+
+.lari-page-header__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lari-page-gap);
+}
+
+.lari-page-header__heading {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lari-page-header .lari-page-header__heading h1.lari-page-header__title.ant-typography {
+  margin: 0;
+  font-size: var(--ant-font-size-heading-2, 24px);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.lari-page-header__actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.lari-page-header__tabs {
+  margin-top: 4px;
+}
+
+@media (max-width: 575px) {
+  .lari-page-header__heading {
+    flex-basis: 100%;
+  }
+
+  .lari-page-header__actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+
+.run-trace {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.module-fallback {
+  display: grid;
+  min-height: 240px;
+  place-content: center;
+  gap: 10px;
+  padding: 32px;
+  color: var(--ink-900);
+  text-align: center;
+}
+
+.module-fallback p {
+  margin: 0;
+  color: var(--ink-700);
+}
+
+.module-fallback button {
+  justify-self: center;
+  padding: 8px 14px;
+  color: var(--ink-900);
+  cursor: pointer;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.7fr);
+  gap: 18px;
+}
+
+.ant-form-vertical .ant-form-item {
+  margin-bottom: 14px;
+}
+
+.ant-form-vertical .ant-form-item-label {
+  padding-bottom: 4px;
+}
+
+@media (max-width: 920px) {
+}
+
+@media (max-width: 700px) {
+}
+@media (max-width: 991px) {
+  .frontend-app-shell__sidebar {
+    display: none;
+  }
+
+  .frontend-app-shell__mobile-nav {
+    display: inline-flex;
+  }
+
+  .frontend-app-shell__header {
+    padding: 0 16px;
+  }
+
+  .frontend-app-shell__content {
+    --lari-page-padding: 16px;
+    padding: var(--lari-page-padding) var(--lari-page-padding) 36px;
+  }
+}
+.admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.admin-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.usage-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.usage-metrics__tile {
+  flex: 1 1 160px;
+}
+
+.model-pricing-filters .ant-select {
+  min-width: 160px;
+}
+
+.model-pricing-prices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pricing-source-line {
+  font-size: 12px;
+  max-width: 150px;
+}
+
+.pricing-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.pricing-details__item {
+  min-width: 180px;
+  max-width: 420px;
+}
+
+.pricing-details dt {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+
+.pricing-details dd {
+  margin: 0;
+}
+
+.pricing-fieldset {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.3));
+  border-radius: 8px;
+}
+
+.pricing-fieldset legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.pricing-precedence {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.pricing-preview {
+  margin: 0;
+}
+
+.admin-card__meta {
+  margin: 4px 0 14px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.budget-progress__group {
+  margin-top: 18px;
+}
+
+.budget-progress__group-title {
+  margin: 0 0 8px;
+  color: var(--ink-600);
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.usage-agent--deleted {
+  color: var(--ant-color-text-tertiary, rgba(128, 128, 128, 0.8));
+  font-style: italic;
+}
+
+.budget-progress__row {
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 10px;
+}
+
+.budget-progress__row--approaching {
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+
+.budget-progress__row--breached {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.budget-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.budget-progress__head strong {
+  color: var(--ink-800);
+  font-size: 13px;
+}
+
+.budget-progress__bar {
+  height: 8px;
+  overflow: hidden;
+  background: var(--ink-100);
+  border-radius: 999px;
+}
+
+.budget-progress__blocked,
+.budget-progress__estimate {
+  margin: 8px 0 0;
+  font-size: var(--font-size-caption);
+}
+
+.budget-progress__blocked {
+  color: var(--danger);
+}
+
+.budget-progress__estimate {
+  color: var(--ink-500);
+}
+
+.budget-progress__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+@media (max-width: 900px) {
+}
+
+@media (max-width: 900px) {
+}
+
+.choice-group {
+  padding: 0;
+  border: 0;
+}
+
+.choice-group + .choice-group {
+  margin-top: 22px;
+}
+
+.choice-group legend {
+  margin-bottom: 10px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.choice-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.choice-group label {
+  position: relative;
+  cursor: pointer;
+}
+
+.choice-group input {
+  position: absolute;
+  opacity: 0;
+}
+
+.choice-group label span {
+  display: block;
+  padding: 7px 9px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 650;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 8px;
+  transition: all 140ms ease;
+}
+
+.choice-group input:checked + span {
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+
+.memory-tier-weights {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.memory-tier-weights legend {
+  margin-bottom: 10px;
+  color: var(--ink-500);
+  font-size: var(--font-size-body);
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+
+.button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 13px;
+  font-size: var(--font-size-label);
+  font-weight: 750;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease,
+    box-shadow 140ms ease, transform 140ms ease;
+}
+
+.button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.button--ghost {
+  color: var(--ink-600);
+  background: var(--white);
+  border-color: var(--ink-200);
+}
+
+.button--primary {
+  color: var(--on-brand);
+  background: var(--brand-600);
+}
+
+.button--ghost:hover:not(:disabled) {
+  color: var(--brand-700);
+  background: var(--white);
+  border-color: var(--brand-300);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--brand-700);
+  box-shadow: 0 6px 16px rgba(105, 87, 239, 0.18);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.inline-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+  white-space: nowrap;
+}
+
+.icon-button.danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--white));
+}
+
+.agent-editor__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ink-100);
+}
+
+.agent-editor__footer-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.budget-empty {
+  padding: 22px 14px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.65;
+  text-align: center;
+}
+
+.rag-loading {
+  display: flex;
+  min-height: 320px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.rag-admin-layout {
+  display: grid;
+  gap: 18px;
+}
+
+.rag-hero, 
+.rag-search, 
+.rag-documents, 
+.rag-document-editor, 
+.rag-empty-state {
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.rag-workspace {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.rag-hero {
+  display: flex;
+  min-height: 140px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 92% 0%, rgba(105, 87, 239, 0.13), transparent 34%),
+    rgba(255, 255, 255, 0.96);
+}
+
+.rag-hero h3 {
+  margin: 7px 0 6px;
+  color: var(--ink-950);
+  font-size: 22px;
+  letter-spacing: -0.035em;
+}
+
+.rag-hero p {
+  max-width: 620px;
+  margin: 0 0 12px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+  line-height: 1.55;
+}
+
+.rag-hero code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 5px 7px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--brand-50);
+  border-radius: 6px;
+}
+
+/*
+ * Agent topology: the tree row is a flex row whose text column must be allowed to shrink, otherwise
+ * a long description (the default agent has one) widens the row and the page scrolls sideways.
+ */
+.agent-hierarchy-tree {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.agent-hierarchy-tree .ant-tree-treenode {
+  max-width: 100%;
+}
+
+.agent-hierarchy-tree .ant-tree-node-content-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-hierarchy-tree .ant-tree-list:focus-visible .ant-tree-treenode-active .ant-tree-node-content-wrapper {
+  outline: 2px solid var(--ant-color-primary, var(--brand-500));
+  outline-offset: -2px;
+}
+
+.agent-hierarchy-node {
+  min-width: 0;
+  padding-block: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-hierarchy-node--marker {
+  font-style: italic;
+}
+
+.agent-hierarchy-node--disabled .agent-glyph {
+  color: var(--ant-color-text-tertiary);
+}
+
+/* glyph | name and second line | tags; below 640px the tags move under the name (see the media query at the end). */
+.agent-hierarchy-node__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "glyph text tags";
+  align-items: center;
+  gap: var(--lari-space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.agent-hierarchy-node__row > .agent-glyph {
+  grid-area: glyph;
+}
+
+.agent-hierarchy-node__text {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.agent-hierarchy-node__tags {
+  grid-area: tags;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lari-space-1);
+}
+
+.agent-hierarchy-node__tags .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-hierarchy-node__sub {
+  display: flex;
+  gap: var(--lari-space-2);
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+}
+
+.agent-hierarchy-node__meta {
+  flex: none;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.agent-hierarchy-node__sub .agent-hierarchy-node__line {
+  font-size: inherit;
+}
+
+.agent-hierarchy-node__line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-hierarchy-node__role {
+  flex: none;
+  margin-inline-end: 0;
+}
+
+/* One tint per role, from antd tokens, so the legend and the nodes read the same. */
+.agent-hierarchy-role--RootOrchestrator {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  color: var(--ant-color-primary-text);
+}
+
+.agent-hierarchy-role--FirstLevel {
+  background: var(--ant-color-info-bg);
+  border-color: var(--ant-color-info-border);
+  color: var(--ant-color-info-text);
+}
+
+.agent-hierarchy-role--Intermediate {
+  background: var(--ant-color-success-bg);
+  border-color: var(--ant-color-success-border);
+  color: var(--ant-color-success-text);
+}
+
+.agent-hierarchy-role--DelegationOnly {
+  background: var(--ant-color-fill-quaternary);
+  border-color: var(--ant-color-border-secondary);
+  color: var(--ant-color-text-secondary);
+}
+
+@media (max-width: 639px) {
+  .agent-hierarchy-node__row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "glyph text"
+      ". tags";
+    align-items: start;
+  }
+
+  .agent-hierarchy-node__tags {
+    justify-content: flex-start;
+  }
+
+  /* The name may take two lines; the description is dropped (it stays in the agent's editor). */
+  .agent-hierarchy-node__name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-hierarchy-node__description {
+    display: none;
+  }
+}
+
+.rag-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rag-search {
+  padding: 14px;
+}
+
+
+.rag-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.rag-results article {
+  min-width: 0;
+  padding: 12px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 10px;
+}
+
+.rag-results article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rag-results strong {
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rag-results .rag-results__rank {
+  flex: 0 0 auto;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+}
+
+/* The score is the raw rank score of the search, with a bar that is relative to the best result of the same search. */
+.rag-results .rag-results__score {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.rag-results .rag-results__score-value {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.rag-results__bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+}
+
+.rag-results__bar-track {
+  fill: var(--ink-100);
+}
+
+.rag-results__bar-fill {
+  fill: var(--ant-color-primary);
+}
+
+.rag-results p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 9px 0;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.rag-results small {
+  color: var(--brand-600);
+  font-size: var(--font-size-caption);
+}
+
+.rag-content-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.78fr) minmax(360px, 1.22fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.rag-documents, 
+.rag-document-editor {
+  min-height: 0;
+  padding: 20px;
+}
+
+.rag-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.rag-section-heading h3 {
+  margin: 5px 0 0;
+  color: var(--ink-800);
+  font-size: 13px;
+}
+
+.rag-document-list {
+  display: grid;
+  gap: 7px;
+}
+
+.rag-document {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  min-height: 70px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  color: var(--ink-600);
+  text-align: left;
+  cursor: pointer;
+  background: var(--ink-50);
+  border: 1px solid transparent;
+  border-radius: 11px;
+}
+
+.rag-document:hover {
+  background: var(--white);
+  border-color: var(--brand-100);
+  box-shadow: 0 7px 20px rgba(35, 38, 61, 0.05);
+}
+
+.rag-document > span {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border-radius: 9px;
+  place-items: center;
+}
+
+.rag-document > div {
+  min-width: 0;
+}
+
+.rag-document strong, 
+.rag-document small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rag-document strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+}
+
+.rag-document small {
+  margin-top: 4px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.rag-document em {
+  padding: 4px 6px;
+  color: var(--success);
+  font-size: var(--font-size-caption);
+  font-style: normal;
+  font-weight: 750;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--success) 12%, var(--white));
+  border-radius: 999px;
+}
+
+.rag-document em[data-status='failed'] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--white));
+}
+
+.rag-document em[data-status='processing'] {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--white));
+}
+
+.rag-document-editor .agent-editor__footer small {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.rag-chunk-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rag-chunk-preview__stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--warning);
+  font-size: var(--font-size-caption);
+  background: color-mix(in srgb, var(--warning) 14%, var(--white));
+  border-radius: 8px;
+}
+
+.rag-chunk-preview__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.rag-chunk-preview__stats dt {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  text-transform: uppercase;
+}
+
+.rag-chunk-preview__stats dd {
+  margin: 2px 0 0;
+  color: var(--ink-700);
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
+}
+
+.rag-chunk-preview__warnings {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--warning);
+  font-size: var(--font-size-caption);
+}
+
+.rag-chunk-preview__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.rag-metadata-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rag-metadata-suggestions__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rag-metadata-suggestions__disclaimer {
+  margin: 0;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.rag-metadata-suggestions__description {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rag-empty-state {
+  display: grid;
+  min-height: 460px;
+  align-content: center;
+  justify-items: center;
+  padding: 40px;
+  color: var(--brand-500);
+  text-align: center;
+}
+
+.rag-empty-state h3 {
+  margin: 17px 0 7px;
+  color: var(--ink-900);
+  font-size: 18px;
+}
+
+.rag-empty-state p {
+  margin: 0 0 20px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+}
+
+.rag-enabled {
+  justify-content: center;
+}
+
+.integration-loading {
+  display: flex;
+  min-height: 360px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.integration-shell {
+  display: grid;
+  gap: 14px;
+}
+
+.http-method {
+  display: grid;
+  width: 58px;
+  height: 28px;
+  flex: 0 0 58px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  background: var(--brand-50);
+  border-radius: 7px;
+  place-items: center;
+}
+
+.method-get {
+  color: #287250;
+  background: #eaf8f1;
+}
+
+.method-delete {
+  color: #a63c4c;
+  background: #fff0f2;
+}
+
+.mcp-server-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border-radius: 8px;
+  place-items: center;
+}
+
+.integration-section {
+  margin: 18px 0;
+  padding: 16px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 12px;
+}
+
+.integration-section__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 13px;
+}
+
+.integration-section__heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--brand-600);
+}
+
+.integration-section__heading > div > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.integration-section__heading strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+}
+
+.integration-section__heading small {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.integration-section__heading > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+  cursor: pointer;
+  background: var(--brand-50);
+  border-radius: 7px;
+}
+
+.parameter-list {
+  display: grid;
+  gap: 7px;
+}
+
+.parameter-row {
+  display: grid;
+  grid-template-columns: 0.75fr 90px 1fr 0.8fr auto 28px;
+  align-items: center;
+  gap: 7px;
+}
+
+.parameter-row .ant-input,
+.parameter-row .ant-select,
+.header-row .ant-input,
+.header-row .ant-input-affix-wrapper {
+  min-width: 0;
+}
+
+.parameter-required {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.parameter-required input {
+  width: auto;
+}
+
+.header-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.6fr) minmax(200px, 1.4fr) 28px;
+  gap: 7px;
+  margin-top: 7px;
+}
+
+@media (max-width: 768px) {
+  .parameter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .parameter-row > .parameter-description {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 576px) {
+  .parameter-row,
+  .header-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.template-editor {
+  overflow: hidden;
+  margin: 18px 0;
+  background: #151827;
+  border-radius: 13px;
+}
+
+.template-editor__toolbar {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.template-editor__toolbar > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.template-editor__toolbar strong {
+  color: rgba(255, 255, 255, 0.86);
+  font-size: var(--font-size-label);
+}
+
+.template-editor__toolbar small {
+  color: rgba(255, 255, 255, 0.35);
+  font-size: var(--font-size-caption);
+}
+
+.template-editor__toolbar > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.template-editor__toolbar button {
+  padding: 4px 6px;
+  color: #c0b9ff;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+  background: rgba(145, 131, 255, 0.12);
+  border-radius: 5px;
+}
+
+.template-editor textarea {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  color: #d9dcf0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: var(--font-size-label);
+  line-height: 1.65;
+  background: transparent;
+  resize: vertical;
+}
+
+.tool-test {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 9px;
+  margin-top: 18px;
+  padding: 15px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 12px;
+}
+
+.tool-test > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--brand-600);
+}
+
+.tool-test > div > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tool-test strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+}
+
+.tool-test small {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.tool-test textarea, 
+.tool-test pre {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  color: var(--ink-700);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: var(--font-size-caption);
+  line-height: 1.55;
+  background: var(--white);
+  border: 1px solid var(--ink-200);
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+
+.tool-test pre {
+  max-height: 220px;
+  overflow: auto;
+  color: #d9dcf0;
+  background: #151827;
+  border: 0;
+}
+
+.mcp-error {
+  margin-bottom: 15px;
+  padding: 11px 12px;
+  color: var(--danger);
+  font-size: var(--font-size-caption);
+  background: color-mix(in srgb, var(--danger) 10%, var(--white));
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--white));
+  border-radius: 9px;
+}
+
+.mcp-tool-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.mcp-ready {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+}
+
+.mcp-oauth-section {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mcp-oauth-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-oauth-info {
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-size-caption);
+}
+
+.mcp-oauth-info__list,
+.mcp-oauth-review {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.mcp-oauth-info__item,
+.mcp-oauth-review__row {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mcp-oauth-info__item dt,
+.mcp-oauth-review__row dt {
+  color: var(--ink-500);
+  font-weight: 650;
+}
+
+.mcp-oauth-info__item dd,
+.mcp-oauth-review__row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-oauth-info__note {
+  margin: 0;
+}
+
+.mcp-oauth-info__note--error {
+  color: var(--danger);
+}
+
+.mcp-oauth-review__footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mcp-oauth-callback {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 48px 16px;
+}
+
+@media (max-width: 640px) {
+  .mcp-oauth-info__item,
+  .mcp-oauth-review__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .mcp-oauth-review__footer .ant-btn {
+    flex: 1 1 100%;
+  }
+}
+
+.mcp-tool-card {
+  padding: 14px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 11px;
+}
+
+.mcp-tool-card__title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.mcp-tool-card__title > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mcp-tool-card__title strong {
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+}
+
+.mcp-tool-card__title small {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.45;
+}
+
+.mcp-tool-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 11px 0 8px;
+}
+
+.mcp-tool-card__meta span, 
+.mcp-tool-card__meta label {
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.mcp-tool-card code {
+  display: block;
+  overflow: hidden;
+  color: var(--brand-600);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spin {
+  animation: spin 850ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dot-pulse {
+  0%, 
+  65%, 
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes activity-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cursor-blink {
+  0%, 
+  45% {
+    opacity: 1;
+  }
+  46%, 
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes reasoning-glow {
+  0%, 
+  100% {
+    box-shadow: var(--shadow-sm);
+  }
+  50% {
+    box-shadow: 0 8px 26px rgba(39, 190, 208, 0.11);
+  }
+}
+
+@media (max-width: 920px) {
+
+  .frontend-app-shell {
+    height: auto;
+    min-height: 100dvh;
+    flex-direction: column;
+  }
+
+  .frontend-app-shell__content {
+    grid-column: 1;
+    overflow: visible;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(86vw, 310px);
+    transform: translateX(-102%);
+    transition: transform 280ms var(--ease);
+  }
+
+  .sidebar--open {
+    transform: translateX(0);
+  }
+
+  .sidebar__close {
+    display: grid;
+    color: var(--ant-color-text-secondary);
+  }
+
+  .sidebar__close:hover {
+    color: var(--ant-color-text);
+    background: var(--ant-color-fill-tertiary);
+  }
+
+  .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: block;
+    pointer-events: none;
+    background: rgba(12, 15, 29, 0.42);
+    opacity: 0;
+    backdrop-filter: blur(2px);
+    transition: opacity 220ms ease;
+  }
+
+  .sidebar-scrim--visible {
+    pointer-events: auto;
+    opacity: 1;
+  }
+
+  .menu-button {
+    display: grid !important;
+  }
+
+  .messages::before {
+    left: 0;
+  }
+
+  .chat-header {
+    padding: 0 20px;
+  }
+}
+
+@media (max-width: 700px) {
+
+  .lari-app {
+    min-height: 520px;
+  }
+
+  .chat-header {
+    /* Room for the title row plus the 40px selector without touching the edges. */
+    flex-basis: 80px;
+    padding: 0 14px;
+  }
+
+  .chat-header h1 {
+    max-width: 46vw;
+  }
+
+  /* On a phone the account menu keeps the avatar and the caret; the name stays in the menu. */
+  .user-menu__name {
+    display: none;
+  }
+
+  .user-menu__trigger {
+    padding-right: 6px;
+  }
+
+  .messages__inner {
+    padding: 32px 15px 28px;
+  }
+
+  .scroll-latest {
+    right: 14px;
+    bottom: 14px;
+  }
+
+  .welcome {
+    min-height: calc(100dvh - 275px);
+    justify-content: flex-start;
+    padding-top: 24px;
+  }
+
+  .welcome h2 {
+    font-size: 34px;
+  }
+
+  .welcome > p {
+    max-width: 360px;
+    font-size: 12px;
+  }
+
+  .suggestion-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 25px;
+  }
+
+  .suggestion-card {
+    min-height: 0;
+    padding: 14px;
+  }
+
+  .suggestion-card__icon {
+    margin-bottom: 10px;
+  }
+
+  .message {
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+
+  .message__avatar {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+    border-radius: 9px;
+  }
+
+  .message__body {
+    width: calc(100% - 36px);
+  }
+
+  .message__bubble {
+    padding: 14px;
+  }
+
+  .approval {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .approval__actions {
+    justify-content: flex-end;
+  }
+
+  .composer-dock {
+    padding: 10px 12px 12px;
+  }
+
+  .composer {
+    padding: 10px 12px 8px;
+    border-radius: 16px;
+  }
+
+  .composer__hint {
+    display: none;
+  }
+
+  .composer-note {
+    display: none;
+  }
+
+  .admin-grid, 
+  .rag-admin-layout, 
+  .rag-content-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agent-editor__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .rag-hero {
+    flex-direction: column;
+  }
+
+  .rag-hero__actions {
+    align-self: stretch;
+  }
+
+  .rag-documents, 
+  .rag-document-editor {
+    min-height: auto;
+  }
+
+  .parameter-row {
+    grid-template-columns: 1fr 100px 28px;
+  }
+
+  .parameter-description, 
+  .parameter-default {
+    grid-column: 1 / -1;
+  }
+
+  .parameter-required {
+    grid-column: 1 / 3;
+  }
+
+  
+  .mcp-tool-card__title {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+}
+
+/*
+ * Reduced motion. The operating system setting applies unless the user chose "Keep motion" in Preferences
+ * (html[data-lari-motion='allow']); "Reduce motion" (html[data-lari-motion='reduce']) applies whatever the system says.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-lari-motion='allow']) *,
+  html:not([data-lari-motion='allow']) *::before,
+  html:not([data-lari-motion='allow']) *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-lari-motion='reduce'] *,
+html[data-lari-motion='reduce'] *::before,
+html[data-lari-motion='reduce'] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+.admin-loading-inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  gap: 10px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.entity-table__title {
+  display: flex;
+  max-width: 440px;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.entity-table__title > .entity-card__icon {
+  flex: 0 0 auto;
+}
+
+.entity-table__title div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entity-table__title strong {
+  overflow: hidden;
+  font-size: var(--font-size-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-table__title small {
+  overflow: hidden;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secret-key {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  background: var(--ink-100);
+  color: var(--ink-700);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+}
+
+.entity-card__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  color: var(--brand-600);
+  background: var(--brand-50);
+  border-radius: 10px;
+  place-items: center;
+}
+
+@media (max-width: 1100px) {
+}
+
+@media (max-width: 700px) {
+}
+
+@media (max-width: 700px) {
+}
+
+/* Form system: one field structure (label above, control, hint or error), one control height
+   (var(--ant-control-height): 40 px comfortable, 32 px compact), one grid, one footer. */
+.lari-form-field.ant-form-item {
+  margin-bottom: 16px;
+}
+
+.lari-form-field .ant-form-item-label {
+  min-height: 1.5rem;
+  padding-bottom: 4px;
+}
+
+.lari-form-field .ant-form-item-label > label {
+  height: auto;
+  min-height: 1.5rem;
+}
+
+.lari-form-grid {
+  display: grid;
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 0;
+}
+
+.lari-form-grid--columns-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lari-form-grid--columns-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lari-form-grid--columns-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.lari-form-grid--columns-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* As many columns of at least 13 rem as the container holds: 2 or 3 in a dialog, 1 on a phone. */
+.lari-form-grid--columns-auto {
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+}
+
+.lari-form-grid > .lari-form-field--span-2 {
+  grid-column: span 2;
+}
+
+.lari-form-grid > .lari-form-field--span-3 {
+  grid-column: span 3;
+}
+
+.lari-form-grid > .lari-form-field--span-4 {
+  grid-column: span 4;
+}
+
+.lari-form-grid--columns-auto > [class*='lari-form-field--span-'] {
+  grid-column: 1 / -1;
+}
+
+.lari-form-control--full-width {
+  width: 100%;
+}
+
+/* One control height for Input, Select, InputNumber, DatePicker and the multi-select. */
+.lari-form-control:not(textarea) {
+  min-height: var(--ant-control-height);
+}
+
+.lari-form-field .ant-input-number,
+.lari-form-field .ant-picker,
+.lari-form-field .ant-select {
+  width: 100%;
+}
+
+.lari-form-field .ant-input-number,
+.lari-form-field .ant-picker {
+  min-height: var(--ant-control-height);
+}
+
+/* A multi-select never collapses to a sliver: it keeps room for a placeholder or one tag and folds the rest. */
+.lari-multi-select.ant-select {
+  min-width: min(12rem, 100%);
+}
+
+.lari-multi-select.ant-select-multiple .ant-select-selector {
+  min-height: var(--ant-control-height);
+}
+
+/* A checkbox or switch field: the control sits in a box as tall as an input, so the row shares one baseline. */
+.lari-form-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ant-control-height);
+}
+
+.lari-form-toggle > label {
+  cursor: pointer;
+}
+
+@media (max-width: 992px) {
+  .lari-form-grid--columns-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lari-form-grid--columns-4 > .lari-form-field--span-3,
+  .lari-form-grid--columns-4 > .lari-form-field--span-4 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 768px) {
+  .lari-form-grid--columns-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lari-form-grid--columns-3 > .lari-form-field--span-3 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 576px) {
+  .lari-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lari-form-grid > [class*='lari-form-field--span-'] {
+    grid-column: auto;
+  }
+}
+
+.lari-form-grid > .ant-checkbox-wrapper,
+.lari-form-grid > .ant-radio-wrapper {
+  grid-column: 1 / -1;
+  margin-bottom: 16px;
+}
+
+.lari-form-section + .lari-form-section {
+  margin-top: 24px;
+}
+
+.lari-form-section__header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.lari-form-section__title.ant-typography {
+  margin: 0;
+}
+
+/* A framed group: the same padding, border and surface on every screen, in both themes. */
+.lari-form-section--card {
+  padding: 16px;
+  background: var(--ant-color-fill-quaternary, var(--ink-50));
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 10px;
+}
+
+.lari-form-section--card > .lari-form-grid > .lari-form-field:last-child,
+.lari-form-section--card > .lari-form-grid:last-child > .lari-form-field {
+  margin-bottom: 0;
+}
+
+.lari-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px 16px;
+  margin-top: 24px;
+}
+
+.lari-form-footer__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-inline-end: auto;
+}
+
+.lari-form-footer__reason {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--font-size-caption, 12px);
+  text-align: end;
+}
+
+.lari-form-footer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 576px) {
+  .lari-form-footer__reason {
+    flex-basis: 100%;
+    order: -1;
+    text-align: start;
+  }
+
+  .lari-form-footer__start {
+    flex: 1 1 100%;
+  }
+
+  .lari-form-footer__actions {
+    flex: 1 1 100%;
+  }
+}
+
+.lari-form-footer--sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 12px 0;
+  background: var(--ant-color-bg-container, #fff);
+  border-top: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+}
+
+.lari-form-field .ant-form-item-explain {
+  padding-bottom: 6px;
+}
+
+.ant-modal-footer .lari-form-footer,
+.ant-drawer-footer .lari-form-footer {
+  margin-top: 0;
+}
+
+/* Explanatory block at the top of an editor section (title plus one or two sentences). */
+.lari-admin-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--ant-color-fill-quaternary, var(--ink-50));
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-admin-note > span {
+  color: var(--ant-color-text-secondary, var(--ink-500));
+  line-height: 1.5;
+}
+
+/* Agent editor: tool groups, skill and knowledge pickers, hook rows. */
+.lari-agent-editor__tool-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.lari-agent-editor__tool-group {
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-agent-editor__tool-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.lari-agent-editor__tool-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.lari-agent-editor__tool-group-title small,
+.lari-agent-editor__tool-group-permissions > span {
+  color: var(--ant-color-text-secondary, var(--ink-500));
+}
+
+.lari-agent-editor__tool-group-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.lari-agent-editor__fieldset,
+.agent-hooks__row {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-agent-editor__fieldset > legend,
+.agent-hooks__row > legend {
+  width: auto;
+  margin: 0;
+  padding: 0 6px;
+  font-size: var(--ant-font-size, 14px);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.lari-agent-editor__checkbox.ant-checkbox-wrapper {
+  display: flex;
+  margin-bottom: 16px;
+}
+
+.lari-agent-editor__fieldset > small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ant-color-text-secondary, var(--ink-500));
+}
+
+.agent-hooks__error {
+  color: var(--danger);
+}
+
+.agent-response-schema__text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+/* Shared utility classes replacing static JSX style objects. */
+.lari-u-cursor-pointer { cursor: pointer !important; }
+.lari-u-display-block { display: block !important; }
+.lari-u-display-flex { display: flex !important; }
+.lari-u-flex-0-0-auto { flex: 0 0 auto !important; }
+.lari-u-flex-1 { flex: 1 !important; }
+.lari-u-flex-wrap-wrap { flex-wrap: wrap !important; }
+.lari-u-font-family-inherit { font-family: inherit !important; }
+.lari-u-font-size-13px { font-size: 13px !important; }
+.lari-u-font-size-14px { font-size: 14px !important; }
+.lari-u-font-size-15px { font-size: 15px !important; }
+.lari-u-font-size-16px { font-size: 16px !important; }
+.lari-u-font-size-17px { font-size: 17px !important; }
+.lari-u-font-size-18px { font-size: 18px !important; }
+.lari-u-font-size-28px { font-size: 28px !important; }
+.lari-u-font-size-inherit { font-size: inherit !important; }
+.lari-u-font-variant-numeric-tabular-nums { font-variant-numeric: tabular-nums !important; }
+.lari-u-gap-16px { gap: 16px !important; }
+.lari-u-justify-content-space-between { justify-content: space-between !important; }
+.lari-u-margin-0 { margin: 0 !important; }
+.lari-u-padding-0 { padding: 0 !important; }
+.lari-u-pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lari-u-margin-12px-0-0 { margin: 12px 0 0 !important; }
+.lari-u-margin-8px-0-0 { margin: 8px 0 0 !important; }
+.lari-u-margin-bottom-0 { margin-bottom: 0 !important; }
+.lari-u-margin-bottom-16px { margin-bottom: 16px !important; }
+.lari-u-margin-inline-start-8px { margin-inline-start: 8px !important; }
+.lari-u-margin-left-0 { margin-left: 0 !important; }
+.lari-u-margin-right-0 { margin-right: 0 !important; }
+.lari-u-margin-right-8px { margin-right: 8px !important; }
+.lari-u-margin-top-16px { margin-top: 16px !important; }
+.lari-u-margin-top-8px { margin-top: 8px !important; }
+.lari-u-max-height-320px { max-height: 320px !important; }
+.lari-u-max-width-100-percent { max-width: 100% !important; }
+.lari-u-max-width-320px { max-width: 320px !important; }
+.lari-u-max-width-420px { max-width: 420px !important; }
+.lari-u-min-height-100vh { min-height: 100vh !important; }
+.lari-u-min-width-0 { min-width: 0 !important; }
+.lari-u-overflow-auto { overflow: auto !important; }
+.lari-u-overflow-wrap-anywhere { overflow-wrap: anywhere !important; }
+.lari-u-padding-24px { padding: 24px !important; }
+.lari-u-padding-24px-12px { padding: 24px 12px !important; }
+.lari-u-padding-4px-8px-12px { padding: 4px 8px 12px !important; }
+.lari-u-padding-6px-0 { padding: 6px 0 !important; }
+.lari-u-padding-left-20px { padding-left: 20px !important; }
+.lari-u-text-align-start { text-align: start !important; }
+.lari-u-white-space-pre-wrap { white-space: pre-wrap !important; }
+.lari-u-width-100-percent { width: 100% !important; }
+.lari-u-min-width-160px { min-width: 160px; }
+.lari-u-min-width-240px { min-width: 240px; }
+.lari-u-max-width-100-percent { max-width: 100% !important; }
+
+/* UX audit 2026-11-25 ------------------------------------------------------------------------- */
+
+/* Grid tracks default to min-content, so one wide table or long line stretched the whole page on a phone. */
+.integration-shell,
+.rag-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* .icon-button (declared later) overrode the hidden state, so the close button showed on desktop. */
+.icon-button.sidebar__close {
+  display: none;
+}
+
+@media (max-width: 920px) {
+  .icon-button.sidebar__close {
+    display: grid;
+  }
+}
+
+/* Success green on the pale badge was 2.85:1. */
+/* The knowledge hero and the eyebrow caption must follow the dark palette (the hero was a white card). */
+.lari-theme--dark .rag-hero {
+  background:
+    radial-gradient(circle at 92% 0%, rgba(62, 99, 221, 0.18), transparent 34%),
+    var(--ant-color-bg-container);
+}
+
+.lari-theme--dark .eyebrow {
+  color: #8da4ef;
+}
+
+/* Phone: tabs and the overflow trigger of a tab strip were 22 px tall. */
+@media (max-width: 575px) {
+  .ant-tabs-tab,
+  .ant-tabs-nav-more {
+    min-height: 40px;
+  }
+}
+
+/* Keyboard users jump past the navigation; the link is visible only while it has focus. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 8px 14px;
+  color: var(--white);
+  background: var(--brand-700);
+  border-radius: 8px;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.frontend-app-shell__content:focus {
+  outline: none;
+}
+
+/* The hero's text block is a flex child; without this the collection id (nowrap) widened it past the viewport. */
+.rag-hero > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Approvals inbox: background actions */
+.approvals-action-id { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
+.approvals-action-id code { user-select: all; }
+.approvals-row-id { display: block; }
+
+/* A message the user sent: collapsed when long, with a badge when the host saved it as a file. */
+.user-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.user-text > div {
+  width: 100%;
+  min-width: 0;
+}
+
+.user-text__plain {
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.user-text__plain--collapsed {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
+}
+
+.user-text__toggle {
+  min-height: 24px;
+  padding: 0;
+  color: inherit;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  background: none;
+  opacity: 0.85;
+}
+
+.user-text__toggle:hover {
+  opacity: 1;
+}
+
+.user-text__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.user-text__state {
+  margin: 0;
+  font-size: var(--font-size-caption);
+}
+
+.user-text__state--error {
+  color: var(--ant-color-error-text, var(--danger));
+}
+
+.message__file-badge {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 10px;
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-primary-border);
+  border-radius: 9px;
+}
+
+.message__file-badge__title {
+  font-weight: 700;
+}
+
+.message__file-badge__name {
+  overflow-wrap: anywhere;
+  opacity: 0.85;
+}
+
+.message__file-badge__size {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+/* Run history: filter bar, chips and rows */
+.lari-audit-identifier-cell {
+  white-space: nowrap;
+}
+
+.run-history-nowrap {
+  white-space: nowrap;
+}
+
+.run-history-ellipsis {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history-muted {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.85));
+  font-style: italic;
+}
+
+.run-history-sort {
+  min-width: 11rem;
+}
+
+.run-history-inline-link {
+  height: auto;
+  padding: 0;
+}
+
+.run-history-row {
+  cursor: pointer;
+}
+
+.run-history-filters .lari-form-grid {
+  align-items: start;
+}
+
+/* System status: compact screens ------------------------------------------------------------------------------- */
+.usage-metrics.lari-status-grid,
+.usage-metrics.lari-status-counts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.usage-metrics.lari-status-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+.usage-metrics.lari-status-counts {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+}
+
+.usage-metrics.lari-status-grid .usage-metrics__tile,
+.usage-metrics.lari-status-counts .usage-metrics__tile {
+  min-width: 0;
+}
+
+/* The service picker of Storage and health: scrolls sideways on a narrow screen instead of wrapping into rows. */
+.lari-storage-services {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.lari-storage-scope-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The tenant part and the install-wide part of a service sit side by side when there is room, one under the other when there is not. */
+.lari-storage-scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.lari-storage-scopes > * {
+  min-width: 0;
+}
+
+/* Preferences screen: stacked cards of one readable width. */
+.preferences-page {
+  display: flex;
+  max-width: 760px;
+  flex-direction: column;
+  gap: var(--lari-page-gap);
+}
+
+.preferences-page__form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.preferences-page__notice {
+  margin-bottom: 12px;
+}
+
+.preferences-page__storage {
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+}
+
+.preferences-page .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.preferences-page .ant-select {
+  max-width: 360px;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Design review pass: one rhythm, one label and hint style, one callout, one empty state.
+   Spacing steps follow lariSpacing in tokens.ts (4, 8, 12, 16, 24, 32).
+   ------------------------------------------------------------------------------------------------ */
+:root {
+  --lari-space-1: 4px;
+  --lari-space-2: 8px;
+  --lari-space-3: 12px;
+  --lari-space-4: 16px;
+  --lari-space-5: 24px;
+  --lari-space-6: 32px;
+  /* The smallest tap target of an action on a phone (WCAG 2.5.5 and the platform guidelines). */
+  --lari-touch-target: 44px;
+  /* The longest comfortable line of explanatory text (hints, alert bodies, empty states). */
+  --lari-measure: 72ch;
+  --lari-measure-narrow: 56ch;
+}
+
+/* A field: a regular 14 px label (bold is for section titles), a 6 px gap to the control and a 12 px quiet hint. */
+.lari-form-field .ant-form-item-label > label {
+  color: var(--ant-color-text);
+  font-size: var(--font-size-body);
+  font-weight: 400;
+}
+
+.lari-form-field .ant-form-item-explain,
+.lari-form-field .ant-form-item-extra {
+  min-height: 0;
+  max-width: var(--lari-measure);
+  padding-top: 6px;
+  padding-bottom: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.lari-form-field .ant-form-item-explain-error {
+  color: var(--ant-color-error-text, var(--ant-color-error));
+}
+
+.lari-form-grid {
+  row-gap: 0;
+}
+
+/* A setting with a switch: the switch sits next to its words, never at the far end of a wide row. */
+.lari-setting-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lari-space-3);
+}
+
+.lari-setting-toggle > .ant-switch {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.lari-setting-toggle__text {
+  display: flex;
+  min-width: 0;
+  max-width: var(--lari-measure);
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lari-setting-toggle__title {
+  color: var(--ant-color-text);
+  cursor: pointer;
+}
+
+.lari-setting-toggle__description {
+  font-size: var(--font-size-caption);
+}
+
+/* Empty states and callouts read at a comfortable line length. */
+.lari-empty-state__text {
+  max-width: var(--lari-measure-narrow);
+  margin-inline: auto;
+}
+
+.lari-alert .ant-alert-title,
+.lari-alert .ant-alert-description {
+  max-width: var(--lari-measure);
+}
+
+/* The quiet callout: a note that explains, with no status colour, on the subtle surface of the theme. */
+.lari-alert--note.ant-alert {
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  border-color: var(--ant-color-border-secondary);
+}
+
+.lari-alert--note.ant-alert .ant-alert-icon {
+  color: var(--ant-color-text-tertiary);
+}
+
+.lari-alert--note .lari-alert__heading {
+  display: block;
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+/* Dialog titles and group legends: a 16 px dialog title, 14 px semibold legends. */
+.ant-modal .ant-modal-title {
+  font-size: var(--ant-font-size-lg, 16px);
+  font-weight: 600;
+}
+
+.pricing-fieldset legend,
+.choice-group legend {
+  font-size: var(--font-size-body);
+}
+
+/* Numeric columns: right aligned, tabular figures, so digits line up. */
+.lari-data-table__cell--number {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.lari-data-table__cell--money {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row action that shows its icon and its name (a decision: Approve, Deny). */
+.lari-row-actions__button--labelled.ant-btn {
+  gap: var(--lari-space-1);
+  padding-inline: var(--lari-space-2);
+}
+
+/* A code block shows its first lines and opens on demand; the toggle is a quiet link under the block. */
+.lari-code-block__toggle.ant-btn {
+  width: 100%;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-block pre.lari-code-block__pre--collapsed,
+.lari-code-block pre.lari-code-block__pre--collapsed {
+  max-height: calc(12 * 1.55em + 22px);
+  overflow: hidden;
+}
+
+.code-block pre.lari-code-block__pre--expanded,
+.lari-code-block pre.lari-code-block__pre--expanded {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+/* A status tag that names a category or a kind: neutral, never a colour of its own. */
+.lari-status-tag[data-tone='neutral'].ant-tag {
+  color: var(--ant-color-text-secondary);
+}
+
+/* A module setting the host owns: plain read-only text, never an input that looks editable. */
+.lari-readonly-value {
+  display: block;
+  color: var(--ant-color-text);
+}
+
+.lari-module-param__label {
+  color: var(--ant-color-text);
+  font-weight: 400;
+}
+
+.lari-module-param__hint {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+/* Machine text (configuration keys, ids) sits in a closed disclosure under the sentence that says what to do. */
+.lari-technical-details {
+  margin-top: var(--lari-space-1);
+  font-size: var(--font-size-caption);
+}
+
+.lari-technical-details > summary {
+  width: fit-content;
+  color: var(--ant-color-text-secondary);
+  cursor: pointer;
+}
+
+.lari-technical-details > summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: 2px;
+}
+
+.lari-technical-details__body {
+  padding-top: var(--lari-space-1);
+  color: var(--ant-color-text-secondary);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Design review round 2: tables, section titles, copy chips, line length.
+   ------------------------------------------------------------------------------------------------ */
+
+/* The pinned Actions column is opaque (rows never show through it) and casts a soft edge only while content scrolls under it. */
+.lari-data-table .ant-table-cell-fix-right,
+.lari-data-table .ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: var(--ant-color-bg-container);
+}
+
+.lari-data-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: var(--ant-table-row-hover-bg, var(--ant-color-fill-quaternary));
+}
+
+.lari-data-table .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: var(--ant-table-header-bg, var(--ant-color-fill-quaternary));
+}
+
+.lari-data-table__cell--actions {
+  min-width: 92px;
+  overflow: visible;
+}
+
+/* A sorted column keeps the header fill of its neighbours; the arrow alone says it is sorted. */
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-sort,
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-has-sorters:hover {
+  background: var(--ant-table-header-bg, var(--ant-color-fill-quaternary));
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-column-sort {
+  background: transparent;
+}
+
+/* A section title inside a form is a 14 px semibold legend, the same size as a fieldset legend. */
+.lari-form-section__title.ant-typography {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lari-form-section__header {
+  max-width: var(--lari-measure);
+}
+
+/* Raw identifiers: a monospace chip that never breaks inside the token. */
+.lari-copy-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--lari-space-1);
+}
+
+.lari-copy-chip__value {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ant-color-fill-tertiary);
+  border-radius: 6px;
+}
+
+/* Explanatory text never runs wider than a comfortable line. */
+.lari-admin-note,
+.lari-admin-note > *,
+.lari-page-header__description,
+.ant-modal-body > .ant-typography-secondary,
+.ant-drawer-body > .ant-typography-secondary {
+  max-width: var(--lari-measure);
+}
+
+/* ---- round 2: settings-shell ---- */
+/*
+ * Settings, Regional, Context, Storage, Preferences, the admin shell and navigation, sign-in and the phone layout
+ * (src/features/admin-settings, admin-context, admin-storage, preferences, src/pages/AdminPage, src/pages/LoginPage,
+ * src/app/frontend). Plain CSS, tokens only, light and dark through the theme variables. The lead merges this fragment
+ * into App.css.
+ */
+
+/* ---- Admin page shell ----------------------------------------------------------------------------------------- */
+
+/* The header, the notices and the tabs are one 16 px rhythm: the header's own bottom margin is not added to the gap. */
+.admin-page-shell.ant-flex {
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--lari-space-4);
+}
+
+.admin-page-shell > .lari-page-header {
+  margin-bottom: 0;
+}
+
+/* ---- Settings, Regional and Context ----------------------------------------------------------------------------- */
+
+/* A quiet note under the toggles: a 16 px step away from them and a readable line length. */
+.context-settings__note.lari-alert {
+  max-width: var(--lari-measure);
+  margin-top: var(--lari-space-4);
+}
+
+/* ---- Storage ---------------------------------------------------------------------------------------------------- */
+
+/* A cell of the storage tables: the main line and its secondary lines at a 2 px step, at a readable width. */
+.storage-panel__cell {
+  display: flex;
+  max-width: 320px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+}
+
+.storage-panel .ant-table-wrapper .ant-table-tbody > tr > td {
+  padding-block: var(--lari-space-2);
+}
+
+.storage-panel__set {
+  margin-top: var(--lari-space-5);
+}
+
+/* ---- Navigation groups ------------------------------------------------------------------------------------------ */
+
+/*
+ * One group style at every level: sentence case, the text colour, semibold, with the chevron that tells it opens and
+ * closes. A group header never gets a fill (resting, hovered, open or holding the selected page); only the selected
+ * page does.
+ */
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title {
+  color: var(--ant-color-text);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu:hover > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-active > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-open > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--ant-color-text);
+  background: transparent;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title .ant-menu-submenu-arrow {
+  color: var(--ant-color-text-secondary);
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title:hover .ant-menu-submenu-arrow {
+  color: var(--ant-color-text);
+}
+
+/* ---- Sign-in and first access ----------------------------------------------------------------------------------- */
+
+/* The default card border is the lightest token; on the dark surface it disappears, so the card takes the standard one. */
+:root[data-lari-theme='dark'] .login-card.ant-card {
+  border-color: var(--ant-color-border);
+}
+
+/* ---- Phone layout (390 px) -------------------------------------------------------------------------------------- */
+
+/* A status tag in the page header stays beside the title and wraps with it, instead of floating in a row of its own. */
+@media (max-width: 575px) {
+  .lari-page-header__row:has(> .lari-page-header__actions > .ant-tag:only-child) > .lari-page-header__heading {
+    flex: 1 1 0;
+  }
+
+  .lari-page-header__row:has(> .lari-page-header__actions > .ant-tag:only-child) > .lari-page-header__actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+}
+
+/*
+ * Primary actions are tap targets on a phone, whatever the density (the compact density makes a button 32 px). One rule for every
+ * screen, dialog, drawer and dropdown: these are global class selectors, so portal content is reached too. `min-height` wins over
+ * the generated `height` of antd's size variants, so no per-screen override is needed.
+ */
+@media (max-width: 576px) {
+  .ant-btn.ant-btn-primary,
+  .lari-form-footer .ant-btn,
+  .button--primary,
+  .send-button {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  .send-button {
+    flex-basis: var(--lari-touch-target);
+  }
+}
+
+@media (max-width: 576px) {
+  /* Touch targets of 44 px: icon buttons and row actions in tables, the header controls and the navigation entries. */
+  .lari-row-actions .ant-btn,
+  .ant-table .ant-btn-icon-only,
+  .frontend-app-shell__header .ant-btn,
+  .frontend-app-shell__header .user-menu__trigger {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Ant Design's circle buttons fix their own width at 32 px with the same specificity, injected later: repeat the class to win. */
+  .frontend-app-shell__header.frontend-app-shell__header .ant-btn.ant-btn-circle {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  .lari-nav-menu.ant-menu .ant-menu-item,
+  .lari-nav-menu.ant-menu .ant-menu-submenu > .ant-menu-submenu-title {
+    height: 44px;
+    line-height: 44px;
+  }
+}
+
+/* The drawer already has its own header (close button and title): the wordmark is not repeated under it. */
+.frontend-app-shell__mobile-drawer .frontend-navigation-sidebar__brand {
+  display: none;
+}
+
+/* ---- round 2: agents ---- */
+/*
+ * Agents editor and topology (src/features/admin-agents). Plain CSS, tokens only, light and dark through the theme
+ * variables. The lead merges this fragment into App.css.
+ */
+
+/* The decorative registry glyphs of this area. */
+.agent-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---- Agents list ---------------------------------------------------------------------------------------------- */
+
+/* Name, origin tags and the one-line description of every row take the same two lines, so the rows are even. */
+.agent-list__cell {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-width: 0;
+}
+
+.agent-list__cell-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-list__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-1) var(--lari-space-2);
+}
+
+.agent-list__title-row .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* Hierarchy: one neutral tag and the delegation counts on a single line. */
+.agent-list__hierarchy {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  white-space: nowrap;
+}
+
+.agent-list__hierarchy .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-list__counts {
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- Editor: tool groups and hooks (the dialog layout is in features/admin-agents/agentEditor.css) ------------------ */
+
+/* Tool groups: module name and count, then what the group needs, then the picker. */
+.agent-tool-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+}
+
+.agent-tool-group + .agent-tool-group {
+  margin-top: var(--lari-space-3);
+}
+
+.agent-tool-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lari-space-1) var(--lari-space-2);
+}
+
+.agent-tool-group__count {
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-tool-group__permissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--lari-space-1) var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-tool-group__permissions .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* Hooks: one framed card per hook, the name and Remove on its header row. */
+.agent-hook {
+  margin-bottom: var(--lari-space-4);
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+}
+
+.agent-hook__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lari-space-3);
+  margin-bottom: var(--lari-space-3);
+}
+
+/* ---- Provider settings ---------------------------------------------------------------------------------------- */
+
+/* The control keeps a readable width and "Reset to default" sits right after it, not at the far edge of the dialog. */
+.agent-provider-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--lari-space-2);
+}
+
+.agent-provider-setting__control {
+  flex: 0 1 var(--lari-measure-narrow);
+  min-width: min(100%, 16rem);
+}
+
+.agent-provider-advanced.ant-collapse {
+  margin-top: var(--lari-space-2);
+  background: transparent;
+}
+
+/* ---- Topology ------------------------------------------------------------------------------------------------- */
+
+.agent-topology__intro {
+  max-width: var(--lari-measure);
+  margin: 0;
+}
+
+.agent-topology__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2);
+}
+
+.agent-topology__legend .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-topology__toolbar {
+  align-items: center;
+}
+
+.agent-topology__search {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.agent-topology__legend-label {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- round 2: admin-users-budgets-tenants-secrets-pricing-placeholders ---- */
+/*
+ * Design review, round 2: Users, Budgets, Tenants, Secrets, Pricing and Placeholders.
+ * Every selector is scoped to a class added by these features (or to an existing shared class under one of them), so the
+ * fragment can be merged into App.css without touching other screens. Colours come from the antd tokens, so the rules
+ * hold in the light and the dark theme; no text is smaller than 12 px.
+ */
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Users
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* A phone: the Edit icon is a 44 px tap target (the desktop icon button is 24 px). */
+@media (max-width: 576px) {
+  .users-tab .lari-row-actions__button.ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Budgets
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* Group headings carry user data (an agent or a user name): sentence case, 12 px semibold, secondary colour. Never upper-cased. */
+.budget-progress__group .budget-progress__group-title {
+  margin: 0 0 var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption, 12px);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.budget-progress__row .budget-progress__title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.budget-progress__row .budget-progress__icon {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-secondary);
+}
+
+/* The bar is the brand colour while healthy and the threshold colour near or over the limit; never the info cyan of antd. */
+.budget-progress__bar.budget-progress__bar--healthy .ant-progress-track {
+  background: var(--ant-color-primary);
+}
+
+.budget-progress__bar.budget-progress__bar--approaching .ant-progress-track {
+  background: var(--ant-color-warning);
+}
+
+.budget-progress__bar.budget-progress__bar--breached .ant-progress-track {
+  background: var(--ant-color-error);
+}
+
+/* The note that explains the next-call figures: once, under the groups, at reading width. */
+.budget-progress__footnote {
+  max-width: var(--lari-measure);
+  margin: var(--lari-space-3) 0 0;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption, 12px);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Tenants
+   --------------------------------------------------------------------------------------------------------------- */
+
+.tenant-mode-select.ant-select {
+  min-width: 12rem;
+}
+
+/*
+ * The tenant and user lists of the Access view open at their natural width, left aligned under the control, and never
+ * wider than the viewport: a long "Name · 12 users" option cannot spill over the navigation.
+ */
+.tenant-select-popup.ant-select-dropdown {
+  min-width: min(20rem, calc(100vw - 2 * var(--lari-space-4)));
+  max-width: calc(100vw - 2 * var(--lari-space-4));
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Secrets
+   --------------------------------------------------------------------------------------------------------------- */
+
+.secrets-intro.ant-typography {
+  max-width: var(--lari-measure);
+  margin-bottom: var(--lari-space-3);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Pricing
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* Prose never runs longer than the comfortable measure, whatever the width of the card. */
+.pricing-prose,
+.pricing-details dd,
+.pricing-alert .ant-alert-title,
+.pricing-alert .ant-alert-content {
+  max-width: var(--lari-measure);
+}
+
+.pricing-notices.ant-space {
+  display: flex;
+  width: 100%;
+}
+
+/*
+ * One filter row. The selects are compact and the two switches travel as a single group, so when the bar has to wrap the
+ * group moves as a whole and "No price" is never left alone in a row of its own.
+ */
+.model-pricing-filters.pricing-filters .ant-select {
+  width: 8rem;
+  min-width: 8rem;
+}
+
+.model-pricing-filters.pricing-filters {
+  row-gap: var(--lari-space-2);
+}
+
+.pricing-filter-toggles {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--lari-space-4);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Placeholders
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* The small heading above a card title is sentence case, 12 px semibold, secondary: no capitals, no tracking. */
+.placeholders-card .ant-typography.lari-admin-card__eyebrow {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption, 12px);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.placeholders-card .lari-admin-card__description {
+  max-width: var(--lari-measure);
+}
+
+.placeholder-token {
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ---- round 2: chat-approvals ---- */
+/*
+ * Chat and Approvals (src/pages/ChatPage, src/features/chat, src/features/approvals). Plain CSS, tokens only, light and dark
+ * through the theme variables. The lead merges this fragment into App.css.
+ */
+
+/* ---- Chat: agent picker --------------------------------------------------------------------------------------- */
+
+/* The picker is a control, not a caption: normal text colour, a quiet border, a visible hover. It only greys out while a run is busy. */
+.chat-agent-picker.chat-agent-picker--composer.ant-select {
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.chat-agent-picker.chat-agent-picker--composer.ant-select:not(.ant-select-disabled):hover,
+.chat-agent-picker.chat-agent-picker--composer.ant-select-focused {
+  background: var(--ant-color-fill-quaternary);
+  border-color: var(--ant-color-primary-border-hover, var(--ant-color-primary));
+}
+
+.chat-agent-picker.ant-select:not(.ant-select-disabled) .ant-select-content {
+  color: var(--ant-color-text);
+}
+
+.chat-agent-picker__icon {
+  color: var(--ant-color-text-secondary);
+}
+
+/* The list keeps a solid surface and a short height, so it never swallows the welcome text behind it. */
+.chat-agent-popup {
+  min-width: 220px;
+  box-shadow: var(--ant-box-shadow-secondary);
+}
+
+/* ---- Chat: sidebar conversations ------------------------------------------------------------------------------ */
+
+.session-item__main > span {
+  min-width: 0;
+}
+
+/* The delete control shows on hover, on keyboard focus anywhere in the row, and always on touch screens. */
+.session-item:focus-within .session-item__rename,
+.session-item:focus-within .session-item__delete {
+  color: var(--ant-color-text-secondary) !important;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .session-item__rename,
+  .session-item__delete {
+    color: var(--ant-color-text-secondary) !important;
+    opacity: 1;
+  }
+}
+
+/* The conversation the address names does not exist: the empty state sits where the welcome would. */
+.chat-not-found {
+  padding: 48px 16px;
+}
+
+/* ---- Chat: message area and composer -------------------------------------------------------------------------- */
+
+/* The reply ends above the composer with room to spare and fades out, so its last lines are never cut by a hard edge. */
+.messages__inner {
+  padding-bottom: 64px;
+}
+
+.messages {
+  mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+}
+
+/* "Long text is attached as a file" is information, not a link: secondary text, errors in the error colour. */
+.composer .composer__status .composer__notice {
+  color: var(--ant-color-text-secondary);
+  font-weight: 400;
+}
+
+.composer .composer__status .composer__notice--error {
+  color: var(--ant-color-error);
+  font-weight: 600;
+}
+
+/* ---- Chat: tool and approval card ----------------------------------------------------------------------------- */
+
+.tool-card__id,
+.tool-card__empty-params {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-label);
+}
+
+.tool-card__id {
+  font-size: var(--font-size-caption);
+}
+
+.tool-card__empty-params {
+  padding: var(--lari-space-1) 0;
+}
+
+.tool-card__empty-params-value {
+  color: var(--ant-color-text);
+}
+
+/* ---- Approvals ------------------------------------------------------------------------------------------------ */
+
+/* The filters share one row and wrap to the next when it is full: each control keeps a width that fits its placeholder
+   ("Start date", "End date", "Any background status"), so nothing is squeezed to "Star…" at 1440 px. On a phone each takes the row. */
+.approvals-filters.ant-space {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-3);
+}
+
+.approvals-filters.ant-space > .ant-space-item {
+  flex: 1 1 200px;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+.approvals-filters.ant-space > .ant-space-item:first-child {
+  flex: 2 1 300px;
+  min-width: 300px;
+}
+
+.approvals-filters .ant-select,
+.approvals-filters .ant-picker,
+.approvals-filters .ant-input-search {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .approvals-filters.ant-space > .ant-space-item,
+  .approvals-filters.ant-space > .ant-space-item:first-child {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+/* The long explanation above the table is closed by default and never wider than a comfortable line. */
+.approvals-how-it-works {
+  max-width: var(--lari-measure);
+}
+
+/* A long tool name is cut with an ellipsis (the tooltip has the full name) instead of being clipped. */
+.approvals-tool-name.ant-typography {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An action id never breaks in the middle of a token. */
+.approvals-action-id {
+  flex-wrap: nowrap;
+}
+
+.approvals-action-id code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approvals-drawer-footer {
+  width: 100%;
+}
+
+/* ---- round 2: memory-skills-prompts-graph ---- */
+/*
+ * Memory policies and user memories, Skills, Prompts and the Graph explorer
+ * (src/features/admin-memory-policy, admin-skills, admin-prompts). Plain CSS, tokens only, light and dark through
+ * the theme variables. The lead merges this fragment into App.css.
+ */
+
+/* ---- Memory ---------------------------------------------------------------------------------------------------- */
+
+/* A toggle, a field or a group of them inside one form section: even vertical rhythm, no per-control margins. */
+.memory-policy__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+}
+
+/* The active tiers as one line of tags with a label (no comma between them); it wraps on a narrow screen. */
+.memory-tier-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+  font-size: var(--font-size-caption);
+}
+
+.memory-tier-summary__label {
+  color: var(--ant-color-text-secondary);
+}
+
+.memory-tier-summary .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* User memories: the rarer filters sit in one even row of three under "More filters". */
+.user-memories__more-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--lari-space-4);
+  padding: var(--lari-space-3) var(--lari-space-4) 0;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+}
+
+@media (max-width: 768px) {
+  .user-memories__more-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Skills and prompts ---------------------------------------------------------------------------------------- */
+
+/* The name of a catalog entry with its "Built-in" tag on one line. */
+.catalog-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.catalog-title-row .ant-tag {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+}
+
+/* The tools a skill grants as neutral chips; the rest are one "+N" chip with the names in its tooltip. */
+.catalog-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-1);
+}
+
+.catalog-chips .ant-tag {
+  margin-inline-end: 0;
+}
+
+.catalog-import-results {
+  margin: 0;
+  padding-inline-start: var(--lari-space-4);
+}
+
+/* ---- Graph explorer -------------------------------------------------------------------------------------------- */
+
+/* The entity types as filter chips with their counts. */
+.graph-type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2);
+}
+
+/* Search and the type select share one row; the select keeps a fixed share. */
+.graph-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 11rem);
+  gap: var(--lari-space-2);
+  align-items: center;
+}
+
+@media (max-width: 480px) {
+  .graph-search-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Labels sit under their node on a halo of the card colour, so a line that passes behind never strikes through the text. */
+/* ---- round 2: rag ---- */
+/*
+ * RAG (knowledge) admin: src/features/admin-rag. Plain CSS, tokens only, light and dark through the theme variables.
+ * The lead merges this fragment into App.css.
+ *
+ * Dead after this change, to delete from App.css: .rag-hero (and its dark rule, `.rag-hero > div`, `.rag-hero__actions`),
+ * .rag-search, .rag-documents, .rag-section-heading, .rag-content-grid, .rag-empty-state, .rag-chunk-preview__stale and
+ * `.rag-document-editor .agent-editor__footer small`, `.rag-workspace .entity-table__title` (max-width and wrapping rules)
+ * and the `.eyebrow` use of this page (the class itself is still used elsewhere).
+ */
+
+/* ---- Workspace --------------------------------------------------------------------------------------------------- */
+
+/* Documents on the left, the editor (or its empty state) on the right; one column on a narrow screen. */
+.rag-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--lari-space-4);
+}
+
+@media (max-width: 1100px) {
+  .rag-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rag-collection-card,
+.rag-search-card,
+.rag-documents-card,
+.rag-document-editor {
+  min-width: 0;
+}
+
+/* The empty right panel is a quiet block as tall as a short list, not a stretched form. */
+.rag-document-editor--idle .ant-card-body {
+  display: flex;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- Test search ------------------------------------------------------------------------------------------------- */
+
+.rag-search__row {
+  align-items: center;
+}
+
+.rag-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rag-search__hint {
+  display: block;
+  margin-top: var(--lari-space-2);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- Document list and editor ------------------------------------------------------------------------------------ */
+
+.rag-document-editor__note {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+/* The importance slider follows the brand colour in both themes. */
+.rag-importance.ant-slider .ant-slider-track {
+  background: var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider .ant-slider-rail {
+  background: var(--ant-color-fill-secondary);
+}
+
+.rag-importance.ant-slider .ant-slider-handle::after {
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 0 0 2px var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider:hover .ant-slider-track {
+  background: var(--ant-color-primary-hover);
+}
+
+.rag-importance.ant-slider .ant-slider-dot-active {
+  border-color: var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider .ant-slider-mark-text {
+  font-size: var(--font-size-caption);
+  color: var(--ant-color-text-secondary);
+}
+
+/* ---- Drop zone ---------------------------------------------------------------------------------------------------- */
+
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag {
+  background: var(--ant-color-fill-quaternary);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg, 8px);
+}
+
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag:hover,
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag.ant-upload-drag-hover {
+  border-color: var(--ant-color-primary);
+}
+
+.rag-dropzone__icon {
+  margin: 0 0 var(--lari-space-1);
+  color: var(--ant-color-primary);
+  font-size: 28px;
+  line-height: 1;
+}
+
+.rag-dropzone__title {
+  margin: 0;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-label);
+}
+
+/* ---- Embedding module select ------------------------------------------------------------------------------------- */
+
+/* The popup keeps a gap under the control and is wide enough for a module name; it is not a search box. */
+.rag-embedding-select-popup {
+  min-width: 260px;
+  margin-top: var(--lari-space-1);
+}
+
+/* ---- Chunk preview and metadata suggestions ---------------------------------------------------------------------- */
+
+.rag-chunk-preview__warnings {
+  max-width: var(--lari-measure);
+  margin: 0;
+  padding-inline-start: var(--lari-space-4);
+}
+
+.rag-suggestions__text {
+  max-width: var(--lari-measure);
+}
+
+.rag-metadata-suggestions__disclaimer {
+  max-width: var(--lari-measure);
+}
+
+/* ---- Graph tab ---------------------------------------------------------------------------------------------------- */
+
+.rag-graph-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.rag-graph-document-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- round 2: runs-audit-usage ---- */
+/*
+ * Runs, run trace, security audit and usage analytics (src/features/trace, admin-security-audit, admin-usage-analytics, and the
+ * shared audit-trail panel). Plain CSS, tokens only, light and dark through the theme variables, no font size under 12px.
+ * The lead merges this fragment into App.css.
+ */
+
+/* ---- Runs list --------------------------------------------------------------------------------------------------- */
+
+/* One row of filters: search takes the room, the selects and the period share the rest. */
+.run-history-filter-row {
+  grid-template-columns: minmax(var(--lari-measure-narrow, 12rem), 2fr) repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+/* A selected state ("Completed") stays on one line in the narrow select instead of breaking into "Complete / d". */
+.run-history-filter-row .ant-select-selection-item,
+.run-history-filter-row .lari-status-tag.ant-tag {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.run-history-filter-row__search {
+  min-width: 0;
+}
+
+.run-history-filter-row__range {
+  min-width: 0;
+}
+
+.run-history-filter-row__more {
+  display: flex;
+  align-items: center;
+}
+
+.run-history-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  padding-top: var(--lari-space-3);
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.run-history-more__toggle {
+  display: flex;
+  align-items: center;
+}
+
+.run-history-row:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.run-history-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Run trace --------------------------------------------------------------------------------------------------- */
+
+/* The figures of the whole run, in one strip above the timeline. */
+.trace-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2) var(--lari-space-5);
+  margin: 0;
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+
+.trace-summary__fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.trace-summary__fact dt {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.trace-summary__fact dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.trace-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.trace-node__steps {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The date of the events under it, once. */
+.trace-date-separator {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-3);
+  padding: var(--lari-space-3) 0 var(--lari-space-1);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.trace-date-separator::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+/* One event is one line; nothing but the edge says how it went. */
+.trace-event {
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  border-left: 3px solid transparent;
+}
+
+.trace-event--warning {
+  border-left-color: var(--ant-color-warning);
+}
+
+.trace-event--danger {
+  border-left-color: var(--ant-color-error);
+  background: var(--ant-color-error-bg);
+}
+
+.trace-event__line {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-height: 36px;
+  padding: var(--lari-space-1) var(--lari-space-2);
+}
+
+.trace-event__line--toggle {
+  cursor: pointer;
+}
+
+.trace-event__line--toggle:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.trace-event__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--ant-color-text-secondary);
+}
+
+.trace-event--success .trace-event__icon {
+  color: var(--ant-color-success);
+}
+
+.trace-event--warning .trace-event__icon {
+  color: var(--ant-color-warning);
+}
+
+.trace-event--danger .trace-event__icon {
+  color: var(--ant-color-error);
+}
+
+.trace-event__title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-event .lari-status-tag,
+.trace-event .ant-tag {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-caption);
+}
+
+.trace-event__summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-event__duration,
+.trace-event__time {
+  flex: none;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-event__toggle,
+.trace-event__toggle-slot {
+  flex: none;
+  width: 24px;
+}
+
+.trace-event__body {
+  padding: var(--lari-space-2) var(--lari-space-3) var(--lari-space-3) calc(var(--lari-space-2) + 22px);
+}
+
+.trace-event__chip {
+  margin-bottom: var(--lari-space-2);
+}
+
+.trace-delegation-section {
+  margin-top: var(--lari-space-3);
+}
+
+@media (max-width: 640px) {
+  .trace-event__line {
+    flex-wrap: wrap;
+  }
+
+  .trace-event__summary {
+    flex-basis: 100%;
+    order: 5;
+  }
+}
+
+/* ---- Security audit and the shared audit trail ------------------------------------------------------------------- */
+
+.audit-actor {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.audit-actor__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audit-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.audit-detail__fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--lari-space-1) var(--lari-space-3);
+  margin: 0;
+}
+
+.audit-detail__row {
+  display: contents;
+}
+
+.audit-detail__row > :first-child {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.audit-detail__row > :last-child {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.audit-detail__more,
+.audit-detail__raw {
+  font-size: var(--font-size-caption);
+}
+
+.audit-trail__filter-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2) var(--lari-space-4);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+/* No horizontal scrollbar: every column wraps inside the card. */
+.lari-audit-trail .ant-table-content {
+  overflow-x: hidden;
+}
+
+/* ---- Usage analytics --------------------------------------------------------------------------------------------- */
+
+.usage-metrics {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cost per day: a value axis on the left, bars that never get thinner than a readable column. */
+.usage-dialog-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  margin: 0;
+  padding-left: var(--lari-space-4);
+  font-size: var(--font-size-caption);
+}
+
+.usage-export-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  margin: 0;
+}
+
+.usage-export-facts__row {
+  display: flex;
+  gap: var(--lari-space-3);
+}
+
+.usage-export-facts__row dt {
+  flex: 0 0 10rem;
+  color: var(--ant-color-text-secondary);
+}
+
+.usage-export-facts__row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-rollup-status {
+  font-size: var(--font-size-caption);
+}
+
+/* ---- round 2: system-status-integrations ---- */
+/*
+ * System status, Modules, module dialogs and Integrations (src/features/admin-status, src/features/admin-integrations).
+ * Plain CSS, tokens only, light and dark through the theme variables. The lead merges this fragment into App.css.
+ * The classes `template-editor`, `tool-test`, `integration-section*`, `mcp-tool-card*`, `mcp-ready` and `mcp-error` of App.css are no
+ * longer used by these screens and can be removed when the fragment is merged.
+ */
+
+/* ---- System status: cards --------------------------------------------------------------------------------------- */
+
+/* Every card of a grid has the same height, so a long line in one card never leaves its neighbours short. */
+.usage-metrics.lari-status-grid {
+  grid-auto-rows: 1fr;
+}
+
+.usage-metrics.lari-status-grid > .lari-status-card {
+  height: 100%;
+}
+
+.lari-status-card .ant-card-body {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.lari-status-card__body {
+  margin-top: var(--lari-space-2);
+}
+
+.lari-status-card .ant-statistic-content-value {
+  overflow-wrap: anywhere;
+}
+
+/* A tag is never below the 12 px minimum. */
+.lari-status-card .lari-status-tag,
+.lari-module-table .lari-status-tag {
+  font-size: var(--font-size-caption);
+}
+
+.lari-status-unavailable {
+  margin: var(--lari-space-1) 0 0;
+  padding-left: var(--lari-space-4);
+}
+
+/* ---- Modules table ------------------------------------------------------------------------------------------------ */
+
+.lari-module-table .ant-table-cell {
+  vertical-align: top;
+}
+
+/* The fixed layout keeps the columns in proportion on a desktop; on a phone the table scrolls inside its card, not the page. */
+.lari-module-table .ant-table-content {
+  overflow-x: auto;
+}
+
+/* Name, a two-line description and one note line: every row takes the same room. */
+.lari-module-cell {
+  display: flex;
+  min-width: 0;
+  min-height: 5rem;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* "API key missing": the amber line is the way into the Configure dialog. */
+.lari-module-missing.ant-btn {
+  height: auto;
+  padding: 0;
+  color: var(--ant-color-warning-text);
+  font-size: var(--font-size-caption);
+  text-align: left;
+  white-space: normal;
+}
+
+.lari-module-missing.ant-btn:hover {
+  color: var(--ant-color-warning-text-hover);
+  text-decoration: underline;
+}
+
+.lari-module-keys {
+  margin: 0;
+  padding-left: var(--lari-space-4);
+}
+
+/* ---- Configure module dialog -------------------------------------------------------------------------------------- */
+
+.lari-module-configure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+}
+
+.lari-module-grid {
+  row-gap: var(--lari-space-4);
+}
+
+.lari-module-param {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+}
+
+.lari-module-param--wide {
+  grid-column: 1 / -1;
+}
+
+.lari-module-param__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.lari-module-param__head .ant-tag {
+  margin-inline-end: 0;
+  font-size: var(--font-size-caption);
+}
+
+.lari-module-param .lari-module-param__hint {
+  display: block;
+}
+
+.lari-advanced-settings > summary {
+  width: fit-content;
+  margin-bottom: var(--lari-space-3);
+  color: var(--ant-color-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lari-advanced-settings > summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: 2px;
+}
+
+/* ---- Integrations: dialog groups ---------------------------------------------------------------------------------- */
+
+.lari-integration-section {
+  display: flex;
+  margin: var(--lari-space-4) 0;
+  padding: var(--lari-space-4);
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+}
+
+.lari-integration-section__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-3);
+}
+
+.lari-integration-section__icon {
+  display: inline-flex;
+  color: var(--ant-color-primary);
+  font-size: 16px;
+}
+
+.lari-integration-section__text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.lari-integration-section__subtitle {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+.lari-integration-section__extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: auto;
+  gap: var(--lari-space-2);
+}
+
+.lari-integration-toggle {
+  margin: var(--lari-space-4) 0;
+}
+
+/* A label that carries an information button keeps the button next to the words, small. */
+.lari-form-field .ant-form-item-label .ant-btn-sm {
+  height: auto;
+  margin-inline-start: var(--lari-space-1);
+  padding: 0 var(--lari-space-1);
+}
+
+/* ---- Integrations: parameter, header and variable rows ------------------------------------------------------------ */
+
+.lari-tool-rows .ant-space {
+  width: 100%;
+}
+
+.lari-tool-rows .ant-space > .ant-space-item:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.lari-tool-rows .parameter-row,
+.lari-tool-rows .header-row {
+  margin-top: 0;
+}
+
+/* One control height and 14 px text in every cell, placeholders included. */
+.lari-tool-rows .ant-input,
+.lari-tool-rows .ant-input-affix-wrapper,
+.lari-tool-rows .ant-select {
+  font-size: var(--ant-font-size, 14px);
+}
+
+.lari-tool-rows input::placeholder {
+  font-size: inherit;
+}
+
+/* ---- Integrations: body template and test ------------------------------------------------------------------------- */
+
+/* The template is an editable field on the same light surface as the rest of the dialog, in both themes. */
+.lari-template-editor__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lari-space-1);
+}
+
+.lari-template-editor__chip.ant-btn,
+.lari-template-editor__input.ant-input,
+.lari-tool-test__input.ant-input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.lari-template-editor__chip.ant-btn {
+  font-size: var(--font-size-caption);
+}
+
+.lari-template-editor__input.ant-input {
+  line-height: 1.65;
+  background: var(--ant-color-bg-container);
+}
+
+.lari-tool-test__input.ant-input {
+  font-size: var(--font-size-caption);
+  background: var(--ant-color-bg-container);
+}
+
+.lari-tool-test__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* ---- Integrations: discovered tool cards -------------------------------------------------------------------------- */
+
+.lari-tool-card-list {
+  display: grid;
+  gap: var(--lari-space-2);
+}
+
+.lari-tool-card {
+  display: flex;
+  padding: var(--lari-space-4);
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 10px;
+}
+
+.lari-tool-card__header {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+}
+
+.lari-tool-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.lari-tool-card__count {
+  font-size: var(--font-size-caption);
+}
+
+.lari-tool-description-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* Vendor text: its own line breaks are kept, three lines show until "Show more" is pressed. */
+.lari-tool-description {
+  display: block;
+  max-width: var(--lari-measure);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.lari-tool-description--collapsed {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.lari-tool-description__toggle.ant-btn {
+  height: auto;
+  padding: 0;
+}
+
+/* ---- Usage analytics: tables and charts ------------------------------------------------------------------------------ */
+
+/* The by-agent and by-user tables: a real table at every width, scrolling inside its own region. */
+.usage-table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  min-width: 0;
+}
+
+.usage-table__scroll {
+  max-height: 44rem;
+  overflow: auto;
+  border: 1px solid var(--surface-line);
+  border-radius: var(--lari-radius-md, 8px);
+  background: var(--surface-card);
+}
+
+.usage-table__scroll:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.usage-table__table {
+  width: 100%;
+  min-width: 50rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--font-size-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table__th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0;
+  border-bottom: 1px solid var(--surface-line);
+  background: var(--surface-inset);
+  color: var(--ant-color-text-secondary);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.usage-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-1);
+  width: 100%;
+  padding: var(--lari-space-2) var(--lari-space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.usage-table__cell--numeric .usage-table__sort {
+  justify-content: flex-end;
+}
+
+.usage-table__sort:hover {
+  color: var(--ant-color-text);
+}
+
+.usage-table__sort:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: -2px;
+}
+
+.usage-table__sort-icon {
+  font-size: 12px;
+}
+
+.usage-table__sort-idle {
+  opacity: 0.35;
+}
+
+.usage-table__th[aria-sort='ascending'],
+.usage-table__th[aria-sort='descending'] {
+  color: var(--ant-color-text);
+}
+
+.usage-table__td {
+  padding: var(--lari-space-2) var(--lari-space-3);
+  border-bottom: 1px solid var(--surface-line);
+  background: var(--surface-card);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.usage-table__row:last-child > .usage-table__td {
+  border-bottom: 0;
+}
+
+.usage-table__row:hover > .usage-table__td,
+.usage-table__row:focus-within > .usage-table__td {
+  background: color-mix(in srgb, var(--brand-500) 7%, var(--surface-card));
+}
+
+.usage-table__cell--numeric {
+  text-align: right;
+}
+
+/* The name stays in view while the numbers scroll sideways on a phone. */
+.usage-table__cell--first {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 11rem;
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--surface-line);
+}
+
+.usage-table__th.usage-table__cell--first {
+  z-index: 3;
+}
+
+.usage-table__cell--share {
+  min-width: 10rem;
+}
+
+.usage-table__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.usage-table__pager {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.usage-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  width: 100%;
+}
+
+.usage-share__bar {
+  flex: 1 1 auto;
+  min-width: 3rem;
+  height: 8px;
+}
+
+.usage-share__track {
+  fill: color-mix(in srgb, var(--ant-color-text) 10%, transparent);
+}
+
+.usage-share__value {
+  flex: 0 0 3.5rem;
+  text-align: right;
+}
+
+/* Cost over time: a fixed-height plot that takes its width from the card and never grows the page. */
+.usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+  min-width: 0;
+}
+
+.usage-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lari-space-2) var(--lari-space-4);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart__legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-chart__legend-items li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-1);
+}
+
+.usage-chart__swatch {
+  width: 12px;
+  height: 12px;
+}
+
+.usage-chart__swatch-average {
+  stroke: var(--ant-color-text-tertiary);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}
+
+.usage-chart__total {
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+.usage-chart__plot {
+  position: relative;
+  width: 100%;
+  height: 300px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.usage-chart__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--lari-radius-md, 8px);
+  touch-action: pan-y;
+}
+
+.usage-chart__svg:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.usage-chart__grid {
+  stroke: var(--surface-line);
+  stroke-width: 1;
+}
+
+.usage-chart__baseline {
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+}
+
+.usage-chart__tick {
+  fill: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart__bar {
+  opacity: 0.85;
+}
+
+.usage-chart__bar--active {
+  stroke: var(--ant-color-text);
+  stroke-width: 1.5;
+  opacity: 1;
+}
+
+.usage-chart__average {
+  stroke: var(--ant-color-text-tertiary);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.usage-chart__crosshair {
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.usage-chart__empty {
+  fill: var(--ant-color-text-secondary);
+  font-size: 13px;
+}
+
+.usage-chart__tooltip-box {
+  fill: var(--surface-card);
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+}
+
+.usage-chart__tooltip-title {
+  fill: var(--ant-color-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.usage-chart__tooltip-label {
+  fill: var(--ant-color-text-secondary);
+  font-size: 12px;
+}
+
+.usage-chart__tooltip-value {
+  fill: var(--ant-color-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.usage-chart__skeleton {
+  width: 100%;
+  height: 300px;
+  border-radius: var(--lari-radius-md, 8px);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ant-color-text) 6%, transparent) 25%, color-mix(in srgb, var(--ant-color-text) 12%, transparent) 37%, color-mix(in srgb, var(--ant-color-text) 6%, transparent) 63%);
+  background-size: 400% 100%;
+  animation: usage-chart-shimmer 1.4s ease infinite;
+}
+
+@keyframes usage-chart-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-chart__skeleton {
+    animation: none;
+  }
+}
+
+@media (max-width: 575px) {
+  .usage-chart__plot,
+  .usage-chart__skeleton {
+    height: 240px;
+  }
+}
+
+/* Where the cost goes: at most seven rows, so the card has the same height for 5 or 500 agents. */
+.usage-ranked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-label);
+}
+
+.usage-ranked__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 11rem) minmax(4rem, 1fr) auto;
+  align-items: center;
+  gap: var(--lari-space-3);
+  min-height: 28px;
+}
+
+.usage-ranked__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-ranked__bar {
+  width: 100%;
+  height: 10px;
+}
+
+.usage-ranked__track {
+  fill: color-mix(in srgb, var(--ant-color-text) 8%, transparent);
+}
+
+.usage-ranked__fill--other {
+  fill: var(--ant-color-text-quaternary, var(--ant-color-text-tertiary));
+}
+
+.usage-ranked__value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--lari-space-2);
+  min-width: 8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.usage-ranked__share {
+  min-width: 3rem;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+@media (max-width: 575px) {
+  .usage-ranked__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .usage-ranked__bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .usage-ranked__value {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 575px) {
+  .usage-table__cell--first {
+    min-width: 7rem;
+    max-width: 8.5rem;
+  }
+
+  .usage-table__td,
+  .usage-table__sort {
+    padding: var(--lari-space-2);
+  }
+}
+
+.lari-chart-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 240px;
+}
+
+/* ---- Chat review: composer settings, controls and focus -------------------------------------------------------- */
+
+/*
+ * The conversation settings live in the composer toolbar: attach, agent, display settings, then the hint, and the send button
+ * at the far end. The actions row shrinks (the hint truncates first) so a narrow composer never pushes the send button out.
+ */
+.composer__actions {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.composer__hint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-settings-button {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--ink-100);
+  border-radius: 9px;
+}
+
+.composer-settings-button[aria-expanded='true'] {
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-color: var(--brand-300);
+}
+
+/* The debug view changes what the conversation shows, so the button carries a small mark while it is on. */
+.composer-settings-button[data-display-mode='debug']::after {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  content: '';
+  background: var(--ant-color-warning);
+  border: 1.5px solid var(--surface-card);
+  border-radius: 50%;
+}
+
+@media (max-width: 576px) {
+  .attach-button,
+  .composer-settings-button {
+    width: var(--lari-touch-target);
+    height: var(--lari-touch-target);
+  }
+
+  .new-chat-button--compact,
+  .new-chat-button--compact .new-chat-button__icon {
+    width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+    height: var(--lari-touch-target);
+  }
+}
+
+/* A visible, solid ring on every chat control: the global one is a 28% tint that disappears on a brand fill. */
+.session-item__main:focus-visible,
+.icon-button:focus-visible,
+.send-button:focus-visible,
+.suggestion-card:focus-visible,
+.scroll-latest:focus-visible,
+.message__trace-link:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.session-item__main:focus-visible {
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+/*
+ * Conversation rows: the icon never shrinks, and the rename and delete buttons float over the end of the row instead of
+ * reserving width all the time, so a long title uses the whole row until the row is hovered or focused.
+ */
+.session-item {
+  position: relative;
+}
+
+.session-item__main > svg {
+  flex: 0 0 auto;
+}
+
+.session-item__rename,
+.session-item__delete {
+  position: absolute;
+  top: 50%;
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.session-item__delete {
+  right: 6px;
+}
+
+.session-item__rename {
+  right: 40px;
+}
+
+.session-item:hover .session-item__main,
+.session-item:focus-within .session-item__main {
+  padding-right: 76px;
+}
+
+@media (hover: none) {
+  .session-item__main {
+    padding-right: 76px;
+  }
+}
+
+.session-item__rename:active:not(:disabled),
+.session-item__delete:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.94);
+}
+
+/*
+ * On a phone a connection notice with words ("Offline", "Reconnecting...") goes under the title instead of squeezing it to an
+ * ellipsis. The connected state is only a dot and stays on the title line.
+ */
+@media (max-width: 576px) {
+  .chat-header__title-row:has(.connection-indicator__label) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .chat-header__title-row:has(.connection-indicator__label) h1 {
+    max-width: 100%;
+  }
+}

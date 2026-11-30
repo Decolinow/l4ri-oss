@@ -1,0 +1,1 @@
+{"id":"v1_img_0001","status":"completed","model":"gemini-nano-banana-2.1","outputs":[{"type":"image","mime_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}],"usage":{"total_input_tokens":1290,"total_output_tokens":1120,"total_tokens":2410,"total_thought_tokens":24}}

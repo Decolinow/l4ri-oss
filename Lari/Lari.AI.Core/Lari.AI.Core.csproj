@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The XML documentation is checked for malformed XML, broken cref and param/paramref mismatches, and every public member must have a comment (CS1591); all are errors, see TreatWarningsAsErrors. CS1573 (a param without its tag when the others have one) stays off. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+    <Description>LARI domain contracts, identifiers, run models, policies, tool metadata, and provider-agnostic abstractions.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Bundled public list-price catalog: one JSON file per provider plus its schema. -->
+    <EmbeddedResource Include="Billing/Catalog/Data/*.json" />
+    <EmbeddedResource Include="Billing/Catalog/pricing-catalog.schema.json" />
+  </ItemGroup>
+
+</Project>

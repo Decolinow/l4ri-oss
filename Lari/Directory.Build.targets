@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Every test project gets the shared xUnit runner settings (Lari/xunit.runner.json) next to its test host.
+    The settings are read by the xUnit.net Microsoft.Testing.Platform host when the assembly starts.
+  -->
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <Content Include="$(MSBuildThisFileDirectory)xunit.runner.json"
+             Link="xunit.runner.json"
+             CopyToOutputDirectory="PreserveNewest"
+             Visible="false" />
+  </ItemGroup>
+</Project>

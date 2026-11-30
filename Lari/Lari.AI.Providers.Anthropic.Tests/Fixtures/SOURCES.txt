@@ -1,0 +1,22 @@
+Fixtures for the Anthropic provider tests. They are written from the documented response shapes, not recorded
+from the live service. Replace them with recorded, redacted responses after the first live run;
+redact identifiers, request ids and any key-like string before committing.
+
+messages.*.json          https://platform.claude.com/docs/en/api/messages/create (response: id, type, role, model,
+                         content blocks, stop_reason, stop_sequence, stop_details, usage incl. cache_creation,
+                         output_tokens_details, service_tier, inference_geo)
+messages.*thinking*.json https://platform.claude.com/docs/en/build-with-claude/thinking (Claude 5 default display is
+                         omitted: a thinking block with empty text and a signature)
+messages.pause-turn.json https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons
+messages.refusal.json    https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons (stop_details)
+stream.*.sse             https://platform.claude.com/docs/en/build-with-claude/streaming (event order, ping, error
+                         events, cumulative message_delta usage, input_json_delta, thinking_delta and
+                         signature_delta)
+models.page*.json        https://platform.claude.com/docs/en/api/models/list (id, display_name, created_at,
+                         max_input_tokens, max_tokens, lifecycle, deprecated_at, retires_at, capabilities)
+error.*.json             https://platform.claude.com/docs/en/api/errors (error object: type, message, request_id)
+error.429.spend-cap.json https://platform.claude.com/docs/en/api/rate-limits (error.details.error_code
+                         = enforced_spend_limit_reached; the message wording is an assumption)
+error.400.spend-limit.json  assumption: a spend limit set in the Console returns 400 invalid_request_error;
+                         the exact wording is unverified
+error.400.tool-choice.json  https://platform.claude.com/docs/en/api/errors (forced tool use not supported)

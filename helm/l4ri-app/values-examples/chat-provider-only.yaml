@@ -1,0 +1,31 @@
+# Minimal install with only a chat provider: no bundled Qdrant or Neo4j (so no RAG vector or graph backend), only the
+# providers you name are enabled, and the in-memory vector store serves RAG for a trial. The bundled MongoDB (API state) stays.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/chat-provider-only.yaml
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  config:
+    defaultAgent:
+      chatClientName: OpenRouter
+      modelId: google/gemini-3.5-flash-lite
+  secrets:
+    # Prefer api.secrets.existingSecret in a shared cluster.
+    openrouterApiKey: ""
+qdrant:
+  enabled: false
+neo4j:
+  enabled: false
+modules:
+  seedDefaults: true
+  defaultEnabled:
+    - openrouter
+    - prompts
+    - skills
+    - documents
+    - usage-analytics
+    - storage-local
+    - in-memory-eventbus
+    - in-memory-vector
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag

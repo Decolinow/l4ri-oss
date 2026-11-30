@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: lari-showcase
+    orgId: 1
+    folder: LARI
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards

@@ -1,0 +1,19 @@
+{
+  "previews": [
+    {
+      "audio_base_64": "cHJldmlldy1vbmUtYXVkaW8=",
+      "generated_voice_id": "gen-voice-1",
+      "media_type": "audio/mpeg",
+      "duration_secs": 4.5,
+      "language": "en"
+    },
+    {
+      "audio_base_64": "cHJldmlldy10d28tYXVkaW8=",
+      "generated_voice_id": "gen-voice-2",
+      "media_type": "audio/mpeg",
+      "duration_secs": 5.25,
+      "language": null
+    }
+  ],
+  "text": "This is the preview text that both of the voices speak aloud for the listener."
+}

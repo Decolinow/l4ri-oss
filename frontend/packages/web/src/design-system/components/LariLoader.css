@@ -1,0 +1,266 @@
+/*
+ * LariLoader: the animated Lari mark used for every screen, page and inline loading state.
+ * Only transform, opacity and stroke-dashoffset animate. Colours come from the antd theme variables
+ * (with the light palette as fallback), so dark mode follows the theme without extra rules.
+ * The pre-React splash in apps/oss-web/index.html draws the same mark with the same timings.
+ */
+.lari-loader {
+  --lari-loader-size: 56px;
+  --lari-loader-ink: var(--ant-color-text-tertiary, #646c86);
+  --lari-loader-track: var(--ant-color-border-secondary, rgba(23, 28, 51, 0.12));
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--lari-loader-ink);
+}
+
+.lari-loader--page {
+  width: 100%;
+  min-height: 320px;
+}
+
+.lari-loader--screen {
+  --lari-loader-size: 72px;
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  min-height: 100dvh;
+  background: var(--ant-color-bg-layout, #f6f7fb);
+}
+
+.lari-loader--inline {
+  --lari-loader-size: 18px;
+  display: inline-flex;
+  flex-direction: row;
+  gap: 8px;
+  vertical-align: middle;
+}
+
+.lari-loader__mark {
+  display: block;
+  width: var(--lari-loader-size);
+  height: var(--lari-loader-size);
+  flex: none;
+  overflow: visible;
+}
+
+.lari-loader__label {
+  font-size: var(--font-size-caption, 12px);
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+.lari-loader--pending {
+  visibility: hidden;
+}
+
+/* The mark: glow pulse, a thin arc travelling round the tile, the L drawing itself, the spark popping in. */
+.lari-mark__track {
+  stroke: var(--lari-loader-track);
+}
+
+.lari-mark__arc {
+  stroke-dasharray: 26 74;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lari-mark-orbit 1.9s linear infinite;
+  will-change: transform;
+}
+
+.lari-mark__glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lari-mark-glow 2.6s ease-in-out infinite;
+}
+
+.lari-mark__l {
+  stroke-dasharray: 1 2;
+  animation: lari-mark-draw 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.lari-mark__spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lari-mark-spark 2.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+@keyframes lari-mark-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lari-mark-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.94);
+  }
+
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes lari-mark-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+
+  4% {
+    opacity: 1;
+  }
+
+  46%,
+  84% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+
+  96%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes lari-mark-spark {
+  0%,
+  42% {
+    opacity: 0;
+    transform: scale(0) rotate(-40deg);
+  }
+
+  58% {
+    opacity: 1;
+    transform: scale(1.15) rotate(0deg);
+  }
+
+  66%,
+  84% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+
+  96%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6) rotate(20deg);
+  }
+}
+
+@keyframes lari-mark-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: the finished mark, static, breathing in opacity only. The !important beats the shell-wide
+ * reduced-motion reset in App.css, which would otherwise freeze the breathe too. */
+.lari-loader--reduced-motion .lari-mark__arc,
+.lari-loader--reduced-motion .lari-mark__glow,
+.lari-loader--reduced-motion .lari-mark__l,
+.lari-loader--reduced-motion .lari-mark__spark {
+  animation: none;
+  will-change: auto;
+}
+
+.lari-loader--reduced-motion .lari-mark__arc {
+  display: none;
+}
+
+.lari-loader--reduced-motion .lari-mark__l {
+  stroke-dashoffset: 0;
+}
+
+.lari-loader--reduced-motion .lari-loader__mark {
+  animation: lari-mark-breathe 2.4s ease-in-out infinite;
+  animation-duration: 2.4s !important;
+  animation-iteration-count: infinite !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-mark__arc,
+  .lari-mark__glow,
+  .lari-mark__l,
+  .lari-mark__spark {
+    animation: none;
+    will-change: auto;
+  }
+
+  .lari-mark__arc {
+    display: none;
+  }
+
+  .lari-mark__l {
+    stroke-dashoffset: 0;
+  }
+
+  .lari-loader__mark {
+    animation: lari-mark-breathe 2.4s ease-in-out infinite;
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
+/* Skeleton rows for table and card bodies. */
+.lari-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.lari-skeleton__row {
+  position: relative;
+  display: block;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--ant-color-fill-tertiary, rgba(23, 28, 51, 0.06));
+}
+
+.lari-skeleton__row:nth-child(3n + 2) {
+  width: 82%;
+}
+
+.lari-skeleton__row:nth-child(3n) {
+  width: 64%;
+}
+
+.lari-skeleton__row::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--ant-color-fill-secondary, rgba(23, 28, 51, 0.1)), transparent);
+  content: '';
+  transform: translateX(-100%);
+  animation: lari-skeleton-sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes lari-skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-skeleton__row::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/* Inside a user message bubble the loader reads like the bubble's own text. */
+.user-text .lari-loader {
+  color: inherit;
+}

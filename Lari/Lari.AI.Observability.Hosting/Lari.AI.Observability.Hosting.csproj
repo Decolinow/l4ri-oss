@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Default observability registration for LARI hosts: redacted Serilog logging, one log path (OTLP or Loki), OpenTelemetry traces and metrics, and the opt-in anonymous Prometheus scrape endpoint.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Observability.Logging\Lari.AI.Observability.Logging.csproj" />
+    <ProjectReference Include="..\Lari.AI.Observability.Logging.Sinks.Loki\Lari.AI.Observability.Logging.Sinks.Loki.csproj" />
+    <ProjectReference Include="..\Lari.AI.Observability.Logging.Sinks.Otlp\Lari.AI.Observability.Logging.Sinks.Otlp.csproj" />
+    <ProjectReference Include="..\Lari.AI.Observability.OpenTelemetry\Lari.AI.Observability.OpenTelemetry.csproj" />
+  </ItemGroup>
+</Project>

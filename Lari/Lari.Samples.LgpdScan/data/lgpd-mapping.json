@@ -1,0 +1,19 @@
+{
+  "version": "indicative-0.1",
+  "note": "An editable table of indicative references and severities. It is not legal advice and not a compliance determination.",
+  "classes": {
+    "cpf": { "reference": "Art. 5, I", "severity": "medium", "note": "Individual taxpayer number: personal data that identifies a person." },
+    "cnpj": { "reference": "Art. 5, I", "severity": "low", "note": "Company number: personal data only when it identifies a sole trader or a person behind the company." },
+    "rg": { "reference": "Art. 5, I", "severity": "medium", "note": "Identity document number: personal data that identifies a person." },
+    "email": { "reference": "Art. 5, I", "severity": "low", "note": "E-mail address: personal data when it relates to an identifiable person." },
+    "phone": { "reference": "Art. 5, I", "severity": "low", "note": "Telephone number: personal data when it relates to an identifiable person." },
+    "address": { "reference": "Art. 5, I", "severity": "medium", "note": "Street address or postal code of a person." },
+    "health": { "reference": "Art. 5, II and Art. 11", "severity": "high", "note": "Health data is sensitive personal data with stricter legal bases." },
+    "secret": { "reference": "Art. 46", "severity": "critical", "note": "An exposed credential is a failure of security measures." }
+  },
+  "nextSteps": [
+    "Art. 33: check whether any of this data is sent to a processor or model outside Brazil.",
+    "Art. 46: adopt security measures proportionate to the risk, starting with exposed credentials.",
+    "Art. 48: if personal data was exposed to someone who should not see it, the controller may have to communicate a security incident."
+  ]
+}

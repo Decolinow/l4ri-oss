@@ -1,0 +1,7 @@
+{
+  "debug_info": {
+    "retriable": false,
+    "type": "ProcessingFailedError",
+    "message": "The video could not be processed"
+  }
+}

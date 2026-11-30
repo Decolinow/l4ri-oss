@@ -1,0 +1,113 @@
+{
+  "name": "@lari/web",
+  "version": "0.1.0-beta-01",
+  "private": true,
+  "type": "module",
+  "description": "Shared LARI React application shell and frontend extension SDK",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist/**",
+    "src/**",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "main": "./dist/app/index.js",
+  "module": "./dist/app/index.js",
+  "types": "./dist/app/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "app": [
+        "dist/app/index.d.ts"
+      ],
+      "sdk": [
+        "dist/sdk.d.ts"
+      ],
+      "ui": [
+        "dist/ui.d.ts"
+      ],
+      "auth": [
+        "dist/auth.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/app/index.d.ts",
+      "import": "./dist/app/index.js",
+      "default": "./dist/app/index.js"
+    },
+    "./app": {
+      "types": "./dist/app/index.d.ts",
+      "import": "./dist/app/index.js",
+      "default": "./dist/app/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "import": "./dist/sdk.js",
+      "default": "./dist/sdk.js"
+    },
+    "./auth": {
+      "types": "./dist/auth.d.ts",
+      "import": "./dist/auth.js",
+      "default": "./dist/auth.js"
+    },
+    "./ui": {
+      "types": "./dist/ui.d.ts",
+      "import": "./dist/ui.js",
+      "default": "./dist/ui.js"
+    },
+    "./styles.css": "./dist/index.css"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "check:boundary": "node scripts/check-frontend-boundary.mjs",
+    "check:no-inline-styles": "node --test tests/app/frontend/noInlineStyles.test.mjs",
+    "update:manifest": "node scripts/update-source-manifest.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/normalize-esm-specifiers.mjs && node scripts/copy-static-assets.cjs",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "npm run test:node && npm run test:ui",
+    "test:node": "node --test tests/app/frontend/frontendAccess.test.mjs tests/app/frontend/frontendModuleRegistry.test.mjs tests/app/frontend/noInlineStyles.test.mjs tests/features/admin/accessControl.test.mjs tests/features/chat/reconstructHistory.test.mjs tests/features/chat/runEventReducer.test.mjs tests/features/trace/traceProjection.test.mjs tests/services/http/api.test.mjs tests/services/http/retryAfter.test.mjs tests/design-system/tokens.test.mjs tests/app/frontend/nativeControls.test.mjs tests/app/frontend/fontSizeGuard.test.mjs tests/app/frontend/adminShellPath.test.mjs ../../../scripts/tests/audit-fields.test.mjs",
+    "test:ui": "vitest run",
+    "pack:dry-run": "npm pack --dry-run",
+    "verify:consumer": "node scripts/verify-consumer.mjs"
+  },
+  "peerDependencies": {
+    "antd": "^6.6.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.2",
+    "@ant-design/plots": "^2.6.8",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@microsoft/signalr": "^10.0.0",
+    "dayjs": "^1.11.11",
+    "dompurify": "^3.4.17",
+    "lucide-react": "^1.27.0",
+    "marked": "^18.0.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/user-event": "13.5.0",
+    "@types/node": "20.19.43",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "antd": "6.7.0",
+    "axe-core": "4.13.0",
+    "jsdom": "26.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "6.4.5",
+    "vitest": "4.1.12"
+  }
+}

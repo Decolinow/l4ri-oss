@@ -1,0 +1,8 @@
+{
+  "data": {},
+  "error": {
+    "code": "rate_limit_exceeded",
+    "message": "Too many requests",
+    "logid": "00000000000000000000000000000000"
+  }
+}

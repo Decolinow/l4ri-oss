@@ -1,0 +1,51 @@
+{
+  "data": [
+    {
+      "id": "zeta/chat-b",
+      "name": "Zeta: Chat B",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": {
+        "prompt": "0.000003",
+        "completion": "0.000015",
+        "input_cache_read": "0.0000003",
+        "input_cache_write": "0.00000375",
+        "input_cache_write_1h": "0.000006",
+        "web_search": "0.01",
+        "internal_reasoning": "0.000015",
+        "overrides": [
+          { "min_prompt_tokens": 200000, "prompt": "0.000006", "completion": "0.0000225", "input_cache_read": "0.0000006" }
+        ]
+      }
+    },
+    {
+      "id": "alpha/embed-a",
+      "name": "Alpha: Embed A",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["embeddings"] },
+      "pricing": { "prompt": "0.00000002", "completion": "0" }
+    },
+    {
+      "id": "alpha/chat-a:free",
+      "name": "Alpha: Chat A (free)",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0", "completion": "0" }
+    },
+    {
+      "id": "openrouter/auto",
+      "name": "Auto Router",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "-1", "completion": "-1" }
+    },
+    {
+      "id": "media/video-m",
+      "name": "Media: Video M",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["video"] },
+      "pricing": { "prompt": "0", "completion": "0" }
+    },
+    {
+      "id": "zeta/chat-b",
+      "name": "Duplicate that must be ignored",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0.1", "completion": "0.1" }
+    }
+  ]
+}

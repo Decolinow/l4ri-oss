@@ -1,0 +1,30 @@
+{{- /*
+  ServiceMonitor for the API metrics port (Prometheus Operator). api-contract-validation.yaml fails the render when it is enabled and the
+  monitoring.coreos.com/v1 API is missing, unless observability.serviceMonitor.forceRender is true. The scrape port needs a dedicated
+  port (scrape.port, or 9464 by default with a ServiceMonitor), so the anonymous endpoint is not reached through the API port.
+*/ -}}
+{{- if and .Values.api.enabled .Values.observability.serviceMonitor.enabled }}
+{{- $sm := .Values.observability.serviceMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "l4ri-app.api.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+    {{- with $sm.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 6 }}
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace }}
+  endpoints:
+    - port: metrics
+      path: {{ .Values.api.config.observability.scrape.path }}
+      interval: {{ $sm.interval }}
+      scrapeTimeout: {{ $sm.scrapeTimeout }}
+{{- end }}

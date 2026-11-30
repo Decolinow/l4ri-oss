@@ -1,0 +1,220 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import { LariThemeProvider } from '../../../../dist/design-system/theme/LariThemeProvider.js';
+import {
+  FrontendNavigationSidebar,
+} from '../../../../dist/app/frontend/FrontendNavigationSidebar.js';
+import {
+  FrontendHostProvider,
+} from '../../../../dist/app/frontend/frontendHostContext.js';
+import {
+  FrontendModuleRegistry,
+} from '../../../../dist/app/frontend/frontendModuleRegistry.js';
+import type {
+  FrontendContext,
+  LariFrontendModule,
+} from '../../../../dist/app/frontend/frontendContracts.js';
+
+const EmptyScreen = () => null;
+
+const modules: readonly LariFrontendModule[] = [
+  {
+    id: 'alpha',
+    version: '1.0.0',
+    label: 'Alpha',
+    navigationGroups: [{ id: 'alpha', label: 'Alpha', order: 10 }],
+    navigation: [
+      { id: 'alpha-home-nav', label: 'Home', group: 'alpha', routeId: 'alpha-home' },
+      { id: 'alpha-tasks-nav', label: 'Runs', group: 'alpha', routeId: 'alpha-tasks' },
+    ],
+    routes: [
+      { id: 'alpha-home', path: '/alpha', screen: EmptyScreen },
+      { id: 'alpha-tasks', path: '/alpha/tasks', screen: EmptyScreen },
+    ],
+  },
+  {
+    id: 'beta',
+    version: '1.0.0',
+    label: 'Beta',
+    navigationGroups: [{ id: 'beta', label: 'Beta', order: 20 }],
+    navigation: [
+      { id: 'beta-home-nav', label: 'Home', group: 'beta', routeId: 'beta-home' },
+      { id: 'beta-tasks-nav', label: 'Tasks', group: 'beta', routeId: 'beta-tasks' },
+    ],
+    routes: [
+      { id: 'beta-home', path: '/beta', screen: EmptyScreen },
+      { id: 'beta-tasks', path: '/beta/tasks', screen: EmptyScreen },
+    ],
+  },
+];
+
+const context: FrontendContext = {
+  tenantId: 'test-tenant',
+  roles: [],
+  permissions: [],
+  enabledBackendModules: [],
+};
+
+test('expands the active module group and navigates to a selected route', () => {
+  const navigate = vi.fn();
+  const registry = new FrontendModuleRegistry(modules);
+
+  render(
+    <FrontendHostProvider value={{ context, path: '/alpha', registry }}>
+      <FrontendNavigationSidebar navigate={navigate} />
+    </FrontendHostProvider>,
+  );
+
+  expect(screen.getByRole('menuitem', { name: 'Alpha' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('menuitem', { name: 'Beta' })).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText('Home')).toHaveAttribute('aria-current', 'page');
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Beta' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Tasks' }));
+  expect(navigate).toHaveBeenCalledWith('/beta/tasks');
+});
+
+test('keeps the active section open and collapses inactive sections', () => {
+  const operations: LariFrontendModule = {
+    id: 'operations',
+    version: '1.0.0',
+    label: 'Operations',
+    navigationGroups: [{
+      id: 'operations',
+      label: 'Operations',
+      sections: [
+        { id: 'planning', label: 'Planning & close', order: 10 },
+        { id: 'insights', label: 'Insights', order: 20 },
+      ],
+    }],
+    navigation: [
+      { id: 'dashboard-nav', label: 'Dashboard', group: 'operations', section: 'planning', routeId: 'dashboard' },
+      { id: 'reports-nav', label: 'Reports', group: 'operations', section: 'planning', routeId: 'reports' },
+      { id: 'overview-nav', label: 'Overview', group: 'operations', section: 'insights', routeId: 'overview' },
+      { id: 'metrics-nav', label: 'Metrics', group: 'operations', section: 'insights', routeId: 'metrics' },
+    ],
+    routes: [
+      { id: 'dashboard', path: '/operations/dashboard', screen: EmptyScreen },
+      { id: 'reports', path: '/operations/reports', screen: EmptyScreen },
+      { id: 'overview', path: '/operations/overview', screen: EmptyScreen },
+      { id: 'metrics', path: '/operations/metrics', screen: EmptyScreen },
+    ],
+  };
+  const registry = new FrontendModuleRegistry([operations]);
+
+  render(
+    <FrontendHostProvider value={{ context, path: '/operations/reports', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} />
+    </FrontendHostProvider>,
+  );
+
+  expect(screen.getByRole('menuitem', { name: 'Operations' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('menuitem', { name: 'Planning & close' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('menuitem', { name: 'Insights' })).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('menuitem', { name: 'Overview' })).not.toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Dashboard' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Reports' })).toBeInTheDocument();
+});
+
+function renderSidebarInTheme(mode: 'light' | 'dark') {
+  window.localStorage.setItem('lari.theme-mode', mode);
+  const registry = new FrontendModuleRegistry(modules);
+  render(
+    <LariThemeProvider>
+      <FrontendHostProvider value={{ context, path: '/alpha', registry }}>
+        <FrontendNavigationSidebar navigate={() => undefined} />
+      </FrontendHostProvider>
+    </LariThemeProvider>,
+  );
+  return screen.getByAltText('Lari.AI').getAttribute('src');
+}
+
+test('uses the light-theme wordmark in light mode and the white wordmark in dark mode', () => {
+  const lightSrc = renderSidebarInTheme('light');
+  cleanup();
+  const darkSrc = renderSidebarInTheme('dark');
+  window.localStorage.removeItem('lari.theme-mode');
+
+  // The asset is inlined as a data URI by the test bundler; compare the markup.
+  const decode = (src: string | null) => (src?.startsWith('data:')
+    ? atob(src.split(',')[1])
+    : src ?? '');
+  const lightSvg = decode(lightSrc);
+  const darkSvg = decode(darkSrc);
+  expect(lightSvg).not.toEqual(darkSvg);
+  // logo-light.svg carries the dark wordmark (#171c33); the dark theme must not use it.
+  expect(lightSvg).toContain('#171c33');
+  expect(darkSvg).not.toContain('#171c33');
+});
+
+test('keeps the parent entry selected on a detail route that declares it', () => {
+  const detail: LariFrontendModule = {
+    id: 'gamma',
+    version: '1.0.0',
+    label: 'Gamma',
+    navigationGroups: [{ id: 'gamma', label: 'Gamma' }],
+    navigation: [{ id: 'gamma-runs-nav', label: 'Runs', group: 'gamma', routeId: 'gamma-runs' }],
+    routes: [
+      { id: 'gamma-runs', path: '/gamma/runs', screen: EmptyScreen },
+      { id: 'gamma-run', path: '/gamma/runs/:runId', screen: EmptyScreen, navigationRouteId: 'gamma-runs' },
+    ],
+  };
+  const registry = new FrontendModuleRegistry([detail]);
+
+  render(
+    <FrontendHostProvider value={{ context, path: '/gamma/runs/r-1', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} />
+    </FrontendHostProvider>,
+  );
+
+  expect(screen.getByRole('menuitem', { name: 'Gamma' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('menuitem', { name: 'Runs' })).toHaveClass('ant-menu-item-selected');
+  expect(screen.getByText('Runs')).not.toHaveAttribute('aria-current');
+});
+
+test('names every menu item and does not read the icon glyph into the name', () => {
+  const admin: LariFrontendModule = {
+    id: 'admin-like',
+    version: '1.0.0',
+    label: 'Admin',
+    navigationGroups: [{
+      id: 'admin-like',
+      label: 'Administration',
+      sections: [{ id: 'build', label: 'Build agents' }, { id: 'run', label: 'Run' }],
+    }],
+    navigation: [
+      { id: 'agents-nav', label: 'Agents', group: 'admin-like', section: 'build', routeId: 'agents', icon: 'agent' },
+      { id: 'tools-nav', label: 'Tools', group: 'admin-like', section: 'build', routeId: 'tools', icon: 'tool' },
+      { id: 'usage-nav', label: 'Usage', group: 'admin-like', section: 'run', routeId: 'usage', icon: 'chart' },
+      { id: 'audit-nav', label: 'Audit', group: 'admin-like', section: 'run', routeId: 'audit', icon: 'safety' },
+    ],
+    routes: [
+      { id: 'agents', path: '/admin/agents', screen: EmptyScreen },
+      { id: 'tools', path: '/admin/tools', screen: EmptyScreen },
+      { id: 'usage', path: '/admin/usage', screen: EmptyScreen },
+      { id: 'audit', path: '/admin/audit', screen: EmptyScreen },
+    ],
+  };
+  const registry = new FrontendModuleRegistry([admin]);
+
+  render(
+    <FrontendHostProvider value={{ context, path: '/admin/agents', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} collapseInactiveGroups={false} />
+    </FrontendHostProvider>,
+  );
+
+  // Entries carry the name on the menuitem itself, and the icon glyph ('robot', 'tool') is not part of it.
+  ['Agents', 'Tools', 'Usage', 'Audit'].forEach((label) => {
+    expect(screen.getByRole('menuitem', { name: label })).toHaveAttribute('aria-label', label);
+  });
+  // Groups and sections are named by their text.
+  ['Administration', 'Build agents', 'Run'].forEach((label) => {
+    expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
+  });
+  screen.getAllByRole('menuitem').forEach((item) => {
+    expect(item.getAttribute('aria-label') ?? item.textContent?.trim()).toBeTruthy();
+  });
+  // The glyph name of the icon is not part of the name.
+  expect(screen.getByRole('menuitem', { name: 'Agents' })).toBeInTheDocument();
+});

@@ -1,0 +1,20 @@
+# All defaults, a working persistent install: the bundled MongoDB (the API's state, PVC, authentication on, generated and retained
+# password), Qdrant, Neo4j and an ephemeral Redis are deployed and wired into the API, and the default module set is enabled for
+# the first tenant. Only the image tags (and, when you want to bring your own, the provider key) are needed.
+#   helm install lari ./helm/l4ri-app -f helm/l4ri-app/values-examples/defaults.yaml
+# Add the chat and embedding provider key as the Secret value or, better, through api.secrets.existingSecret.
+api:
+  image:
+    tag: replace-with-an-immutable-api-tag
+  config:
+    defaultAgent:
+      chatClientName: OpenRouter
+      modelId: google/gemini-3.5-flash-lite
+    rag:
+      embeddingDimensions: 1536
+      defaultEmbeddingModule: openrouter
+web:
+  image:
+    tag: replace-with-an-immutable-web-tag
+  config:
+    apiUrl: http://localhost:8080

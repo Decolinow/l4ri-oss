@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="MongoDB.Driver" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="Neo4j.Driver" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Qdrant.Client" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Testcontainers.MongoDb" />
+    <PackageReference Include="Testcontainers.Neo4j" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Qdrant" />
+    <PackageReference Include="Testcontainers.Redis" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The restart journey runs the reference host against a real MongoDB. -->
+    <ProjectReference Include="..\Lari.AI.Api\Lari.AI.Api.csproj" />
+    <ProjectReference Include="..\Lari.AI.ContractTests\Lari.AI.ContractTests.csproj" />
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
+    <ProjectReference Include="..\Lari.AI.Graph.Neo4j\Lari.AI.Graph.Neo4j.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.MongoDB.Integrations\Lari.AI.Persistence.MongoDB.Integrations.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.MongoDB\Lari.AI.Persistence.MongoDB.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.MongoDB.Rag\Lari.AI.Persistence.MongoDB.Rag.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.PostgreSql\Lari.AI.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="..\Lari.AI.Distribution.Redis\Lari.AI.Distribution.Redis.csproj" />
+    <ProjectReference Include="..\Lari.AI.Persistence.Integration.ProcessHost\Lari.AI.Persistence.Integration.ProcessHost.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" />
+    <!-- Test-only: the storage preference resolver case builds StorageUsageResolver over the durable stores.
+         The persistence packages themselves never reference Lari.AI.Storage. -->
+    <ProjectReference Include="..\Lari.AI.Storage\Lari.AI.Storage.csproj" />
+    <ProjectReference Include="..\Lari.AI.VectorStorage.Qdrant\Lari.AI.VectorStorage.Qdrant.csproj" />
+  </ItemGroup>
+
+  <Target Name="CopyDistributedRunProcessHost" AfterTargets="Build">
+    <ItemGroup>
+      <_DistributedRunProcessHostFiles Include="$(MSBuildProjectDirectory)\..\Lari.AI.Persistence.Integration.ProcessHost\bin\$(Configuration)\net10.0\**\*" />
+    </ItemGroup>
+    <Copy
+      SourceFiles="@(_DistributedRunProcessHostFiles)"
+      DestinationFiles="@(_DistributedRunProcessHostFiles->'$(OutDir)RecoveryProcessHost/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+</Project>

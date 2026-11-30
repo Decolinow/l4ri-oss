@@ -1,0 +1,18 @@
+{
+  "@env": "environment=~\"$environment\"",
+  "@agent": "agent=~\"$agent\"",
+  "@provider": "provider=~\"$provider\"",
+  "@model": "model=~\"$model\"",
+  "@currency": "currency=~\"$currency\"",
+  "@tool": "tool=~\"$tool\"",
+  "@status": "status=~\"$status\"",
+  "@project": "compose_project=~\"$project\"",
+  "@service": "service=~\"$service\"",
+  "@f_agent_a": "agent_name",
+  "@f_agent_b": "agent",
+  "@f_error_code": "error_code",
+  "@f_run_id": "run_id",
+  "@f_session_id": "session_id",
+  "@f_tenant_hash": "tenant_hash",
+  "@f_user_hash": "user_hash"
+}

@@ -1,0 +1,20 @@
+# Inspection overlay: publishes the Qdrant dashboard/REST port and the Neo4j Browser/Bolt ports on this machine only.
+#   docker compose -f compose.yaml -f compose.rag-inspect.yaml --profile web up -d
+# Qdrant dashboard: http://localhost:6333/dashboard. Neo4j Browser: http://localhost:7474 (connect with
+# bolt://localhost:7687, user neo4j, your NEO4J_PASSWORD; the browser needs the Bolt port too).
+# Everything is bound to 127.0.0.1. Use it for a local check, not on a shared host. The services also join the default
+# network because a container that is only on an internal network cannot publish ports.
+services:
+  qdrant:
+    ports:
+      - "127.0.0.1:${LARI_QDRANT_HTTP_PORT:-6333}:6333"
+    networks:
+      - default
+      - stores
+  neo4j:
+    ports:
+      - "127.0.0.1:${LARI_NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${LARI_NEO4J_BOLT_PORT:-7687}:7687"
+    networks:
+      - default
+      - stores

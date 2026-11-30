@@ -1,0 +1,100 @@
+import { DatePicker, Input, Select, Space } from 'antd';
+import type { RangePickerProps } from 'antd/es/date-picker';
+import dayjs from 'dayjs';
+import { ReactNode } from 'react';
+import { LARI_ANTD_LOCALE } from '../theme/antdLocale';
+import { LariDensity } from '../theme/LariDensity';
+import type { LariDensityValue } from '../theme/LariDensity';
+
+type DateRangeValue = RangePickerProps['value'];
+type RangePresets = NonNullable<RangePickerProps['presets']>;
+
+/** Shortcuts for the common reporting windows; each range ends today and includes it. */
+export function lariDateRangePresets(): RangePresets {
+  const lastDays = (days: number) => () => [dayjs().subtract(days - 1, 'day'), dayjs()] as [dayjs.Dayjs, dayjs.Dayjs];
+  return [
+    { label: 'Last 7 days', value: lastDays(7) },
+    { label: 'Last 30 days', value: lastDays(30) },
+    { label: 'Last 90 days', value: lastDays(90) },
+  ];
+}
+
+export interface LariFilterBarOption {
+  label: string;
+  value: string;
+}
+
+export interface LariFilterBarProps {
+  search?: {
+    value: string;
+    onChange: (value: string) => void;
+    placeholder?: string;
+    ariaLabel?: string;
+  };
+  select?: {
+    value?: string;
+    onChange: (value: string) => void;
+    options: LariFilterBarOption[];
+    placeholder?: string;
+    ariaLabel?: string;
+  };
+  dateRange?: {
+    value?: DateRangeValue;
+    onChange: (value: DateRangeValue) => void;
+    placeholder?: [string, string];
+    ariaLabel?: string;
+    /** `true` adds the Last 7, 30 and 90 days shortcuts; pass a list to use your own. */
+    presets?: boolean | RangePresets;
+  };
+  children?: ReactNode;
+  className?: string;
+  /** `compact` gives the filter controls 32 px for admin and table toolbars. Inherits the ambient density when omitted. */
+  density?: LariDensityValue;
+}
+
+/** Composable toolbar for search, select, date-range, and screen-specific filters. */
+export function LariFilterBar({
+  search,
+  select,
+  dateRange,
+  children,
+  className,
+  density,
+}: LariFilterBarProps) {
+  const bar = (
+    <Space className={className} wrap size="middle">
+      {search && (
+        <Input.Search
+          value={search.value}
+          onChange={(event) => search.onChange(event.target.value)}
+          placeholder={search.placeholder ?? 'Search'}
+          aria-label={search.ariaLabel ?? search.placeholder ?? 'Search'}
+          allowClear
+        />
+      )}
+      {select && (
+        <Select
+          value={select.value || undefined}
+          onChange={select.onChange}
+          options={select.options}
+          placeholder={select.placeholder ?? 'Filter'}
+          aria-label={select.ariaLabel ?? select.placeholder ?? 'Filter'}
+          allowClear
+        />
+      )}
+      {dateRange && (
+        <DatePicker.RangePicker
+          value={dateRange.value as never}
+          onChange={(value) => dateRange.onChange(value as DateRangeValue)}
+          placeholder={dateRange.placeholder}
+          locale={LARI_ANTD_LOCALE.DatePicker}
+          presets={dateRange.presets === true ? lariDateRangePresets() : dateRange.presets || undefined}
+          aria-label={dateRange.ariaLabel ?? 'Date range'}
+          allowClear
+        />
+      )}
+      {children}
+    </Space>
+  );
+  return density ? <LariDensity density={density}>{bar}</LariDensity> : bar;
+}

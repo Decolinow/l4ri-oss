@@ -1,0 +1,90 @@
+/*
+ * Tab bars. One geometry for every bar so the outer tabs, the inner tabs and the content under them share the same left
+ * edge and the same vertical rhythm (16 px between a bar and what follows, 12 px between two bars).
+ *
+ * Primary: antd line tabs. Secondary (a bar inside the panel of another tab): compact pill tabs, no rule of their own
+ * (the outer bar already draws one), the open tab filled. The first tab of both levels starts at the content's left edge.
+ */
+.lari-tabs-root {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-tabs-root > .ant-tabs > .ant-tabs-nav {
+  margin: 0 0 16px;
+}
+
+/* A bar without panels is spaced by the layout around it (its parent's gap), not by its own margin. */
+.lari-tabs-root--bar > .ant-tabs > .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+/* Secondary level ----------------------------------------------------------------------------------------------- */
+/* The pill has 12 px of padding; the bar is pulled left by the same amount so the first LABEL sits on the content's left edge. */
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav {
+  margin: 0 0 12px -12px;
+}
+
+.lari-tabs-root--secondary.lari-tabs-root--bar > .ant-tabs > .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav::before {
+  border-bottom: 0;
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
+  display: none;
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-nav-list {
+  gap: 4px;
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--ant-color-text-secondary);
+  border-radius: 8px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active {
+  background: var(--ant-color-primary-bg);
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 600;
+}
+
+.lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-extra-content {
+  align-self: center;
+}
+
+/* A narrow screen: the group's own content drops under the tabs instead of covering them. */
+@media (max-width: 575px) {
+  .lari-tabs-root > .ant-tabs > .ant-tabs-nav {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-nav-wrap {
+    flex: 1 1 100%;
+  }
+
+  .lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-extra-content {
+    margin-left: 12px;
+  }
+
+  .lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+    min-height: 40px;
+  }
+}

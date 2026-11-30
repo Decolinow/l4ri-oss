@@ -1,0 +1,14 @@
+{{- if .Values.web.enabled }}
+{{- $fullName := include "l4ri-app.web.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullName }}-config
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontend
+data:
+  config.js: |
+    window.__LARI_CONFIG__ = window.__LARI_CONFIG__ || {};
+    window.__LARI_CONFIG__.apiUrl = {{ .Values.web.config.apiUrl | quote }};
+{{- end }}

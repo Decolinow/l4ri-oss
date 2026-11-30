@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "provider": "zai",
+  "aliases": [
+    "z-ai",
+    "zhipu"
+  ],
+  "asOf": "2026-11-24",
+  "currency": "USD",
+  "sources": [
+    "https://docs.z.ai/guides/overview/pricing"
+  ],
+  "entries": [
+    {
+      "id": "cogvideox-3",
+      "displayName": "CogVideoX-3",
+      "kind": "video",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_request": 0.2
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-26",
+      "notes": "$0.20 per video (page: \"Prices per video\"). Model code cogvideox-3 confirmed in the video generation API reference (https://docs.z.ai/api-reference/video/generate-video)."
+    },
+    {
+      "id": "cogview-4",
+      "displayName": "CogView-4",
+      "kind": "image",
+      "status": "unverified",
+      "prices": {},
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-26",
+      "notes": "Candidate list price not recorded as verified: per_image=0.01.",
+      "unverifiedReason": "Checked https://docs.z.ai/guides/image/cogview-4 on 2026-11-26: the documented API model code is cogView-4-250304, not cogview-4, and the pricing page lists only the display name CogView-4 ($0.01 per image), so this catalog id is not confirmed as an API model code."
+    },
+    {
+      "id": "glm-4-32b-0414-128k",
+      "displayName": "GLM-4-32B-0414-128K",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.1
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free; no cached-input price listed"
+    },
+    {
+      "id": "glm-4.5",
+      "displayName": "GLM-4.5",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 2.2,
+        "per_1m_cache_read_tokens": 0.11
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.5-air",
+      "displayName": "GLM-4.5-Air",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 1.1,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.5-airx",
+      "displayName": "GLM-4.5-AirX",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.1,
+        "per_1m_output_tokens": 4.5,
+        "per_1m_cache_read_tokens": 0.22
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.5-flash",
+      "displayName": "GLM-4.5-Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0,
+        "per_1m_cache_read_tokens": 0
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "free (rate limits apply)"
+    },
+    {
+      "id": "glm-4.5-x",
+      "displayName": "GLM-4.5-X",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2.2,
+        "per_1m_output_tokens": 8.9,
+        "per_1m_cache_read_tokens": 0.45
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.5v",
+      "displayName": "GLM-4.5V",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 1.8,
+        "per_1m_cache_read_tokens": 0.11
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free; vision"
+    },
+    {
+      "id": "glm-4.6",
+      "displayName": "GLM-4.6",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 2.2,
+        "per_1m_cache_read_tokens": 0.11
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.6v",
+      "displayName": "GLM-4.6V",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 0.9,
+        "per_1m_cache_read_tokens": 0.05
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free; vision"
+    },
+    {
+      "id": "glm-4.6v-flash",
+      "displayName": "GLM-4.6V-Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0,
+        "per_1m_cache_read_tokens": 0
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "free (rate limits apply); vision"
+    },
+    {
+      "id": "glm-4.6v-flashx",
+      "displayName": "GLM-4.6V-FlashX",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.04,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.004
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free; vision"
+    },
+    {
+      "id": "glm-4.7",
+      "displayName": "GLM-4.7",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 2.2,
+        "per_1m_cache_read_tokens": 0.11
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-4.7-flash",
+      "displayName": "GLM-4.7-Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0,
+        "per_1m_cache_read_tokens": 0
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "free (rate limits apply)"
+    },
+    {
+      "id": "glm-4.7-flashx",
+      "displayName": "GLM-4.7-FlashX",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.07,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.01
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5",
+      "displayName": "GLM-5",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 3.2,
+        "per_1m_cache_read_tokens": 0.2
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.1",
+      "displayName": "GLM-5.1",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.2",
+      "displayName": "GLM-5.2",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.3",
+      "displayName": "GLM-5.3",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "displayName": "GLM-5.3-Flash",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "displayName": "GLM-5.3-FlashX",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.37,
+        "per_1m_output_tokens": 1.25,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.3-flashx-legal",
+      "displayName": "GLM-5.3-FlashX-Legal",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.37,
+        "per_1m_output_tokens": 1.25,
+        "per_1m_cache_read_tokens": 0.075
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-asr-2512",
+      "displayName": "GLM-ASR-2512",
+      "kind": "transcription",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.03
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-26",
+      "notes": "Page lists $0.03 per 1M tokens, equivalent to approximately $0.0024 per minute (the per-minute figure is the page's approximation and is not recorded). Model code glm-asr-2512 confirmed in the audio transcriptions API reference (https://docs.z.ai/api-reference/audio/audio-transcriptions)."
+    },
+    {
+      "id": "glm-image",
+      "displayName": "GLM-Image",
+      "kind": "image",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_image": 0.015
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-26",
+      "notes": "$0.015 per image (page: \"Prices per image\"). Model code glm-image confirmed in the image generation API reference (https://docs.z.ai/api-reference/image/generate-image)."
+    },
+    {
+      "id": "glm-ocr",
+      "displayName": "GLM-OCR",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 0.03,
+        "per_1m_output_tokens": 0.03
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-11-24",
+      "notes": "cached input storage is limited-time free; vision/OCR; no cached-input price listed"
+    }
+  ]
+}

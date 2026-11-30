@@ -1,0 +1,194 @@
+name: .NET CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Restore, build and test OSS solution
+    runs-on: ubuntu-latest
+    env:
+      # No LARI_TEST_* endpoint variable is set here on purpose: external services are used only
+      # when a variable is set explicitly, so the fixtures start disposable containers.
+      LARI_TEST_INFRA_MODE: auto
+      LARI_TEST_KAFKA_MODE: testcontainers
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install the pinned .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.400
+
+      - name: Restore solution
+        run: dotnet restore Lari.slnx
+
+      - name: Build solution
+        run: dotnet build Lari.slnx --configuration Release --no-restore
+
+      - name: Run solution tests
+        run: dotnet test --solution Lari.slnx --configuration Release --no-build --no-restore
+
+      - name: Run sample smoke tests
+        # Runs only Lari/Lari.Samples.*.Tests, prints each project's duration and fails a project over 30 seconds.
+        run: bash scripts/run-sample-tests.sh
+
+      - name: Build and smoke test the OSS API container
+        run: bash scripts/smoke-oss-api-container.sh
+
+      - name: Install Node.js for the OSS frontend package
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            frontend/packages/web/package-lock.json
+            frontend/apps/oss-web/package-lock.json
+
+      - name: Install frontend package dependencies
+        run: npm ci
+        working-directory: frontend/packages/web
+
+      - name: Check frontend package boundary
+        run: npm run check:boundary
+        working-directory: frontend/packages/web
+
+      - name: Check source manifest is current
+        run: npm run update:manifest -- --check
+        working-directory: frontend/packages/web
+
+      - name: Check for mojibake in source text
+        run: node scripts/check-mojibake.mjs
+
+      - name: Check documentation links and policy
+        run: |
+          node scripts/check-doc-links.mjs
+          node scripts/check-doc-claims.mjs
+
+      - name: Check the Grafana dashboards, the alert rules and the metric inventory
+        run: |
+          node scripts/observability/dashboards/lint.mjs
+          node scripts/observability/dashboards/check-metrics.mjs
+          node scripts/observability/dashboards/rules.mjs --check
+          node --test scripts/tests/dashboards*.test.mjs
+          # The golden check needs the pinned jsonnet (fetch-tools.mjs refuses a tool whose sha256 is not recorded in tools.json yet);
+          # it runs when one is on the machine and is skipped otherwise. The committed JSON is also compared with the Node port of the library by the tests above.
+          if [ -x scripts/observability/dashboards/.tools/jsonnet ] || command -v jsonnet >/dev/null 2>&1; then
+            node scripts/observability/dashboards/build.mjs --check
+          else
+            echo "jsonnet is not installed on this runner: the golden check of the dashboards is skipped."
+          fi
+
+      - name: Build and test frontend package
+        run: npm test
+        working-directory: frontend/packages/web
+
+      - name: Inspect frontend package tarball
+        run: npm run pack:dry-run
+        working-directory: frontend/packages/web
+
+      - name: Install and consume the frontend package tarball
+        run: npm run verify:consumer
+        working-directory: frontend/packages/web
+
+      - name: Build and verify the pinned Git package wrapper
+        run: npm pack --dry-run
+
+      - name: Install OSS frontend host dependencies
+        run: npm ci
+        working-directory: frontend/apps/oss-web
+
+      - name: Check OSS frontend host boundary
+        run: npm run check:boundary
+        working-directory: frontend/apps/oss-web
+
+      - name: Build OSS frontend host
+        run: npm run build
+        working-directory: frontend/apps/oss-web
+
+      - name: Build and smoke test the OSS frontend container
+        run: bash scripts/smoke-oss-web-container.sh
+
+      - name: Build and smoke test the OSS API and web Compose profile
+        run: bash scripts/smoke-oss-web-compose.sh
+
+      - name: Smoke test the first chat of the OSS API without a key
+        run: bash scripts/smoke-oss-local-chat.sh
+
+      - name: Install Helm for OSS chart validation
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.21.3
+
+      - name: Lint and render the OSS application chart
+        run: bash scripts/validate-l4ri-app.sh
+
+      - name: Lint and render the OSS infrastructure chart
+        run: bash scripts/validate-l4ri-infra.sh
+
+      - name: Check OSS infrastructure installer boundaries with mocked CLIs
+        run: bash scripts/tests/install-l4ri-infra-local.test.sh
+
+      - name: Check independent OSS API and web image builder contract
+        run: bash scripts/tests/build-l4ri-images.test.sh
+
+      - name: Check the local stack state file handling (Redis password)
+        run: bash scripts/tests/local-stack-state.test.sh
+
+      - name: Check the OpenRouter price catalog updater against a saved response
+        run: node --test scripts/tests/update-openrouter-pricing.test.mjs
+
+      - name: Check that the l4ri-app values define every key the API ConfigMap reads
+        run: node --test scripts/tests/helm-values-keys.test.mjs
+
+  design-system-gallery:
+    name: Build and capture the design system gallery
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Node.js for the gallery
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            frontend/packages/web/package-lock.json
+            frontend/apps/gallery/package-lock.json
+
+      - name: Install frontend package dependencies
+        run: npm ci
+        working-directory: frontend/packages/web
+
+      - name: Install gallery dependencies
+        run: npm ci
+        working-directory: frontend/apps/gallery
+
+      - name: Check gallery boundary
+        run: npm run check:boundary
+        working-directory: frontend/apps/gallery
+
+      - name: Build the gallery
+        run: npm run build
+        working-directory: frontend/apps/gallery
+
+      - name: Capture every section with the runner Chrome
+        run: node scripts/capture.mjs "$RUNNER_TEMP/gallery-capture" --skip-build --chrome "$(command -v google-chrome)"
+        working-directory: frontend/apps/gallery
+
+      - name: Upload gallery screenshots and tokens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-system-gallery
+          path: ${{ runner.temp }}/gallery-capture
+          if-no-files-found: ignore
+          retention-days: 14

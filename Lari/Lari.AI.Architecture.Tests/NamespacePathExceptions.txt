@@ -1,0 +1,29 @@
+# Format: relative path | current namespace | expected path namespace | reason
+# This bounded Phase 1 inventory may shrink but must never grow silently.
+Lari.AI.Runtime/Agents/Application/CoreAgentSupportServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Agents.Application | namespace-path-mismatch
+Lari.AI.Runtime/Billing/DependencyInjection/CoreBillingServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Billing.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/CoreIntegrationManagementServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/CoreToolingServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/InMemoryCorePersistenceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/InMemoryMemoryDefaultsExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/InMemoryRuntimeStoreExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/LariCoreMemoryRetrievalServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/MemoryGraphServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/MemoryRuntimeServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/ModuleGatedRegistryExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/RetrievalRuntimeServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Modules/DependencyInjection/ModuleCollectionProvisioningExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Modules.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Providers/DependencyInjection/TenantAwareProviderServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Providers.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Runs/DependencyInjection/DistributedRunOrchestrationExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Runs.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Runs/DependencyInjection/InMemoryRunCancellationStoreExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Runs.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Runs/DependencyInjection/InMemoryRunEventBusExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Runs.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Runs/DependencyInjection/SingleNodeRunOrchestratorExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Runs.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Secrets/DependencyInjection/CoreSecretServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Secrets.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Shared/Concurrency/DependencyInjection/NoOpDistributedLockServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Shared.Concurrency.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/LariDiagnostics.cs | Lari.AI.Runtime | Lari.AI.Runtime | legacy-root
+Lari.AI.Runtime/Properties/AssemblyInfo.cs | <missing> | Lari.AI.Runtime.Properties | namespace-path-mismatch
+Lari.AI.Runtime/Billing/DependencyInjection/GenerationBillingServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Billing.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Prompts/DependencyInjection/PromptServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Prompts.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/Skills/DependencyInjection/SkillServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.Skills.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/AccessCacheServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch
+Lari.AI.Runtime/DependencyInjection/AccessProfileServiceExtensions.cs | Microsoft.Extensions.DependencyInjection | Lari.AI.Runtime.DependencyInjection | namespace-path-mismatch

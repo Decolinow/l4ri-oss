@@ -1,0 +1,24 @@
+{{- /*
+  Headless Service of the API metrics port: its DNS name resolves to every API pod, so the bundled Prometheus scrapes each replica
+  (a ClusterIP target would reach one at random). Rendered only when the bundled Prometheus is on and the API serves a scrape port.
+*/ -}}
+{{- $scrapePort := include "l4ri-app.obs.scrapePort" . | trim }}
+{{- if and .Values.api.enabled $scrapePort (include "l4ri-app.obs.prometheus.enabled" .) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "l4ri-app.obs.metricsService" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api-metrics
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ int $scrapePort }}
+      targetPort: metrics
+      protocol: TCP
+{{- end }}

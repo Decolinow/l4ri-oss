@@ -1,0 +1,6 @@
+{
+  "url": "https://cdn.example.com/signed/asset",
+  "published": true,
+  "access_token": "__TOKEN__",
+  "caption": "A photo"
+}

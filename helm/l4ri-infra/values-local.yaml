@@ -1,0 +1,136 @@
+# Disposable single-node profile for local development only.
+# It uses synthetic credentials, disables data persistence where supported, and exposes the
+# services through NodePorts for a local k3d cluster. Never use these values in a shared cluster.
+
+# MongoDB, Redis and Kafka are chart-owned single-node workloads on the official upstream
+# images (mongo, redis, apache/kafka); see helm/l4ri-infra/templates/local-*.yaml.
+mongodb:
+  enabled: true
+  fullnameOverride: l4ri-mongodb
+  service:
+    type: NodePort
+    nodePort: 30305
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+
+redis:
+  enabled: true
+  fullnameOverride: l4ri-redis
+  service:
+    type: NodePort
+    nodePort: 30353
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+
+qdrant:
+  enabled: true
+  fullnameOverride: l4ri-qdrant
+  image:
+    repository: qdrant/qdrant
+    tag: v1.18.1
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 150m
+      memory: 1280Mi
+    limits:
+      cpu: 2
+      memory: 2Gi
+  persistence:
+    enabled: false
+  service:
+    type: NodePort
+    ports:
+      - name: http
+        port: 6333
+        targetPort: 6333
+        nodePort: 30349
+        protocol: TCP
+        checksEnabled: true
+      - name: grpc
+        port: 6334
+        targetPort: 6334
+        nodePort: 30453
+        protocol: TCP
+        checksEnabled: false
+
+kafka:
+  enabled: true
+  mode: embedded
+  fullnameOverride: l4ri-kafka
+  externalAccess:
+    enabled: true
+    nodePort: 30092
+    advertisedHost: localhost
+  topics:
+    - name: lari.run.events
+      partitions: 3
+      replicationFactor: 1
+    - name: lari.system.audit
+      partitions: 1
+      replicationFactor: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+
+neo4j:
+  enabled: true
+  fullnameOverride: l4ri-neo4j
+  config:
+    server.default_listen_address: "0.0.0.0"
+    server.default_advertised_address: "l4ri-neo4j.default.svc.cluster.local"
+    server.bolt.advertised_address: "l4ri-neo4j.default.svc.cluster.local:7687"
+  neo4j:
+    name: l4ri-neo4j
+    edition: community
+    password: "l4ri-local-dev-only"
+    resources:
+      cpu: "1000m"
+      memory: "2Gi"
+  volumes:
+    data:
+      mode: defaultStorageClass
+      defaultStorageClass:
+        accessModes:
+          - ReadWriteOnce
+        requests:
+          storage: 2Gi
+  services:
+    neo4j:
+      enabled: true
+      spec:
+        type: NodePort
+        externalTrafficPolicy: Cluster
+      ports:
+        http:
+          enabled: false
+        https:
+          enabled: false
+        bolt:
+          enabled: true
+          nodePort: 30687
+
+objectStorage:
+  enabled: true
+  mode: embedded
+  fullnameOverride: l4ri-object-storage
+  auth:
+    rootUser: l4ri-local
+    rootPassword: l4ri-local-dev-only
+  persistence:
+    enabled: false
+  service:
+    type: NodePort
+    api:
+      port: 9000
+      nodePort: 30900
+  buckets:
+    - lari-objects
+    - lari-artifacts
+  bucketBootstrap:
+    enabled: true

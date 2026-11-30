@@ -1,0 +1,21 @@
+{{- $kafka := .Values.kafka -}}
+{{- if not (has $kafka.mode (list "embedded" "external")) -}}
+{{- fail "kafka.mode must be embedded or external" -}}
+{{- end -}}
+{{- if and $kafka.enabled (eq $kafka.mode "external") -}}
+{{- fail "kafka.enabled must be false when kafka.mode=external; the chart cannot install the embedded workload alongside an external provider" -}}
+{{- end -}}
+{{- if eq $kafka.mode "external" -}}
+{{- if not $kafka.external.endpoint -}}{{- fail "kafka.external.endpoint is required when kafka.mode=external" -}}{{- end -}}
+{{- if not $kafka.external.existingSecret -}}{{- fail "kafka.external.existingSecret is required when kafka.mode=external" -}}{{- end -}}
+{{- end -}}
+
+{{- $objectStorage := .Values.objectStorage -}}
+{{- if not (has $objectStorage.mode (list "embedded" "external")) -}}
+{{- fail "objectStorage.mode must be embedded or external" -}}
+{{- end -}}
+{{- if and $objectStorage.enabled (eq $objectStorage.mode "external") -}}
+{{- if not $objectStorage.external.endpoint -}}{{- fail "objectStorage.external.endpoint is required when objectStorage.mode=external" -}}{{- end -}}
+{{- if not $objectStorage.external.existingSecret -}}{{- fail "objectStorage.external.existingSecret is required when objectStorage.mode=external" -}}{{- end -}}
+{{- if $objectStorage.bucketBootstrap.enabled -}}{{- fail "objectStorage.bucketBootstrap.enabled must be false when objectStorage.mode=external; this chart does not mutate an external store" -}}{{- end -}}
+{{- end -}}

@@ -1,0 +1,30 @@
+# Grafana datasource provisioning shared by compose and the l4ri-app chart. The URLs come from the environment of the
+# Grafana container (LOKI_URL, PROMETHEUS_URL), so one file serves both. The uids are referenced by the dashboards.
+apiVersion: 1
+datasources:
+  - name: Loki
+    uid: lari-loki
+    type: loki
+    access: proxy
+    url: ${LOKI_URL}
+    editable: false
+    jsonData:
+      # A log line with a trace_id (structured metadata) links to its trace. The doubled dollar keeps a literal one: Grafana expands ${...} in provisioning files.
+      derivedFields:
+        - name: trace_id
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: lari-tempo
+          url: $${__value.raw}
+  - name: Prometheus
+    uid: lari-prometheus
+    type: prometheus
+    access: proxy
+    url: ${PROMETHEUS_URL}
+    isDefault: true
+    editable: false
+    jsonData:
+      # The API exports trace-based exemplars (Prometheus runs with exemplar-storage): a latency spike opens an example trace.
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: lari-tempo

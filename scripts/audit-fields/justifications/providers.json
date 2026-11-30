@@ -1,0 +1,20 @@
+{
+  "descriptors": {
+    "local-echo.Model": "A label the offline echo provider reports in the run trace; it selects nothing, so any text is valid.",
+    "amazon.ProfileName": "Name of a profile in the AWS shared credentials file of the host; the console cannot know which profiles exist.",
+    "amazon.Timeout": "A .NET TimeSpan; the descriptor declares the hh:mm:ss format as a validation pattern, which the audit does not count as a declared type.",
+    "comfyui-media.Checkpoint": "A checkpoint file name that must be on the operator allowlist (Lari:Providers:ComfyUi:AllowedCheckpoints); the list is host policy, not part of the descriptor.",
+    "comfyui-media.AspectRatioSizes": "A list of ratio=WxH pairs; the module parses and bounds it itself (MaxPixels), and the description gives the format.",
+    "elevenlabs-media.DefaultVoiceId": "The id of a voice in the tenant's own ElevenLabs account; the adapter has no voice listing for the form.",
+    "google-media.ImagenModel": "Imagen model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",
+    "google-media.ImagenEditModel": "Imagen edit model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",
+    "google-media.VideoModel": "Veo model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",
+    "google.ApiEndpoint": "A host or host:port validated by a pattern and by the operator list Lari:Providers:GoogleVertex:AllowedApiEndpoints; the pattern is not counted as a declared type.",
+    "google.ModelPath": "A full resource path validated by a pattern that mirrors the path the client builds; the pattern is not counted as a declared type.",
+    "google.SafetySettings": "Semicolon-separated Category=Threshold pairs validated by a pattern; the values are enum names checked by the provider options validator.",
+    "heygen-media.Engine": "An engine name that HeyGen defines per account; the adapter lists none and omits the field when empty.",
+    "heygen-media.DefaultVoiceId": "The id of a voice in the tenant's own HeyGen account; the adapter has no voice listing for the form.",
+    "zai.EmbedModel": "No Z.ai embedding model id is listed in the adapter or its docs, and the field is empty by default (the generator then uses Model), so it stays free text."
+  },
+  "frontend": {}
+}

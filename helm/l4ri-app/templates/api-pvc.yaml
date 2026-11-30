@@ -1,0 +1,39 @@
+{{- if and .Values.api.enabled .Values.api.storage.persistence.enabled }}
+{{- $fullName := include "l4ri-app.api.fullname" . -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ default (printf "%s-storage" $fullName) .Values.api.storage.persistence.name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  accessModes:
+    {{- toYaml .Values.api.storage.persistence.accessModes | nindent 4 }}
+  {{- with .Values.api.storage.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.api.storage.persistence.size | quote }}
+{{- end }}
+{{- if and .Values.api.enabled .Values.api.workspace.persistence.enabled (not .Values.api.workspace.persistence.existingClaim) }}
+{{- $workspaceFullName := include "l4ri-app.api.fullname" . }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ default (printf "%s-workspace" $workspaceFullName) .Values.api.workspace.persistence.name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  accessModes:
+    {{- toYaml .Values.api.workspace.persistence.accessModes | nindent 4 }}
+  {{- with .Values.api.workspace.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.api.workspace.persistence.size | quote }}
+{{- end }}

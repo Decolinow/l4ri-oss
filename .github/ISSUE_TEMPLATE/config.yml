@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Decolinow/l4ri-oss/security/advisories/new
+    about: Use private vulnerability reporting. Do not disclose unpatched vulnerabilities in a public issue.
+  - name: Commercial licensing
+    url: https://github.com/Decolinow/l4ri-oss/blob/main/docs/licensing.md
+    about: Lari.AI is under the GNU AGPL 3.0 or later; a separate commercial license is available for uses the AGPL does not suit.

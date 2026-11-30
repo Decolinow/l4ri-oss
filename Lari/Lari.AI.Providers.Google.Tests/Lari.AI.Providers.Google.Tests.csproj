@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Moq" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Lari.AI.Testing.Http\Lari.AI.Testing.Http.csproj" />
+    <ProjectReference Include="..\Lari.AI.Providers.Google\Lari.AI.Providers.Google.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Providers.Google" Condition="'$(LariUseModulePackages)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\LiveSuiteShared\*.cs" Exclude="..\LiveSuiteShared\LiveMediaStorage.cs;..\LiveSuiteShared\LiveTextPostScenarios.cs;..\LiveSuiteShared\LiveSendGuard.cs;..\LiveSuiteShared\LiveHeaderProbe.cs" Link="Live\Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

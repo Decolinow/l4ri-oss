@@ -1,0 +1,172 @@
+# Infrastructure services are opt-in. Install only the services required by the deployment.
+# MongoDB, Redis and embedded Kafka are small chart-owned single-node workloads built on the
+# official upstream images (no authentication, no persistence): they are meant for local
+# development only. Qdrant and Neo4j remain upstream dependency charts.
+mongodb:
+  enabled: false
+  fullnameOverride: ""
+  image:
+    repository: mongo
+    tag: "7.0.48"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 27017
+    # Used only when service.type is NodePort.
+    nodePort: 30305
+  # Sizing for a local single-node MongoDB from the measurement in docs/operations/resource-sizing.md (memory p95 379Mi, maximum 504Mi; CPU
+  # p95 62 percent of one core). The WiredTiger cache follows the memory limit. Re-measure with scripts/observability/monitor-resources.sh
+  # and summarize-resources.mjs.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2
+      memory: 1536Mi
+
+redis:
+  enabled: false
+  fullnameOverride: ""
+  image:
+    repository: redis
+    tag: 7.4-alpine
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 6379
+    # Used only when service.type is NodePort.
+    nodePort: 30353
+  # Redis always requires a password (it holds locks and cache only, but an open Redis on a cluster network is not
+  # acceptable). By default the chart generates 32 letters and digits once, stores them in the <redis>-auth Secret
+  # (key `password`) and keeps them across upgrades; clients connect with `host:6379,password=<value>`. `password` fixes
+  # a value (letters and digits: it goes into a comma-separated connection string); `existingSecret` reads it from a
+  # Secret you manage, under `passwordKey`, and the chart then creates no Secret.
+  auth:
+    password: ""
+    existingSecret: ""
+    passwordKey: password
+  # Initial sizing, to be tuned from measurements. Redis here is a disposable cache.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+qdrant:
+  enabled: false
+  # Sizing for the upstream Qdrant chart from the measurement in docs/operations/resource-sizing.md (memory p95 913Mi, maximum 918Mi right
+  # after a restart; steady state 65 to 230Mi). Qdrant memory grows with the vectors.
+  resources:
+    requests:
+      cpu: 150m
+      memory: 1280Mi
+    limits:
+      cpu: 2
+      memory: 2Gi
+
+kafka:
+  enabled: false
+  # embedded | external. External mode never installs the embedded Kafka workload.
+  mode: embedded
+  fullnameOverride: ""
+  image:
+    repository: apache/kafka
+    tag: 3.9.2
+    pullPolicy: IfNotPresent
+  service:
+    port: 9092
+  # Optional NodePort listener for clients outside the cluster. advertisedHost is the host
+  # name those clients use to reach the node.
+  externalAccess:
+    enabled: false
+    nodePort: 30092
+    advertisedHost: localhost
+  # Topics created by a bootstrap Job: name, partitions, replicationFactor.
+  topics: []
+  # Initial sizing of the embedded single-node Kafka (a JVM), to be tuned from measurements.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  external:
+    endpoint: ""
+    existingSecret: ""
+    # These are optional Secret key names only; blank values omit the ConfigMap property.
+    # The chart never reads or renders their values.
+    secretKeys:
+      securityProtocol: securityProtocol
+      saslMechanism: saslMechanism
+      username: username
+      password: password
+      caCertificate: ca.crt
+
+neo4j:
+  enabled: false
+
+# Optional S3-compatible object storage for local development or self-hosted deployments.
+# Use an existing Secret for non-disposable environments; chart-generated credentials are only
+# retained by Helm when an existing Secret is available during upgrades.
+objectStorage:
+  enabled: false
+  # embedded | external. In external mode this chart renders only a connection ConfigMap.
+  mode: embedded
+  fullnameOverride: ""
+  external:
+    endpoint: ""
+    existingSecret: ""
+    # These are optional Secret key names only; blank values omit the ConfigMap property.
+    # The chart never reads or renders their values.
+    secretKeys:
+      accessKey: accessKey
+      secretKey: secretKey
+  image:
+    repository: chrislusf/seaweedfs
+    tag: "4.55"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  # SeaweedFS volume size limit in MB (each bucket allocates its own volumes).
+  volumeSizeLimitMB: 1024
+  auth:
+    existingSecret: ""
+    rootUser: ""
+    rootPassword: ""
+  persistence:
+    enabled: true
+    storageClassName: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 5Gi
+  service:
+    type: ClusterIP
+    api:
+      port: 9000
+      nodePort: 30900
+  buckets: []
+  bucketBootstrap:
+    enabled: false
+    importerImage: curlimages/curl:8.12.1
+  # Initial sizing, to be tuned from measurements. The one-shot Job containers (bucket and topic bootstrap) have fixed small
+  # requests and limits (helpers l4ri-infra.jobResources and l4ri-infra.kafkaJobResources).
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 12
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6

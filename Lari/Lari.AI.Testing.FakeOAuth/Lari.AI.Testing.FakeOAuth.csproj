@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Description>An in-process fake OAuth authorization server and protected MCP server (Streamable HTTP and SSE) for the tests of the MCP OAuth sign-in. Not packed.</Description>
+  </PropertyGroup>
+</Project>

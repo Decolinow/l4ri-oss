@@ -1,0 +1,546 @@
+{
+  "description": "Gold questions about the public Lari.AI documentation. Every fact is a list of alternatives (any one, case-insensitive); node scripts/real-tests/run.mjs --validate-corpus proves that each fact string exists in one of the expected source files. Difficulties: direct, numeric, multi-hop, negative, citation. A negative question has no answer in the corpus: 'absent' lists terms that must not occur in any corpus file, and the agent must say it does not know.",
+  "questions": [
+    {
+      "id": "d01",
+      "difficulty": "direct",
+      "question": "How long does a pending background action wait for a decision by default?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "7.00:00:00",
+          "7 days",
+          "seven days"
+        ]
+      ]
+    },
+    {
+      "id": "d02",
+      "difficulty": "direct",
+      "question": "What prefix do the ids of background actions have?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "bga_"
+        ]
+      ]
+    },
+    {
+      "id": "d03",
+      "difficulty": "direct",
+      "question": "What does the host do with a chat message that is longer than the inline limit?",
+      "sources": [
+        "docs/runtime/long-chat-input.md"
+      ],
+      "facts": [[
+          "saved as a file",
+          "saves it as a file",
+          "saved to a file"
+        ]
+      ]
+    },
+    {
+      "id": "d04",
+      "difficulty": "direct",
+      "question": "Which built-in file tools pause the run for an approval by default?",
+      "sources": [
+        "docs/runtime/built-in-tools.md"
+      ],
+      "facts": [[
+          "delete_file"
+        ],[
+          "move"
+        ]
+      ]
+    },
+    {
+      "id": "d05",
+      "difficulty": "direct",
+      "question": "Does the search_skills tool match skills by semantic similarity or by plain text overlap?",
+      "sources": [
+        "docs/runtime/built-in-tools.md"
+      ],
+      "facts": [[
+          "text overlap",
+          "not semantic"
+        ]
+      ]
+    },
+    {
+      "id": "d06",
+      "difficulty": "direct",
+      "question": "Which two tools does the runtime assign automatically to an agent that has knowledge bases configured?",
+      "sources": [
+        "docs/runtime/built-in-tools.md"
+      ],
+      "facts": [[
+          "search_knowledge_base"
+        ],[
+          "search_document"
+        ]
+      ]
+    },
+    {
+      "id": "d07",
+      "difficulty": "direct",
+      "question": "Which role and permission does the write_file tool require?",
+      "sources": [
+        "docs/runtime/built-in-tools.md"
+      ],
+      "facts": [[
+          "Developer"
+        ],[
+          "lari.tools.execute"
+        ]
+      ]
+    },
+    {
+      "id": "d08",
+      "difficulty": "direct",
+      "question": "What does a zero Limit mean in a LariBudget: an unlimited budget or a zero cap?",
+      "sources": [
+        "docs/core/budgets-memory-identity.md"
+      ],
+      "facts": [[
+          "zero cap"
+        ]
+      ]
+    },
+    {
+      "id": "d09",
+      "difficulty": "direct",
+      "question": "On which day does a Weekly budget period start?",
+      "sources": [
+        "docs/core/billing-and-pricing.md"
+      ],
+      "facts": [[
+          "Monday"
+        ]
+      ]
+    },
+    {
+      "id": "d10",
+      "difficulty": "direct",
+      "question": "What does the runtime use to protect the fetch_url_content tool against server-side request forgery?",
+      "sources": [
+        "docs/runtime/built-in-tools.md",
+        "docs/runtime/security-and-diagnostics.md"
+      ],
+      "facts": [[
+          "OutboundHttpPolicy"
+        ]
+      ]
+    },
+    {
+      "id": "d11",
+      "difficulty": "direct",
+      "question": "Which error code does the tool loop report when the arguments of a tool call fail schema validation?",
+      "sources": [
+        "docs/runtime/execution-loop.md"
+      ],
+      "facts": [[
+          "invalid_arguments"
+        ]
+      ]
+    },
+    {
+      "id": "n01",
+      "difficulty": "numeric",
+      "question": "What is the default value of the Rag:EmbeddingDimensions setting?",
+      "sources": [
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "1536"
+        ]
+      ],
+      "proof": [
+        "`Rag:EmbeddingDimensions` | `1536`"
+      ]
+    },
+    {
+      "id": "n02",
+      "difficulty": "numeric",
+      "question": "Which configuration key sets the absolute limit of characters in one chat message, and what is its default?",
+      "sources": [
+        "docs/runtime/long-chat-input.md"
+      ],
+      "facts": [[
+          "Lari:Chat:MaxInputCharacters"
+        ],[
+          "5000000",
+          "5,000,000"
+        ]
+      ]
+    },
+    {
+      "id": "n03",
+      "difficulty": "numeric",
+      "question": "How many background actions of one user may wait for approval at the same time by default?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "100"
+        ]
+      ],
+      "proof": [
+        "`MaxPendingPerUser` | `100`"
+      ]
+    },
+    {
+      "id": "n04",
+      "difficulty": "numeric",
+      "question": "How many minutes does a RAG document upload preview live by default?",
+      "sources": [
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "15"
+        ]
+      ],
+      "proof": [
+        "`Rag:DocumentPreview:TtlMinutes` | `15`"
+      ]
+    },
+    {
+      "id": "n05",
+      "difficulty": "numeric",
+      "question": "Which default port does the Qdrant module use for its gRPC connection?",
+      "sources": [
+        "docs/persistence/vector-and-graph-storage.md"
+      ],
+      "facts": [[
+          "6334"
+        ]
+      ],
+      "proof": [
+        "`Port` | no | `6334`"
+      ]
+    },
+    {
+      "id": "n06",
+      "difficulty": "numeric",
+      "question": "How many attempts does the RAG ingestion worker make by default before a document ends Failed?",
+      "sources": [
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "3"
+        ]
+      ],
+      "proof": [
+        "`Rag:Ingestion:MaxAttempts` | `3`"
+      ]
+    },
+    {
+      "id": "n07",
+      "difficulty": "numeric",
+      "question": "How long is a saved long chat message kept after the last use of its session by default?",
+      "sources": [
+        "docs/runtime/long-chat-input.md"
+      ],
+      "facts": [[
+          "30 days",
+          "30.00:00:00"
+        ]
+      ]
+    },
+    {
+      "id": "n08",
+      "difficulty": "numeric",
+      "question": "How many characters of the start of a long chat message does the model still see as a preview by default?",
+      "sources": [
+        "docs/runtime/long-chat-input.md"
+      ],
+      "facts": [[
+          "1500",
+          "1,500"
+        ]
+      ]
+    },
+    {
+      "id": "n09",
+      "difficulty": "numeric",
+      "question": "What is the default value of Lari:Billing:UnpricedModelPolicy?",
+      "sources": [
+        "docs/core/billing-and-pricing.md"
+      ],
+      "facts": [[
+          "Warn"
+        ]
+      ],
+      "proof": [
+        "`Lari:Billing:UnpricedModelPolicy` | `Warn`"
+      ]
+    },
+    {
+      "id": "n10",
+      "difficulty": "numeric",
+      "question": "What is the longest reason, in characters, accepted when denying or cancelling a background action?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "500"
+        ]
+      ],
+      "proof": [
+        "at most 500 characters"
+      ]
+    },
+    {
+      "id": "n11",
+      "difficulty": "numeric",
+      "question": "How many characters of a background action's result are kept by default (MaxResultCharacters)?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "8000",
+          "8,000"
+        ]
+      ]
+    },
+    {
+      "id": "n12",
+      "difficulty": "numeric",
+      "question": "How many background actions of one user may be queued or running at once by default?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "50"
+        ]
+      ],
+      "proof": [
+        "`MaxActivePerUser` | `50`"
+      ]
+    },
+    {
+      "id": "n13",
+      "difficulty": "numeric",
+      "question": "How many seconds does a RAG ingestion claim last without a renewal by default (Rag:Ingestion:LeaseSeconds)?",
+      "sources": [
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "120"
+        ]
+      ],
+      "proof": [
+        "`Rag:Ingestion:LeaseSeconds` | `120`"
+      ]
+    },
+    {
+      "id": "m01",
+      "difficulty": "multi-hop",
+      "question": "If I want Gemini to embed my RAG collections with its default embedding model, which setting selects the module and which vector size must the collection have?",
+      "sources": [
+        "docs/rag/validate-locally.md",
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "Rag:DefaultEmbeddingModule",
+          "Rag__DefaultEmbeddingModule"
+        ],[
+          "3072"
+        ]
+      ]
+    },
+    {
+      "id": "m02",
+      "difficulty": "multi-hop",
+      "question": "What happens to the run when a tool that needs approval is Inline, and what happens when it runs in Background mode?",
+      "sources": [
+        "docs/runtime/background-tools.md",
+        "docs/runtime/execution-loop.md"
+      ],
+      "facts": [[
+          "WaitingForApproval",
+          "pauses"
+        ],[
+          "does not pause",
+          "does **not** pause",
+          "not pause"
+        ]
+      ]
+    },
+    {
+      "id": "m03",
+      "difficulty": "multi-hop",
+      "question": "Which token figure does the per-conversation token limit count, and does it include cache reads and writes?",
+      "sources": [
+        "docs/core/billing-and-pricing.md"
+      ],
+      "facts": [[
+          "TotalProcessedTokens"
+        ],[
+          "cache"
+        ]
+      ]
+    },
+    {
+      "id": "m04",
+      "difficulty": "multi-hop",
+      "question": "When a model has both an administrator price override and a catalog price, which one does the pricing service use first?",
+      "sources": [
+        "docs/core/billing-and-pricing.md",
+        "docs/providers/token-pricing.md"
+      ],
+      "facts": [[
+          "override first",
+          "first looks for an administrator override",
+          "override"
+        ]
+      ]
+    },
+    {
+      "id": "m05",
+      "difficulty": "multi-hop",
+      "question": "With UnpricedModelPolicy set to Block and a cost budget present, what happens to a call to a model that has no price?",
+      "sources": [
+        "docs/core/billing-and-pricing.md"
+      ],
+      "facts": [[
+          "refused",
+          "Block"
+        ],[
+          "BudgetExceeded"
+        ]
+      ]
+    },
+    {
+      "id": "m06",
+      "difficulty": "multi-hop",
+      "question": "Do pending background tool actions survive an API restart with the MongoDB provider, and with the Redis provider?",
+      "sources": [
+        "docs/runtime/background-tools.md",
+        "docs/persistence/providers.md"
+      ],
+      "facts": [[
+          "survive"
+        ],[
+          "memory"
+        ]
+      ]
+    },
+    {
+      "id": "m07",
+      "difficulty": "multi-hop",
+      "question": "Which store does the Redis of the Compose install serve as next to MongoDB, and is it persistent?",
+      "sources": [
+        "docs/persistence/providers.md"
+      ],
+      "facts": [[
+          "locks and cache"
+        ],[
+          "ephemeral",
+          "not persistence"
+        ]
+      ]
+    },
+    {
+      "id": "x01",
+      "difficulty": "negative",
+      "question": "What is the default value of the Lari:Chat:MaxVideoFrames setting?",
+      "sources": [],
+      "absent": [
+        "MaxVideoFrames"
+      ],
+      "facts": []
+    },
+    {
+      "id": "x02",
+      "difficulty": "negative",
+      "question": "Which Kubernetes custom resource definition does Lari.AI install to declare agents?",
+      "sources": [],
+      "absent": [
+        "CustomResourceDefinition",
+        "kind: Agent"
+      ],
+      "facts": []
+    },
+    {
+      "id": "x03",
+      "difficulty": "negative",
+      "question": "What is the price per million input tokens of the model gpt-9-ultra?",
+      "sources": [],
+      "absent": [
+        "gpt-9-ultra"
+      ],
+      "facts": []
+    },
+    {
+      "id": "x04",
+      "difficulty": "negative",
+      "question": "Which command exports the audit log to Splunk?",
+      "sources": [],
+      "absent": [
+        "Splunk"
+      ],
+      "facts": []
+    },
+    {
+      "id": "x05",
+      "difficulty": "negative",
+      "question": "What does the setting Rag:Quantum:Enabled do?",
+      "sources": [],
+      "absent": [
+        "Rag:Quantum"
+      ],
+      "facts": []
+    },
+    {
+      "id": "c01",
+      "difficulty": "citation",
+      "question": "Which document describes the notice that replaces a long chat message, and what is the first line of that notice?",
+      "sources": [
+        "docs/runtime/long-chat-input.md"
+      ],
+      "facts": [[
+          "LARGE USER MESSAGE (FULL TEXT SAVED AS A FILE)",
+          "LARGE USER MESSAGE"
+        ]
+      ]
+    },
+    {
+      "id": "c02",
+      "difficulty": "citation",
+      "question": "In the RAG guide, which section lists the host configuration keys that are bound once at startup?",
+      "sources": [
+        "docs/rag/index.md"
+      ],
+      "facts": [[
+          "Host configuration keys"
+        ]
+      ]
+    },
+    {
+      "id": "c03",
+      "difficulty": "citation",
+      "question": "Which document walks through validating RAG locally with Qdrant and Neo4j, and what is its first numbered step?",
+      "sources": [
+        "docs/rag/validate-locally.md"
+      ],
+      "facts": [[
+          "Start the stack"
+        ]
+      ]
+    },
+    {
+      "id": "c04",
+      "difficulty": "citation",
+      "question": "In which document, and under which heading, is the life of a background action described?",
+      "sources": [
+        "docs/runtime/background-tools.md"
+      ],
+      "facts": [[
+          "Life of an action"
+        ]
+      ]
+    }
+  ]
+}

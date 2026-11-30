@@ -1,0 +1,17 @@
+{
+  "descriptors": {},
+  "frontend": {
+    "frontend/packages/web/src/features/admin-prompts/PromptsAdminPanel.tsx::Key": "The identifier of a prompt template: free dotted text chosen once by the operator (lower-cased by the server), not a value from a fixed list.",
+    "frontend/packages/web/src/features/admin-integrations/ApiToolsPanel.tsx::Endpoint template": "A URL template with {{placeholders}} for the tool arguments, so it is not a plain URL the browser can validate; the server checks the resolved address.",
+    "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::URL": "Free URL of a remote MCP server, validated as an absolute http or https address by the form (the host policy is enforced by the server).",
+    "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::Arguments": "The command line arguments of a local MCP process: free text of the operator, split by the server.",
+    "frontend/packages/web/src/features/admin-placeholders/PlaceholdersAdminPanel.tsx::Default value (fallback)": "The text a placeholder resolves to when its source fails: free text written by the author of the placeholder.",
+    "frontend/packages/web/src/features/admin-pricing/ProviderModelFields.tsx::Provider name": "Fallback for a provider this host does not run, or when the module list is unknown; the enabled providers are a select with a custom entry.",
+    "frontend/packages/web/src/features/admin-rag/RagAdminPanel.tsx::Embedding module": "A disabled display of the module a collection was created with; the choice at creation is a select of the enabled model providers.",
+    "frontend/packages/web/src/features/admin-rag/RagAdminPanel.tsx::Embedding model": "An optional note of the model id, informational today because the model that embeds is the one configured on the module; there is no catalog of embedding models per module to offer.",
+    "frontend/packages/web/src/pages/ChatPage/LariChat.tsx::Message": "The chat message composer: free text written by the user.",
+    "frontend/packages/web/src/features/admin-status/ModuleParameterField.tsx::parameter.displayName": "The fallback of the parameter renderer for a parameter that declares no type (and for a URL or secret input); every parameter with a declared type, allowed values or catalog gets its own control.",
+    "frontend/packages/web/src/features/admin-pricing/PriceOverrideDialog.tsx::Why (note)": "A free-text reason written by the administrator when overriding a price (up to 500 characters); it is recorded with the override and in the audit log and has no fixed set of values.",
+    "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::Working directory (optional)": "A directory on the API host: a free path of the operator, with no list the console could offer."
+  }
+}

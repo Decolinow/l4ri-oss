@@ -1,0 +1,271 @@
+{{- if include "l4ri-app.mongodb.internal" . }}
+{{- $name := include "l4ri-app.mongodb.fullname" . }}
+{{- $authSecret := include "l4ri-app.mongodb.authSecretName" . }}
+{{- $tlsEnabled := include "l4ri-app.mongodb.tlsEnabled" . }}
+{{- $db := include "l4ri-app.mongodb.database" . }}
+{{- if not .Values.mongodb.auth.existingSecret }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
+{{- $existingData := (get $existing "data") | default dict -}}
+{{- $existingPassword := get $existingData .Values.mongodb.auth.passwordKey -}}
+{{- $existingApp := get $existingData .Values.mongodb.auth.appPasswordKey -}}
+{{- $existingBackup := get $existingData .Values.mongodb.auth.backupPasswordKey -}}
+{{- $existingMonitor := get $existingData .Values.mongodb.auth.monitorPasswordKey -}}
+{{- $password := "" -}}
+{{- if .Values.mongodb.auth.password -}}
+  {{- $password = .Values.mongodb.auth.password | toString -}}
+{{- else if $existingPassword -}}
+  {{- $password = $existingPassword | b64dec -}}
+{{- else -}}
+  {{- $password = randAlphaNum 32 -}}
+{{- end }}
+{{- $appPassword := "" -}}
+{{- if .Values.mongodb.auth.appPassword -}}
+  {{- $appPassword = .Values.mongodb.auth.appPassword | toString -}}
+{{- else if $existingApp -}}
+  {{- $appPassword = $existingApp | b64dec -}}
+{{- else -}}
+  {{- $appPassword = randAlphaNum 32 -}}
+{{- end -}}
+{{- $backupPassword := ternary ($existingBackup | default "" | b64dec) (randAlphaNum 32) (ne ($existingBackup | default "") "") -}}
+{{- /* The monitoring user of the optional MongoDB exporter: the key exists only while the exporter is on, and is kept once it was added. */ -}}
+{{- $monitorPassword := ternary ($existingMonitor | default "" | b64dec) (randAlphaNum 32) (ne ($existingMonitor | default "") "") -}}
+{{- $withMonitor := or (include "l4ri-app.obs.mongoExporter.enabled" .) (ne ($existingMonitor | default "") "") -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecret }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+  annotations:
+    lari.dev/purpose: "Generated MongoDB credentials, retained across upgrades: the root password (used only by the mongodb-init init container and the backup), the application user lari_app (the API connects as this user over TLS) and the backup user lari_backup, plus the API connection string built from the application password (percent-encoded). The MongoDB data volume keeps the root password it was first initialised with."
+    {{- with (include "l4ri-app.keepSecretAnnotation" .) }}
+    {{ . }}
+    {{- end }}
+type: Opaque
+data:
+  {{ .Values.mongodb.auth.passwordKey }}: {{ $password | b64enc | quote }}
+  {{ .Values.mongodb.auth.appPasswordKey }}: {{ $appPassword | b64enc | quote }}
+  {{ .Values.mongodb.auth.backupPasswordKey }}: {{ $backupPassword | b64enc | quote }}
+  {{- if $withMonitor }}
+  {{ .Values.mongodb.auth.monitorPasswordKey }}: {{ $monitorPassword | b64enc | quote }}
+  {{- end }}
+  {{ .Values.mongodb.auth.connectionStringKey }}: {{ printf "mongodb://lari_app:%s@%s:27017/%s?authSource=%s&appName=lari-api%s" (include "l4ri-app.mongodb.encode" $appPassword) $name $db $db (ternary "&tls=true" "" (ne $tlsEnabled "")) | b64enc | quote }}
+---
+{{- end }}
+{{- if and $tlsEnabled (not .Values.mongodb.tls.existingSecret) }}
+{{- $tlsName := include "l4ri-app.mongodb.tlsSecretName" . }}
+{{- $tlsExisting := (lookup "v1" "Secret" .Release.Namespace $tlsName) | default dict -}}
+{{- $tlsData := (get $tlsExisting "data") | default dict -}}
+{{- $caCert := "" -}}
+{{- $serverPem := "" -}}
+{{- if and (get $tlsData .Values.mongodb.tls.caKey) (get $tlsData .Values.mongodb.tls.serverPemKey) -}}
+  {{- $caCert = get $tlsData .Values.mongodb.tls.caKey | b64dec -}}
+  {{- $serverPem = get $tlsData .Values.mongodb.tls.serverPemKey | b64dec -}}
+{{- else -}}
+  {{- $ns := .Release.Namespace -}}
+  {{- $sans := list $name (printf "%s.%s" $name $ns) (printf "%s.%s.svc" $name $ns) (printf "%s.%s.svc.cluster.local" $name $ns) (printf "%s-0.%s" $name $name) (printf "%s-0.%s.%s.svc.cluster.local" $name $name $ns) "localhost" -}}
+  {{- $ca := genCA "Lari bundled MongoDB CA" (int .Values.mongodb.tls.caValidityDays) -}}
+  {{- $cert := genSignedCert $name (list "127.0.0.1") $sans (int .Values.mongodb.tls.validityDays) $ca -}}
+  {{- $caCert = $ca.Cert -}}
+  {{- $serverPem = printf "%s\n%s" $cert.Cert $cert.Key -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $tlsName }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+  annotations:
+    lari.dev/purpose: "Generated CA and server certificate of the bundled MongoDB (self-signed CA, no cert-manager), retained across upgrades. Delete it and upgrade to renew; the pods restart. The CA key is not kept: a renewal issues a new CA."
+    {{- with (include "l4ri-app.keepSecretAnnotation" .) }}
+    {{ . }}
+    {{- end }}
+type: Opaque
+data:
+  {{ .Values.mongodb.tls.caKey }}: {{ $caCert | b64enc | quote }}
+  {{ .Values.mongodb.tls.serverPemKey }}: {{ $serverPem | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-init
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+data:
+  init-users.js: |
+{{ .Files.Get "files/mongodb-init-users.js" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+spec:
+  # Headless: the StatefulSet's single pod is addressed directly, and no address is published while it is not ready.
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: mongodb
+  ports:
+    - name: mongodb
+      port: 27017
+      targetPort: mongodb
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mongodb
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: mongodb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "l4ri-app.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: mongodb
+      annotations:
+        checksum/mongodb-tls: {{ include "l4ri-app.mongodb.tlsChecksum" . }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # The same hardening as the compose service: the image's mongodb user (999), no capability, read-only root filesystem.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mongodb
+          image: "{{ .Values.mongodb.image.repository }}:{{ .Values.mongodb.image.tag }}"
+          imagePullPolicy: {{ .Values.mongodb.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          # The image entrypoint (unchanged) creates the root user on the first start of an empty data volume; mongod then runs
+          # with --auth, so nothing connects without the password, and with TLS required (a server certificate from the chart-generated
+          # CA, mounted read-only) unless mongodb.tls.enabled=false. The application and backup users are created by the mongodb-init
+          # init container of the API pods, which also works on a volume that already holds data.
+          args:
+            - mongod
+            - --auth
+            - --bind_ip_all
+            {{- if $tlsEnabled }}
+            - --tlsMode
+            - requireTLS
+            - --tlsCertificateKeyFile
+            - /etc/mongo-tls/{{ .Values.mongodb.tls.serverPemKey }}
+            - --tlsCAFile
+            - /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }}
+            - --tlsAllowConnectionsWithoutCertificates
+            {{- end }}
+            - --wiredTigerCacheSizeGB
+            - {{ .Values.mongodb.wiredTigerCacheSizeGB | quote }}
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              value: root
+            - name: MONGO_INITDB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ .Values.mongodb.auth.passwordKey | quote }}
+          ports:
+            - name: mongodb
+              containerPort: 27017
+          # An authenticated ping; mongosh reads the password from the container environment, not the command line.
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.mongodb.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+            - name: configdb
+              mountPath: /data/configdb
+            - name: tmp
+              mountPath: /tmp
+            {{- if $tlsEnabled }}
+            - name: mongo-tls
+              mountPath: /etc/mongo-tls
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- if $tlsEnabled }}
+        - name: mongo-tls
+          secret:
+            secretName: {{ include "l4ri-app.mongodb.tlsSecretName" . }}
+            defaultMode: 0440
+        {{- end }}
+        - name: configdb
+          emptyDir:
+            sizeLimit: 8Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- if not .Values.mongodb.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+      {{- end }}
+  {{- if .Values.mongodb.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- with .Values.mongodb.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.mongodb.persistence.size }}
+  {{- end }}
+{{- end }}

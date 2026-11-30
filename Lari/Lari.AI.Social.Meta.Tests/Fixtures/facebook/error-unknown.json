@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "Some error nobody has documented",
+    "type": "UnknownException",
+    "code": 99999,
+    "fbtrace_id": "trace-1"
+  }
+}

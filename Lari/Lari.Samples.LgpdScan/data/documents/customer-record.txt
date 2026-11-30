@@ -1,0 +1,12 @@
+Customer onboarding record (synthetic example)
+
+Customer: Maria Exemplo
+CPF: 123.456.789-00
+RG: 12.345.678-9
+E-mail: maria.exemplo@example.com
+Phone: +55 11 91234-5678
+Address: Rua Ficticia 123, Bairro Demo, Cidade Exemplo - EX, CEP 00000-000
+
+Note for the support team: a Brazilian CPF is written as 000.000.000-00, with a dot after every third digit.
+
+Order reference ORD 00000000001 was created on the same day.

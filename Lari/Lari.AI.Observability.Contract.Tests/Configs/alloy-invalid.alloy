@@ -1,0 +1,7 @@
+// Deliberately broken: an unknown component and an unknown argument. `alloy validate` must reject it.
+otelcol.receiver.otlp "default" {
+  not_an_argument = true
+  output {
+    logs = [otelcol.processor.does_not_exist.default.input]
+  }
+}

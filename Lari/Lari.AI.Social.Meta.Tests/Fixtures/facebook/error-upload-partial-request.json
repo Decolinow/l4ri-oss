@@ -1,0 +1,7 @@
+{
+  "debug_info": {
+    "retriable": true,
+    "type": "PartialRequestError",
+    "message": "Partial request received"
+  }
+}

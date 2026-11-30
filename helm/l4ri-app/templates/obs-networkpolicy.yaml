@@ -1,0 +1,181 @@
+{{- /*
+  Ingress rules of the bundled observability stack, consistent with the data stores (stores-networkpolicy.yaml): each backend accepts
+  traffic only from the pods that need it. Grafana accepts traffic from pods of this namespace only (kubectl port-forward is not
+  affected); the API pods keep accepting port 8080 from anywhere and the metrics port from the bundled Prometheus only. Without a
+  policy-enforcing CNI the objects do nothing; set networkPolicy.enabled=false on such a cluster. Egress is not restricted.
+*/ -}}
+{{- if and .Values.networkPolicy.enabled .Values.observability.stack.enabled }}
+{{- $root := . }}
+{{- if include "l4ri-app.obs.loki.enabled" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.obs.loki.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: loki
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "loki") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 3100
+---
+{{- end }}
+{{- if include "l4ri-app.obs.tempo.enabled" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.obs.tempo.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tempo
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "tempo") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 14 }}
+        {{- if include "l4ri-app.obs.collector.enabled" . }}
+        # The tail-sampling collector exports the traces it keeps.
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "collector") | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 3200
+---
+{{- end }}
+{{- if include "l4ri-app.obs.collector.enabled" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.obs.collector.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "collector") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # The API pods send their traces here (OTLP gRPC and HTTP).
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+---
+{{- end }}
+{{- if include "l4ri-app.obs.prometheus.enabled" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.obs.prometheus.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Grafana queries it; the API probes /-/ready for the System status screen.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 9090
+---
+{{- $scrapePort := include "l4ri-app.obs.scrapePort" . | trim }}
+{{- if and .Values.api.enabled $scrapePort }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.api.fullname" . }}-metrics
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "api") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # The API port stays open to every source, as without this policy.
+    - ports:
+        - protocol: TCP
+          port: 8080
+    # The anonymous metrics port: the bundled Prometheus only.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ int $scrapePort }}
+---
+{{- end }}
+{{- end }}
+{{- if include "l4ri-app.obs.grafana.enabled" . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "l4ri-app.obs.grafana.fullname" . }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grafana
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "grafana") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 3000
+{{- end }}
+{{- end }}

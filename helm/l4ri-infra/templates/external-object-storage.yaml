@@ -1,0 +1,21 @@
+{{- if and .Values.objectStorage.enabled (eq .Values.objectStorage.mode "external") -}}
+{{- $objectStorageName := include "l4ri-infra.objectStorageName" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $objectStorageName }}-external
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+  annotations:
+    lari.dev/external-provider: objectStorage
+    lari.dev/external-secret: {{ .Values.objectStorage.external.existingSecret | quote }}
+data:
+  endpoint: {{ .Values.objectStorage.external.endpoint | quote }}
+  existingSecret: {{ .Values.objectStorage.external.existingSecret | quote }}
+  {{- with .Values.objectStorage.external.secretKeys.accessKey }}
+  accessKeySecretKey: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.objectStorage.external.secretKeys.secretKey }}
+  secretKeySecretKey: {{ . | quote }}
+  {{- end }}
+{{- end }}

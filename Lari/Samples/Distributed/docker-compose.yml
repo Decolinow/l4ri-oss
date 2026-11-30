@@ -1,0 +1,60 @@
+services:
+  control-plane:
+    build:
+      context: ../../..
+      dockerfile: Lari/Lari.Samples.ControlPlaneHost/Dockerfile
+    environment:
+      Lari__HttpPort: "8080"
+      Lari__GrpcHttp2Port: "5000"
+      ConnectionStrings__Qdrant: http://qdrant:6334
+      Modules__distribution-target-retrieval-cluster-a__Endpoint: http://retrieval-worker:5000
+      Modules__distribution-target-retrieval-cluster-b__Endpoint: http://retrieval-worker-b:5000
+      Modules__distribution-target-memory-cluster-a__Endpoint: http://memory-worker:5000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - retrieval-worker
+      - retrieval-worker-b
+      - memory-worker
+      - qdrant
+
+  retrieval-worker:
+    build:
+      context: ../../..
+      dockerfile: Lari/Lari.Samples.RetrievalModuleWorker/Dockerfile
+    environment:
+      Lari__HttpPort: "8080"
+      Lari__GrpcHttp2Port: "5000"
+      ConnectionStrings__Qdrant: http://qdrant:6334
+      Modules__distribution-control-plane__Endpoint: http://control-plane:5000
+    depends_on:
+      - qdrant
+
+  retrieval-worker-b:
+    build:
+      context: ../../..
+      dockerfile: Lari/Lari.Samples.RetrievalModuleWorker/Dockerfile
+    environment:
+      Lari__HttpPort: "8080"
+      Lari__GrpcHttp2Port: "5000"
+      ConnectionStrings__Qdrant: http://qdrant:6334
+      Modules__distribution-control-plane__Endpoint: http://control-plane:5000
+      Modules__distribution-control-plane__TargetName: cluster-b
+      Modules__distribution-control-plane__ServiceToken: sample-cluster-b-token-local-demo-only
+    depends_on:
+      - qdrant
+
+  memory-worker:
+    build:
+      context: ../../..
+      dockerfile: Lari/Lari.Samples.MemoryModuleWorker/Dockerfile
+    environment:
+      Lari__HttpPort: "8080"
+      Lari__GrpcHttp2Port: "5000"
+      Modules__distribution-control-plane__Endpoint: http://control-plane:5000
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    expose:
+      - "6333"
+      - "6334"

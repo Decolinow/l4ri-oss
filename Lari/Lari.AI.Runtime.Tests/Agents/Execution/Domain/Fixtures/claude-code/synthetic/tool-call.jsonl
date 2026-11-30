@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000001"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_00000001","name":"mcp__lari__echo_thing","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_00000001","content":"BRIDGE-RESULT-42"}]}}
+{"type":"stream_event","parent_tool_use_id":null,"event":{"delta":{"type":"text_delta","text":"The bridge said BRIDGE-RESULT-42"}}}
+{"type":"result","subtype":"success","is_error":false,"result":"The bridge said BRIDGE-RESULT-42","session_id":"00000000-0000-4000-8000-000000000001","usage":{"input_tokens":40,"output_tokens":19,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}

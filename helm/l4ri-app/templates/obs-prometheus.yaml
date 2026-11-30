@@ -1,0 +1,315 @@
+{{- /*
+  Optional bundled Prometheus (observability.stack.prometheus). It scrapes every API pod through the headless metrics Service (DNS
+  service discovery, no RBAC) and, with kubeletScrape.enabled, the kubelet cAdvisor endpoint of every node through the API server
+  proxy for the Infrastructure dashboard (ServiceAccount + ClusterRole). It also scrapes itself (job prometheus) for the series and
+  TSDB size panels, labels the API series with the environment (the resource attribute deployment.environment is not a metric label), keeps
+  exemplars for the "open trace" links, and always loads the ConfigMap <prometheus>-rules (obs-alert-rules.yaml), mounted at
+  /etc/prometheus-rules: the recording rules of the Rightsizing dashboard are always in it, the alert rules only with
+  observability.alerts.enabled.
+*/ -}}
+{{- if include "l4ri-app.obs.prometheus.enabled" . }}
+{{- $name := include "l4ri-app.obs.prometheus.fullname" . }}
+{{- $cfg := .Values.observability.stack.prometheus }}
+{{- $scrapePort := include "l4ri-app.obs.scrapePort" . | trim }}
+{{- $kubelet := $cfg.kubeletScrape.enabled }}
+{{- $ksm := include "l4ri-app.obs.kubeStateMetrics.enabled" . }}
+{{- $qdrant := include "l4ri-app.obs.qdrantScrape.enabled" . }}
+{{- $qdrantAuth := and $qdrant (include "l4ri-app.qdrant.authEnabled" .) }}
+{{- $mongoExporter := include "l4ri-app.obs.mongoExporter.enabled" . }}
+{{- $environment := .Values.api.config.observability.environment | default .Values.api.environment }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ $cfg.scrapeInterval }}
+      evaluation_interval: 30s
+    rule_files:
+      - /etc/prometheus-rules/*.yml
+      - /etc/prometheus-rules/*.yaml
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      {{- if $scrapePort }}
+      - job_name: lari-api
+        metrics_path: {{ .Values.api.config.observability.scrape.path }}
+        dns_sd_configs:
+          - names:
+              - {{ include "l4ri-app.obs.metricsService" . }}.{{ .Release.Namespace }}.svc
+            type: A
+            port: {{ $scrapePort }}
+        relabel_configs:
+          - target_label: service
+            replacement: api
+          - target_label: environment
+            replacement: {{ $environment | quote }}
+      {{- end }}
+      {{- if $kubelet }}
+      - job_name: kubelet-cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+        metric_relabel_configs:
+          # Same labels as the compose overlay: "service" is the container name, "compose_project" the namespace.
+          - source_labels: [container]
+            regex: (.+)
+            target_label: service
+          - source_labels: [service]
+            regex: ""
+            action: drop
+          - source_labels: [namespace]
+            regex: (.+)
+            target_label: compose_project
+      # The volume statistics the kubelet publishes for every claim (the Infrastructure dashboard and the LariVolumeNearlyFull alert).
+      # Only the three series of the volume panels are kept, so the scrape adds a few series per claim and nothing else.
+      - job_name: kubelet
+        scheme: https
+        metrics_path: /metrics
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: kubelet_volume_stats_(capacity_bytes|available_bytes|used_bytes)
+            action: keep
+      {{- end }}
+      {{- if $ksm }}
+      # Optional kube-state-metrics (observability.stack.kubeStateMetrics.enabled): pod readiness and restarts, requests, node allocatable and HPAs.
+      - job_name: kube-state-metrics
+        dns_sd_configs:
+          - names:
+              - {{ include "l4ri-app.obs.kubeStateMetrics.fullname" . }}.{{ .Release.Namespace }}.svc
+            type: A
+            port: 8080
+      {{- end }}
+      {{- if $qdrant }}
+      # The bundled Qdrant's own metrics (RAG and Infrastructure dashboards). With the API key required the key is read from a file that holds the
+      # <release>-qdrant-auth Secret value (mounted below) and sent as the api-key header: it is never part of this ConfigMap.
+      - job_name: qdrant
+        metrics_path: /metrics
+        {{- if $qdrantAuth }}
+        http_headers:
+          api-key:
+            files:
+              - /etc/prometheus-qdrant/api-key
+        {{- end }}
+        static_configs:
+          - targets: ["{{ include "l4ri-app.qdrant.fullname" . }}.{{ .Release.Namespace }}.svc:6333"]
+      {{- end }}
+      {{- if $mongoExporter }}
+      # Optional Percona mongodb_exporter (observability.exporters.mongodb.enabled): connections, WiredTiger cache and operation counters.
+      - job_name: mongodb-exporter
+        static_configs:
+          - targets: ["{{ include "l4ri-app.obs.mongoExporter.fullname" . }}.{{ .Release.Namespace }}.svc:9216"]
+      {{- end }}
+---
+{{- if $kubelet }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/metrics", "nodes/proxy"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 4 }}
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+---
+{{- if $cfg.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with $cfg.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $cfg.persistence.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "l4ri-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: prometheus
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "l4ri-app.obs.selector" (dict "root" . "component" "prometheus") | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson (dict "scrapeInterval" $cfg.scrapeInterval "port" $scrapePort "path" .Values.api.config.observability.scrape.path "kubelet" $kubelet "ksm" $ksm "qdrant" $qdrant "qdrantAuth" $qdrantAuth "mongoExporter" $mongoExporter "environment" $environment "rules" "/etc/prometheus-rules") | sha256sum }}
+        checksum/rules: {{ include (print $.Template.BasePath "/obs-alert-rules.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $kubelet }}
+      serviceAccountName: {{ $name }}
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
+      securityContext:
+        {{- include "l4ri-app.obs.podSecurityContext" (dict "uid" 65534) | nindent 8 }}
+      containers:
+        - name: prometheus
+          image: "{{ $cfg.image.repository }}:{{ $cfg.image.tag }}"
+          imagePullPolicy: {{ $cfg.image.pullPolicy }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ $cfg.retention }}
+            - --enable-feature=exemplar-storage
+          securityContext:
+            {{- include "l4ri-app.obs.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: rules
+              mountPath: /etc/prometheus-rules
+              readOnly: true
+            {{- if $qdrantAuth }}
+            - name: qdrant-key
+              mountPath: /etc/prometheus-qdrant
+              readOnly: true
+            {{- end }}
+            - name: data
+              mountPath: /prometheus
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}-config
+        - name: rules
+          configMap:
+            name: {{ $name }}-rules
+            optional: true
+        {{- if $qdrantAuth }}
+        # The Qdrant API key as a file (one item of the existing Secret), read by the qdrant scrape job.
+        - name: qdrant-key
+          secret:
+            secretName: {{ include "l4ri-app.qdrant.authSecretName" . }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.qdrant.auth.apiKeyKey | quote }}
+                path: api-key
+        {{- end }}
+        - name: data
+          {{- if $cfg.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $name }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

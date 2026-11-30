@@ -1,0 +1,40 @@
+/*
+ * Memory graph tab (src/features/admin-memory-policy/graph): canvas, filters, evidence and test-extraction spacing.
+ * Plain CSS and theme variables only; the node and edge colours are SVG presentation attributes set in MemoryGraphCanvas.
+ */
+
+.lari-memory-graph__canvas {
+  max-height: 560px;
+  background: var(--ant-color-bg-container, transparent);
+}
+
+.lari-memory-graph__node {
+  cursor: pointer;
+  outline: none;
+}
+
+.lari-memory-graph__node:focus-visible circle {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 2px;
+}
+
+.lari-memory-graph__filter--category { width: 150px; }
+.lari-memory-graph__filter--tags { width: 190px; }
+.lari-memory-graph__filter--search { width: 170px; }
+.lari-memory-graph__filter--entity-type { width: 160px; }
+
+.lari-memory-graph__quote.ant-typography { margin-bottom: 4px; }
+.lari-memory-graph__evidence-item { margin-bottom: 12px; }
+.lari-memory-graph__relations-table { margin-top: 16px; }
+.lari-memory-graph__preview-button { margin-top: 8px; }
+.lari-memory-graph__preview-result { margin-top: 8px; }
+.lari-memory-graph__preview-tags { margin-top: 4px; }
+
+@media (max-width: 576px) {
+  .lari-memory-graph__filter--category,
+  .lari-memory-graph__filter--tags,
+  .lari-memory-graph__filter--search,
+  .lari-memory-graph__filter--entity-type {
+    width: 100%;
+  }
+}

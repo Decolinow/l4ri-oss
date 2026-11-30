@@ -1,0 +1,118 @@
+{{- if .Values.redis.enabled }}
+{{- $name := default (printf "%s-redis" .Release.Name) .Values.redis.fullnameOverride -}}
+{{- $nodePort := eq .Values.redis.service.type "NodePort" -}}
+# Disposable single-node Redis for local development: official upstream image, always password-protected (a generated
+# password in <name>-auth unless redis.auth.password or redis.auth.existingSecret supplies it), no snapshots and no
+# append-only file. Locks and cache only. Not for shared or production clusters.
+{{- $authSecret := default (printf "%s-auth" $name) .Values.redis.auth.existingSecret }}
+{{- $passwordKey := .Values.redis.auth.passwordKey | default "password" | toString }}
+{{- if not .Values.redis.auth.existingSecret }}
+{{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
+{{- $existingData := (get $existing "data") | default dict -}}
+{{- $existingKey := get $existingData $passwordKey -}}
+{{- $password := "" -}}
+{{- if .Values.redis.auth.password -}}
+  {{- $password = .Values.redis.auth.password | toString -}}
+{{- else if $existingKey -}}
+  {{- $password = $existingKey | b64dec -}}
+{{- else -}}
+  {{- $password = randAlphaNum 32 -}}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authSecret }}
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+type: Opaque
+data:
+  {{ $passwordKey }}: {{ $password | b64enc | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  type: {{ .Values.redis.service.type }}
+  selector:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: redis
+      port: {{ .Values.redis.service.port }}
+      targetPort: redis
+      protocol: TCP
+      {{- if $nodePort }}
+      nodePort: {{ .Values.redis.service.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: redis
+          image: "{{ .Values.redis.image.repository }}:{{ .Values.redis.image.tag }}"
+          imagePullPolicy: {{ .Values.redis.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - exec redis-server --save "" --appendonly no --protected-mode no --requirepass "$REDIS_PASSWORD"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $authSecret }}
+                  key: {{ $passwordKey }}
+          ports:
+            - name: redis
+              containerPort: 6379
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+{{- end }}

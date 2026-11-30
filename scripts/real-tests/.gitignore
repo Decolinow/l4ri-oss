@@ -1,0 +1,3 @@
+# Reports and the prepare/verify state file are local output.
+reports/
+.state/

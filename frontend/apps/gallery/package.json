@@ -1,0 +1,34 @@
+{
+  "name": "lari-design-system-gallery",
+  "version": "0.1.0-beta-01",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/build-core.mjs && vite",
+    "build": "node scripts/build-core.mjs && tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "capture": "node scripts/capture.mjs",
+    "check:boundary": "node scripts/check-boundary.mjs"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.2",
+    "@lari/web": "file:../../packages/web",
+    "antd": "6.7.0",
+    "dayjs": "^1.11.11",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.6"
+  }
+}

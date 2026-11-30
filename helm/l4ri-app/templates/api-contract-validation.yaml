@@ -1,0 +1,430 @@
+{{- if .Values.api.enabled -}}
+{{- $existingSecret := .Values.api.secrets.existingSecret | default "" | trim -}}
+{{- $neo4jUri := .Values.api.config.modules.neo4j.uri | default .Values.neo4j.external.uri | default "" | trim -}}
+{{- $mongoConnectionString := .Values.api.secrets.mongoConnectionString | default "" | trim -}}
+{{- $postgresConnectionString := .Values.api.secrets.postgresConnectionString | default "" | trim -}}
+{{- $provider := .Values.api.config.persistence.provider | default "mongodb" | toString | lower -}}
+{{- $mongoDatabase := .Values.api.config.persistence.mongo.database | default "" | toString | trim -}}
+{{- $redisConnectionString := .Values.api.secrets.redisConnectionString | default "" | trim -}}
+{{- $redisRequired := .Values.api.config.persistence.redis.required -}}
+{{- $neo4jPassword := .Values.api.secrets.neo4jPassword | default "" | trim -}}
+{{- $otlpEndpoint := .Values.api.secrets.openTelemetryOtlpEndpoint | default "" | trim -}}
+{{- $qdrantHost := include "l4ri-app.qdrant.host" . | trim -}}
+{{- $qdrantApiKey := .Values.api.secrets.qdrantApiKey | default "" | trim -}}
+{{- $qdrantPort := include "l4ri-app.qdrant.port" . | trim -}}
+{{- $qdrantHttps := include "l4ri-app.qdrant.https" . | trim -}}
+{{- $mongoExternalUri := .Values.mongodb.external.uri | default "" | trim -}}
+{{- $billing := .Values.api.config.billing -}}
+{{- $exportDatasets := list -}}
+{{- range (splitList "," ($billing.export.datasets | toString | replace " " "" | lower)) -}}{{- $exportDatasets = append $exportDatasets . -}}{{- end -}}
+{{- if $billing.export.enabled -}}
+{{- if not $billing.export.userKeySecretRef.name -}}
+{{- fail "api.config.billing.export.enabled needs api.config.billing.export.userKeySecretRef (name and key of a Secret with the HMAC secret of the user keys, at least 32 characters): the secret is never rendered into a ConfigMap" -}}
+{{- end -}}
+{{- if not (has ($billing.export.compression | toString | lower) (list "snappy" "zstd")) -}}
+{{- fail (printf "api.config.billing.export.compression must be snappy or zstd, but is %q" ($billing.export.compression | toString)) -}}
+{{- end -}}
+{{- range $exportDatasets -}}
+{{- if not (has . (list "ledger" "generation" "rollup")) -}}
+{{- fail (printf "api.config.billing.export.datasets may list only ledger, generation and rollup, but has %q" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (regexMatch "^([01][0-9]|2[0-3]):[0-5][0-9]$" ($billing.export.schedule | toString)) -}}
+{{- fail (printf "api.config.billing.export.schedule must be HH:mm (UTC), but is %q" ($billing.export.schedule | toString)) -}}
+{{- end -}}
+{{- end -}}
+{{- if or (lt (int $billing.analytics.graceMinutes) 0) (gt (int $billing.analytics.graceMinutes) 1440) -}}
+{{- fail "api.config.billing.analytics.graceMinutes must be between 0 and 1440" -}}
+{{- end -}}
+{{- if gt (int $billing.analytics.retentionRawDays) 0 -}}
+{{- if not $billing.analytics.rollupsEnabled -}}
+{{- fail "api.config.billing.analytics.retentionRawDays above 0 needs api.config.billing.analytics.rollupsEnabled=true (raw-row retention reads the daily rollups)" -}}
+{{- end -}}
+{{- if not (and $billing.export.enabled (has "ledger" $exportDatasets) (has "generation" $exportDatasets)) -}}
+{{- fail "api.config.billing.analytics.retentionRawDays above 0 needs api.config.billing.export.enabled=true with the ledger and generation datasets: raw rows are deleted only after they were exported" -}}
+{{- end -}}
+{{- if lt (int $billing.analytics.retentionRawDays) 31 -}}
+{{- fail "api.config.billing.analytics.retentionRawDays must be 0 or at least 31 (the rollup verification checks the newest 30 closed days; the host also checks this against its own settings)" -}}
+{{- end -}}
+{{- end -}}
+{{- $hasInlineSecretValues := or .Values.api.secrets.encryptionKey .Values.api.secrets.openrouterApiKey $mongoConnectionString $mongoExternalUri $postgresConnectionString $redisConnectionString $neo4jPassword $qdrantApiKey $otlpEndpoint -}}
+{{- if and $existingSecret $hasInlineSecretValues -}}
+{{- fail "api.secrets.existingSecret cannot be combined with credential values in Helm values" -}}
+{{- end -}}
+{{- if not (has $provider (list "mongodb" "postgresql" "memory")) -}}
+{{- fail "api.config.persistence.provider must be one of mongodb, postgresql, memory" -}}
+{{- end -}}
+{{- if and (eq $provider "postgresql") (not $postgresConnectionString) (not $existingSecret) -}}
+{{- fail "api.config.persistence.provider=postgresql needs api.secrets.postgresConnectionString or api.secrets.existingSecret (ConnectionStrings__Postgres)" -}}
+{{- end -}}
+{{- /* A MongoDB must come from somewhere: the bundled one, an external connection string or the API Secret. Never a silent fall back to memory. */ -}}
+{{- if and (eq $provider "mongodb") (not (include "l4ri-app.mongodb.internal" .)) (not (include "l4ri-app.mongodb.externalUri" .)) (not $existingSecret) -}}
+{{- fail "api.config.persistence.provider=mongodb has no MongoDB: set mongodb.enabled=true (bundled), or mongodb.external.uri / api.secrets.mongoConnectionString / api.secrets.existingSecret (ConnectionStrings__Mongo) for an external one, or choose another provider (postgresql, memory)" -}}
+{{- end -}}
+{{- if not (has (.Values.api.config.chat.quotaStore | default "auto" | toString | lower) (list "auto" "local" "durable")) -}}
+{{- fail "api.config.chat.quotaStore must be one of auto, local, durable" -}}
+{{- end -}}
+{{- if and (eq (.Values.api.config.chat.quotaStore | default "auto" | toString | lower) "durable") (eq $provider "memory") -}}
+{{- fail "api.config.chat.quotaStore=durable needs a durable provider: set api.config.persistence.provider to mongodb or postgresql, or use auto or local" -}}
+{{- end -}}
+{{- /* OAuth for remote MCP servers: the switch needs the MCP host list, the authorization server host list and an https callback base. Several replicas are covered by the replica guard below (a shared durable store). */ -}}
+{{- $mcpOAuth := .Values.api.config.mcp.oauth -}}
+{{- if $mcpOAuth.enabled -}}
+{{- if not (join "," (.Values.api.config.mcp.allowedHosts | default list) | trim) -}}
+{{- fail "api.config.mcp.oauth.enabled needs api.config.mcp.allowedHosts (the host of the MCP server that signs in with OAuth)" -}}
+{{- end -}}
+{{- if not (join "," ($mcpOAuth.allowedAuthorizationServerHosts | default list) | trim) -}}
+{{- fail "api.config.mcp.oauth.enabled needs api.config.mcp.oauth.allowedAuthorizationServerHosts: with an empty list every sign-in flow is refused" -}}
+{{- end -}}
+{{- $oauthBase := $mcpOAuth.publicBaseUrl | default "" | toString | trim -}}
+{{- if not $oauthBase -}}
+{{- fail "api.config.mcp.oauth.enabled needs api.config.mcp.oauth.publicBaseUrl (the https address of the web console, used to build the callback)" -}}
+{{- end -}}
+{{- if not (or (regexMatch `^https://[^/@?#[:space:]]+(/[^?#[:space:]]*)?$` $oauthBase) (regexMatch `^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/[^?#[:space:]]*)?$` $oauthBase)) -}}
+{{- fail (printf "api.config.mcp.oauth.publicBaseUrl must be an https URL without user info, query or fragment (http only for localhost, 127.0.0.1 or [::1]), but is %q" $oauthBase) -}}
+{{- end -}}
+{{- end -}}
+{{- if or (lt (int $mcpOAuth.attemptLifetimeMinutes) 1) (gt (int $mcpOAuth.attemptLifetimeMinutes) 30) -}}
+{{- fail "api.config.mcp.oauth.attemptLifetimeMinutes must be between 1 and 30" -}}
+{{- end -}}
+{{- if or (lt (int $mcpOAuth.refreshSkewSeconds) 0) (gt (int $mcpOAuth.refreshSkewSeconds) 600) -}}
+{{- fail "api.config.mcp.oauth.refreshSkewSeconds must be between 0 and 600" -}}
+{{- end -}}
+{{- /* Access cache, module store cache, rate-limit store and run selectors: the host validates the same ranges and values at startup; the render says it first. */ -}}
+{{- $hasRedis := or (include "l4ri-app.redis.internal" .) $redisConnectionString (and $existingSecret $redisRequired) -}}
+{{- /* default dict: an upgrade with --reuse-values from a chart without these blocks has no accessCache or moduleStoreCache map; the host defaults apply then. */ -}}
+{{- $accessCache := .Values.api.config.accessCache | default dict -}}
+{{- $accessCacheMode := $accessCache.mode | default "auto" | toString | lower -}}
+{{- if not (has $accessCacheMode (list "auto" "off" "process" "redis")) -}}
+{{- fail "api.config.accessCache.mode must be one of auto, off, process, redis" -}}
+{{- end -}}
+{{- if and (eq $accessCacheMode "redis") (not $hasRedis) -}}
+{{- fail "api.config.accessCache.mode=redis needs Redis: enable the bundled redis, set api.secrets.redisConnectionString, or use api.secrets.existingSecret with api.config.persistence.redis.required=true; or set the mode to auto, process or off" -}}
+{{- end -}}
+{{- range $setting := list (list "l2TtlSeconds" 5 300 30) (list "l1TtlSeconds" 0 30 5) (list "l1MaxEntries" 100 200000 10000) (list "redisTimeoutMilliseconds" 20 2000 150) (list "circuitOpenSeconds" 1 120 10) -}}
+{{- $name := index $setting 0 -}}
+{{- $value := (hasKey $accessCache $name | ternary (index $accessCache $name) (index $setting 3)) -}}
+{{- if or (not (or (kindIs "float64" $value) (kindIs "int64" $value) (kindIs "int" $value))) (lt (float64 $value) (float64 (index $setting 1))) (gt (float64 $value) (float64 (index $setting 2))) (ne (float64 $value) (floor (float64 $value))) -}}
+{{- fail (printf "api.config.accessCache.%s is %v, allowed a whole number from %d to %d" $name $value (index $setting 1) (index $setting 2)) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $accessCache "strict") (not (kindIs "bool" $accessCache.strict)) -}}
+{{- fail "api.config.accessCache.strict must be true or false" -}}
+{{- end -}}
+{{- $moduleStoreCache := .Values.api.config.moduleStoreCache | default dict -}}
+{{- if and (hasKey $moduleStoreCache "enabled") (not (kindIs "bool" $moduleStoreCache.enabled)) -}}
+{{- fail "api.config.moduleStoreCache.enabled must be true or false" -}}
+{{- end -}}
+{{- $storeCacheTtl := (hasKey $moduleStoreCache "ttlSeconds" | ternary $moduleStoreCache.ttlSeconds 5) -}}
+{{- if or (not (or (kindIs "float64" $storeCacheTtl) (kindIs "int64" $storeCacheTtl) (kindIs "int" $storeCacheTtl))) (lt (float64 $storeCacheTtl) 0.0) (gt (float64 $storeCacheTtl) 300.0) -}}
+{{- fail "api.config.moduleStoreCache.ttlSeconds must be between 0 and 300 (0 disables the cache); it is the longest a module disabled on another pod keeps working here" -}}
+{{- end -}}
+{{- $rateLimitStore := .Values.api.config.rateLimiting.store | default "process" | toString | lower -}}
+{{- if not (has $rateLimitStore (list "process" "redis")) -}}
+{{- fail "api.config.rateLimiting.store must be process or redis" -}}
+{{- end -}}
+{{- if and (eq $rateLimitStore "redis") (not $hasRedis) -}}
+{{- fail "api.config.rateLimiting.store=redis needs Redis: enable the bundled redis, set api.secrets.redisConnectionString, or use api.secrets.existingSecret with api.config.persistence.redis.required=true" -}}
+{{- end -}}
+{{- if not (has (.Values.api.config.runs.sequenceAllocator | default "auto" | toString | lower) (list "auto" "local" "redis")) -}}
+{{- fail "api.config.runs.sequenceAllocator must be one of auto, local, redis" -}}
+{{- end -}}
+{{- /* Replica guard: several API pods are safe only with shared state. The host checks the same prerequisites at startup. */ -}}
+{{- $deploymentMode := .Values.api.config.deployment.mode | default "auto" | toString | lower -}}
+{{- if not (has $deploymentMode (list "auto" "single" "replicated")) -}}
+{{- fail "api.config.deployment.mode must be one of auto, single, replicated" -}}
+{{- end -}}
+{{- if and (eq $deploymentMode "single") (or (gt (int .Values.replicaCount) 1) .Values.api.autoscaling.enabled) -}}
+{{- fail "api.config.deployment.mode is single but replicaCount is above 1 or api.autoscaling.enabled is true: set api.config.deployment.mode to auto or replicated, or run one replica" -}}
+{{- end -}}
+{{- if include "l4ri-app.deployment.replicated" . -}}
+{{- if eq $provider "memory" -}}
+{{- fail "several API replicas need a shared store: api.config.persistence.provider=memory keeps state in each pod; set api.config.persistence.provider to mongodb or postgresql, or run one replica" -}}
+{{- end -}}
+{{- if not (or (include "l4ri-app.redis.internal" .) $redisConnectionString (and $existingSecret $redisRequired)) -}}
+{{- fail "several API replicas need Redis for locks and run events: enable the bundled redis, set api.secrets.redisConnectionString, or use api.secrets.existingSecret with api.config.persistence.redis.required=true (the host then refuses to start without ConnectionStrings__Redis)" -}}
+{{- end -}}
+{{- if eq (.Values.api.config.runs.eventBus | default "auto" | toString | lower) "memory" -}}
+{{- fail "several API replicas cannot use api.config.runs.eventBus=memory: set it to auto or redis" -}}
+{{- end -}}
+{{- if eq (.Values.api.config.runs.orchestration | default "auto" | toString | lower) "single-node" -}}
+{{- fail "several API replicas cannot use api.config.runs.orchestration=single-node: set it to auto or distributed" -}}
+{{- end -}}
+{{- if eq (.Values.api.config.holds.mode | default "auto" | toString | lower) "local" -}}
+{{- fail "several API replicas cannot use api.config.holds.mode=local (budget holds would not be shared): set it to auto, durable or redis" -}}
+{{- end -}}
+{{- if eq (.Values.api.config.chat.quotaStore | default "auto" | toString | lower) "local" -}}
+{{- fail "several API replicas cannot use api.config.chat.quotaStore=local (the saved chat message caps would be counted per pod): set it to auto or durable" -}}
+{{- end -}}
+{{- /* The volumes must be shared by every replica: ReadWriteMany, or one node acknowledged, or (storage volume only) no volume at all with object storage only. The problems of both volumes are reported together. */ -}}
+{{- $volumeProblems := list -}}
+{{- $storageVolume := .Values.api.storage.persistence -}}
+{{- $claimName := default (printf "%s-storage" (include "l4ri-app.api.fullname" .)) $storageVolume.name -}}
+{{- if $storageVolume.enabled -}}
+{{- if not (or $storageVolume.singleNodeCluster (has "ReadWriteMany" $storageVolume.accessModes)) -}}
+{{- $volumeProblems = append $volumeProblems "several API replicas need a volume every replica can mount: set api.storage.persistence.accessModes to [ReadWriteMany] (for example an EFS or NFS storage class), or api.storage.persistence.singleNodeCluster=true when every replica runs on one node" -}}
+{{- else -}}
+{{- $existingClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claimName -}}
+{{- if and $existingClaim (not $storageVolume.singleNodeCluster) -}}
+{{- $claimModes := dig "spec" "accessModes" (list) $existingClaim -}}
+{{- if not (has "ReadWriteMany" $claimModes) -}}
+{{- $volumeProblems = append $volumeProblems (printf "the claim %s of api.storage.persistence exists with access modes %s but several API replicas need ReadWriteMany; delete the claim so the chart recreates it, or set api.storage.persistence.singleNodeCluster=true" $claimName (toString $claimModes)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- else if not .Values.api.storage.objectStorageOnly -}}
+{{- $volumeProblems = append $volumeProblems "several API replicas with api.storage.persistence.enabled=false need api.storage.objectStorageOnly=true (the files then live in object storage only)" -}}
+{{- end -}}
+{{- /* The agent workspace (uploads, saved long chat messages, tool output, the key ring, the sealed CLI sessions) is always on the shared volume: tools open its files by path, so object storage does not replace it. */ -}}
+{{- $workspaceVolume := .Values.api.workspace.persistence -}}
+{{- $workspaceClaimName := default (default (printf "%s-workspace" (include "l4ri-app.api.fullname" .)) $workspaceVolume.name) $workspaceVolume.existingClaim -}}
+{{- if not $workspaceVolume.enabled -}}
+{{- $volumeProblems = append $volumeProblems "several API replicas need the agent workspace on a volume every replica can mount: api.workspace.persistence.enabled=false gives each pod its own empty directory; set api.workspace.persistence.accessModes to [ReadWriteMany] (for example an EFS or NFS storage class), or point api.workspace.persistence.existingClaim at a ReadWriteMany claim" -}}
+{{- else if $workspaceVolume.existingClaim -}}
+{{- if not (or $workspaceVolume.singleNodeCluster (eq ($workspaceVolume.existingClaimAccessMode | default "" | toString) "ReadWriteMany")) -}}
+{{- $volumeProblems = append $volumeProblems (printf "api.workspace.persistence.existingClaim=%s is used by several API replicas: declare what the claim offers with api.workspace.persistence.existingClaimAccessMode=ReadWriteMany (the chart cannot read it when the cluster is not reachable), or api.workspace.persistence.singleNodeCluster=true when every replica runs on one node" $workspaceVolume.existingClaim) -}}
+{{- else if not $workspaceVolume.singleNodeCluster -}}
+{{- $existingWorkspaceClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $workspaceClaimName -}}
+{{- if $existingWorkspaceClaim -}}
+{{- $workspaceClaimModes := dig "spec" "accessModes" (list) $existingWorkspaceClaim -}}
+{{- if not (has "ReadWriteMany" $workspaceClaimModes) -}}
+{{- $volumeProblems = append $volumeProblems (printf "the claim %s of api.workspace.persistence.existingClaim exists with access modes %s but several API replicas need ReadWriteMany; use a ReadWriteMany claim, or set api.workspace.persistence.singleNodeCluster=true" $workspaceClaimName (toString $workspaceClaimModes)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- else if not (or $workspaceVolume.singleNodeCluster (has "ReadWriteMany" $workspaceVolume.accessModes)) -}}
+{{- $volumeProblems = append $volumeProblems "several API replicas need the agent workspace on a volume every replica can mount: set api.workspace.persistence.accessModes to [ReadWriteMany] (for example an EFS or NFS storage class), or api.workspace.persistence.singleNodeCluster=true when every replica runs on one node" -}}
+{{- else if not $workspaceVolume.singleNodeCluster -}}
+{{- $existingWorkspaceClaim := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $workspaceClaimName -}}
+{{- if $existingWorkspaceClaim -}}
+{{- $workspaceClaimModes := dig "spec" "accessModes" (list) $existingWorkspaceClaim -}}
+{{- if not (has "ReadWriteMany" $workspaceClaimModes) -}}
+{{- $volumeProblems = append $volumeProblems (printf "the claim %s of api.workspace.persistence exists with access modes %s but several API replicas need ReadWriteMany; delete the claim so the chart recreates it, or set api.workspace.persistence.singleNodeCluster=true" $workspaceClaimName (toString $workspaceClaimModes)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $volumeProblems -}}
+{{- fail (join "; " $volumeProblems) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $mongoExternalUri (not (regexMatch "^mongodb(\\+srv)?://" $mongoExternalUri)) -}}
+{{- fail "mongodb.external.uri must start with mongodb:// or mongodb+srv://" -}}
+{{- end -}}
+{{- if and .Values.mongodb.auth.password .Values.mongodb.auth.existingSecret -}}
+{{- fail "mongodb.auth.password cannot be combined with mongodb.auth.existingSecret" -}}
+{{- end -}}
+{{- if and .Values.mongodb.auth.appPassword .Values.mongodb.auth.existingSecret -}}
+{{- fail "mongodb.auth.appPassword cannot be combined with mongodb.auth.existingSecret" -}}
+{{- end -}}
+{{- if and (include "l4ri-app.mongodb.internal" .) (not (regexMatch "^[0-9]+(\\.[0-9]+)?$" (.Values.mongodb.wiredTigerCacheSizeGB | toString))) -}}
+{{- fail "mongodb.wiredTigerCacheSizeGB must be a number such as 0.5" -}}
+{{- end -}}
+{{- if and .Values.mongodb.backup.enabled (not (include "l4ri-app.mongodb.internal" .)) -}}
+{{- fail "mongodb.backup.enabled needs the bundled MongoDB (mongodb.enabled=true, provider mongodb, no external connection string); back up an external MongoDB with its own tooling" -}}
+{{- end -}}
+{{- if and .Values.mongodb.backup.enabled (not (regexMatch "^[1-9][0-9]*$" (.Values.mongodb.backup.keep | toString))) -}}
+{{- fail "mongodb.backup.keep must be a whole number of at least 1" -}}
+{{- end -}}
+{{- if and .Values.mongodb.tls.existingSecret (not .Values.mongodb.tls.enabled) -}}
+{{- fail "mongodb.tls.existingSecret needs mongodb.tls.enabled=true" -}}
+{{- end -}}
+{{- if not (regexMatch "^[A-Za-z0-9_-]{1,63}$" $mongoDatabase) -}}
+{{- fail "api.config.persistence.mongo.database must be 1 to 63 letters, digits, underscores or hyphens" -}}
+{{- end -}}
+{{- /* Storage layout and the two volumes: the workspace never sits inside the storage-local root (and the reverse). */ -}}
+{{- $storageRoot := .Values.api.config.storageRootPath | toString | trimSuffix "/" -}}
+{{- $workspacePath := .Values.api.config.workspacePath | toString | trimSuffix "/" -}}
+{{- if not (hasPrefix "/" $workspacePath) -}}
+{{- fail "api.config.workspacePath must be an absolute path" -}}
+{{- end -}}
+{{- if or (eq $workspacePath $storageRoot) (hasPrefix (printf "%s/" $storageRoot) $workspacePath) (hasPrefix (printf "%s/" $workspacePath) $storageRoot) -}}
+{{- fail "api.config.workspacePath and api.config.storageRootPath must not overlap: one is equal to, inside or a parent of the other (the workspace holds temporary files, the storage root durable objects; each has its own volume)" -}}
+{{- end -}}
+{{- /* The workspace volume: what an existing claim offers is declared with one of the Kubernetes access modes. */ -}}
+{{- $claimMode := .Values.api.workspace.persistence.existingClaimAccessMode | default "" | toString -}}
+{{- if and $claimMode (not (has $claimMode (list "ReadWriteMany" "ReadWriteOnce" "ReadOnlyMany" "ReadWriteOncePod"))) -}}
+{{- fail "api.workspace.persistence.existingClaimAccessMode must be empty, ReadWriteMany, ReadWriteOnce, ReadOnlyMany or ReadWriteOncePod" -}}
+{{- end -}}
+{{- if and $claimMode (not .Values.api.workspace.persistence.existingClaim) -}}
+{{- fail "api.workspace.persistence.existingClaimAccessMode needs api.workspace.persistence.existingClaim (it declares what that claim offers)" -}}
+{{- end -}}
+{{- if and .Values.api.workspace.persistence.subPath (or (hasPrefix "/" (.Values.api.workspace.persistence.subPath | toString)) (contains ".." (.Values.api.workspace.persistence.subPath | toString))) -}}
+{{- fail "api.workspace.persistence.subPath must be a relative path without '..'" -}}
+{{- end -}}
+{{- /* CLI agents (the image carries no CLI; this only sets the roots): per-pod attempt folder, sealed sessions on the shared workspace volume. */ -}}
+{{- $cliAgents := .Values.api.config.cliAgents -}}
+{{- if $cliAgents.enabled -}}
+{{- $cliRoot := $cliAgents.workspaceRoot | toString | trimSuffix "/" -}}
+{{- $cliSessions := default (printf "%s/cli-sessions" $workspacePath) ($cliAgents.sessionsRoot | toString | trimSuffix "/") -}}
+{{- if not (hasPrefix "/" $cliRoot) -}}
+{{- fail "api.config.cliAgents.workspaceRoot must be an absolute path" -}}
+{{- end -}}
+{{- if or (eq $cliRoot $workspacePath) (eq $cliRoot $storageRoot) (hasPrefix (printf "%s/" $workspacePath) $cliRoot) (hasPrefix (printf "%s/" $storageRoot) $cliRoot) (hasPrefix (printf "%s/" $cliRoot) $workspacePath) (hasPrefix (printf "%s/" $cliRoot) $storageRoot) -}}
+{{- fail "api.config.cliAgents.workspaceRoot must not overlap api.config.workspacePath or api.config.storageRootPath: it is a per-pod emptyDir (a child process works in it directly), never a network volume" -}}
+{{- end -}}
+{{- if not (hasPrefix (printf "%s/" $workspacePath) $cliSessions) -}}
+{{- fail "api.config.cliAgents.sessionsRoot must be inside api.config.workspacePath (the shared volume, so a session resumes on any pod; the root file system is read-only)" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (.Values.api.config.storage.tenantPrefix | toString | lower) (list "auto" "true" "false")) -}}
+{{- fail "api.config.storage.tenantPrefix must be auto, true or false" -}}
+{{- end -}}
+{{- range $provider, $basePath := .Values.api.config.storage.basePath -}}
+{{- if and $basePath (or (gt (len (toString $basePath)) 200) (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$" (toString $basePath)))) -}}
+{{- fail (printf "api.config.storage.basePath.%s must be a relative path of letters, digits, '.', '_' and '-' separated by '/' (at most 200 characters, no leading or trailing slash)" $provider) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $redisRequired (not $redisConnectionString) (not $existingSecret) -}}
+{{- fail "api.config.persistence.redis.required needs api.secrets.redisConnectionString or api.secrets.existingSecret" -}}
+{{- end -}}
+{{- if and (not $neo4jUri) $neo4jPassword -}}
+{{- fail "api.secrets.neo4jPassword requires api.config.modules.neo4j.uri" -}}
+{{- end -}}
+{{- if and (include "l4ri-app.qdrant.internal" .) $qdrantApiKey -}}
+{{- fail "api.secrets.qdrantApiKey cannot be combined with the bundled Qdrant, which has its own generated key; use qdrant.auth.existingSecret, or point the API at an external Qdrant" -}}
+{{- end -}}
+{{- if and (not $qdrantHost) $qdrantApiKey -}}
+{{- fail "api.secrets.qdrantApiKey requires an enabled Qdrant (qdrant.enabled, qdrant.external.host or api.config.modules.qdrant.host)" -}}
+{{- end -}}
+{{- if and $qdrantHost (or (contains "://" $qdrantHost) (contains ":" $qdrantHost) (contains "@" $qdrantHost)) -}}
+{{- fail "The Qdrant host must be a bare host name; set the gRPC port in qdrant.external.port or api.config.modules.qdrant.port" -}}
+{{- end -}}
+{{- if and $qdrantHost (not (regexMatch "^[0-9]{1,5}$" $qdrantPort)) -}}
+{{- fail "api.config.modules.qdrant.port must be a port number from 1 to 65535" -}}
+{{- end -}}
+{{- if and $qdrantHost (regexMatch "^[0-9]{1,5}$" $qdrantPort) (or (lt (int $qdrantPort) 1) (gt (int $qdrantPort) 65535)) -}}
+{{- fail "api.config.modules.qdrant.port must be a port number from 1 to 65535" -}}
+{{- end -}}
+{{- if and $qdrantApiKey (ne $qdrantHttps "true") -}}
+{{- fail "api.secrets.qdrantApiKey requires https=true on the Qdrant endpoint; the API refuses to send the key over plain HTTP" -}}
+{{- end -}}
+{{- range $moduleName, $module := .Values.modules -}}
+{{- if and (kindIs "map" $module) $module.parameters -}}
+{{- range $parameterName, $parameterValue := $module.parameters -}}
+{{- /* A credential-like name: it names a secret anywhere in it (apikey, secret, password, credential, connectionstring) or ends in Key or Token. MaxOutputTokens and ThinkingBudgetTokens end in "Tokens" and are plain numbers, so they pass. */}}
+{{- if regexMatch "(?i)(apikey|api_key|accesskey|privatekey|secret|password|passwd|credential|connectionstring)|(key|token)$" (toString $parameterName) -}}
+{{- fail (printf "modules.%s.parameters.%s looks like a credential; supply credentials through api.secrets or api.secrets.existingSecret, not Helm values" $moduleName $parameterName) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and $neo4jUri (contains "@" $neo4jUri) -}}
+{{- fail "api.config.modules.neo4j.uri must not contain user-info credentials; use the API Secret" -}}
+{{- end -}}
+{{- if and $neo4jUri (not $neo4jPassword) (not $existingSecret) -}}
+{{- fail "api.secrets.neo4jPassword is required when api.config.modules.neo4j.uri is set without api.secrets.existingSecret" -}}
+{{- end -}}
+{{- if and .Values.api.config.openTelemetry.enabled (not $otlpEndpoint) (not $existingSecret) -}}
+{{- fail "api.secrets.openTelemetryOtlpEndpoint is required when OpenTelemetry is enabled without api.secrets.existingSecret" -}}
+{{- end -}}
+{{- $observability := .Values.api.config.observability -}}
+{{- $scrapePort := toString $observability.scrape.port | trim -}}
+{{- if and $observability.scrape.enabled (not $observability.enabled) -}}
+{{- fail "api.config.observability.scrape.enabled requires api.config.observability.enabled" -}}
+{{- end -}}
+{{- if and $observability.metricsMode (not (has $observability.metricsMode (list "scrape" "otlp"))) -}}
+{{- fail "api.config.observability.metricsMode must be empty, scrape or otlp" -}}
+{{- end -}}
+{{- if and $observability.scrape.enabled (not (hasPrefix "/" ($observability.scrape.path | toString))) -}}
+{{- fail "api.config.observability.scrape.path must start with /" -}}
+{{- end -}}
+{{- if and $observability.scrape.enabled $scrapePort (or (not (regexMatch "^[0-9]+$" $scrapePort)) (eq $scrapePort "8080") (lt (int $scrapePort) 1) (gt (int $scrapePort) 65535)) -}}
+{{- fail "api.config.observability.scrape.port must be a port from 1 to 65535 other than 8080" -}}
+{{- end -}}
+{{- $ratio := toString $observability.traces.samplingRatio | trim -}}
+{{- if and $ratio (or (not (regexMatch "^[0-9]+(\\.[0-9]+)?$" $ratio)) (gt (float64 $ratio) 1.0)) -}}
+{{- fail "api.config.observability.traces.samplingRatio must be a number from 0 to 1" -}}
+{{- end -}}
+{{- if and $observability.otlp.protocol (not (has $observability.otlp.protocol (list "grpc" "http/protobuf"))) -}}
+{{- fail "api.config.observability.otlp.protocol must be empty, grpc or http/protobuf" -}}
+{{- end -}}
+{{- if and $observability.logLevel (not (has $observability.logLevel (list "Trace" "Debug" "Information" "Warning" "Error" "Critical"))) -}}
+{{- fail "api.config.observability.logLevel must be empty or one of Trace, Debug, Information, Warning, Error, Critical" -}}
+{{- end -}}
+{{- range $name, $endpoint := (dict "endpoint" $observability.otlp.endpoint "tracesEndpoint" $observability.otlp.tracesEndpoint "logsEndpoint" $observability.otlp.logsEndpoint "metricsEndpoint" $observability.otlp.metricsEndpoint) -}}
+{{- $endpoint = toString $endpoint | trim -}}
+{{- if and $endpoint (not (regexMatch "^https?://[^@[:space:]]+$" $endpoint)) -}}
+{{- fail (printf "api.config.observability.otlp.%s must be an http(s) URL without credentials; keep an endpoint that carries a token in api.config.observability.otlp.endpointSecretRef" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- $lokiUrl := toString $observability.loki.url | trim -}}
+{{- if and $lokiUrl (not (regexMatch "^https?://[^@[:space:]]+$" $lokiUrl)) -}}
+{{- fail "api.config.observability.loki.url must be an http(s) URL without credentials" -}}
+{{- end -}}
+{{- if gt (len $observability.loki.labels) 8 -}}
+{{- fail "api.config.observability.loki.labels allows at most 8 labels" -}}
+{{- end -}}
+{{- range $observability.loki.labels -}}
+{{- if regexMatch "(?i)(tenant|user|run|trace|span|correlation|session|request|email|connection)" (toString .) -}}
+{{- fail (printf "api.config.observability.loki.labels: %q is a high-cardinality field and would break Loki indexing; keep it in the log body (it is already structured metadata)" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $observability.otlp.endpointSecretRef.name (not $observability.otlp.endpointSecretRef.key) -}}
+{{- fail "api.config.observability.otlp.endpointSecretRef needs both name and key" -}}
+{{- end -}}
+{{- if and $observability.otlp.headersSecretRef.name (not $observability.otlp.headersSecretRef.key) -}}
+{{- fail "api.config.observability.otlp.headersSecretRef needs both name and key" -}}
+{{- end -}}
+{{- if and $observability.userHashKeySecretRef.name (not $observability.userHashKeySecretRef.key) -}}
+{{- fail "api.config.observability.userHashKeySecretRef needs both name and key" -}}
+{{- end -}}
+{{- $collector := .Values.observability.stack.collector -}}
+{{- if $collector.enabled -}}
+{{- if not (and .Values.observability.stack.enabled .Values.observability.stack.tempo.enabled) -}}
+{{- fail "observability.stack.collector.enabled needs observability.stack.enabled and observability.stack.tempo.enabled: its only exporter target is the bundled Tempo" -}}
+{{- end -}}
+{{- if (toString $observability.otlp.tracesEndpoint | trim) -}}
+{{- fail "api.config.observability.otlp.tracesEndpoint must be empty while observability.stack.collector.enabled is true: the API sends its traces to the collector (otherwise they would bypass it, at sampling ratio 1)" -}}
+{{- end -}}
+{{- $collectorTag := toString $collector.image.tag | trim -}}
+{{- if or (not $collectorTag) (eq ($collectorTag | lower) "latest") -}}
+{{- fail "observability.stack.collector.image.tag must be a pinned version tag (not empty and not latest)" -}}
+{{- end -}}
+{{- $keepRatio := toString $collector.keepRatio | trim -}}
+{{- if or (not (regexMatch "^[0-9]+(\\.[0-9]+)?$" $keepRatio)) (gt (float64 $keepRatio) 1.0) -}}
+{{- fail "observability.stack.collector.keepRatio must be a number from 0 to 1" -}}
+{{- end -}}
+{{- $decisionWait := int64 $collector.decisionWaitSeconds -}}
+{{- if or (lt $decisionWait 1) (gt $decisionWait 120) -}}
+{{- fail "observability.stack.collector.decisionWaitSeconds must be a whole number from 1 to 120" -}}
+{{- end -}}
+{{- $maxTraces := int64 $collector.maxTraces -}}
+{{- if or (lt $maxTraces 1000) (gt $maxTraces 1000000) -}}
+{{- fail "observability.stack.collector.maxTraces must be a whole number from 1000 to 1000000" -}}
+{{- end -}}
+{{- if lt (int64 $collector.slowThresholdMs) 1 -}}
+{{- fail "observability.stack.collector.slowThresholdMs must be a positive whole number of milliseconds" -}}
+{{- end -}}
+{{- if and $ratio (ne (float64 $ratio) 1.0) -}}
+{{- fail "api.config.observability.traces.samplingRatio: the collector decides which traces to keep, so leave samplingRatio empty or 1 while observability.stack.collector.enabled is true" -}}
+{{- end -}}
+{{- end -}}
+{{- $mongoExporter := .Values.observability.exporters.mongodb -}}
+{{- if $mongoExporter.enabled -}}
+{{- if not (include "l4ri-app.obs.prometheus.enabled" .) -}}
+{{- fail "observability.exporters.mongodb.enabled needs the bundled Prometheus (observability.stack.enabled and observability.stack.prometheus.enabled): it is the only thing that scrapes the exporter" -}}
+{{- end -}}
+{{- if not (include "l4ri-app.mongodb.internal" .) -}}
+{{- fail "observability.exporters.mongodb.enabled needs the bundled MongoDB (mongodb.enabled, provider mongodb, no external connection string): the exporter signs in as the monitoring user that the chart creates there" -}}
+{{- end -}}
+{{- $exporterTag := toString $mongoExporter.image.tag | trim -}}
+{{- if or (not $exporterTag) (eq ($exporterTag | lower) "latest") -}}
+{{- fail "observability.exporters.mongodb.image.tag must be a pinned version tag (not empty and not latest)" -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.observability.serviceMonitor.enabled (not (and $observability.enabled $observability.scrape.enabled)) -}}
+{{- fail "observability.serviceMonitor.enabled needs api.config.observability.enabled and api.config.observability.scrape.enabled" -}}
+{{- end -}}
+{{- if and .Values.observability.alerts.prometheusRule.enabled (not .Values.observability.alerts.enabled) -}}
+{{- fail "observability.alerts.prometheusRule.enabled needs observability.alerts.enabled" -}}
+{{- end -}}
+{{- if and .Values.observability.alerts.prometheusRule.enabled (not .Values.observability.alerts.prometheusRule.forceRender) (not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1")) -}}
+{{- fail "observability.alerts.prometheusRule.enabled: the monitoring.coreos.com/v1 API is not available on this cluster (install the Prometheus Operator CRDs), or set observability.alerts.prometheusRule.forceRender=true for helm template and GitOps renders" -}}
+{{- end -}}
+{{- if and .Values.observability.alerts.enabled (not .Values.observability.alerts.prometheusRule.enabled) (not (include "l4ri-app.obs.prometheus.enabled" .)) -}}
+{{- fail "observability.alerts.enabled needs the bundled Prometheus (observability.stack.enabled) or observability.alerts.prometheusRule.enabled" -}}
+{{- end -}}
+{{- if and .Values.observability.serviceMonitor.enabled (not .Values.observability.serviceMonitor.forceRender) (not (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1")) -}}
+{{- fail "observability.serviceMonitor.enabled: the monitoring.coreos.com/v1 API is not available on this cluster (install the Prometheus Operator CRDs), or set observability.serviceMonitor.forceRender=true for helm template and GitOps renders" -}}
+{{- end -}}
+{{- end -}}

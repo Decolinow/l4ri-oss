@@ -1,0 +1,18 @@
+{
+  "descriptors": {
+    "aws-s3.BasePath": "A relative path prefix inside the provider (a folder or key prefix), set by the operator at host startup and read-only in the console; it is checked against the layout marker file when the storage starts, so there is no list to choose from.",
+    "azure-blob.BasePath": "A relative path prefix inside the provider (a folder or key prefix), set by the operator at host startup and read-only in the console; it is checked against the layout marker file when the storage starts, so there is no list to choose from.",
+    "gcp-gcs.BasePath": "A relative path prefix inside the provider (a folder or key prefix), set by the operator at host startup and read-only in the console; it is checked against the layout marker file when the storage starts, so there is no list to choose from.",
+    "storage-local.BasePath": "A relative path prefix inside the provider (a folder or key prefix), set by the operator at host startup and read-only in the console; it is checked against the layout marker file when the storage starts, so there is no list to choose from.",
+    "dynamic:LariNeo4jMemoryExtensions:moduleName.Uri": "A Bolt URI (bolt, neo4j, bolt+s, neo4j+s schemes) that the http-only Url type cannot express; the driver rejects a malformed one at connection time.",
+    "mongodb.Database": "The name of a database the operator created; it is read-only and set by host startup, there is no list to choose from.",
+    "aws-s3.Bucket": "The name of the operator's own bucket; read-only host configuration with no catalog the console can read.",
+    "azure-blob.Container": "The name of the operator's own blob container; read-only host configuration with no catalog the console can read.",
+    "gcp-gcs.Bucket": "The name of the operator's own bucket; read-only host configuration with no catalog the console can read.",
+    "gcp-gcs.ProjectId": "The id of the operator's own GCP project, informational for bucket-scoped calls; read-only host configuration.",
+    "storage-local.RootPath": "A directory on the host file system chosen by the operator; read-only host configuration, any valid path is legitimate.",
+    "dynamic:LariQdrantExtensions:moduleName.Host": "A host name or address of the operator's Qdrant server; any DNS name or IP is legitimate and there is no list to choose from.",
+    "sample-scripted.Model": "The model name of a sample test double that echoes whatever it is given; it has no catalog."
+  },
+  "frontend": {}
+}

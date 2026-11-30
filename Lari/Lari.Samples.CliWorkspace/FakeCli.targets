@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    Imported by Lari.Samples.CliWorkspace and its test project. The fake CLI is a project of its own (an executable, not a
+    .cmd or .bat file); this makes sure it is built before the importing project and copies its output to
+    <output>/fake-cli/, where the sample looks for it.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\Lari.Samples.CliWorkspace.FakeCli\Lari.Samples.CliWorkspace.FakeCli.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyFakeCliOutput" AfterTargets="Build">
+    <ItemGroup>
+      <FakeCliOutput Include="$(MSBuildThisFileDirectory)..\Lari.Samples.CliWorkspace.FakeCli\bin\$(Configuration)\$(TargetFramework)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FakeCliOutput)"
+          DestinationFiles="@(FakeCliOutput->'$(OutDir)fake-cli\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

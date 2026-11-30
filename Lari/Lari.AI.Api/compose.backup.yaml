@@ -1,0 +1,65 @@
+# Optional scheduled backup of MongoDB: a mongo-backup service dumps the application database with mongodump (--archive
+# --gzip, over TLS, as the lari_backup user) every LARI_MONGO_BACKUP_INTERVAL_HOURS (default 24) into the named volume
+# `mongo-backups` and keeps the newest LARI_MONGO_BACKUP_KEEP (default 7) files. scripts/local-stack.sh --mongo-backup turns it
+# on (recorded in the state file); by hand:
+#   docker compose -f compose.yaml -f compose.backup.yaml --profile web up -d
+# The volume is on this machine, next to the data it protects: copy the files off the host
+# (docker cp <mongo-backup container>:/data/db/. <dir>) or use scripts/backup-mongo.sh, which writes to a host directory.
+# List: docker compose ... exec mongo-backup ls -l /data/db.  Restore: see docs/operations/mongodb-backup-restore.md.
+services:
+  api:
+    # The System status screen shows the last backup: the API lists the dumps of the scheduled service (read-only mount, file names only).
+    # A dump that scripts/local-stack.sh backup writes to a host directory is not mounted here, so it is not monitored by the screen.
+    environment:
+      System__Status__Backup__Directory: /var/lib/lari/backups
+    volumes:
+      - mongo-backups:/var/lib/lari/backups:ro
+  mongo-backup:
+    image: ${LARI_MONGO_IMAGE:-mongo:8.0.32}
+    user: "999:999"
+    # The volume is mounted at /data/db, a path the image owns as uid 999: a new named volume takes that ownership, so this
+    # unprivileged user can write to it without any extra capability. It is a separate volume from mongo-data.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        umask 077
+        printf 'password: %s\n' "$$MONGO_BACKUP_PASSWORD" > /tmp/mongodump.yml
+        while true; do
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          if mongodump --config /tmp/mongodump.yml --host mongo --ssl --sslCAFile /run/mongo-tls/ca.pem \
+               --username lari_backup --authenticationDatabase admin --db "$$MONGO_DATABASE" --archive --gzip \
+               > "/data/db/lari-$$stamp.archive.gz.part"; then
+            mv "/data/db/lari-$$stamp.archive.gz.part" "/data/db/lari-$$stamp.archive.gz"
+            echo "backup lari-$$stamp.archive.gz written"
+          else
+            rm -f "/data/db/lari-$$stamp.archive.gz.part"
+            echo "backup failed" >&2
+          fi
+          ls -1t /data/db/lari-*.archive.gz 2>/dev/null | tail -n +$$((LARI_MONGO_BACKUP_KEEP + 1)) | while read -r old; do rm -f "$$old"; done
+          sleep $$((LARI_MONGO_BACKUP_INTERVAL_HOURS * 3600))
+        done
+    environment:
+      HOME: /tmp
+      MONGO_BACKUP_PASSWORD: ${MONGO_BACKUP_PASSWORD:?Set MONGO_BACKUP_PASSWORD (scripts/local-stack.sh generates one)}
+      MONGO_DATABASE: ${LARI_MONGO_DATABASE:-lari}
+      LARI_MONGO_BACKUP_INTERVAL_HOURS: ${LARI_MONGO_BACKUP_INTERVAL_HOURS:-24}
+      LARI_MONGO_BACKUP_KEEP: ${LARI_MONGO_BACKUP_KEEP:-7}
+    volumes:
+      - mongo-backups:/data/db
+      - ${MONGO_TLS_DIR:?Set MONGO_TLS_DIR to the directory scripts/mongo-tls.sh generated}:/run/mongo-tls:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /data/configdb:rw,noexec,nosuid,size=8m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - stores
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+volumes:
+  mongo-backups:
