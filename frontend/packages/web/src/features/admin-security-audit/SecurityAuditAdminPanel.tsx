@@ -233,11 +233,11 @@ export default function SecurityAuditAdminPanel(_props: {
         columns={[
           { header: 'When', kind: 'date', render: (entry: SecurityAuditEntry) => <LariDateTimeCell value={entry.timestamp} /> },
           // One column for who acted. What the event is about is in the Detail, once.
-          { header: 'Actor', kind: 'text', width: 200, render: (entry: SecurityAuditEntry) => <AuditActorCell entry={entry} users={users} /> },
+          { header: 'Actor', kind: 'text', width: 150, render: (entry: SecurityAuditEntry) => <AuditActorCell entry={entry} users={users} /> },
           {
             header: 'Event',
             kind: 'status',
-            width: 210,
+            width: 170,
             render: (entry: SecurityAuditEntry) => (
               <LariStatusTag status={entry.action} tone={auditActionTone(entry.action)} labels={actionLabels} />
             ),

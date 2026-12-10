@@ -11,5 +11,6 @@ export type { LariLocaleSettings } from './design-system/theme/lariLocaleContext
 export { useFormatters } from './hooks/useFormatters';
 export type { LariFormatters } from './hooks/useFormatters';
 export { humanize, statusTone } from './utils/labels';
+export { safeLinkHref } from './utils/safeLink';
 export type { LariStatusTone } from './utils/labels';
 export * from './features/graph-explorer';

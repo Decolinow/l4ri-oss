@@ -7,7 +7,7 @@ The package talks to the **Gemini API** (`generativelanguage.googleapis.com`) wi
 | Module | Registration | Port | What it does |
 | --- | --- | --- | --- |
 | `google-gemini` | `services.AddGoogleGeminiChat()` | `IChatClientFactory`, `IEmbeddingGeneratorFactory` | Chat (`generateContent` and streaming), tools, structured output, thinking, multimodal input, embeddings |
-| `google-gemini-media` | `services.AddGoogleGeminiMedia()` | `IImageGenerationClientFactory`, `IVideoGenerationClientFactory` | Image (Nano Banana) and video (Gemini Omni) |
+| `google-gemini-media` | `services.AddGoogleGeminiMedia()` | `IImageGenerationClientFactory`, `IVideoGenerationClientFactory`, `ISpeechSynthesisClientFactory` | Image (Nano Banana), video (Gemini Omni) and text to speech |
 
 `services.AddGoogleGemini()` registers both. The community API host (`Lari.AI.Api`) registers `google-gemini` (as it does Anthropic); a tenant turns the module on and enters its key under Admin, Modules. The two modules are independent: the tenant enters the API key in each module it enables (the key is stored encrypted per module and is not shared between them).
 
@@ -22,11 +22,12 @@ Google offers Gemini through two services with different credentials. Lari.AI ha
 | Chat and agents | yes, module `google-gemini` | yes, module `google` |
 | Embeddings | yes, `gemini-embedding-001` and `gemini-embedding-2` | yes, `text-embedding-005` |
 | Image | Nano Banana, module `google-gemini-media` | Imagen, module `google-media` |
+| Speech | Gemini TTS, module `google-gemini-media` | no speech client |
 | Video | Gemini Omni, module `google-gemini-media` | Veo, module `google-media` |
 | SDK | none (plain HTTP) | Google Cloud SDK (gRPC) |
 | Billing | AI Studio project (credits, prepaid or postpaid) | Google Cloud billing account |
 | Data use | free tier: used to improve Google products; paid tier: not | Cloud terms |
-| Pick it when | you have AI Studio credits, want the quickest start or a per-tenant key | you run on Google Cloud, need regions, VPC controls or enterprise terms |
+| Pick it when | you have AI Studio credits, want the quickest start or a per-tenant key | you run on Google Cloud, need regions, VPC controls or negotiated terms |
 
 Both register different module names, so a host can enable both and each agent chooses (`ChatClientName` `google-gemini` or `google`). Prices are catalogued separately (`google-gemini` and `vertex-ai`); the Gemini API list prices differ from Vertex.
 
@@ -135,10 +136,13 @@ Tenant values override host values the way every module does. Only `ApiKey` is s
 | `ApiKey` | yes | yes | none | API key of a paid-plan project. |
 | `BaseUrl` | no | no | `https://generativelanguage.googleapis.com` | API base URL; the host must be in the host policy `AllowedBaseHosts`. |
 | `ApiRevision` | no | no | `2026-05-20` | Sent as `Api-Revision` with Interactions calls. Letters, digits, dot, underscore and hyphen, at most 32. |
-| `ImageApi` | no | no | `interactions` | `interactions` or `generate-content`: the API surface of the image calls. |
+| `ImageApi` | no | no | follows the image model | `interactions` or `generate-content`: the API surface of the image calls. Empty means `generate-content` for `gemini-3.1-flash-lite-image` (it answers "no image" through Interactions) and `interactions` for every other model. A value set here always wins. This includes a model chosen per request: with `generate-content` set, a request for `gemini-3-pro-image` calls `/v1beta/models/gemini-3-pro-image:generateContent`. |
 | `ImageModel` | no | no | `gemini-nano-banana-2.1` | Image model id (letters, digits, dot, underscore, hyphen). |
 | `ImageSize` | no | no | `1K` | `1K`, `2K` or `4K`. Lowered to the host ceiling `MaxImageSize`. |
 | `ThinkingLevel` | no | no | `minimal` | `default`, `minimal`, `low`, `medium` or `high`. |
+| `SpeechModel` | no | no | empty (client uses `gemini-3.8-flash-tts`) | Text-to-speech model id; `gemini-3.8-flash-lite-tts` is the cost-efficient variant. |
+| `DefaultVoiceId` | no | no | `Kore` | Prebuilt voice name or a `voice_...` id, used when a speech request names no voice. |
+| `SpeechTimeoutSeconds` | no | no | `120` | Deadline of one speech call, retries and waits included. Lowered to the host ceiling `MaxTimeoutSeconds`. |
 | `VideoModel` | no | no | `gemini-omni-1.2-flash` | Video model id. |
 | `VideoResolution` | no | no | `720p` | `360p`, `720p`, `1080p` or `4K` (1080p and 4K are upscaled and cost more). Lowered to the host ceiling `MaxVideoResolution`. |
 | `MaxDurationSeconds` | no | no | `10` | Longest video in seconds. Lowered to the host ceiling `MaxVideoDurationSeconds`; never above 15. |
@@ -152,7 +156,7 @@ Tenant values override host values the way every module does. Only `ApiKey` is s
 | `MaxRetries` | no | no | `2` | Retries after a `429` or a `5xx` answer. Lowered to the host ceiling `MaxRetries`. |
 | `RetryBaseDelaySeconds` | no | no | `2` | Base of the exponential delay when the service sends no `Retry-After` (at most 30). |
 
-A parameter that is not valid (for example a model id with a slash, an unknown `ImageApi`, a `BaseUrl` off the host list) makes the factory throw `ArgumentException` when the client is built, so a bad value never reaches a request.
+A parameter that is not valid (for example a model id with a slash, an unknown `ImageApi`, a `BaseUrl` off the host list) makes the factory throw a `LariException` (invalid request, naming the parameter, never echoing a secret) when the client is built, so a bad value never reaches a request. A `BaseUrl` off the host list throws `ArgumentException`.
 
 ## Host policy
 
@@ -178,12 +182,35 @@ Rules only the host operator sets, under `Lari:Providers:GoogleGemini`. A tenant
 
 The defaults are conservative: image 1K (a portrait can be 2K), video 720p and 8 to 10 seconds; 1080p, 4K and 15 seconds are an explicit operator choice.
 
+## Speech
+
+`GeminiSpeechClient.SynthesizeAsync(SpeechSynthesisRequest)` (port `ISpeechSynthesisClient`, resolved like every other speech client through `ISpeechSynthesisClientProvider`; registering the factory is what makes `google-gemini-media` offer speech).
+
+- **Surface.** The Interactions API, `POST /v1beta/interactions`, as the official speech page documents it (https://aistudio.google.com/docs/speech-generation, read 2026-12-02). That page documents no `generateContent` speech request, so none is implemented. The request is `model`, `input[]` of a `user_input` turn with one `text` item, `response_format` `{type: audio, mime_type: audio/l16, sample_rate: 24000}`, `generation_config.speech_config` `[{voice}]` and `store`. The pinned `Api-Revision` header of the image calls is not sent. The answer is read from `steps[]` (the `model_output` step, the last `audio` entry, base64 `data`).
+- **Audio.** The service returns 16-bit mono PCM at 24 kHz; the client returns it as `audio/wav` in `SpeechSynthesisResult.Content` (`StorageKey` empty), or as raw PCM (`audio/L16;rate=24000`) when `OutputFormat` is `pcm`. `OutputFormat` accepts `wav` (default) and `pcm`. `DurationSeconds` is computed from the samples (rounded up).
+- **Voice.** `VoiceProfileId` is the voice name (one of the 30 prebuilt voices, for example `Kore`, `Puck`, `Charon`) or a `voice_...` id; empty uses the module `DefaultVoiceId`. Listing voices (`GET /v1beta/voices`) is not exposed because the speech abstraction has no voice-listing port.
+- **Style.** The request setting `style` (at most 1000 characters, for example "calm and warm") is sent as the documented `speech_metadata.style` of the text item. The page says the text is read verbatim, so stage directions belong in `style`, not in the text; inline tags such as `<short pause>` go in the text and should stay in English.
+- **Language.** The service detects the language of the text (pt-BR works with no setting); `LanguageCode` is accepted and not sent, because the page documents no language field. The page advises against a permanent accent in `style`; use a library voice or voice design for that.
+- **Limits.** Text up to 8000 characters; the response is capped by the host `MaxResponseBytes` and the request by `MaxRequestBytes`; one deadline (`SpeechTimeoutSeconds`) covers retries. A `429` or `5xx` is retried like every other call; a timeout after the request left is an unknown outcome and is never replayed. Failures are `GeminiException` with the same codes as the image client (`safety_blocked`, `unauthorized`, `quota_rejected`, `no_output`, `response_too_large`, and so on), and the message names the model and never the key.
+- **Usage.** `SpeechSynthesisResult.Usage` carries the token counts of the answer when it has them; the price of the speech models is not in the bundled price catalog yet, so no cost is derived.
+- **Not live-tested.** Every shape above comes from the documentation and is covered by fake-handler tests; it has not been run against the live service.
+
 ## Images
 
 `GeminiImageClient.GenerateAsync(ImageGenerationRequest)`:
 
 - **References.** `References` become inline image parts after the prompt, the reference with `Role` `anchor` first and the others in the caller's order. A reference that is not materialized (no `Content`) fails with `ArgumentException` naming its storage key; a reference is never dropped or ignored. At most 14 references (3 for `gemini-2.5-flash-image`); content types `image/png`, `image/jpeg` and `image/webp`.
 - **Aspect ratio.** Empty leaves the model default. Accepted: `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9` and the extreme `1:4`, `4:1`, `1:8`, `8:1` (the service decides which model offers the extremes). Any other value throws before a request.
+- **Model per request.** `ImageGenerationRequest.ModelId` runs one request with another image model (for example `gemini-3-pro-image`) without changing the module `ImageModel`. The id must be a model id (letters, digits, dot, underscore, hyphen) or the request is refused before a call. The size rules and the host ceilings follow the model of the request, and so does the API surface only when `ImageApi` is empty (`generate-content` for `gemini-3.1-flash-lite-image`, `interactions` for every other model); an explicit `ImageApi` is kept for every model and is never switched silently, and the result reports it in `ModelId`. Whether the caller may pick a model is the caller's policy; the module does not keep an allow-list. A blank value keeps the module model.
+- **Image API matrix.** Google documents Nano Banana Pro (`gemini-3-pro-image`), `gemini-nano-banana-2.1` and `gemini-3.1-flash-image` on the Interactions API (read 2026-12-01); `gemini-3.1-flash-lite-image` returns no image through Interactions in real tests and needs `generateContent`. Google's model page does not state which surface the Pro model accepts, so that is not assumed:
+
+  | `ImageApi` | Request model | Surface used |
+  | --- | --- | --- |
+  | empty | `gemini-3.1-flash-lite-image` | `generate-content` |
+  | empty | any other | `interactions` |
+  | `interactions` or `generate-content` | any (module or per request) | the one set, always |
+
+  When a call fails, the error message names the model and the API (`Gemini image call failed (model ..., api ...): Gemini request failed (400 invalid_request): <Google's reason>`) and the module logs a warning with the status, the code and the bounded, key-free body. Thinking level `minimal` is sent for every model; if Google rejects it for a model, set `ThinkingLevel` to `default`, `low` or `high`.
 - **Quality and size.** `Quality` empty uses `ImageSize`. `1K`, `2K` and `4K` are explicit; `low` is `1K`, `standard` is the module default, `hd` is `2K`. A size above the host ceiling, or one the model does not offer (`gemini-3.1-flash-lite-image` and `gemini-2.5-flash-image` offer only `1K`), throws before a request.
 - **Count.** Each image is one billed call and one call is made after the other. A failure of a later call fails the whole request and the message says how many images were already billed. `Count` above `MaxImageCount` throws.
 - **Output format.** Only PNG (or empty) is accepted; the module does not convert. The `ContentType` of each image comes from the file signature (PNG, JPEG or WebP); anything else is `invalid_response`.
@@ -250,7 +277,7 @@ A safety refusal is never worked around: the module does not edit the prompt or 
 
 The wire contract follows the public description of the APIs. Every reading of an answer is defensive (snake_case and camelCase spellings, unknown fields ignored, a missing field reads as absent) and each assumption lives in one place (`Wire/`), covered by fixtures. The following points rest on that description alone:
 
-- **Which surface and revision.** The default `ImageApi` is `interactions` with `ApiRevision` `2026-05-20`; `generate-content` is the alternative. The exact Interactions field names (`input` parts, `response_modalities`, `generation_config.image_config`, `generation_config.video_config`, `thinking_level`, `background`, `store`, the `role` of an input image) are assumptions.
+- **Which surface and revision.** The default `ImageApi` is `interactions` (`generate-content` for `gemini-3.1-flash-lite-image`, found in real tests) with `ApiRevision` `2026-05-20`; `generate-content` is the alternative. The exact Interactions field names (`input` parts, `response_modalities`, `generation_config.image_config`, `generation_config.video_config`, `thinking_level`, `background`, `store`, the `role` of an input image) are assumptions.
 - **Background renders and cancel.** Whether the service lets a render run in the background and be read by name, the id format, the status values and the cancel route (`POST .../interactions/{id}/cancel`) follow the documentation. `store=false` is documented as incompatible with background mode, which is why background needs `StoreInteractions`.
 - **Delivery and download.** That `delivery: "uri"` is the right switch, what the file location looks like, whether the download needs the key (the module adds it for the API host only) and whether the location points at the media or at file metadata (a non-MP4 answer is refused as `invalid_response`).
 - **Safety signals.** The module treats any block reason, finish reason, error status or error message that mentions safety, a prohibited content type, a block list, a sensitive-information filter or recitation as `safety_blocked`. The real values per surface follow the provider documentation.

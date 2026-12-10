@@ -32,7 +32,12 @@ public sealed record LariBudget(
 ```
 
 `AgentId` adds an optional agent scope. A zero `Limit` is a zero cap, not an
-unlimited sentinel; only `IsUnlimited = true` means no cap. For token budgets,
+unlimited sentinel; only `IsUnlimited = true` means no cap. The admin routes
+follow this: they accept `limit` 0 only for a token budget that sets
+`maxTokensPerConversation` or `maxTokensPerEmbedding` (and no `maxTokensTotal`),
+and store it with `IsUnlimited = true`, so the budget has no aggregate cap and
+only the per-conversation and per-embedding limits apply; every other budget
+needs a `limit` above zero. For token budgets,
 `MaxTokensTotal` overrides the legacy `Limit`. Conversation and single-embedding
 limits are separate optional fields. The refusal messages of the per-conversation and per-embedding limits end with `Scope: Tenant`, `Scope: User` or `Scope: Agent`, taken from the budget that refused (an agent-scoped budget says `Agent` even when a user runs the agent), like the pre-flight message. `MaxTokensPerEmbedding` applies to **one embedding provider call**, which is a batch: RAG ingestion embeds up to 64 chunks per call, so the limit is a cap on the tokens of a batch, not of a chunk. The limit is checked after the call (the tokens are only known then), so the usage row is written first. An ingestion that hits the per-embedding limit leaves the document `Failed` and is not retried (a spent budget repeats until the budget changes); the RAG routes that ingest answer `402 Payment Required` with a fixed problem `detail` ("The budget for this request is exhausted.") and `code` `budget_exceeded` (no stack, no provider text, no limits or usage); the specific message is in the host log.
 

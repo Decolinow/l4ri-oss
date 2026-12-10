@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Providers.GoogleGemini.Media;
@@ -34,12 +35,14 @@ internal static class GeminiOptionsBuilder
             StreamIdleTimeoutSeconds = Math.Min(ModuleConfigReader.NonNegative(config, "StreamIdleTimeoutSeconds", GeminiOptions.DefaultStreamIdleTimeoutSeconds), 3600),
             ModelCatalogCacheMinutes = Math.Min(ModuleConfigReader.NonNegative(config, "ModelCatalogCacheMinutes", GeminiOptions.DefaultModelCatalogCacheMinutes), 1440),
             ChatThinkingLevel = ChatThinking(ModuleConfigReader.Value(config, "DefaultThinkingLevel", string.Empty)),
-            ImageApi = ImageApi(ModuleConfigReader.Value(config, "ImageApi", "interactions")),
             ImageModel = Model(config, "ImageModel", GeminiOptions.DefaultImageModel),
             ImageSize = GeminiTiers.LowerImageSize(
                 Tier(GeminiTiers.NormalizeImageSize(ModuleConfigReader.Value(config, "ImageSize", GeminiOptions.DefaultImageSize)), "ImageSize"),
                 maxImageSize),
             ThinkingLevel = Thinking(ModuleConfigReader.Value(config, "ThinkingLevel", GeminiOptions.DefaultThinkingLevel)),
+            SpeechModel = Model(config, "SpeechModel", GeminiOptions.DefaultSpeechModel),
+            SpeechVoice = Voice(config, "DefaultVoiceId", GeminiOptions.DefaultSpeechVoice),
+            SpeechTimeoutSeconds = Math.Min(ModuleConfigReader.Positive(config, "SpeechTimeoutSeconds", GeminiOptions.DefaultSpeechTimeoutSeconds), timeoutCeiling),
             VideoModel = Model(config, "VideoModel", GeminiOptions.DefaultVideoModel),
             VideoResolution = GeminiTiers.LowerVideoResolution(
                 Tier(GeminiTiers.NormalizeVideoResolution(ModuleConfigReader.Value(config, "VideoResolution", GeminiOptions.DefaultVideoResolution)), "VideoResolution"),
@@ -67,23 +70,47 @@ internal static class GeminiOptionsBuilder
                 ModuleConfigReader.PositiveLong(config, "MaxDownloadBytes", GeminiHostPolicy.DefaultMaxDownloadBytes),
                 Math.Max(1, policy.MaxDownloadBytes))
         };
+        ApplyImageApi(options, ModuleConfigReader.Value(config, "ImageApi", string.Empty));
         ValidateBaseUrl(options, policy);
         return options;
     }
 
-    private static GeminiImageApi ImageApi(string value) => value.Trim().ToLowerInvariant() switch
+    /// <summary>
+    /// An explicit <c>ImageApi</c> always wins. When it is empty the surface follows the model: <c>gemini-3.1-flash-lite-image</c> answers
+    /// "no image" through Interactions and needs <c>generateContent</c>; every other model uses Interactions.
+    /// </summary>
+    private static void ApplyImageApi(GeminiOptions options, string value)
     {
-        "interactions" => GeminiImageApi.Interactions,
-        "generate-content" or "generatecontent" => GeminiImageApi.GenerateContent,
-        _ => throw new ArgumentException($"ImageApi '{value}' is not supported; use interactions or generate-content.", nameof(value))
-    };
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "":
+                options.UseModelDefaultImageApi(options.ImageModel);
+                break;
+            case "interactions":
+                options.ImageApi = GeminiImageApi.Interactions;
+                break;
+            case "generate-content" or "generatecontent":
+                options.ImageApi = GeminiImageApi.GenerateContent;
+                break;
+            default:
+                throw Invalid("ImageApi is not supported; use interactions or generate-content.");
+        }
+    }
 
     private static string Model(IReadOnlyDictionary<string, string> config, string key, string fallback)
     {
         var value = ModuleConfigReader.Value(config, key, fallback);
         return GeminiRules.IsModelId(value)
             ? value
-            : throw new ArgumentException($"{key} must be a model id of letters, digits, dot, underscore and hyphen.", nameof(config));
+            : throw Invalid($"{key} must be a model id of letters, digits, dot, underscore and hyphen.");
+    }
+
+    private static string Voice(IReadOnlyDictionary<string, string> config, string key, string fallback)
+    {
+        var value = ModuleConfigReader.Value(config, key, fallback);
+        return GeminiRules.IsVoiceId(value)
+            ? value
+            : throw Invalid($"{key} must be a voice name or id of letters, digits, underscore and hyphen.");
     }
 
     private static string Token(IReadOnlyDictionary<string, string> config, string key, string fallback)
@@ -91,14 +118,14 @@ internal static class GeminiOptionsBuilder
         var value = ModuleConfigReader.Value(config, key, fallback);
         return value.Length <= 32 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
             ? value
-            : throw new ArgumentException($"{key} must be at most 32 letters, digits, dot, underscore or hyphen.", nameof(config));
+            : throw Invalid($"{key} must be at most 32 letters, digits, dot, underscore or hyphen.");
     }
 
     private static string Thinking(string value)
     {
         var level = GeminiOptions.ThinkingLevels.FirstOrDefault(known => string.Equals(known, value.Trim(), StringComparison.OrdinalIgnoreCase));
-        return level ?? throw new ArgumentException(
-            $"ThinkingLevel '{value}' is not supported; use {string.Join(", ", GeminiOptions.ThinkingLevels)}.", nameof(value));
+        return level ?? throw Invalid(
+            $"ThinkingLevel is not supported; use {string.Join(", ", GeminiOptions.ThinkingLevels)}.");
     }
 
     private static string? ChatThinking(string value)
@@ -109,12 +136,14 @@ internal static class GeminiOptionsBuilder
         }
 
         var level = new[] { "minimal", "low", "medium", "high" }.FirstOrDefault(known => string.Equals(known, value.Trim(), StringComparison.OrdinalIgnoreCase));
-        return level ?? throw new ArgumentException(
-            $"DefaultThinkingLevel '{value}' is not supported; use minimal, low, medium or high.", nameof(value));
+        return level ?? throw Invalid(
+            "DefaultThinkingLevel is not supported; use minimal, low, medium or high.");
     }
 
     private static string Tier(string? canonical, string key)
-        => canonical ?? throw new ArgumentException($"{key} is not a supported value.", nameof(key));
+        => canonical ?? throw Invalid($"{key} is not a supported value.");
+
+    private static LariException Invalid(string message) => new(LariErrorCategory.InvalidRequest, "The Gemini module configuration is invalid: " + message);
 
     /// <summary>The base URL must be an absolute https URL on an allowed host (exact name or a subdomain); the key is sent there.</summary>
     private static void ValidateBaseUrl(GeminiOptions options, GeminiHostPolicy policy)

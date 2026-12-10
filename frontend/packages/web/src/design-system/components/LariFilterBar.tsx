@@ -98,3 +98,39 @@ export function LariFilterBar({
   );
   return density ? <LariDensity density={density}>{bar}</LariDensity> : bar;
 }
+
+export interface LariFilterRowProps {
+  children: ReactNode;
+  /** Buttons that belong to the whole row (refresh, settings); they sit at the end of the line. */
+  actions?: ReactNode;
+  className?: string;
+}
+
+/**
+ * A row of labelled filters on one line. The fields keep their natural width, the row wraps as a unit, and the row's own
+ * actions stay at the end instead of falling to a line of their own.
+ */
+export function LariFilterRow({ children, actions, className }: LariFilterRowProps) {
+  return (
+    <div className={['lari-filter-row', className].filter(Boolean).join(' ')}>
+      <div className="lari-filter-row__fields">{children}</div>
+      {actions ? <div className="lari-filter-row__actions">{actions}</div> : null}
+    </div>
+  );
+}
+
+export interface LariFilterFieldProps {
+  label: ReactNode;
+  children: ReactNode;
+  className?: string;
+}
+
+/** One filter with its visible label above the control, so every filter of a screen is labelled the same way. */
+export function LariFilterField({ label, children, className }: LariFilterFieldProps) {
+  return (
+    <label className={['lari-filter-field', className].filter(Boolean).join(' ')}>
+      <span className="lari-filter-field__label">{label}</span>
+      {children}
+    </label>
+  );
+}

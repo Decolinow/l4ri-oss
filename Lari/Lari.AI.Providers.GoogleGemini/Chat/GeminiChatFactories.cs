@@ -17,7 +17,7 @@ public sealed class GeminiChatClientFactory(
     public string ModuleName => GeminiOptions.ChatModuleName;
 
     /// <inheritdoc/>
-    /// <remarks>Builds the options from the module parameters under the host policy (ceilings lowered, <c>BaseUrl</c> checked against the host list). <paramref name="moduleName"/> must be <c>google-gemini</c> (case-insensitive) or <see cref="ArgumentException"/> is thrown; a missing <c>ApiKey</c> also throws <see cref="ArgumentException"/>.</remarks>
+    /// <remarks>Builds the options from the module parameters under the host policy (ceilings lowered, <c>BaseUrl</c> checked against the host list). <paramref name="moduleName"/> must be <c>google-gemini</c> (case-insensitive) or <see cref="ArgumentException"/> is thrown; a missing <c>ApiKey</c> or an invalid value throws a <see cref="Lari.AI.Core.Shared.Errors.LariException"/> of category <see cref="Lari.AI.Core.Shared.Errors.LariErrorCategory.InvalidRequest"/>, and a <c>BaseUrl</c> outside the host list throws <see cref="ArgumentException"/>.</remarks>
     public IChatClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {
         if (!string.Equals(moduleName, ModuleName, StringComparison.OrdinalIgnoreCase))

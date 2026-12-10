@@ -8,6 +8,16 @@ import { UsageRankedBars } from '../../../../dist/features/admin-usage-analytics
 
 const originalMatchMedia = window.matchMedia;
 
+/** Makes the list root report `width` (jsdom has no layout), like a window that leaves that much for the card. */
+function stubListWidth(width: number): () => void {
+  const original = Element.prototype.getBoundingClientRect;
+  const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.classList?.contains('lari-data-table')) return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 100, width, height: 100, toJSON: () => ({}) } as DOMRect;
+    return original.call(this);
+  });
+  return () => spy.mockRestore();
+}
+
 /** A phone-width viewport: antd reports `xs`, which turns an ordinary LariTable into cards. */
 function phone() {
   window.matchMedia = vi.fn().mockImplementation((query: string) => {
@@ -50,21 +60,37 @@ function renderAgents(rows: Agent[], overrides: { totalCost?: number; locale?: s
   );
 }
 
-const names = (container: HTMLElement) => Array.from(container.querySelectorAll('tbody th')).map((cell) => cell.textContent);
+const names = (container: HTMLElement) => Array.from(container.querySelectorAll('tr.lari-dt-table__row')).map((row) => row.querySelector('td:not(.lari-dt-table__toggle-cell)')?.textContent);
+const bodyRows = (container: HTMLElement) => container.querySelectorAll('tr.lari-dt-table__row');
 
 describe('UsageEntityTable', () => {
   beforeEach(() => phone());
 
-  it('is a table with a sticky-header scroll region and no stacked cards at 390 px', () => {
+  it('is the adaptive table: no scroll region, no stacked cards, every column at 1280 px', () => {
     const { container } = renderAgents(agents(3));
     expect(container.querySelector('.lari-table-cards')).toBeNull();
-    const region = screen.getByRole('region', { name: 'Usage by agent' });
-    expect(region).toHaveClass('usage-table__scroll');
-    expect(region).toHaveAttribute('tabindex', '0');
-    expect(region.querySelector('table.usage-table__table')).not.toBeNull();
-    expect(container.querySelectorAll('thead th.usage-table__th')).toHaveLength(8);
-    // The first column is the row header, so a screen reader announces the agent with each figure.
-    expect(container.querySelectorAll('tbody th[scope="row"]')).toHaveLength(3);
+    expect(container.querySelector('.usage-table__scroll, .ant-table')).toBeNull();
+    expect(container.querySelector('[style*="overflow-x"]')).toBeNull();
+    expect(container.querySelector('[data-layout="table"] table.lari-dt-table')).not.toBeNull();
+    expect(screen.getByRole('table', { name: 'Usage by agent' })).toBeInTheDocument();
+    expect(container.querySelectorAll('thead th[scope="col"]:not(.lari-dt-table__toggle-cell)')).toHaveLength(8);
+    expect(bodyRows(container)).toHaveLength(3);
+  });
+
+  it('moves the lower-priority columns into the row detail when the container narrows, instead of scrolling', () => {
+    const restore = stubListWidth(672);
+    try {
+      const { container } = renderAgents(agents(3));
+      const headers = Array.from(container.querySelectorAll('thead th[scope="col"]:not(.lari-dt-table__toggle-cell)')).map((th) => th.textContent?.trim());
+      expect(headers.length).toBeLessThan(8);
+      expect(headers).toContain('Cost');
+      expect(container.querySelector('[style*="overflow-x"]')).toBeNull();
+      const toggle = screen.getAllByRole('button', { name: /show details/i })[0];
+      fireEvent.click(toggle);
+      expect(container.querySelector('tr.lari-dt-table__detail')).toHaveTextContent('Supporting cost');
+    } finally {
+      restore();
+    }
   });
 
   it('shows the share of the total as a bar and a locale percentage, and a cost per session', () => {
@@ -72,19 +98,19 @@ describe('UsageEntityTable', () => {
       { agentId: 'a', name: 'Alpha', sessionCount: 4, totalTokens: 10, totalCost: 3 },
       { agentId: 'b', name: 'Beta', sessionCount: 0, totalTokens: 5, totalCost: 1 },
     ]);
-    const alpha = within(container.querySelector('tbody tr') as HTMLElement);
+    const alpha = within(bodyRows(container)[0] as HTMLElement);
     expect(alpha.getByText('75%')).toBeInTheDocument();
     expect(alpha.getByText('$0.75')).toBeInTheDocument();
-    expect((container.querySelector('tbody tr .usage-share') as HTMLElement).dataset.share).toBe('0.7500');
+    expect((bodyRows(container)[0].querySelector('.usage-share') as HTMLElement).dataset.share).toBe('0.7500');
     // No sessions, no average.
-    const beta = container.querySelectorAll('tbody tr')[1] as HTMLElement;
+    const beta = bodyRows(container)[1] as HTMLElement;
     expect(beta).toHaveTextContent('—');
     expect(beta.querySelector('.usage-share__fill')).not.toBeNull();
   });
 
   it('follows the tenant locale for numbers, currency and percentages', () => {
     const { container } = renderAgents([{ agentId: 'a', name: 'Alpha', sessionCount: 1234, totalTokens: 5_000_000, totalCost: 1234.5 }], { locale: 'pt-BR' });
-    const row = container.querySelector('tbody tr') as HTMLElement;
+    const row = bodyRows(container)[0] as HTMLElement;
     expect(row).toHaveTextContent('1.234');
     expect(row).toHaveTextContent('5.000.000');
     expect(row).toHaveTextContent('US$');
@@ -98,7 +124,7 @@ describe('UsageEntityTable', () => {
     ], { totalCost: 0 });
     expect(within(container.querySelector('thead') as HTMLElement).getByText('Share of tokens')).toBeInTheDocument();
     expect(names(container)).toEqual(['Alpha', 'Beta']);
-    expect(container.querySelector('tbody tr .usage-share')).toHaveAttribute('data-share', '0.7500');
+    expect(bodyRows(container)[0].querySelector('.usage-share')).toHaveAttribute('data-share', '0.7500');
   });
 
   it('sorts by the clicked header, numbers descending first, then flips, and keeps ties in their order', () => {
@@ -119,25 +145,22 @@ describe('UsageEntityTable', () => {
 
   it('pages 40 agents in 15 rows and keeps the sort across pages', () => {
     const { container } = renderAgents(agents(40));
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(15);
-    expect(screen.getByText('Showing 1 to 15 of 40 agents')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('Showing 16 to 30 of 40 agents')).toBeInTheDocument();
+    expect(bodyRows(container)).toHaveLength(15);
+    expect(screen.getByRole('status')).toHaveTextContent('40 agents');
+    fireEvent.click(screen.getByTitle('2').querySelector('a') as HTMLElement);
     expect(names(container)[0]).toBe('Agent 25');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(10);
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    fireEvent.click(screen.getByTitle('3').querySelector('a') as HTMLElement);
+    expect(bodyRows(container)).toHaveLength(10);
     // Sorting returns to the first page.
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
-    expect(screen.getByText('Showing 1 to 15 of 40 agents')).toBeInTheDocument();
+    expect(bodyRows(container)).toHaveLength(15);
     expect(names(container)[0]).toBe('Agent 01');
   });
 
   it('shows no pager for a short list and an empty state without a table', () => {
     const { container, unmount } = renderAgents(agents(1));
-    expect(screen.getByText('1 agent')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('1 agents');
+    expect(screen.queryByTitle('2')).toBeNull();
     unmount();
     const empty = renderAgents([]);
     expect(empty.container.querySelector('table')).toBeNull();
@@ -152,7 +175,7 @@ describe('UsageEntityTable', () => {
         <UsageEntityTable rows={rows} getKey={(row) => row.agentId} getName={(row) => row.name} renderName={(row) => row.name} entityHeader="Agent" label="Usage by agent" noun={{ one: 'agent', other: 'agents' }} totalCost={2} totalTokens={10} currency="USD" />
       </LariLocaleProvider>,
     );
-    const row = container.querySelector('tbody tr') as HTMLElement;
+    const row = bodyRows(container)[0] as HTMLElement;
     expect(row).toHaveTextContent('4,000 (2 estimated)');
     expect(row).toHaveTextContent('$1.00 (+ 1 unpriced)');
   });
@@ -269,10 +292,10 @@ describe('UsageCostChart', () => {
     expect(Array.from(container.querySelectorAll('.usage-chart__tick')).map((tick) => tick.textContent)).not.toContain('Jun 1');
   });
 
-  it('puts the full agent name in the title of the first cell, which is cut with an ellipsis when long', () => {
+  it('shows the full agent name in the first cell, however long', () => {
     const long = 'A contract reviewer agent with a very long display name';
     const { container } = renderAgents([{ agentId: 'a', name: long, sessionCount: 1, totalTokens: 1, totalCost: 1 }]);
-    expect(container.querySelector('tbody th')).toHaveAttribute('title', long);
+    expect(names(container)[0]).toBe(long);
   });
 
   it('formats the axis and the total in the tenant locale and currency', () => {

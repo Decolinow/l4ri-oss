@@ -78,12 +78,12 @@ test('marks the active row for selectable management lists', () => {
     />
   );
 
-  const activeRow = container.querySelector('tr.lari-data-table__row--active');
-  expect(activeRow).toHaveAttribute('aria-selected', 'true');
-  expect(screen.getByText('Alpha').closest('tr')).not.toHaveClass('lari-data-table__row--active');
+  const activeRow = container.querySelector('li.lari-data-table__row--active');
+  expect(activeRow).toHaveAttribute('aria-current', 'true');
+  expect(screen.getByText('Alpha').closest('li')).not.toHaveClass('lari-data-table__row--active');
 });
 
-test('allows selectable rows to be activated from the keyboard', () => {
+test('the title of a selectable row is a button that opens it from the keyboard', () => {
   const onSelect = vi.fn();
 
   render(
@@ -95,17 +95,39 @@ test('allows selectable rows to be activated from the keyboard', () => {
     />
   );
 
-  const row = screen.getByText('Alpha').closest('tr');
-  expect(row).toHaveClass('lari-data-table__row--selectable');
-  expect(row).toHaveAttribute('tabindex', '0');
-  fireEvent.keyDown(row!, { key: 'Enter' });
-  fireEvent.keyDown(row!, { key: ' ' });
+  const title = screen.getByRole('button', { name: 'Alpha' });
+  title.focus();
+  expect(title).toHaveFocus();
+  fireEvent.click(title);
+  expect(onSelect).toHaveBeenCalledWith(items[0]);
+  // The row itself is neither clickable nor a tab stop.
+  const row = title.closest('li')!;
+  expect(row).not.toHaveAttribute('tabindex');
+  fireEvent.click(screen.getAllByRole('listitem')[0]);
+  expect(onSelect).toHaveBeenCalledTimes(1);
+});
 
+test('a rich title opens a selection from the keyboard through a button role', () => {
+  const onSelect = vi.fn();
+
+  render(
+    <LariDataTable
+      items={items}
+      getKey={(item) => item.id}
+      columns={[{ header: 'Name', render: (item) => <strong>{item.name}</strong> }]}
+      onSelect={onSelect}
+    />
+  );
+
+  const title = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
+  expect(title).toHaveAttribute('tabindex', '0');
+  fireEvent.keyDown(title, { key: 'Enter' });
+  fireEvent.keyDown(title, { key: ' ' });
   expect(onSelect).toHaveBeenCalledTimes(2);
   expect(onSelect).toHaveBeenLastCalledWith(items[0]);
 });
 
-test('a row that only opens the editor is one tab stop: its Edit button, not the row', () => {
+test('a row has one stop for its title, one for Edit and one for the menu; the row is not a stop', () => {
   const onEdit = vi.fn();
 
   render(
@@ -114,42 +136,42 @@ test('a row that only opens the editor is one tab stop: its Edit button, not the
       getKey={(item) => item.id}
       columns={[{ header: 'Name', render: (item) => item.name }]}
       onEdit={onEdit}
+      onDelete={vi.fn()}
     />
   );
 
-  const row = screen.getByText('Alpha').closest('tr');
+  const row = screen.getByText('Alpha').closest('li')!;
   expect(row).not.toHaveAttribute('tabindex');
-  // The pointer shortcut stays.
-  fireEvent.click(row!);
+  fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
   expect(onEdit).toHaveBeenCalledWith(items[0]);
-  const stops = Array.from(row!.querySelectorAll<HTMLElement>('button, [tabindex]'))
+  const stops = Array.from(row.querySelectorAll<HTMLElement>('button, [tabindex]'))
     .filter((element) => element.getAttribute('tabindex') !== '-1');
-  expect(stops).toHaveLength(1);
-  expect(stops[0]).toHaveAccessibleName('Edit');
+  expect(stops.map((stop) => stop.getAttribute('aria-label') ?? stop.textContent)).toEqual(['Alpha', 'Edit', 'More actions']);
 });
 
-test('sortable column headers are keyboard focusable and sort on Enter', () => {
+test('sortable column headers of the table layout are buttons that sort and report aria-sort', () => {
   render(
     <LariDataTable
       items={items}
+      layout="table"
       getKey={(item) => item.id}
       columns={[{ header: 'Name', render: (item) => item.name, sortValue: (item) => item.name }]}
     />
   );
 
   const header = screen.getByRole('columnheader', { name: /Name/ });
-  expect(header).toHaveClass('ant-table-column-has-sorters');
-  expect(header).toHaveAttribute('tabindex', '0');
-  expect(header).not.toHaveAttribute('aria-sort', 'ascending');
-
-  fireEvent.keyDown(header, { key: 'Enter', keyCode: 13 });
+  const button = within(header).getByRole('button');
+  expect(header).toHaveAttribute('aria-sort', 'none');
+  button.focus();
+  expect(button).toHaveFocus();
+  fireEvent.click(button);
   expect(header).toHaveAttribute('aria-sort', 'ascending');
 });
 
 test('ships a visible focus ring for sortable column headers', () => {
   // jsdom does not compute styles, so assert the shipped rule itself.
   const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8');
-  const rule = css.match(/\.ant-table-thead\s*>\s*tr\s*>\s*th\.ant-table-column-has-sorters:focus-visible\s*\{([^}]*)\}/);
+  const rule = css.match(/\.lari-dt-chip:focus-visible,\s*\.lari-dt-sort:focus-visible[^{]*\{([^}]*)\}/);
   expect(rule).not.toBeNull();
   expect(rule![1]).toMatch(/outline:\s*2px solid/);
 });
@@ -261,10 +283,10 @@ test('adds a class to a row and renders a summary under the rows', () => {
       getKey={(item) => item.id}
       columns={[{ header: 'Name', render: (item) => item.name }]}
       rowClassName={(item) => (item.id === 'two' ? 'row-overdue' : undefined)}
-      summary={(rows) => <tr><td>{`Total ${rows.length}`}</td></tr>}
+      summary={(rows) => <span>{`Total ${rows.length}`}</span>}
     />
   );
-  expect(screen.getByText('Beta').closest('tr')).toHaveClass('row-overdue');
-  expect(screen.getByText('Alpha').closest('tr')).not.toHaveClass('row-overdue');
+  expect(screen.getByText('Beta').closest('li')).toHaveClass('row-overdue');
+  expect(screen.getByText('Alpha').closest('li')).not.toHaveClass('row-overdue');
   expect(screen.getByText('Total 2')).toBeInTheDocument();
 });

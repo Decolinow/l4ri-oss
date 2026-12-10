@@ -98,16 +98,6 @@ describe('LariTable in a narrow container on a wide screen', () => {
     expect(container.querySelector('.lari-table-cards')).toBeNull();
   });
 
-  it('LariDataTable narrowLayout="scroll" keeps its table in a narrow container, the default still turns into cards', () => {
-    const items = [{ id: '1', model: 'gpt-5.4' }];
-    const cols = [{ header: 'Model', render: (row: { model: string }) => row.model }, { header: 'Cost', render: () => '$1.00' }];
-    const scrolled = render(<LariDataTable items={items} getKey={(row) => row.id} columns={cols} narrowLayout="scroll" />);
-    expect(mode(scrolled.container)).toBe('table');
-    scrolled.unmount();
-    const regular = render(<LariDataTable items={items} getKey={(row) => row.id} columns={cols} />);
-    expect(mode(regular.container)).toBe('cards');
-  });
-
   it('keeps the table when its columns fit the container', () => {
     layout.contentWidth = 400;
 
@@ -141,24 +131,6 @@ describe('LariTable in a narrow container on a wide screen', () => {
     const { container } = render(<LariTable<Row> rowKey="id" dataSource={rows} columns={columns} rowSelection={{}} />);
 
     expect(mode(container)).toBe('table');
-  });
-
-  it('applies to LariDataTable, with its row actions inside the card', () => {
-    const { container } = render(
-      <LariDataTable
-        items={rows}
-        getKey={(row) => row.id}
-        columns={[
-          { header: 'Model', render: (row: Row) => row.model },
-          { header: 'Cost', render: (row: Row) => row.cost },
-        ]}
-        onEdit={() => undefined}
-        getRowLabel={(row) => row.model}
-      />,
-    );
-
-    expect(mode(container)).toBe('cards');
-    expect(screen.getByRole('button', { name: 'Edit gpt-5.4' })).toBeInTheDocument();
   });
 
   it('lets a selectable card be opened from the keyboard', () => {

@@ -88,8 +88,10 @@ async function renderPanel(setup: Setup = {}, handlers: { onNotice?: (m: string)
 }
 
 async function choose(name: string, option: string) {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name }));
-  fireEvent.click(await screen.findByRole('option', { name: option }));
+  // Text lookups: getByRole computes the accessible name of every node of the antd tree, which dominates the cost of a
+  // test that opens several selects.
+  fireEvent.mouseDown(screen.getByLabelText(name));
+  fireEvent.click(await screen.findByText(option, { selector: '.ant-select-item-option-content' }));
 }
 
 describe('Memory graph extraction section of the tenant memory policy', () => {
@@ -104,12 +106,12 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
   it('shows the section on the tenant policy, following the host in every field when nothing is stored', async () => {
     await renderPanel();
 
-    expect(screen.getByRole('combobox', { name: 'Extraction for this tenant' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Extraction for this tenant')).toBeInTheDocument();
     expect(screen.getByText('Follow the host setting')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Extraction provider' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Verification provider' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Verification mode' })).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Minimum confidence' })).toHaveValue(null);
+    expect(screen.getByLabelText('Extraction provider')).toBeInTheDocument();
+    expect(screen.getByLabelText('Verification provider')).toBeInTheDocument();
+    expect(screen.getByLabelText('Verification mode')).toBeInTheDocument();
+    expect(screen.getByLabelText('Minimum confidence')).toHaveValue(null);
     expect(screen.getByText(/master switch/)).toBeInTheDocument();
   });
 
@@ -137,9 +139,9 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
 
     expect(screen.getByText('Off for this tenant')).toBeInTheDocument();
     // The canonical module name (google-gemini) matches the catalog name (Google Gemini).
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Verification provider' }).closest('.ant-select')).toHaveTextContent('Google Gemini'));
-    expect(screen.getByRole('combobox', { name: 'Extraction provider' }).closest('.ant-select')).toHaveTextContent('Anthropic');
-    expect(screen.getByRole('spinbutton', { name: 'Minimum confidence' })).toHaveValue(0.8);
+    await waitFor(() => expect(screen.getByLabelText('Verification provider').closest('.ant-select')).toHaveTextContent('Google Gemini'));
+    expect(screen.getByLabelText('Extraction provider').closest('.ant-select')).toHaveTextContent('Anthropic');
+    expect(screen.getByLabelText('Minimum confidence')).toHaveValue(0.8);
   });
 
   it('saves the chosen provider, model and switch with the tenant policy', async () => {
@@ -150,9 +152,9 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     await choose('Extraction provider', 'Anthropic');
     await choose('Extraction model', 'Claude Small (claude-small)');
     await choose('Verification mode', 'Off');
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum confidence' }), { target: { value: '0.75' } });
+    fireEvent.change(screen.getByLabelText('Minimum confidence'), { target: { value: '0.75' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -166,10 +168,10 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
   it('clears the model when the provider changes, because a model belongs to its provider', async () => {
     const { policyPuts } = await renderPanel({ graphExtraction: { enabled: 'inherit', provider: 'anthropic', model: 'claude-small', verificationProvider: null, verificationModel: null, verificationMode: null, minConfidence: null } });
 
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Extraction provider' }).closest('.ant-select')).toHaveTextContent('Anthropic'));
+    await waitFor(() => expect(screen.getByLabelText('Extraction provider').closest('.ant-select')).toHaveTextContent('Anthropic'));
     await choose('Extraction provider', 'Google Gemini');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -180,7 +182,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     const { policyPuts } = await renderPanel();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -199,7 +201,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -210,10 +212,10 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
   it('falls back to typed names when the provider catalog is not available to the caller', async () => {
     const { policyPuts } = await renderPanel({ providersResponse: () => jsonResponse({ message: 'forbidden' }, false, 403) });
 
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Extraction provider' })).toBeInTheDocument());
-    fireEvent.change(screen.getByRole('textbox', { name: 'Extraction provider' }), { target: { value: 'anthropic' } });
+    await waitFor(() => expect(screen.getByLabelText('Extraction provider')).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Extraction provider'), { target: { value: 'anthropic' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -229,7 +231,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     expect(screen.queryByText('Memory graph extraction')).not.toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save agent override/i }));
+      fireEvent.click(screen.getByText(/Save agent override/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));

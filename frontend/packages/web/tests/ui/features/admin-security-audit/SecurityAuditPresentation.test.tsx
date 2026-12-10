@@ -5,7 +5,8 @@ import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import SecurityAuditAdminPanel, { auditActionTone } from '../../../../dist/features/admin-security-audit/SecurityAuditAdminPanel.js';
 import { describeAuditActor } from '../../../../dist/features/admin-security-audit/auditActor.js';
 import { AuditActorCell } from '../../../../dist/features/admin-security-audit/AuditActorCell.js';
-import { describeAuditDetail } from '../../../../dist/features/admin-security-audit/auditDetail.js';
+import { describeAuditDetail, isMachineId } from '../../../../dist/features/admin-security-audit/auditDetail.js';
+import { AuditDetailCell } from '../../../../dist/features/admin-security-audit/AuditDetailCell.js';
 
 const GUID = '01a2191d-7f0e-7b25-9c3e-5d1f0a7b8c90';
 const entry = (overrides: Record<string, unknown>) => ({
@@ -81,6 +82,35 @@ describe('describeAuditDetail', () => {
       { label: 'Limits', value: '2 fields' },
     ]);
     expect(view.raw).toContain('"tenantId": "acme"');
+  });
+});
+
+describe('machine ids in the audit detail', () => {
+  it('recognises opaque ids and leaves words and dotted permission names alone', () => {
+    expect(isMachineId('ch_01a23410d5777628a7379f3072b8ef6c')).toBe(true);
+    expect(isMachineId(GUID)).toBe(true);
+    expect(isMachineId('acme.reports.automation.manage')).toBe(false);
+    expect(isMachineId('demo-channel')).toBe(false);
+    expect(isMachineId('abcdef0123456789')).toBe(false);
+  });
+
+  it('shows an id value as one shortened, copyable token instead of letting it break mid-string', () => {
+    const id = 'ch_01a23410d5777628a7379f3072b8ef6c';
+    const { container } = render(<AuditDetailCell detail={JSON.stringify({ module: 'demo-channel', subject: id })} />);
+    const cell = container.querySelector('.lari-id-cell') as HTMLElement;
+    expect(cell).not.toBeNull();
+    expect(cell.textContent).toContain('…');
+    expect(screen.getByRole('button', { name: 'Copy subject' })).toBeInTheDocument();
+    expect(screen.getByText('demo-channel')).toBeInTheDocument();
+  });
+
+  it('offers a break after each dot of a dotted name so a permission never splits in the middle of a word', () => {
+    const permission = 'acme.reports.production.review';
+    const { container } = render(<AuditDetailCell detail={JSON.stringify({ module: 'demo-channel', permission })} />);
+    const value = Array.from(container.querySelectorAll('.audit-detail__row dd')).find((node) => node.textContent === permission) as HTMLElement;
+    expect(value).toBeTruthy();
+    expect(value.querySelectorAll('wbr')).toHaveLength(3);
+    expect(value.textContent).toBe(permission);
   });
 });
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import * as signalR from '@microsoft/signalr';
+import type { HubConnection } from '@microsoft/signalr';
+import { HUB_STATE, loadSignalR } from '../services/realtime/signalr';
 import {
   AgentRunEvent,
   AgentRunEventType,
@@ -41,7 +42,7 @@ export const useLari = (
   // (the chat composer) disable Send and show a countdown until this passes.
   const [runsThrottledUntil, setRunsThrottledUntil] = useState<Date | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
-  const connectionRef = useRef<signalR.HubConnection | null>(null);
+  const connectionRef = useRef<HubConnection | null>(null);
   const connectionTokenRef = useRef<string | null>(null);
   const connectionStartRef = useRef<Promise<void> | null>(null);
   const cleanupTimerRef = useRef<number | null>(null);
@@ -54,7 +55,7 @@ export const useLari = (
   const receivedSequencesRef = useRef<Set<number>>(new Set());
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const subscriptionRef = useRef<{
-    connection: signalR.HubConnection;
+    connection: HubConnection;
     runId: string;
   } | null>(null);
   const onEventRef = useRef<((event: AgentRunEvent) => void) | null>(null);
@@ -165,7 +166,7 @@ export const useLari = (
   const subscribeActiveRun = useCallback(async () => {
     const connection = connectionRef.current;
     const runId = activeRunIdRef.current;
-    if (!connection || !runId || connection.state !== signalR.HubConnectionState.Connected) {
+    if (!connection || !runId || connection.state !== HUB_STATE.Connected) {
       return;
     }
 
@@ -191,7 +192,7 @@ export const useLari = (
       })
       .catch(() => {
         if (activeRunIdRef.current !== runId) return;
-        if (connection.state === signalR.HubConnectionState.Connected && accessToken) {
+        if (connection.state === HUB_STATE.Connected && accessToken) {
           // The server answered and refused the subscription (unknown run, no access). Retrying
           // cannot help: recover what the history knows, otherwise end the run as failed.
           void recoverTerminalEvent(runId, accessToken).then((recovered) => {
@@ -218,6 +219,9 @@ export const useLari = (
   const connect = useCallback(async () => {
     if (!accessToken) return;
 
+    // Loaded before anything is read from the refs: from here to the assignment of connectionRef nothing awaits, so two
+    // calls cannot both decide to open a connection.
+    const signalR = await loadSignalR();
     let current = connectionRef.current;
     if (current && connectionTokenRef.current !== accessToken) {
       connectionRef.current = null;
@@ -229,7 +233,7 @@ export const useLari = (
     }
 
     if (
-      current?.state === signalR.HubConnectionState.Connecting
+      current?.state === HUB_STATE.Connecting
       && connectionStartRef.current
     ) {
       await connectionStartRef.current;
@@ -237,8 +241,8 @@ export const useLari = (
     }
 
     if (
-      current?.state === signalR.HubConnectionState.Connected
-      || current?.state === signalR.HubConnectionState.Reconnecting
+      current?.state === HUB_STATE.Connected
+      || current?.state === HUB_STATE.Reconnecting
     ) {
       return;
     }
@@ -324,7 +328,7 @@ export const useLari = (
     }
 
     const current = connectionRef.current;
-    if (current?.state === signalR.HubConnectionState.Reconnecting) {
+    if (current?.state === HUB_STATE.Reconnecting) {
       // A browser may leave SignalR stuck in its reconnecting state while a
       // background tab is suspended. Starting a fresh connection immediately
       // on return is faster and still safe because SubscribeRun replays from
@@ -337,7 +341,7 @@ export const useLari = (
     }
 
     const connected = connectionRef.current;
-    if (connected?.state === signalR.HubConnectionState.Connected) {
+    if (connected?.state === HUB_STATE.Connected) {
       await subscribeActiveRun();
       return;
     }
@@ -429,7 +433,7 @@ export const useLari = (
         await connect();
         if (
           connectionRef.current?.state
-          !== signalR.HubConnectionState.Connected
+          !== HUB_STATE.Connected
         ) {
           throw new Error('The real-time connection is not yet available.');
         }

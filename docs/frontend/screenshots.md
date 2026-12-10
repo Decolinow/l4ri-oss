@@ -11,10 +11,11 @@ This page shows what the community web application looks like and what each scre
 ## How the screenshots were made
 
 - **Host and build.** Every image is taken from the production build of the reference host (`frontend/apps/oss-web`, the web image of the community stack) in headless Chrome driven by Playwright, at 1440 pixels wide (the window as tall as the page, up to a limit), at phone (390 px) and tablet (820 px) widths where the name says so, and in the dark theme where it says so. Each PNG is palette-optimized to stay under about 250 KB.
-- **A running stack with data.** The screens come from the community stack (web on port 3000, API on port 8080) with MongoDB, Redis, Qdrant, Neo4j, Loki and Prometheus, real chat and embedding providers and a small safety budget. The replies are model answers, the traces are traces of real runs, the documents are embedded by a provider and the graph is filled by entity extraction. Provider keys are write-only and no image shows or types one.
+- **A running stack with data.** The screens that are not listed under **Two sources** below come from the community stack (web on port 3000, API on port 8080) with MongoDB, Redis, Qdrant, Neo4j, Loki and Prometheus, real chat and embedding providers and a small safety budget. The replies are model answers, the traces are traces of real runs, the documents are embedded by a provider and the graph is filled by entity extraction. Provider keys are write-only and no image shows or types one.
 - **Names.** The demo base data of the real tests keeps technical names (a `lari-demo-` prefix and `fixture:` markers). The harness replaces them in the page text before every capture (`display-names.mjs`), so the pictures show names such as Support Triage or Product Docs; the stack itself is not renamed. The analytics pictures come from a separate tenant, Northwind Outfitters (`live-usage.mjs`), so that the ledger of the main tenant is not touched.
 - **Demo data.** A set of demo agents (including a triage agent that delegates to other agents and an extractor with a response schema), RAG collections built from this documentation with their entity graph, a memory policy, six fictional memories of the demo user with their extracted graph (the script live-memories.mjs, removed again after the capture), API tools and an MCP server, skills and prompts, budgets, and more than a hundred runs with approvals, background actions, delegation, hook events, budget refusals and a large input. Two users exist, the administrator who takes the pictures and a viewer-role user; the administrator's e-mail address is replaced by a test address in the page text before each shot.
 - **What the capture does.** The scenes read the live data and change nothing, except a few short chat messages with inexpensive models: a question to the automatic agent, a message to an agent that saves a memory and searches the documentation, a reasoning puzzle, a 30,000-character message (the long-input images), a call of a tool that needs an approval, which is held and left waiting, and one test extraction of a pasted text on the Memory Graph tab (a billed preview that saves nothing). Everything else is a click-through that does not save.
+- **Two sources.** The images of the list and table screens (38 of them: Agents, Approvals, Agent Runs, RAG, Memory, Skills, Prompts, Users, Integrations, Storage, Analytics, Tenants, Secrets, Pricing, Placeholders, Budgets, Audit and the access profile list) come from the synthetic demo host: a fictional shop, Northwind Outfitters, made by `scripts/screenshots/seed1.mjs` to `seed8.mjs` on an in-memory API with the offline `local-echo` model, with no real provider, no real data and no credential. Their "Data it needs" column starts with "Synthetic demo host", and their counts and names differ from the live-stack images around them (fewer agents, runs and documents). The other images come from the live stack. Both kinds are taken at the same widths, and the lists of both follow the [adaptive list](adaptive-lists.md) layout (no sideways scrolling).
 - **States the live data cannot show.** A few images (the first-access form, the tenant switcher of a multi-tenant host, module dialogs on a keyless host, the duplicate-upload notice and similar states) come from a synthetic host with the offline `local-echo` client; the "Data it needs" column of the [script](#screenshot-script) says which. Animations are frozen mid-cycle (no GIF or video). The images are illustrative snapshots; the source and the [administration screens reference](administration.md) are authoritative.
 
 ## Navigation map
@@ -173,9 +174,9 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 15. Agent catalog
 
-![Agent catalog, Agents tab: the Agents (10) and Delegation hierarchy tabs, the search box, the New agent button and the agent table with provider, hierarchy role and status; DefaultAgent carries the tag Defined by the host](../screenshots/ui/15-agents-list.png)
+![Agent catalog, Agents tab: the Agents (7) and Delegation hierarchy tabs, the search box, the sort select, the New agent button and the agent list with provider, hierarchy role and status; DefaultAgent carries the tags Defined by the host and Customized](../screenshots/ui/15-agents-list.png)
 
-**What you can do here:** register and manage agents on the **Agents** tab (the number of agents is on the tab): search, sort, create a new one with **New agent**, or open one for editing or deletion. The tags beside a name say where an agent comes from: **Defined by the host** (the default orchestrator the host registers) (a **Customized** tag appears once a tenant changed it). The delegation tree is on the **Hierarchy** tab; the open tab is kept in the address as `?view=agents|hierarchy`.
+**What you can do here:** register and manage agents on the **Agents** tab (the number of agents is on the tab): search, sort, create a new one with **New agent**, or open one for editing or deletion. The tags beside a name say where an agent comes from: **Defined by the host** (the default orchestrator the host registers) (a **Customized** tag appears once a tenant changed it). The list is an adaptive `LariDataTable`: it never scrolls sideways and lays itself out by the width of its container ([Adaptive lists](adaptive-lists.md)). The delegation tree is on the **Hierarchy** tab; the open tab is kept in the address as `?view=agents|hierarchy`.
 
 #### 16. Agent hierarchy
 
@@ -229,9 +230,9 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 24. Agent Runs
 
-![Agent Runs page with the search text Which, the agent Docs Assistant and the state Completed chosen, the Clear filters link, the count line, the sort menu and a table of runs with agent, message, state, time, duration, cost, a View trace button and a row menu](../screenshots/ui/24-runs-history.png)
+![Agent Runs page with the search text How, the agent support-assistant and the state Completed chosen, the Clear filters link, the count line, the sort menu and a list of runs with agent, message, state, time, duration, cost, a View trace button and a row menu](../screenshots/ui/24-runs-history.png)
 
-**What you can do here:** find a run: search the first words of the message, filter by agent, state (several allowed), period and provider and model (under `More filters`), hide delegated runs, sort (newest, oldest, longest first) and page with `Load more`. The active filters stay in the address, so a filtered list can be bookmarked; the image shows the search text `Which` with the agent Docs Assistant and the state Completed chosen, and `Clear filters` removes them. Each row shows the duration and the cost, a button to its trace (`View trace`) and a row menu whose entries include `Open chat`. The entry is "Agent Runs" in the Knowledge & AI group. On a phone the rows are cards and the filters open in a drawer ([image 100](#100-agent-runs-on-a-phone-the-filters-drawer)); [image 99](#99-agent-runs-search-and-delegated-runs) shows a search for delegated runs.
+**What you can do here:** find a run: search the first words of the message, filter by agent, state (several allowed), period and provider and model (under `More filters`), hide delegated runs, sort (newest, oldest, longest first) and page with `Load more`. The active filters stay in the address, so a filtered list can be bookmarked; the image shows the search text `How` with the agent support-assistant and the state Completed chosen, and `Clear filters` removes them. Each row shows the duration and the cost, a button to its trace (`View trace`) and a row menu whose entries include `Open chat`. The entry is "Agent Runs" in the Knowledge & AI group. On a phone the rows are cards and the filters open in a drawer ([image 100](#100-agent-runs-on-a-phone-the-filters-drawer)); [image 99](#99-agent-runs-search-and-delegated-runs) shows a search for delegated runs.
 
 #### 25. Run trace
 
@@ -243,15 +244,15 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 26. Approvals: pending
 
-![Approvals page on the Pending tab with the filters (risk, dates, kind, background status, agent, tool name) above a table of pending tool calls, each with its tool, risk, arguments, agent, requester, request date, Approve and Deny buttons and a row menu](../screenshots/ui/26-approvals-pending.png)
+![Approvals page on the Pending tab with the filters (risk, dates, kind, background status, agent, tool name) above a list of pending tool calls, each with its tool, risk, arguments, agent, requester, request date, Approve and Deny buttons and a row menu](../screenshots/ui/26-approvals-pending.png)
 
-**What you can do here:** see the tool calls that wait for your decision (an administrator sees those of the whole tenant), filter them by risk, date, kind, background status, agent and tool name, approve, deny with a reason, open the run (`View run`) or its trace. A background action would carry a **Background** badge and its action id (none is pending in the image): approving it does not resume the run, the agent reads the result later. See [Background tools](../runtime/background-tools.md).
+**What you can do here:** see the tool calls that wait for your decision (an administrator sees those of the whole tenant), filter them by risk, date, kind, background status, agent and tool name, approve, deny with a reason, open the run (`View run`) or its trace. A background action carries a **Background** badge and its action id (two of the requests in the image are background actions): approving it does not resume the run, the agent reads the result later. See [Background tools](../runtime/background-tools.md).
 
 #### 27. Approvals: history
 
-![Approvals page on the History tab with approved, denied, cancelled and succeeded decisions of inline tools and background actions, each with the decision, who decided and the agent](../screenshots/ui/27-approvals-history.png)
+![Approvals page on the History tab with approved, denied and succeeded decisions of inline tools and background actions, each with the decision, who decided and the agent](../screenshots/ui/27-approvals-history.png)
 
-**What you can do here:** review the decisions already taken, with the decision (approved, denied, cancelled, succeeded, failed, expired), who took it, the agent and the reason. A background action shows its outcome once the executor ran it. The table scrolls sideways with the Actions column pinned, so a long reason is cut under it in the image.
+**What you can do here:** review the decisions already taken, with the decision (approved, denied, cancelled, succeeded, failed, expired), who took it, the agent and the reason. A background action shows its outcome once the executor ran it. A long reason is shortened in the row; the details drawer of a background action shows it in full.
 
 #### 28. Approvals: deny dialog
 
@@ -261,7 +262,7 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 29. Approvals: background action details
 
-![Details drawer of a succeeded background action with its status, tool, risk, arguments, agent, requester, request time, result and the timeline](../screenshots/ui/29-approvals-background-details.png)
+![Details drawer of a succeeded background action with its status, tool, risk, arguments, agent, requester, request time, decision, attempts and the timeline](../screenshots/ui/29-approvals-background-details.png)
 
 **What you can do here:** open the record of a background action: its status, the arguments summary (never the raw arguments), who requested it, when it was decided and, once it ran, its result or its error; approve, deny, cancel it or open its trace from the drawer.
 
@@ -269,9 +270,9 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 30. RAG collections and documents
 
-![RAG page with the Product Docs collection selected, its document list (13 indexed sources, Ready, with their chunk counts) and the add-knowledge form](../screenshots/ui/30-rag-collections.png)
+![RAG page with the Help center collection selected, its test search box, its document list (three indexed sources, Ready, with their chunk counts) and the add-knowledge panel](../screenshots/ui/30-rag-collections.png)
 
-**What you can do here:** create collections, add or import documents (with a chunking preview), test a search against the collection, open a document to edit its metadata and retry failed documents. The documents are `Ready` because a real embedding provider indexed them. See [RAG](../rag/index.md).
+**What you can do here:** create collections, add or import documents (with a chunking preview), test a search against the collection, open a document to edit its metadata and retry failed documents. The documents are `Ready` because an embedding provider indexed them (the image comes from the offline demo host, whose client is `local-echo`); without one they stay `Failed`. See [RAG](../rag/index.md).
 
 #### 31. RAG: duplicate upload
 
@@ -301,7 +302,7 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 35. Memory: user memories
 
-![User memories tab with an explanation, filters and the six fictional memories of the demo user: date, user, agent, excerpt and view and delete actions](../screenshots/ui/35-memory-user-memories.png)
+![User memories tab with an explanation, filters and six fictional memories of four customers: excerpt, date, user, agent, category, tier and view and delete actions](../screenshots/ui/35-memory-user-memories.png)
 
 **What you can do here:** browse what agents remember about users, filter by text, date, user and agent (more filters under `More filters`), view a memory and delete one or several after a confirmation. Only an excerpt is shown, cut to the width of its column; retention and tiers are set under Governance. Administrators only.
 
@@ -315,13 +316,13 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 37. Skills
 
-![Skill catalog with the built-in skills and one tenant skill](../screenshots/ui/37-skills-catalog.png)
+![Skill catalog with the built-in skills and two tenant skills](../screenshots/ui/37-skills-catalog.png)
 
 **What you can do here:** create, edit, enable and import `SKILL.md` skills that agents can search and activate. See [Skills](../skills/index.md).
 
 #### 38. Prompt catalog
 
-![Prompt catalog listing built-in prompts and the two tenant prompts with their description, status and version](../screenshots/ui/38-prompts-catalog.png)
+![Prompt catalog listing the two tenant prompts and the built-in prompts with their description, status and version](../screenshots/ui/38-prompts-catalog.png)
 
 **What you can do here:** keep reusable prompt templates for the tenant (create, edit and delete your own; the built-in ones are read-only). Shown while the Prompt Catalog module is enabled. See [Prompts](../prompts/index.md).
 
@@ -387,9 +388,9 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 99. Agent Runs: search and delegated runs
 
-![Agent Runs with the text What is the on-call in the search box and the agent Support Ops chosen; every listed row is a delegated run marked Delegated with an Open parent run link](../screenshots/ui/99-runs-history-search.png)
+![Agent Runs with the text How in the search box and the agent support-assistant chosen, with any state: the matching runs, each with its message, state, time, duration and cost](../screenshots/ui/99-runs-history-search.png)
 
-**What you can do here:** search the first words of the message (two characters at least; a hint appears while one is typed) and filter by agent. A run that an agent delegated to another is marked **Delegated** and links to its parent with `Open parent run`; the image shows the runs of the operations assistant found by the search, all of them delegated. `Hide delegated runs` (under `More filters`) shows only the top-level runs.
+**What you can do here:** search the first words of the message (two characters at least; a hint appears while one is typed) and filter by agent. A run that an agent delegated to another is marked **Delegated** and links to its parent with `Open parent run`; the image shows the runs of the support assistant found by the search; none is marked Delegated, because the offline model of the demo host never delegates to another agent. `Hide delegated runs` (under `More filters`) shows only the top-level runs.
 
 #### 100. Agent Runs on a phone: the filters drawer
 
@@ -405,7 +406,7 @@ The flat Knowledge & AI list of the sidebar: Agents, Agent Runs, Approvals, RAG,
 
 #### 102. Memory: audit trail
 
-![Audit trail of the memory governance: a filter by user, the number of events shown and a table of when, user, action (Delete, Search, Write) and detail, with user names instead of ids](../screenshots/ui/102-memory-audit.png)
+![Audit trail of the memory governance: a filter by user, the number of events shown and a table of when, user, action (here Write) and detail, with user names instead of ids](../screenshots/ui/102-memory-audit.png)
 
 **What you can do here:** read the memory searches, writes and deletions of the tenant (filter by user, choose how many events to show). Users appear by name.
 
@@ -507,15 +508,15 @@ Users, Integrations, Storage and Analytics.
 
 #### 41. Users
 
-![Users table with the demo users, their access profiles (one chip per user) and an active status, a search box and the count of active users](../screenshots/ui/41-users-list.png)
+![Users list with the five demo users, their access profiles (one chip per profile) and an active status, a search box, a sort select and the count of active users](../screenshots/ui/41-users-list.png)
 
-**What you can do here:** review users with their access profiles and status, search them, change the access profiles and activate or deactivate accounts (the pencil opens the edit dialog, [image 96](#96-users-edit-dialog)). On a narrow screen the table turns into one card per user (see [Phone: a table](#77-phone-a-table-as-cards)).
+**What you can do here:** review users with their access profiles and status, search them, change the access profiles and activate or deactivate accounts (the pencil opens the edit dialog, [image 96](#96-users-edit-dialog)). On a narrow screen each user becomes a stacked record (see [Phone: a table as cards](#77-phone-a-table-as-cards)).
 
 ### Integrations
 
 #### 42. Integrations: API tools
 
-![Tools and MCPs page listing the three managed API tools of the live stack](../screenshots/ui/42-integrations-api-tools.png)
+![Integrations page, API Tools tab, listing the three managed API tools of the shop (a refund, an order lookup and a shipping notice) with method, address and status](../screenshots/ui/42-integrations-api-tools.png)
 
 **What you can do here:** register HTTP API tools with parameters, risk level and approval rules, test them, and enable or disable them per tenant.
 
@@ -533,9 +534,9 @@ Users, Integrations, Storage and Analytics.
 
 #### 45. Integrations: MCP servers
 
-![Tools and MCPs page, MCP servers tab, with the registered Streamable HTTP server and its discovered tool](../screenshots/ui/45-integrations-mcp-servers.png)
+![Tools and MCPs page, MCP servers tab, with the registered server northwind-inventory, whose tools have not been discovered yet](../screenshots/ui/45-integrations-mcp-servers.png)
 
-**What you can do here:** register MCP servers (a local stdio process, or a remote server over HTTP or SSE), discover their tools and set a policy per tool. A remote server needs an entry on the host's allow-list; the server shown is a remote one on the allowed host.
+**What you can do here:** register MCP servers (a local stdio process, or a remote server over HTTP or SSE), discover their tools and set a policy per tool. A remote server needs an entry on the host's allow-list; the server shown is registered but its tools have not been discovered yet.
 
 #### 46. MCP server transports
 
@@ -553,9 +554,9 @@ Users, Integrations, Storage and Analytics.
 
 #### 48. Storage preferences
 
-![Storage preferences listing the storage usages with their description and writer, a provider select for the configurable ones and the reason for the local-only ones, then the Provider layout table, the empty stored preferences and the Set a preference form; the Layout column is cut at the right edge](../screenshots/ui/48-storage-preferences.png)
+![Storage preferences listing the storage usages with their description and writer, a provider select for the configurable ones and the reason for the local-only ones, then the Provider layout table, the empty stored preferences and the Set a preference form](../screenshots/ui/48-storage-preferences.png)
 
-**What you can do here:** see every storage usage with what it stores and who writes it, and choose which enabled storage provider serves each configurable usage for the tenant; the usages that stay on the host disk say why. The read-only **Provider layout** table shows the base path, tenant folder and store check of the provider, and **Stored preferences** with the **Set a preference** form change the choice. The **Layout** column of the usage table is cut at the right edge in the image. See [Admin and tenant preferences](../storage/admin-and-preferences.md).
+**What you can do here:** see every storage usage with what it stores and who writes it, and choose which enabled storage provider serves each configurable usage for the tenant; the usages that stay on the host disk say why. The read-only **Provider layout** table shows the base path, tenant folder and store check of the provider, and **Stored preferences** with the **Set a preference** form change the choice. See [Admin and tenant preferences](../storage/admin-and-preferences.md).
 
 ### Analytics
 
@@ -563,13 +564,13 @@ Users, Integrations, Storage and Analytics.
 
 ![Usage analytics with session, token and cost totals, the line with the days read from daily roll-ups and from raw rows, the tables by agent and by user and the Executions table by executor, provider, model and agent](../screenshots/ui/49-analytics-usage.png)
 
-**What you can do here:** pick a date range and see sessions, tokens and estimated cost by agent and by user, how many days of the range came from daily roll-ups and how many from raw ledger rows, and the **Executions** table (calls by executor, provider, model and agent, including failed attempts and calls that reported no usage). The `Costs` tab holds the cost breakdown. An agent that was deleted shows its stored name muted with "(deleted)", or "unknown agent" with a short id when no name was stored. By agent and By user are full-width tables (sortable by any column, a share-of-cost bar per row, cost per session, 15 rows per page); the last columns of By agent are cut at the right edge in the image, and at 390 px they scroll sideways inside their card with the name column pinned, and never turn into cards. Under the totals a line says how many days of the range came from daily roll-ups, **Reprice interval** and **Recompute rollups** open the maintenance dialogs (images 104 and 105), and the **Parquet export** card at the bottom (image 106) shows the export state.
+**What you can do here:** pick a date range and see sessions, tokens and estimated cost by agent and by user, how many days of the range came from daily roll-ups and how many from raw ledger rows, and the **Executions** table (calls by executor, provider, model and agent, including failed attempts and calls that reported no usage). The `Costs` tab holds the cost breakdown. An agent that was deleted shows its stored name muted with "(deleted)", or "unknown agent" with a short id when no name was stored. By agent and By user are full-width tables (sortable by any column, a share-of-cost bar per row, cost per session, 15 rows per page); the tables never scroll sideways: when their container narrows, the columns of lower priority move into a row detail ([Adaptive lists](adaptive-lists.md)). Under the totals a line says how many days of the range came from daily roll-ups, **Reprice interval** and **Recompute rollups** open the maintenance dialogs (images 104 and 105), and the **Parquet export** card at the bottom (image 106) shows the export state.
 
 #### 50. Usage analytics: costs and generation
 
 ![Costs tab of the analytics with the cost over time (per day, per week beyond 45 days), the top agents and models by cost, the by model table and the embeddings by purpose](../screenshots/ui/50-analytics-costs.png)
 
-**What you can do here:** follow the estimated cost over time in a fixed-height chart (hover it, or focus it and use the arrow keys, for the exact cost, tokens and sessions of a day or week), see which agents and models cost the most (up to six, the rest is one Other bar), and read the by model table and the embeddings and supporting calls by purpose (entity extraction, ingest, search, memory). Amounts show as many decimals as the price needs, because a short run costs a fraction of a cent. The Generation by model table appears only once a media provider was used; it is not shown in the image. The last columns of the By model table are cut at the right edge.
+**What you can do here:** follow the estimated cost over time in a fixed-height chart (hover it, or focus it and use the arrow keys, for the exact cost, tokens and sessions of a day or week), see which agents and models cost the most (up to six, the rest is one Other bar), and read the by model table and the embeddings and supporting calls by purpose (entity extraction, ingest, search, memory). Amounts show as many decimals as the price needs, because a short run costs a fraction of a cent. The Generation by model table (images, speech and video, billed by their own units) appears once a media provider was used; the demo host has a few such rows.
 
 #### 94. API tool: authentication, headers and policy
 
@@ -677,7 +678,7 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 61. Tenants
 
-![Tenant management on a host with several tenants: the Tenants and Access tabs, the Add tenant button and the tenant table with the default tenant and two more, their status, log hash, number of users and the Switch to this tenant link](../screenshots/ui/61-tenants-list.png)
+![Tenant management on a host with several tenants: the Tenants and Access tabs, the Add tenant button and the tenant list with the default tenant, two more and a suspended one, their status, log hash, number of users and the Switch to this tenant link](../screenshots/ui/61-tenants-list.png)
 
 **What you can do here:** see every tenant with its status and the number of users (the **Users** column counts the active members, sorts, and its number opens the Access tab on that tenant), suspend or delete tenants, switch to another tenant (`Switch to this tenant`, the current one is marked), and **Add tenant**. The screen has two tabs, **Tenants** and **Access**, kept in the address as `?view=tenants|access`. The first tenant is protected from deletion. The single-tenant or multi-tenant mode is chosen in the tenant settings of System, and the screen requires `lari.tenants.manage`. Tenants is its own screen (`/admin/tenants`), not a tab of System. The **Log hash** column shows the short keyed hash that run log lines carry instead of the tenant id (copy it to find a tenant's lines in Loki).
 
@@ -689,15 +690,15 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 63. Tenants: access tab
 
-![The Access tab of the Tenants screen: the selected tenant "default · 2 users", the tenant and user selects, the active switch and the roles and permissions of the selected user](../screenshots/ui/63-tenants-access.png)
+![The Access tab of the Tenants screen: the tenant resolution mode, the selected tenant "Northwind Outfitters · 5 users", the tenant and user selects, the active switch, the access profiles and the host-level permissions of the selected user](../screenshots/ui/63-tenants-access.png)
 
-**What you can do here:** grant a user of the current tenant access to another tenant and set the roles and permissions there. The tenant select shows each tenant with its user count and a heading repeats it for the selected tenant. The tab is reached from the Users column of the list or from the tab strip; saving access updates the counts.
+**What you can do here:** grant a user of the current tenant access to another tenant and choose their access profiles there. The tenant select shows each tenant with its user count and a heading repeats it for the selected tenant. The tab is reached from the Users column of the list or from the tab strip; saving access updates the counts.
 
 ### Secrets
 
 #### 64. Secrets
 
-![Secrets management listing secret keys with an Encrypted status and no values](../screenshots/ui/64-secrets-list.png)
+![Secrets screen listing two secret names with an edit action and a row menu; no value is shown](../screenshots/ui/64-secrets-list.png)
 
 **What you can do here:** create or replace encrypted secrets and delete them. Values are never returned after saving; reference a secret from admin-authored templates.
 
@@ -705,7 +706,7 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 65. Pricing: model prices
 
-![Pricing screen on the Model prices tab filtered to the models used by agents: three models with provider and kind, a Source badge, input, output and cached prices per 1M tokens and a status column](../screenshots/ui/65-pricing-model-prices.png)
+![Pricing screen on the Model prices tab filtered to the models used by agents: two models with provider and kind, a Source badge (Provider or Override), input, output and cached prices per 1M tokens and a status](../screenshots/ui/65-pricing-model-prices.png)
 
 **What you can do here:** see the price in force for every model and where it comes from (override, host configuration, provider table or catalog), filter by provider, kind, source, verification and freshness, search, and open the override dialog of any row. See [Billing and pricing](../core/billing-and-pricing.md#pricing-screen). Pricing is one screen with three tabs in Platform setup, after Secrets.
 
@@ -737,9 +738,9 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 70. Placeholders
 
-![Placeholders page with the read-only runtime catalog of 18 placeholders and the empty list of the tenant's custom placeholders](../screenshots/ui/70-placeholders-catalog.png)
+![Placeholders page with the read-only runtime catalog of 18 placeholders and the list of the tenant's three custom placeholders](../screenshots/ui/70-placeholders-catalog.png)
 
-**What you can do here:** browse the system placeholders available to prompts and create tenant placeholders with a fixed value or a tool-resolved value. See [Placeholders](../placeholders/index.md). The tenant list is empty on the live stack.
+**What you can do here:** browse the system placeholders available to prompts and create tenant placeholders with a fixed value or a tool-resolved value. See [Placeholders](../placeholders/index.md). The tenant list in the image holds two placeholders with a fixed value and one that a tool resolves.
 
 #### 83. Storage and health
 
@@ -789,15 +790,15 @@ Budgets and Audit.
 
 #### 71. Budgets
 
-![Budgets and limits with a table of three budgets (a currency budget for the tenant and an agent, a token budget for the tenant and a token budget for an agent) and the live budget progress grouped by scope (Tenant, then one group per agent)](../screenshots/ui/71-budgets-limits.png)
+![Budgets and limits with a list of four budgets (a currency budget for the tenant, a currency budget for an agent, a token budget for another agent and a token budget for a user) and the live budget progress grouped by scope (Tenant, Agent, then User), with the token budget of one agent at its limit](../screenshots/ui/71-budgets-limits.png)
 
-**What you can do here:** define currency or token budgets for a tenant, user or agent, set the alert threshold and follow live spend against the limit. The progress panel groups the budgets by scope (Tenant, `Agent: <name>`, then one group per user) and shows the tag "Next call blocked" with the reason for a token budget whose next model call would be refused before the limit is reached (none is, here: every card reads "Within limit"). Each progress card has a descriptive title ("Tenant monthly, 50,000,000 tokens"), the figures used, remaining and period, and an **Estimated next call** line (computed from the agent definitions with an assumed typical conversation, not measured) ending with "N of M agents are blocked". See [Billing and pricing](../core/billing-and-pricing.md#pre-flight-check-and-holds-a-budget-can-block-before-it-is-breached).
+**What you can do here:** define currency or token budgets for a tenant, user or agent, set the alert threshold and follow live spend against the limit. The progress panel groups the budgets by scope (Tenant, `Agent: <name>`, then one group per user) and shows the tag "Next call blocked" with the reason for a token budget whose next model call would be refused before the limit is reached (one is, here: the token budget of the returns agent; the other cards read "Within limit"). Each progress card has a descriptive title ("Tenant monthly, 50,000,000 tokens"), the figures used, remaining and period, and an **Estimated next call** line (computed from the agent definitions with an assumed typical conversation, not measured) ending with "N of M agents are blocked". See [Billing and pricing](../core/billing-and-pricing.md#pre-flight-check-and-holds-a-budget-can-block-before-it-is-breached).
 
 #### 72. Security audit
 
-![Security audit trail with the filters (user, events shown, event type), the Hide sign-ins switch on, the line saying how many events the filters hide and the table with tenant mode changes and user access changes](../screenshots/ui/72-audit-trail.png)
+![Security audit trail with the filters (user, events shown, event type), the Hide sign-ins switch on, the line saying how many events the filters hide and the table with tenant mode changes, a user access change, access profile creations and background action decisions](../screenshots/ui/72-audit-trail.png)
 
-**What you can do here:** review sign-ins, lockouts, MFA events, tenant changes, user access changes, tool approvals, pricing changes and background action decisions, filter by user (a searchable list of the tenant's users), by event type, choose how many events to show and hide the successful sign-ins with **Hide sign-ins** (on by default; failed sign-ins and lockouts always stay visible, and the line above the table says how many events the filters hide). The image shows tenant mode changes and user access changes. The Actor column names the person (or the login for a sign-in); a sign-in with no known user or login reads **Unknown**, and an event nobody caused reads **System**. Passwords, codes and tokens are never recorded.
+**What you can do here:** review sign-ins, lockouts, MFA events, tenant changes, user access changes, tool approvals, pricing changes and background action decisions, filter by user (a searchable list of the tenant's users), by event type, choose how many events to show and hide the successful sign-ins with **Hide sign-ins** (on by default; failed sign-ins and lockouts always stay visible, and the line above the table says how many events the filters hide). The image shows tenant mode changes, a user access change, access profile creations and background action decisions. The Actor column names the person (or the login for a sign-in); a sign-in with no known user or login reads **Unknown**, and an event nobody caused reads **System**. Passwords, codes and tokens are never recorded.
 
 #### 97. Budgets: edit dialog
 
@@ -813,7 +814,7 @@ Budgets and Audit.
 
 #### 103. Runs: every user of the tenant
 
-![Administration, Governance, Runs: the Agent Runs filter bar with an extra User filter and a table of the runs of every user, with agent, user, message, state, time, duration, cost, Open chat and View trace](../screenshots/ui/103-admin-runs.png)
+![Administration, Governance, Runs: the Agent Runs filter bar with an extra User filter and a list of the runs of every user, with agent, user, message, state, time, duration, cost, Open chat and View trace](../screenshots/ui/103-admin-runs.png)
 
 **What you can do here:** review the runs of every user of the tenant (filter by user, agent, state, period and model) and open any trace. The entry is shown only to a profile that holds `lari.runs.read_all`; each list request is recorded in the security audit as `RunHistoryListed`.
 
@@ -935,9 +936,9 @@ The shell on its own, at phone and tablet widths and in the dark theme.
 
 #### 77. Phone: a table as cards
 
-![Users in the admin console on a phone-width screen: one card per user with the roles, the status and the edit action](../screenshots/ui/77-responsive-admin-users-phone.png)
+![Users in the admin console on a phone-width screen: one stacked record per user with the name and address, the status, the access profiles and the edit action](../screenshots/ui/77-responsive-admin-users-phone.png)
 
-**Phone, administration:** a table turns into one card per row (name and address, then each column as a labelled line, and the actions), so nothing needs a horizontal scroll. Wider tables inside a page card keep scrolling horizontally.
+**Phone, administration:** a list turns into stacked records (name and address, the status, each column as a labelled line, and the actions), so nothing needs a horizontal scroll; every list of the console follows the same rule ([Adaptive lists](adaptive-lists.md)), and controls are 44 px tall up to 768 px.
 
 #### 78. Phone: administration menu
 
@@ -1078,7 +1079,7 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 12 | `12-chat-approval-continuing.png` | `/` | Click on Approve with the approve request held for a few seconds | As above; the decision request was held and never sent, so the approval stays pending | 1440 px, light |
 | 13 | `13-chat-long-input.png` | `/` | About 30,000 characters pasted (pages of the Lari.AI documentation), not yet sent | Text of the repository documentation | 1440 px, light |
 | 14 | `14-chat-long-input-sent.png` | `/` | The long message sent, scrolled to the badge | Real run of the default agent, which searched the saved file | 1440 px, light |
-| 15 | `15-agents-list.png` | `/admin/agents` | Agents tab (first page of two) | Ten agents: the host DefaultAgent and nine `lari-demo-*` agents | 1440 px, light |
+| 15 | `15-agents-list.png` | `/admin/agents` | Agents tab | Synthetic demo host: seven agents of a fictional shop: the customized host DefaultAgent, a catalog writer, an order summary extractor and four support agents (`seed3.mjs`) | 1440 px, light |
 | 16 | `16-agents-hierarchy.png` | `/admin/agents?view=hierarchy` | Hierarchy tab | `Support Triage` delegates to the documentation and operations assistants | 1440 px, light |
 | 17 | `17-agents-editor-identity.png` | `/admin/agents` | Edit of Claude Docs Assistant, top of the dialog | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 18 | `18-agents-editor-capabilities.png` | `/admin/agents` | Edit of Support Triage, Identity and model section | The live community stack with the demo agents, collections and runs | 1440 px, light |
@@ -1087,33 +1088,33 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 21 | `21-agents-editor-provider-settings.png` | `/admin/agents` | Edit of Claude Docs Assistant, Provider settings section | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 22 | `22-agents-host-agent-editor.png` | `/admin/agents` | Edit of DefaultAgent after one customization | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the customized DefaultAgent (a customization cannot be made without changing the live data) | 1440 px, light |
 | 23 | `23-agents-host-agent-reset-confirm.png` | `/admin/agents` | Click on Reset to default in the editor of DefaultAgent (not confirmed) | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the customized DefaultAgent | 1440 px, light |
-| 24 | `24-runs-history.png` | `/runs?agent=<id>&state=Completed` | A search text, one agent and one state chosen (the filters are kept in the address) | The runs of the demo agents (`live-traffic.mjs`) | 1440 px, light |
+| 24 | `24-runs-history.png` | `/runs?agent=<id>&state=Completed` | A search text, one agent and one state chosen (the filters are kept in the address) | Synthetic demo host: eight plain questions that the administrator asked the shop agents, answered by the offline `local-echo` model (`seed8.mjs`) | 1440 px, light |
 | 25 | `25-runs-trace.png` | `/runs/:runId` | Trace of the tool-call conversation | As the tool-call chat | 1440 px, light |
-| 26 | `26-approvals-pending.png` | `/approvals` | Pending tab with several waiting requests | Requests of the echo-approval demo tool left waiting by the capture of the chat approval image and earlier runs | 1440 px, light |
-| 27 | `27-approvals-history.png` | `/approvals` | History tab | Decisions of the demo agents | 1800 px, light |
-| 28 | `28-approvals-deny-dialog.png` | `/approvals` | Deny on the pending request, reason typed, not submitted | As above | 1440 px, light |
-| 29 | `29-approvals-background-details.png` | `/approvals` | Details of a background action that succeeded (History tab) | Decisions of the demo agents | 1440 px, light |
-| 30 | `30-rag-collections.png` | `/admin/rag` | Collections tab | Two collections; Product Docs holds 13 documents of the Lari.AI documentation, embedded with Google Gemini | 1440 px, light |
+| 26 | `26-approvals-pending.png` | `/approvals` | Pending tab with several waiting requests | Synthetic demo host: four requests of the shop agents that wait for a decision: two refunds (inline approvals) and two shipping notices (background actions) (`seed4.mjs`, `seed5.mjs`) | 1440 px, light |
+| 27 | `27-approvals-history.png` | `/approvals` | History tab | Synthetic demo host: five decisions on the requests above and on earlier ones (`seed5.mjs`) | 1800 px, light |
+| 28 | `28-approvals-deny-dialog.png` | `/approvals` | Deny on the pending request, reason typed, not submitted | Synthetic demo host: as the Pending image | 1440 px, light |
+| 29 | `29-approvals-background-details.png` | `/approvals` | Details of a background action that succeeded (History tab) | Synthetic demo host: a shipping notice that was approved and ran (`seed5.mjs`) | 1440 px, light |
+| 30 | `30-rag-collections.png` | `/admin/rag` | Collections tab | Synthetic demo host: one collection, Help center, with three fictional shop documents, embedded by the offline `local-echo` client (`seed2.mjs`) | 1440 px, light |
 | 31 | `31-rag-duplicate-notice.png` | `/admin/rag` | The content of an existing document pasted again and indexed | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): adding the same text again on the live collections would index it or change documents that a test depends on | 1440 px, light |
-| 32 | `32-rag-policies.png` | `/admin/rag` | Policies tab | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the live stack has no RAG policy template (the tab shows its empty state) | 1440 px, light |
+| 32 | `32-rag-policies.png` | `/admin/rag` | Policies tab | Synthetic demo host: one policy template, `Help-center hybrid search` (`seed2.mjs`) | 1440 px, light |
 | 33 | `33-memory-governance.png` | `/admin/memory` | Governance tab, tenant policy | Full text, vector (Qdrant) and graph (Neo4j) tiers; the audit trail holds the events of the test round | 1440 px, light |
-| 34 | `34-memory-templates.png` | `/admin/memory` | Templates tab | The template `Customer memory policy` | 1440 px, light |
-| 35 | `35-memory-user-memories.png` | `/admin/memory` | User memories tab | Six fictional memories of the demo user (see the Graph tab) | 1800 px, light |
+| 34 | `34-memory-templates.png` | `/admin/memory` | Templates tab | Synthetic demo host: the template `Support conversations` | 1440 px, light |
+| 35 | `35-memory-user-memories.png` | `/admin/memory` | User memories tab | Synthetic demo host: six fictional memories of the shop customers (`seed4.mjs`) | 1800 px, light |
 | 36 | `36-memory-user-memory-drawer.png` | `/admin/memory` | View on the memory | As above | 1440 px, light |
-| 37 | `37-skills-catalog.png` | `/admin/skills` | Catalog | Seven built-in skills and the tenant skill `Escalation protocol` | 1440 px, light |
-| 38 | `38-prompts-catalog.png` | `/admin/prompts` | Catalog | Two tenant prompts (`Support tone`, `Support desk facts`) | 1440 px, light |
+| 37 | `37-skills-catalog.png` | `/admin/skills` | Catalog | Synthetic demo host: seven built-in skills and the tenant skills `Returns check` and `Shipping updates` (`seed2.mjs`) | 1440 px, light |
+| 38 | `38-prompts-catalog.png` | `/admin/prompts` | Catalog | Synthetic demo host: two tenant prompts (`northwind.order-confirmation`, `northwind.return-label`) and the built-in prompts (`seed2.mjs`) | 1440 px, light |
 | 39 | `39-rag-graph-entities.png` | `/admin/rag?view=graph&mode=entities` | The entity Qdrant selected | The graph that entity extraction built from the Product Docs and Billing FAQ collections in Neo4j: 91 entities, 371 relationships. Replaces the image of the removed Graph menu screen (the old 39-graph-explorer.png): retake it | 1440 px, light |
 | 40 | `40-rag-graph-entities-empty.png` | `/admin/rag?view=graph&mode=entities` | Another tenant (Northwind Europe) with no entities | A second tenant with no entities (the live stack is single-tenant, so this state needs a host or tenant with a graph module and no extraction). Replaces the image of the removed Graph menu screen (the old 40-graph-empty.png): retake it | 1440 px, light |
-| 41 | `41-users-list.png` | `/admin/users` | List | The demo users; the operator's address is replaced by a test address in the image | 1440 px, light |
-| 42 | `42-integrations-api-tools.png` | `/admin/integrations` | API Tools tab | `northwind_order_lookup`, `northwind_notify_team` and a third demo tool | 1440 px, light |
+| 41 | `41-users-list.png` | `/admin/users` | List | Synthetic demo host: five fictional users of the shop; the administrator's address is a test address (`seed1.mjs`, `seed7.mjs`) | 1440 px, light |
+| 42 | `42-integrations-api-tools.png` | `/admin/integrations` | API Tools tab | Synthetic demo host: `issue_refund`, `lookup_order` and `send_shipping_notice`, with `example.com` addresses (`seed2.mjs`) | 1440 px, light |
 | 43 | `43-integrations-api-tool-activity-execution.png` | `/admin/integrations` | Edit of northwind_notify_team, scrolled to the Activity label and Execution (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 44 | `44-integrations-api-tool-authentication.png` | `/admin/integrations` | New API tool, Bearer token, secret select open | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the live stack has no secret, so the select would be empty | 1440 px, light |
-| 45 | `45-integrations-mcp-servers.png` | `/admin/integrations` | MCP Servers tab | One HTTP server (`northwind_docs_mcp`, learn.microsoft.com) | 1440 px, light |
+| 45 | `45-integrations-mcp-servers.png` | `/admin/integrations` | MCP Servers tab | Synthetic demo host: one MCP server, `northwind-inventory`, never discovered (`seed2.mjs`) | 1440 px, light |
 | 46 | `46-integrations-mcp-transports.png` | `/admin/integrations` | New MCP server, transport select open | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 47 | `47-integrations-mcp-http-form.png` | `/admin/integrations` | New MCP server, HTTP transport, name and URL typed (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 48 | `48-storage-preferences.png` | `/admin/storage` | Whole page | Local storage module enabled; no tenant preference stored (the Layout column and the read-only Provider layout table show the base path, tenant folder and store check of `storage-local`) | 1800 px, light |
-| 49 | `49-analytics-usage.png` | `/admin/analytics` | Usage tab | The usage of the Northwind Outfitters tenant: 36 sessions of four agents and five users, made by `live-usage.mjs` (the main tenant keeps its own ledger and is not shown) | 1800 px, light |
-| 50 | `50-analytics-costs.png` | `/admin/analytics` | Costs tab | The usage of the Northwind Outfitters tenant (live-usage.mjs) | 1800 px, light |
+| 48 | `48-storage-preferences.png` | `/admin/storage` | Whole page | Synthetic demo host: local storage module enabled; no tenant preference stored (the Layout column and the read-only Provider layout table show the base path, tenant folder and store check of `storage-local`) | 1800 px, light |
+| 49 | `49-analytics-usage.png` | `/admin/analytics` | Usage tab | Synthetic demo host: the usage of the Northwind Outfitters demo tenant: ten sessions of four agents and five users and a few media generations, written by the runs and the harness rows of `seed4.mjs` to `seed8.mjs` | 1800 px, light |
+| 50 | `50-analytics-costs.png` | `/admin/analytics` | Costs tab | Synthetic demo host: the usage of the Northwind Outfitters demo tenant (as the Usage tab) | 1800 px, light |
 | 51 | `51-system-settings.png` | `/admin?tab=settings` | Settings tab | Registration on, default role Viewer | 1440 px, light |
 | 52 | `52-system-regional.png` | `/admin?tab=regional` | Regional tab | Defaults | 1440 px, light |
 | 53 | `53-system-context.png` | `/admin?tab=context` | Context tab | Defaults | 1440 px, light |
@@ -1124,27 +1125,27 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 58 | `58-system-module-configure-version-format.png` | `/admin?tab=status` | A custom version typed | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
 | 59 | `59-system-module-configure-typed-fields.png` | `/admin?tab=status` | Configure on Anthropic | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
 | 60 | `60-system-module-key-saved.png` | `/admin?tab=status` | A throwaway placeholder key saved in the Configure dialog | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light |
-| 61 | `61-tenants-list.png` | `/admin/tenants` | Tenants tab | The default tenant and two more tenants, with the demo users | 1440 px, light |
-| 62 | `62-tenants-add-modal.png` | `/admin/tenants` | Add tenant, display name typed, id left empty | As above (nothing saved) | 1440 px, light |
-| 63 | `63-tenants-access.png` | `/admin/tenants?view=access&tenant=northwind-eu` | Access tab for the default tenant | As above | 1440 px, light |
-| 64 | `64-secrets-list.png` | `/admin/secrets` | List | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): two throwaway secrets (the live stack has none: provider keys are module settings, not secrets) | 1440 px, light |
-| 65 | `65-pricing-model-prices.png` | `/admin/pricing` | Model prices tab, Used by agents switched on | The catalog bundled with the host; no override | 1440 px, light |
-| 66 | `66-pricing-overrides.png` | `/admin/pricing` | Overrides tab | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): three overrides (the live stack has none) | 1440 px, light |
+| 61 | `61-tenants-list.png` | `/admin/tenants` | Tenants tab | Synthetic demo host: the default tenant and three more (one of them suspended), with the demo users (`seed1.mjs`) | 1440 px, light |
+| 62 | `62-tenants-add-modal.png` | `/admin/tenants` | Add tenant, display name typed, id left empty | Synthetic demo host: as the tenant list (nothing saved) | 1440 px, light |
+| 63 | `63-tenants-access.png` | `/admin/tenants?view=access&tenant=northwind-eu` | Access tab for the default tenant | Synthetic demo host: as the tenant list | 1440 px, light |
+| 64 | `64-secrets-list.png` | `/admin/secrets` | List | Synthetic demo host: two throwaway secret names, `northwind-orders-api-token` and `northwind-shipping-api-key`, with no value stored in the image (`seed2.mjs`); provider keys are module settings, not secrets | 1440 px, light |
+| 65 | `65-pricing-model-prices.png` | `/admin/pricing` | Model prices tab, Used by agents switched on | Synthetic demo host: the catalog bundled with the host, and the three overrides of `seed4.mjs` (one of them on the offline chat model) | 1440 px, light |
+| 66 | `66-pricing-overrides.png` | `/admin/pricing` | Overrides tab | Synthetic demo host: three overrides (`seed4.mjs`) | 1440 px, light |
 | 67 | `67-pricing-how-resolved.png` | `/admin/pricing` | How prices are resolved tab | None | 1440 px, light |
 | 68 | `68-pricing-override-dialog-chat.png` | `/admin/pricing` | Edit of the local-echo-1 override | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): an existing override | 1440 px, light |
 | 69 | `69-pricing-override-dialog-media.png` | `/admin/pricing?view=overrides` | Add override, Kind set to Image, scrolled to the per-unit prices (nothing saved) | The live community stack (no override exists; the dialog saves nothing) | 1440 px, light |
-| 70 | `70-placeholders-catalog.png` | `/admin/placeholders` | Whole page | No custom placeholder on the live stack | 1440 px, light |
-| 71 | `71-budgets-limits.png` | `/admin/budgets` | Whole page | The demo budgets of the live stack | 1440 px, light |
-| 72 | `72-audit-trail.png` | `/admin/security-audit` | Whole page; Hide sign-ins on (its default) | Events of the demo agents | 1440 px, light |
-| 73 | `73-sidebar-tenant-switcher.png` | `/admin/users` | Tenant select open | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a multi-tenant host (a single-tenant host shows no tenant select) | 1440 px, light |
-| 74 | `74-sidebar-dark.png` | `/admin/users` | Dark theme, groups expanded | The live community stack with the demo agents, collections and runs | 1440 px, dark |
+| 70 | `70-placeholders-catalog.png` | `/admin/placeholders` | Whole page | Synthetic demo host: three tenant placeholders (`store_name` and `support_hours` with a fixed value, `today` resolved by a tool) | 1440 px, light |
+| 71 | `71-budgets-limits.png` | `/admin/budgets` | Whole page | Synthetic demo host: four demo budgets (`seed6.mjs`); the token budget of the returns agent is at its limit | 1440 px, light |
+| 72 | `72-audit-trail.png` | `/admin/security-audit` | Whole page; Hide sign-ins on (its default) | Synthetic demo host: the events that the seed scripts caused (tenant, user, access profile and approval changes) | 1440 px, light |
+| 73 | `73-sidebar-tenant-switcher.png` | `/admin/users` | Tenant select open | Synthetic demo host: a multi-tenant host (the demo host is switched to the multi-tenant mode for the length of the capture; a single-tenant host shows no tenant select) | 1440 px, light |
+| 74 | `74-sidebar-dark.png` | `/admin/users` | Dark theme, groups expanded | Synthetic demo host: the five fictional users of the shop | 1440 px, dark |
 | 75 | `75-responsive-chat-tablet.png` | `/` | The tool-call conversation | As the tool-call chat | 820 px, light |
 | 76 | `76-responsive-chat-phone.png` | `/` | Navigation drawer open | Five conversations of the capture | 390 px, light |
-| 77 | `77-responsive-admin-users-phone.png` | `/admin/users` | List | As above | 390 px, light |
-| 78 | `78-responsive-admin-menu-phone.png` | `/admin/users` | Navigation drawer open | As above | 390 px, light |
+| 77 | `77-responsive-admin-users-phone.png` | `/admin/users` | List | Synthetic demo host: the five fictional users of the shop | 390 px, light |
+| 78 | `78-responsive-admin-menu-phone.png` | `/admin/users` | Navigation drawer open | Synthetic demo host: the five fictional users of the shop | 390 px, light |
 | 79 | `79-chat-tool-call-dark.png` | `/` | The tool-call conversation in the dark theme | As the tool-call chat | 1440 px, dark |
 | 80 | `80-runs-trace-dark.png` | `/runs/:runId` | The trace of the tool-call conversation | As above | 1440 px, dark |
-| 81 | `81-agents-list-dark.png` | `/admin/agents` | Agents tab | As above | 1440 px, dark |
+| 81 | `81-agents-list-dark.png` | `/admin/agents` | Agents tab | Synthetic demo host: as the light Agents image | 1440 px, dark |
 | 82 | `82-system-status-dark.png` | `/admin?tab=status` | Status tab | As the light status | 1440 px, dark |
 | 83 | `83-system-storage-health.png` | `/admin?tab=status (Storage and health)` | Storage and health sub-tab, Refresh not clicked | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 84 | `84-system-modules.png` | `/admin?tab=status (Modules)` | Modules sub-tab | The live community stack with the demo agents, collections and runs | 1440 px, light |
@@ -1159,14 +1160,14 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 93 | `93-agents-host-agent-editor-default.png` | `/admin/agents` | Edit of DefaultAgent, not customized | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 94 | `94-integrations-api-tool-options.png` | `/admin/integrations` | Edit of northwind_order_lookup, scrolled down (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 95 | `95-integrations-mcp-edit.png` | `/admin/integrations` | Edit of northwind_docs_mcp (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 96 | `96-users-edit-dialog.png` | `/admin/users` | Edit of Dev Patel (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
+| 96 | `96-users-edit-dialog.png` | `/admin/users` | Edit of Dev Patel (nothing saved) | Synthetic demo host: the five fictional users of the shop | 1440 px, light |
 | 97 | `97-budgets-dialog.png` | `/admin/budgets` | Edit of the agent currency budget (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 98 | `98-audit-all-events.png` | `/admin/security-audit` | Hide sign-ins switched off | Events of the demo agents | 1440 px, light |
-| 99 | `99-runs-history-search.png` | `/runs?q=...` | Search typed and committed with Enter, agent Support Ops chosen | Runs of the operations assistant that other agents delegated to it | 1440 px, light |
+| 98 | `98-audit-all-events.png` | `/admin/security-audit` | Hide sign-ins switched off | Synthetic demo host: the events that the seed scripts caused, with the successful sign-ins | 1440 px, light |
+| 99 | `99-runs-history-search.png` | `/runs?q=...` | Search typed and committed with Enter, agent support-assistant chosen | Synthetic demo host: the runs of the support assistant (`seed8.mjs`); the offline model never delegates, so no row carries the Delegated badge | 1440 px, light |
 | 100 | `100-runs-history-phone.png` | `/runs?state=Completed (390 px wide)` | Filters button tapped, State: Completed applied | As the Agent Runs list | 390 px, light |
 | 101 | `101-rag-new-collection.png` | `/admin/rag` | New collection, Embedding module select open (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 102 | `102-memory-audit.png` | `/admin/memory` | Governance, Audit trail tab | Memory searches, writes and deletions of the demo agents | 1440 px, light |
-| 103 | `103-admin-runs.png` | `/admin/runs` | Signed in as an administrator that holds the permission lari.runs.read_all | The runs of the documentation assistant (filtered by agent; the operator's address masked) | 1440 px, light |
+| 102 | `102-memory-audit.png` | `/admin/memory` | Governance, Audit trail tab | Synthetic demo host: the two memory writes of one customer (`seed4.mjs`) | 1440 px, light |
+| 103 | `103-admin-runs.png` | `/admin/runs` | Signed in as an administrator that holds the permission lari.runs.read_all | Synthetic demo host: the runs of the support assistant of the administrator and of Chloe Diaz (`seed4.mjs`, `seed8.mjs`) | 1440 px, light |
 | 104 | `104-analytics-reprice-dialog.png` | `/admin/analytics` | Reprice interval clicked, nothing run | The usage ledger of the demo agents | 1440 px, light |
 | 105 | `105-analytics-recompute-dialog.png` | `/admin/analytics` | Recompute rollups clicked, nothing marked | The usage ledger of the demo agents | 1440 px, light |
 | 106 | `106-analytics-export-card.png` | `/admin/analytics` | The Parquet export card at the bottom of the screen, host export on and tenant module not enabled | The usage export module disabled (the default) | 1440 px, light |
@@ -1197,7 +1198,7 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 131 | `131-grafana-datasources.png` | `http://127.0.0.1:3001/connections/datasources` | List page; the profile picture hidden | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
 | 132 | `132-grafana-datasource-health.png` | `http://127.0.0.1:3001/connections/datasources/edit/<uid>` | Test pressed on Prometheus (read-only) | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
 | 133 | `133-grafana-tempo-trace.png` | `http://127.0.0.1:3001/explore (Tempo, TraceQL by trace id)` | The newest trace of the API with the most spans (up to 24) in the last three hours | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme (cropped) |
-| 134 | `134-access-profiles-list.png` | `/admin/access-profiles` | The list as the administrator | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |
+| 134 | `134-access-profiles-list.png` | `/admin/access-profiles` | The list as the administrator | Synthetic demo host: custom profiles and one user that holds one of them (`seed7.mjs`) | 1440 px, light |
 | 135 | `135-access-profiles-editor.png` | `/admin/access-profiles` | New access profile with a name and a description | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |
 | 136 | `136-access-profiles-review-changes.png` | `/admin/access-profiles` | Run auditor, one permission added and one removed, Review changes | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |
 | 137 | `137-access-profiles-used-by.png` | `/admin/access-profiles` | Run auditor, scrolled to the Used by panel | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |

@@ -41,7 +41,7 @@ Registration: `AddZAI()` ([details](index.md#zai-lariaiproviderszai)).
 
 Registration: `AddGoogleGeminiChat()` (module `google-gemini`; Gemini API chat and embeddings with an API key, see the [Gemini guide](gemini.md#chat-and-embeddings-module-google-gemini)). Parameters: `ApiKey` (secret, required), `ModelId` (default `gemini-3.5-flash-lite`), `EmbedModel` (`gemini-embedding-001`), `EmbedDimensions` (model default 3072), `BaseUrl`, `ChatTimeoutSeconds` (300), `StreamIdleTimeoutSeconds` (120), `MaxRetries` (2), `RetryBaseDelaySeconds` (2), `ModelCatalogCacheMinutes` (10). `BaseUrl` must be https on a host of the operator list `Lari:Providers:GoogleGemini:AllowedBaseHosts` (default `generativelanguage.googleapis.com`).
 
-Registration: `AddAnthropic()`. The parameter table is in the [Anthropic section](index.md#anthropic-lariaiprovidersanthropic) (`ApiKey`, `Model`, `BaseUrl`, `ApiVersion`, `WorkspaceId`, `PromptCaching`, `ThinkingBudgetTokens`). `BaseUrl` must be https on a host of the operator list `Lari:Providers:Anthropic:AllowedBaseHosts` (default `api.anthropic.com`); see [Operator endpoint policy](#operator-endpoint-policy). The extension declares no legacy host keys.
+Registration: `AddAnthropic()`. The parameter table is in the [Anthropic section](index.md#anthropic-lariaiprovidersanthropic) (`ApiKey`, `Model`, `BaseUrl`, `ApiVersion`, `WorkspaceId`, `PromptCaching`, `ThinkingBudgetTokens`). `BaseUrl` must be https on a host of the operator list `Lari:Providers:Anthropic:AllowedBaseHosts` (default `api.anthropic.com`); see [Operator endpoint policy](#operator-endpoint-policy). A missing or blank `ApiKey` or `Model` makes the factory throw a `LariException` (invalid request) that names the parameter; the tenant-aware provider turns it into the "enabled but not configured" error. The extension declares no legacy host keys.
 
 ## Google Vertex AI (`google`)
 
@@ -53,7 +53,7 @@ Registration: `AddVertexAIChatClient()` ([details](index.md#google-vertex-ai-lar
 | `Location` | no | `us-central1` | `GOOGLE_LOCATION` | Vertex region. |
 | `ModelId` | no | `gemini-3.5-flash-lite` | `GOOGLE_MODEL_ID` | Chat model id. (`gemini-1.5-pro`, the former default, is retired.) |
 | `EmbedModel` | no | `text-embedding-005` | none | Embedding model id. `text-embedding-004`, the former default, is no longer offered; Google retires both on 2027-04-01. |
-| `ApiEndpoint` | no | none | none | Endpoint override (`host`, `host:port` or https URL); otherwise `{Location}-aiplatform.googleapis.com`. Must be on the operator list `Lari:Providers:GoogleVertex:AllowedApiEndpoints` (default `googleapis.com`). |
+| `ApiEndpoint` | no | none | none | Endpoint override (`host`, `host:port` or https URL); otherwise `{Location}-aiplatform.googleapis.com`. When it is set it also gives the provider URI in the client metadata, ahead of `Location`. Must be on the operator list `Lari:Providers:GoogleVertex:AllowedApiEndpoints` (default `googleapis.com`). |
 | `ModelPublisher` | no | `google` | none | Publisher segment of the model path. |
 | `ModelPath` | no | none | none | Full model resource path override. |
 | `CachedContent` | no | none | none | Cached-content resource name. |
@@ -72,6 +72,7 @@ Registration: `AddGoogleMediaGeneration()` ([details](index.md#google-media-mode
 | `ImagenModel` | no | none | Text-to-image model; a call fails with `google_media_model_not_configured` until set. |
 | `ImagenEditModel` | no | none | Edit and reference-image model; same failure code. |
 | `VideoModel` | no | none | Veo model; same failure code. |
+| `VideoResolution` | no | `720p` | Veo output resolution: `720p`, `1080p` or `4k` (case-insensitive; another value keeps the default). A higher resolution costs more and needs a model that supports it. |
 | `BaseUrl` | no | `https://aiplatform.googleapis.com` | REST base URL, https only, on a host of the operator list `Lari:Providers:GoogleMedia:AllowedBaseHosts` (default `googleapis.com`). |
 | `TimeoutSeconds` | no | `900` | Provider timeout. |
 | `PollIntervalSeconds` | no | `5` | Veo poll interval. |
@@ -198,7 +199,7 @@ The host operator owns the list of hosts a provider may send its credential to. 
 | `google` (Vertex AI `ApiEndpoint`) | `Lari:Providers:GoogleVertex:AllowedApiEndpoints` | `googleapis.com` |
 | `anthropic` | `Lari:Providers:Anthropic:AllowedBaseHosts` (plus `Lari:Providers:Anthropic:AllowInsecureLoopback`, default `false`) | `api.anthropic.com` |
 | `whatsapp` (channel, `GraphApiBaseUrl`; the client does not disable redirects) | `Lari:Providers:WhatsApp:AllowedBaseHosts` (plus `Lari:Providers:WhatsApp:AllowInsecureLoopback`, default `false`) | `graph.facebook.com` |
-| `voicestudio-media` | `Lari:Providers:VoiceStudio:AllowedBaseHosts` (plus `Lari:Providers:VoiceStudio:AllowInsecureLoopback`, default `false`) | none (empty: every address is rejected until the operator lists a host) |
+| `voicestudio-media` | `Lari:Providers:VoiceStudio:AllowedBaseHosts` (plus `Lari:Providers:VoiceStudio:AllowInsecureLoopback` and `Lari:Providers:VoiceStudio:AllowInsecurePrivateNetwork`, both default `false`) | none (empty: every address is rejected until the operator lists a host) |
 | `amazon` (Bedrock `EndpointOverride`) | `Lari:Providers:Bedrock:AllowedEndpointHosts` | `amazonaws.com`, `amazonaws.com.cn` |
 
 `ApiEndpoint` and `EndpointOverride` are normalized before the check: a scheme, port and path are ignored, a scheme other than https and user info are refused, and the endpoint a Vertex client derives from `Location` is checked too. The check runs before an ADC token or an AWS credential is resolved. A rejection throws `ArgumentException` naming the module and the host, never a credential. The providers not in the table have other rules, described in their guides: ComfyUI (`AllowedBaseUrls`), MuseTalk (a host-only `BaseUrl`), fal and HeyGen (download host allowlists; fal also has the `AllowedBaseHosts` row above).

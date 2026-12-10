@@ -28,10 +28,10 @@ public sealed class VertexAIEmbeddingGenerator : IEmbeddingGenerator<string, Emb
         }.Build();
     }
 
-    /// <summary>Provider name <c>vertex-ai</c>, the regional endpoint derived from <see cref="VertexAIOptions.Location"/> and the default embedding model.</summary>
+    /// <summary>Provider name <c>vertex-ai</c>, the endpoint (<see cref="VertexAIOptions.ApiEndpoint"/> when set, otherwise the regional host derived from <see cref="VertexAIOptions.Location"/>) and the default embedding model.</summary>
     public EmbeddingGeneratorMetadata Metadata => new(
         providerName: "vertex-ai",
-        providerUri: new Uri($"https://{_options.Location}-aiplatform.googleapis.com"),
+        providerUri: _options.ResolveProviderUri(),
         defaultModelId: _options.EmbedModel);
 
     /// <inheritdoc/>

@@ -1,13 +1,13 @@
 // Scenes, part G: the usage maintenance dialogs, the export card and the module Configure dialogs that show host-only (read-only) settings.
 // They open dialogs and save nothing. Provider modules are not photographed here: their dialogs sit next to key fields.
 import { shot, fit, settle } from './lib.mjs';
-import { open, tab, boxShot } from './scenes-b.mjs';
+import { open, tab, boxShot, ROW } from './scenes-b.mjs';
 
 const moduleDialog = async (browser, slug, name, page2 = false) => {
   const p = await open(browser, '/admin?tab=settings', { wait: 1500, height: 1100 });
   await tab(p, 'Status', 2000); await tab(p, 'Modules', 2000);
   if (page2 && (await p.locator('.ant-pagination-item-2').count())) { await p.locator('.ant-pagination-item-2').click(); await p.waitForTimeout(1000); } // all 16 modules fit on one page now
-  await p.locator('tr', { hasText: name }).filter({ has: p.getByRole('button', { name: /Configure/ }) }).first().getByRole('button', { name: /Configure/ }).click(); await p.waitForTimeout(1800);
+  await p.locator(ROW, { hasText: name }).filter({ visible: true }).filter({ has: p.getByRole('button', { name: /Configure/ }) }).first().getByRole('button', { name: /Configure/ }).click(); await p.waitForTimeout(1800);
   await shot(p, slug); await p.context().close();
 };
 

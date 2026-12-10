@@ -60,7 +60,7 @@ public sealed class BedrockEmbeddingGeneratorTests
     {
         var factory = new BedrockEmbeddingGeneratorFactory();
 
-        Assert.Throws<InvalidOperationException>(() => factory.CreateGenerator("amazon", new Dictionary<string, string>
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateGenerator("amazon", new Dictionary<string, string>
         {
             ["AccessKey"] = "AKIATENANT"
         }));

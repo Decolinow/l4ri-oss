@@ -175,14 +175,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const reloadAccessRef = useRef<() => Promise<void>>(async () => undefined);
+  const expireSessionRef = useRef(expireSession);
+  expireSessionRef.current = expireSession;
+  // The identity of apiFetch follows the access token and nothing else: screens list it as an effect dependency, so
+  // every change of identity makes them request their data again. The callbacks it needs are read through refs, so a
+  // callback that is rebuilt (or a future dependency) can never change it without a new token.
   const apiFetch = useMemo(
     () => createApiFetch(accessToken, () => {
       // A late 401 from a token that was already replaced must not end the new session.
       if (accessToken && sessionStorage.getItem(TOKEN_KEY) === accessToken) {
-        void expireSession();
+        void expireSessionRef.current();
       }
     }, () => void reloadAccessRef.current()),
-    [accessToken, expireSession]
+    [accessToken]
   );
 
   const refreshTenants = useCallback(async (tokenOverride?: string) => {
@@ -244,14 +249,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
           window.history.replaceState({}, document.title, window.location.pathname);
         }
 
+        // The sign-in options and the profile do not depend on each other, so they are requested together: the page
+        // waits for the slower of the two, not for both in turn. (The tenants list is requested by its own effect.)
         const tenantId = sessionStorage.getItem(TENANT_KEY) || undefined;
-        const status = await fetchAuthStatus(tenantId);
+        const [status, response] = await Promise.all([
+          fetchAuthStatus(tenantId),
+          token
+            ? fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+            : Promise.resolve(null),
+        ]);
         if (!cancelled) setAuthStatus(status);
 
-        if (token) {
-          const response = await fetch(`${API_URL}/api/auth/me`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
+        if (token && response) {
           if (response.ok && !cancelled) {
             setProfile(await response.json());
           } else if (!response.ok) {

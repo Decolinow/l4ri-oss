@@ -112,13 +112,13 @@ export const scenarios = [
       t.check('the list holds the policy', list.some((item) => item.id === policy.id), list.map((item) => item.name));
 
       // Validation: the messages the Memory policies screen shows.
-      const bad = async (name, body, pattern) => {
+      const bad = async (name, body, pattern, status = 400) => {
         const response = await ctx.client.post('/api/admin/memory/policies', body);
         if (response.status === 201) await ctx.client.del(`/api/admin/memory/policies/${response.json.id}`);
-        t.check(`validation: ${name} is refused with 400 and a message`, response.status === 400 && pattern.test(response.json?.message ?? ''), `HTTP ${response.status} ${response.text.slice(0, 160)}`);
+        t.check(`validation: ${name} is refused with ${status} and a message`, response.status === status && pattern.test(response.json?.message ?? ''), `HTTP ${response.status} ${response.text.slice(0, 160)}`);
       };
       await bad('an empty name', { name: ' ' }, /policy name/i);
-      await bad('a duplicate name', { name: policy.name.toUpperCase() }, /already exists/i);
+      await bad('a duplicate name', { name: policy.name.toUpperCase() }, /already exists/i, 409);
       await bad('an unknown tier', { name: ctx.tmp('bad-tier'), config: { activeTiers: ['Telepathy'] } }, /unknown memory tier/i);
       await bad('a top-k of 0', { name: ctx.tmp('bad-topk'), config: { finalTopK: 0 } }, /FinalTopK/i);
       await bad('a minimum score above 1', { name: ctx.tmp('bad-score'), config: { minScore: 1.5 } }, /MinScore/i);

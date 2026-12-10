@@ -2,6 +2,11 @@ import { cleanup, configure } from '@testing-library/react';
 import { Modal } from 'antd';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
+import { loadMarkdownRenderer } from '../../dist/utils/markdownLoader.js';
+
+// The markdown parser loads on first use in the application. A test that renders a message expects the formatted text at
+// once, so it is loaded before the tests run; tests/ui/utils/lazyHeavyImports.test.tsx covers the first-use path.
+await loadMarkdownRenderer();
 
 // findBy and waitFor poll for up to this long. The default of one second is shorter than the render of an antd modal
 // on a machine that is busy with something else (a first run that pulls container images, a loaded CI worker).

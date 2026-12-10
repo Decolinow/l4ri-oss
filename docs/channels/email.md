@@ -27,7 +27,7 @@ sequenceDiagram
     C-->>H: OutboundSendResult
 ```
 
-The sender validates the recipient, a non-empty body and `MaxMessageCharacters` before any call. It requires an explicit, nonblank `OutboundChannelMessage.IdempotencyKey` and refuses a send without one with the non-retryable `missing_idempotency_key` (checked after `unsupported_channel`, the recipient, body and length checks, and before any provider call); no key is derived from the text. Pass a key that is unique per intended message and identical on every retry. The client sends the key in `X-Idempotency-Key`. A successful result carries the `X-Message-Id` response header, or the idempotency key when SendGrid returns none.
+The sender validates the recipient, a non-empty body and `MaxMessageCharacters` before any call. It requires an explicit, nonblank `OutboundChannelMessage.IdempotencyKey` and refuses a send without one with the non-retryable `missing_idempotency_key` (checked after `unsupported_channel`, the recipient, body and length checks, and before any provider call); no key is derived from the text. Pass a key that is unique per intended message and identical on every retry. The client sends the key in `X-Idempotency-Key`. A successful result carries the `X-Message-Id` response header, or no id (`ExternalMessageId` is `null`, unknown) when SendGrid returns none; the idempotency key is never reported as the provider id.
 
 ## Registration
 

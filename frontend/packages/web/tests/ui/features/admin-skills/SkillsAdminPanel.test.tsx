@@ -4,6 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import SkillsAdminPanel from '../../../../dist/features/admin-skills/SkillsAdminPanel.js';
 
+interface CapturedColumn { header: string; minWidth?: number }
+const capturedTable = vi.hoisted(() => ({ columns: [] as CapturedColumn[] }));
+vi.mock('../../../../dist/design-system/components/LariDataTable.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../dist/design-system/components/LariDataTable.js')>();
+  return {
+    ...actual,
+    LariDataTable: (props: { columns?: CapturedColumn[] }) => {
+      capturedTable.columns = props.columns ?? [];
+      return React.createElement(actual.LariDataTable, props as never);
+    },
+  };
+});
+
 // This admin-panel integration test performs the same auth, catalog and reload
 // cycle as the real screen. Give it headroom when the complete suite is run.
 vi.setConfig({ testTimeout: 60000 });
@@ -108,6 +121,19 @@ describe('SkillsAdminPanel', () => {
     expect(screen.getByText('Search invoices')).toBeInTheDocument();
     expect(screen.queryByText('search_invoices')).not.toBeInTheDocument();
     expect(screen.getByText('Enabled')).toBeInTheDocument();
+  });
+
+  it('reserves at least 320 pixels for skill descriptions', async () => {
+    global.fetch = mockFetch([reconcileSkill], () => undefined) as unknown as typeof fetch;
+
+    render(
+      <AuthProvider>
+        <SkillsAdminPanel onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>
+    );
+
+    await screen.findByText('Reconcile Bank Statement');
+    expect(capturedTable.columns.find((column) => column.header === 'Description')?.minWidth).toBe(320);
   });
 
   it('shows the empty state when there are no skills', async () => {

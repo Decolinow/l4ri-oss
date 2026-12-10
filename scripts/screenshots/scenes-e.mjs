@@ -3,13 +3,21 @@
 import { shot, fit, settle, api, tokenFor, DEMO } from './lib.mjs';
 import { open } from './scenes-b.mjs';
 
+// On the synthetic host (seed1.mjs to seed7.mjs) the demo agents of the live stack do not exist: the support assistant and its plain question stand in for them.
+const SYNTHETIC = { 'lari-demo-docs-assistant': 'support-assistant', 'lari-demo-ops-assistant': 'support-assistant' };
+let synthetic = false;
 const agentId = async (name) => {
   const token = await tokenFor(DEMO.login);
   const list = await api('GET', '/api/admin/agents?pageSize=200', token);
-  const item = (list.items ?? list).find((a) => a.name === name);
+  const agents = list.items ?? list;
+  let item = agents.find((a) => a.name === name);
+  synthetic = false;
+  if (!item && SYNTHETIC[name]) { item = agents.find((a) => a.name === SYNTHETIC[name]); synthetic = true; }
   if (!item) throw new Error('agent not found: ' + name);
   return item.id;
 };
+/** The first words of the message to search for: the question of the live stack or, on the synthetic host, the plain question that the seed asked. */
+const words = (live) => (synthetic ? 'How' : live);
 
 export const scenes = {
   // desktop: the filter bar with one agent chosen and one state, the chips, the sort and the count line
@@ -17,14 +25,14 @@ export const scenes = {
   async 'runs-history'({ browser }) {
     const id = await agentId('lari-demo-docs-assistant');
     const p = await open(browser, `/runs?agent=${id}&state=Completed`, { wait: 3000 });
-    const box = p.getByLabel('Search runs'); await box.fill('Which'); await box.press('Enter'); await settle(p, 2000);
+    const box = p.getByLabel('Search runs'); await box.fill(words('Which')); await box.press('Enter'); await settle(p, 2000);
     await fit(p, { max: 1500 }); await shot(p, 'runs-history'); await p.context().close();
   },
   // desktop: a search by the first words of the message (the operations assistant answers the on-call question for the triage agent: the delegated-run badge)
   async 'runs-history-search'({ browser }) {
     const id = await agentId('lari-demo-ops-assistant');
     const p = await open(browser, `/runs?agent=${id}`, { wait: 2500 });
-    const box = p.getByLabel('Search runs'); await box.fill('What is the on-call'); await box.press('Enter'); await settle(p, 2000);
+    const box = p.getByLabel('Search runs'); await box.fill(words('What is the on-call')); await box.press('Enter'); await settle(p, 2000);
     await fit(p, { max: 1500 }); await shot(p, 'runs-history-search'); await p.context().close();
   },
   // phone: the Filters drawer with a state filter applied
@@ -37,7 +45,7 @@ export const scenes = {
   async 'admin-runs'({ browser }) {
     const id = await agentId('lari-demo-docs-assistant'); // the demo agent's runs: the stack also holds the short runs of the test scenarios
     const p = await open(browser, `/admin/runs?agent=${id}`, { wait: 3000, height: 1000 });
-    const box = p.getByLabel('Search runs'); await box.fill('What'); await box.press('Enter'); await settle(p, 2000); // questions only: no memory-writing test prompts
+    const box = p.getByLabel('Search runs'); await box.fill(words('What')); await box.press('Enter'); await settle(p, 2000); // questions only: no memory-writing test prompts
     await fit(p, { max: 1700 }); await shot(p, 'admin-runs'); await p.context().close();
   },
 };

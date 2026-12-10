@@ -9,7 +9,7 @@
 ## Capabilities
 
 - `XContentPublishingAdapter` (`IContentPublishingAdapter`, network `x`) calls `POST /2/tweets` with `{ "text": caption }`. `SupportsAccountRouting` is true when an `ISocialAccountCredentialResolver` is registered.
-- `XPublishingStatusAdapter` (`IContentPublishingStatusAdapter`) calls `GET /2/tweets/{id}`: 200 is `Published`, 404 `NotFound`, 401 or 403 `Failed`, anything else `Unknown`. It never returns a permalink.
+- `XPublishingStatusAdapter` (`IContentPublishingStatusAdapter`) calls `GET /2/tweets/{id}`: 200 is `Published`, 404 `NotFound`, 401 or 403 `Unknown` (the HTTP status is the `ErrorCode`), anything else `Unknown`. It never returns a permalink.
 - Not supported: media (`media_not_supported`, because storage keys cannot be published without an upload bridge), threads, replies, scheduling and deletion. An empty caption fails with `empty_caption`.
 - Post length is not checked by the adapter; X's own limit applies and a rejection is surfaced as an HTTP status code.
 

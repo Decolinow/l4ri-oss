@@ -132,7 +132,7 @@ internal sealed class YouTubeLiveRun
         IdempotencyKey: $"l4ri-live-{Guid.NewGuid():N}", TenantId: TenantId);
 
     /// <summary>
-    /// Uploads one private video, reads its status until it is uploaded or processed (or the scenario time limit ends), deletes it with
+    /// Uploads one private video, reads its status until it is processed (or the scenario time limit ends), deletes it with
     /// the adapter's own delete client and reads it again. At most one upload per run.
     /// </summary>
     public async Task UploadsAPrivateVideoReadsItAndDeletesItAsync(LiveScenario s)
@@ -300,7 +300,7 @@ internal sealed class YouTubeFakeApi
                 }
 
                 return HttpResponses.Json(HttpStatusCode.OK, exists
-                    ? """{"items":[{"status":{"uploadStatus":"uploaded"}}]}"""
+                    ? """{"items":[{"status":{"uploadStatus":"processed"}}]}"""
                     : """{"items":[]}""");
             }
         }

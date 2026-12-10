@@ -49,7 +49,7 @@ describe('UserMemoriesPanel', () => {
     expect(await screen.findByText('Likes green tea')).toBeInTheDocument();
     expect(await screen.findByText('Concierge')).toBeInTheDocument();
     expect(screen.getAllByText('Ana').length).toBeGreaterThan(0);
-    expect(screen.getByText('2 memories')).toBeInTheDocument();
+    expect(screen.getAllByText('2 memories').length).toBeGreaterThan(0);
   });
 
   test('sends the text filter to the API from the first page', async () => {
@@ -199,6 +199,15 @@ describe('UserMemoriesPanel design consistency', () => {
     expect(screen.getByLabelText('Filter by session')).toBeInTheDocument();
   });
 
+  test('lists the memories as adaptive record rows with no table and no sideways scroller', async () => {
+    setup();
+    const { container } = render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
+    await screen.findByText('Likes green tea');
+    expect(container.querySelector('[data-layout="rows"]')).not.toBeNull();
+    expect(container.querySelector('table, .ant-table, .ant-table-content')).toBeNull();
+    expect(container.querySelector('[style*="overflow-x"]')).toBeNull();
+  });
+
   test('the row actions are one inline View and a menu', async () => {
     setup();
     render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
@@ -219,7 +228,7 @@ describe('UserMemoriesPanel category and tier', () => {
     expect(screen.getByText('Full text')).toBeInTheDocument();
     expect(screen.getByText('Vector')).toBeInTheDocument();
     // m2 carries neither: its two cells show a dash.
-    const row = screen.getByText('Lives in Lisbon').closest('tr') as HTMLElement;
+    const row = screen.getByText('Lives in Lisbon').closest('li') as HTMLElement;
     expect(within(row).getAllByText('—').length).toBeGreaterThanOrEqual(3);
   });
 

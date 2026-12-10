@@ -42,7 +42,7 @@ public sealed class ElevenLabsModuleTests
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<ISpeechSynthesisClientFactory>();
 
-        Assert.Throws<ArgumentException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => factory.CreateClient("elevenlabs-media", new Dictionary<string, string>()));
     }
 

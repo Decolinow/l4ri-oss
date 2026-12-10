@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.ComfyUi.Concurrency;
 using Lari.AI.Providers.ComfyUi.Configuration;
@@ -28,8 +29,7 @@ public sealed class ComfyUiImageGenerationClientFactory(
     /// <param name="moduleName">The module name; not used, the factory always builds a ComfyUI client.</param>
     /// <param name="config">The module parameters of the tenant, by name.</param>
     /// <returns>A new client bound to the named <see cref="HttpClient"/> and the shared concurrency gate.</returns>
-    /// <exception cref="ArgumentException">A required parameter (<c>BaseUrl</c>, <c>WorkflowTemplate</c>) is missing or the BaseUrl is not acceptable.</exception>
-    /// <exception cref="InvalidOperationException">The BaseUrl is not on the host allowlist.</exception>
+    /// <exception cref="LariException">Category <see cref="LariErrorCategory.InvalidRequest"/>: a required parameter (<c>BaseUrl</c>, <c>WorkflowTemplate</c>) is missing, the BaseUrl is not an acceptable ComfyUI address or it is not on the host allowlist.</exception>
     /// <exception cref="Exceptions.ComfyUiException">A workflow template breaks the host policy (category <see cref="Exceptions.ComfyUiErrorCategory.InvalidWorkflow"/>).</exception>
     public IImageGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {
@@ -42,12 +42,17 @@ public sealed class ComfyUiImageGenerationClientFactory(
 
     internal static void EnsureAllowed(string baseUrl, ComfyUiHostPolicy policy)
     {
-        var requested = ComfyUiBaseUrl.Parse(baseUrl);
+        if (!ComfyUiBaseUrl.TryParse(baseUrl, out var requested, out var reason))
+        {
+            throw new LariException(LariErrorCategory.InvalidRequest, reason);
+        }
+
         var allowed = policy.AllowedBaseUrls.Any(entry =>
-            ComfyUiBaseUrl.TryParse(entry, out var candidate, out _) && ComfyUiBaseUrl.IsSameBase(requested, candidate!));
+            ComfyUiBaseUrl.TryParse(entry, out var candidate, out _) && ComfyUiBaseUrl.IsSameBase(requested!, candidate!));
         if (!allowed)
         {
-            throw new InvalidOperationException(
+            throw new LariException(
+                LariErrorCategory.InvalidRequest,
                 "The ComfyUI BaseUrl is not on the host allowlist; only the host operator can add a server.");
         }
     }

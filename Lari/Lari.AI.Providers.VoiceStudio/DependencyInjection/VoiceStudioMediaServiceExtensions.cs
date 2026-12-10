@@ -19,7 +19,8 @@ public static class VoiceStudioMediaServiceExtensions
     /// <summary>
     /// Registers the <c>voicestudio-media</c> module: its descriptor, the HTTP client, the operator host policy and the speech and
     /// voice-cloning factories. The host policy is read from <c>Lari:Providers:VoiceStudio</c> (<c>AllowedBaseHosts</c>, comma-separated
-    /// or indexed, empty by default so no address is accepted until the operator lists one; <c>AllowInsecureLoopback</c>).
+    /// or indexed, empty by default so no address is accepted until the operator lists one; <c>AllowInsecureLoopback</c>;
+    /// <c>AllowInsecurePrivateNetwork</c>).
     /// </summary>
     /// <param name="services">The service collection to extend.</param>
     /// <returns>The same collection, for chaining.</returns>
@@ -29,7 +30,7 @@ public static class VoiceStudioMediaServiceExtensions
         {
             Parameters =
             [
-                Parameter("BaseUrl", "Service URL", "VoiceStudio service root. Its host must be listed by the operator in Lari:Providers:VoiceStudio:AllowedBaseHosts; it must use https, or http for a loopback host when the operator sets AllowInsecureLoopback", VoiceStudioOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
+                Parameter("BaseUrl", "Service URL", "VoiceStudio service root. Its host must be listed by the operator in Lari:Providers:VoiceStudio:AllowedBaseHosts; it must use https, or http for a loopback host when the operator sets AllowInsecureLoopback, or for a listed private-network IP when the operator sets AllowInsecurePrivateNetwork", VoiceStudioOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
                 new ModuleParameterDefinition("ApiKey", "API key", "Optional bearer key configured by VoiceStudio", IsRequired: false, IsSecret: true),
                 Parameter("ModelId", "Speech engine", "Installed VoiceStudio engine id or tts-1 to use the active engine", VoiceStudioOptions.DefaultModelId) with { Type = ModuleParameterType.Enum, AllowedValues = [new("tts-1")], AllowCustomValue = true },
                 Parameter("OutputFormat", "Audio format", "mp3, opus, aac, flac, wav or pcm", VoiceStudioOptions.DefaultOutputFormat) with { Type = ModuleParameterType.Enum, AllowedValues = [new("mp3"), new("opus"), new("aac"), new("flac"), new("wav"), new("pcm")] },
@@ -59,6 +60,7 @@ public static class VoiceStudioMediaServiceExtensions
                 section.GetSection("AllowedBaseHosts").GetChildren().Select(child => child.Value),
                 policy.AllowedBaseHosts);
             policy.AllowInsecureLoopback = bool.TryParse(section["AllowInsecureLoopback"], out var loopback) && loopback;
+            policy.AllowInsecurePrivateNetwork = bool.TryParse(section["AllowInsecurePrivateNetwork"], out var privateNetwork) && privateNetwork;
         });
         services.AddSingleton<ISpeechSynthesisClientFactory, VoiceStudioSpeechSynthesisClientFactory>();
         services.AddSingleton<IVoiceCloningClientFactory, VoiceStudioVoiceCloningClientFactory>();

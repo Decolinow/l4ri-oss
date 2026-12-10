@@ -83,8 +83,8 @@ test('the sign-in scenes type the fictional login and the placeholder, never the
 
 test('a real login that equals the real display name stays a login after "@" (the users list prints "@login")', () => {
   const demo = demoAccount({});
-  const masks = buildProfileMasks({ email: 'andre@example.org', displayName: 'andre' }, 'andre', demo);
+  const masks = buildProfileMasks({ email: 'alex@example.org', displayName: 'alex' }, 'alex', demo);
   const apply = (text) => masks.reduce((out, [from, to]) => out.split(from).join(to), text);
-  assert.equal(apply('andre <andre@example.org>'), 'Ada Admin <ada@example.test>');
-  assert.equal(apply('@andre · andre@example.org'), '@ada · ada@example.test');
+  assert.equal(apply('alex <alex@example.org>'), 'Ada Admin <ada@example.test>');
+  assert.equal(apply('@alex · alex@example.org'), '@ada · ada@example.test');
 });

@@ -15,6 +15,10 @@ export type AuditDetailView =
 /** The most rows a cell shows; the raw payload under "Technical details" holds the rest. */
 export const AUDIT_DETAIL_MAX_FIELDS = 4;
 
+/** An opaque identifier (`ch_01a2...`, a GUID, a long hex run). Words and dotted permission names are not ids and keep wrapping. */
+export const isMachineId = (value: string): boolean =>
+  value.length > 24 && /^(?:[a-z]{1,8}_)?[0-9a-f]{16,}$|^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+
 const scalarText = (value: unknown): string | undefined => {
   if (value === null || value === undefined || value === '') return undefined;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';

@@ -14,7 +14,15 @@ public sealed record ImageGenerationRequest(
     int Count = 1,
     string? Quality = null,
     string? OutputFormat = null,
-    IReadOnlyList<ImageModelAdapter>? ModelAdapters = null);
+    IReadOnlyList<ImageModelAdapter>? ModelAdapters = null)
+{
+    /// <summary>
+    /// The image model this one request must run with, instead of the model the client is configured with; <c>null</c> keeps
+    /// the configured model. A provider that does not support a per-request model must refuse it, never ignore it. The caller
+    /// decides whether the model is allowed (a policy allow-list); the provider only checks that it is a usable model id.
+    /// </summary>
+    public string? ModelId { get; init; }
+}
 
 /// <summary>A trained image-model adapter that a compatible local image provider can apply to a generation request.</summary>
 public sealed record ImageModelAdapter(

@@ -96,10 +96,10 @@ public class DocumentParsingProvider
         _logger = logger;
     }
 
-    /// <summary>Opens the file and parses it without a tenant, so OCR (when an OCR service exists) is not gated by module enablement.</summary>
+    /// <summary>Opens the file and parses it without a tenant. No tenant means no OCR: the text of embedded images is not extracted.</summary>
     /// <param name="filePath">Path of the file; its extension selects the parser.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The parsed text, attachments and metadata, with the OCR text appended when it ran.</returns>
+    /// <returns>The parsed text, attachments and metadata; OCR does not run, and the <c>ocr</c> metadata entry is <c>skipped_no_tenant</c> when the document has attachments and an OCR service is registered.</returns>
     /// <exception cref="NotSupportedException">No parser handles the file extension.</exception>
     /// <exception cref="InvalidDataException">The file is not a valid <c>.docx</c>, <c>.xlsx</c>, <c>.xls</c> or <c>.pdf</c>.</exception>
     public async Task<DocumentContent> ParseAsync(string filePath, CancellationToken ct = default)
@@ -111,11 +111,11 @@ public class DocumentParsingProvider
         return await ParseWithOcrAsync(parser, stream, Path.GetFileName(filePath), null, ct);
     }
 
-    /// <summary>Parses a stream without a tenant, so OCR (when an OCR service exists) is not gated by module enablement. The stream is not closed by the provider.</summary>
+    /// <summary>Parses a stream without a tenant. No tenant means no OCR: the text of embedded images is not extracted. The stream is not closed by the provider.</summary>
     /// <param name="stream">The document content.</param>
     /// <param name="fileName">File name whose extension selects the parser.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The parsed text, attachments and metadata, with the OCR text appended when it ran.</returns>
+    /// <returns>The parsed text, attachments and metadata; OCR does not run, and the <c>ocr</c> metadata entry is <c>skipped_no_tenant</c> when the document has attachments and an OCR service is registered.</returns>
     /// <exception cref="NotSupportedException">No parser handles the file extension.</exception>
     /// <exception cref="InvalidDataException">The content is not a valid <c>.docx</c>, <c>.xlsx</c>, <c>.xls</c> or <c>.pdf</c>.</exception>
     public async Task<DocumentContent> ParseAsync(
@@ -131,8 +131,8 @@ public class DocumentParsingProvider
 
     /// <summary>
     /// Parses a stream on behalf of a tenant. OCR runs only when an OCR service is registered and, when an
-    /// enablement store exists, the <c>tesseract</c> module is enabled for the tenant. A <see langword="null"/> tenant keeps the legacy behavior of the
-    /// overloads without one (OCR runs); a blank tenant is refused (OCR is skipped) when an enablement store exists.
+    /// enablement store exists, the <c>tesseract</c> module is enabled for the tenant. A <see langword="null"/> or blank tenant is the same as no tenant:
+    /// OCR is skipped and the <c>ocr</c> metadata entry is <c>skipped_no_tenant</c>.
     /// </summary>
     public async Task<DocumentContent> ParseAsync(
         Stream stream,
@@ -180,16 +180,16 @@ public class DocumentParsingProvider
 
     private async ValueTask<bool> IsOcrEnabledAsync(string? tenantId, CancellationToken ct)
     {
-        // No tenant (null) is the documented legacy path of the overloads without one: OCR runs when a service exists.
-        // A tenant that was given but is blank is a caller error and never counts as enabled when the modules can be checked.
-        if (_enablement is null || tenantId is null)
-        {
-            return true;
-        }
-
+        // OCR needs a tenant: without one (null or blank) nothing can say the module is enabled, so it never runs.
+        // With a tenant but no enablement store the modules cannot be checked and OCR is not gated.
         if (string.IsNullOrWhiteSpace(tenantId))
         {
             return false;
+        }
+
+        if (_enablement is null)
+        {
+            return true;
         }
 
         var record = await _enablement.GetAsync(tenantId, OcrModuleName, ct);
@@ -210,13 +210,15 @@ public class DocumentParsingProvider
             if (!await IsOcrEnabledAsync(tenantId, ct))
             {
                 _logger?.LogDebug(
-                    "OCR skipped for '{FileName}': module '{Module}' is not enabled for the tenant.",
+                    "OCR skipped for '{FileName}': {Reason}.",
                     fileName,
-                    OcrModuleName);
+                    string.IsNullOrWhiteSpace(tenantId)
+                        ? "no tenant was given"
+                        : $"module '{OcrModuleName}' is not enabled for the tenant");
                 var metadata = result.Metadata is null
                     ? new Dictionary<string, object>()
                     : new Dictionary<string, object>(result.Metadata);
-                metadata["ocr"] = "skipped_module_disabled";
+                metadata["ocr"] = string.IsNullOrWhiteSpace(tenantId) ? "skipped_no_tenant" : "skipped_module_disabled";
                 return result with { Metadata = metadata };
             }
 

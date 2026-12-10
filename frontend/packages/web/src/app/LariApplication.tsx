@@ -48,15 +48,22 @@ function useFrontendNavigation() {
   return { path, navigate };
 }
 
+/** A landing path is a same-origin absolute path: it starts with one slash, never two (a protocol-relative address). */
+function isLandingPath(value: string | undefined): value is string {
+  return typeof value === 'string' && /^\/(?!\/)/.test(value) && value !== '/';
+}
+
 function AuthenticatedApplication({
   registry,
   notFound: NotFound = NotFoundScreen,
+  landingPath,
 }: {
   registry: FrontendModuleRegistry;
   notFound?: React.ComponentType<NotFoundScreenProps>;
+  landingPath?: string;
 }) {
   const { profile, isLoading, apiFetch, authStatus } = useAuth();
-  const { path, navigate } = useFrontendNavigation();
+  const { path, navigate: navigateToPath } = useFrontendNavigation();
   useSplashDismissal(!isLoading);
   const [enabledBackendModules, setEnabledBackendModules] = useState<string[]>([]);
   const [enabledModuleCategories, setEnabledModuleCategories] = useState<string[]>([]);
@@ -152,7 +159,20 @@ function AuthenticatedApplication({
     },
   }), [authStatus.tenantMode, canLoadAdminModules, enabledBackendModules, enabledModuleCategories, profile]);
 
-  if (isLoading) {
+  // The landing route replaces the chat as the root address only when this user can open it.
+  const homePath = useMemo(
+    () => (profile && isLandingPath(landingPath) && registry.resolveRoute(landingPath, context) ? landingPath : undefined),
+    [context, landingPath, profile, registry],
+  );
+  const navigate = useCallback((nextPath: string, options?: { replace?: boolean }) => {
+    navigateToPath(nextPath === '/' && homePath ? homePath : nextPath, options);
+  }, [homePath, navigateToPath]);
+  const redirectingToLanding = Boolean(homePath) && path === '/';
+  useEffect(() => {
+    if (homePath && redirectingToLanding) navigateToPath(homePath, { replace: true });
+  }, [homePath, navigateToPath, redirectingToLanding]);
+
+  if (isLoading || redirectingToLanding) {
     return <LariLoader variant="screen" label="Preparing your workspace" delayMs={0} />;
   }
 
@@ -163,7 +183,7 @@ function AuthenticatedApplication({
     // An unknown URL is a real not-found screen inside the shell, never a
     // silent fallback to the chat home.
     return (
-      <FrontendHostProvider value={{ context, path, registry }}>
+      <FrontendHostProvider value={{ context, path, registry, homePath }}>
         <FrontendApplicationLayout moduleId="core" layout="page" navigate={navigate}>
           <NotFound path={path} navigate={navigate} />
         </FrontendApplicationLayout>
@@ -173,7 +193,7 @@ function AuthenticatedApplication({
 
   const Screen = resolvedRoute.route.screen;
   return (
-    <FrontendHostProvider value={{ context, path, registry }}>
+    <FrontendHostProvider value={{ context, path, registry, homePath }}>
       <FrontendApplicationLayout
         moduleId={resolvedRoute.route.moduleId}
         layout={resolvedRoute.route.layout}
@@ -231,8 +251,15 @@ export function LariApplication({
   notFound,
   locale,
   density = 'comfortable',
+  landingPath,
 }: {
   modules: readonly LariFrontendModule[];
+  /**
+   * Optional landing route of the host: the address `/` opens this route (for example `/home`) instead of the chat, and
+   * "Back to home" goes there. It applies only when the route is registered and visible to the signed-in user; otherwise
+   * `/` stays the chat. The chat is always available at `/chat`. Only an absolute path of this origin is accepted.
+   */
+  landingPath?: string;
   /** Optional host override for the screen shown when the URL matches no route. */
   notFound?: React.ComponentType<NotFoundScreenProps>;
   /** Optional host override of the tenant locale (BCP 47). The tenant's configured locale applies when omitted. */
@@ -258,7 +285,7 @@ export function LariApplication({
               <AuthProvider>
                 <ServerPreferencesSync />
                 <TenantLocale locale={locale}>
-                  <AuthenticatedApplication registry={registry} notFound={notFound} />
+                  <AuthenticatedApplication registry={registry} notFound={notFound} landingPath={landingPath} />
                 </TenantLocale>
               </AuthProvider>
             )}

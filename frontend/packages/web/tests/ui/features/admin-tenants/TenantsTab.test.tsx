@@ -173,10 +173,10 @@ describe('TenantsTab', () => {
       global.fetch = mockFetch({ tenants: [sameName, acme] }) as unknown as typeof fetch;
       renderTab();
 
-      const defaultRow = (await screen.findByText('default')).closest('tr') as HTMLElement;
+      const defaultRow = (await screen.findByText('default')).closest('li') as HTMLElement;
       expect(within(defaultRow).getAllByText('default')).toHaveLength(1);
       expect(within(defaultRow).queryByRole('button', { name: 'Copy tenant id' })).toBeNull();
-      const acmeRow = screen.getByText('Acme Corp').closest('tr') as HTMLElement;
+      const acmeRow = screen.getByText('Acme Corp').closest('li') as HTMLElement;
       expect(within(acmeRow).getByText('acme')).toBeInTheDocument();
       expect(within(acmeRow).getByRole('button', { name: 'Copy tenant id' })).toBeInTheDocument();
     });
@@ -185,10 +185,10 @@ describe('TenantsTab', () => {
       global.fetch = mockFetch({ tenants: [defaultTenant, acme] }) as unknown as typeof fetch;
       renderTab();
 
-      const firstRow = (await screen.findByText('Default tenant')).closest('tr') as HTMLElement;
+      const firstRow = (await screen.findByText('Default tenant')).closest('li') as HTMLElement;
       expect(within(firstRow).queryByRole('combobox')).toBeNull();
       expect(within(firstRow).getByText('Active').closest('.ant-tag')).toHaveClass('ant-tag-success');
-      const acmeRow = screen.getByText('Acme Corp').closest('tr') as HTMLElement;
+      const acmeRow = screen.getByText('Acme Corp').closest('li') as HTMLElement;
       expect(within(acmeRow).getByRole('combobox', { name: 'Status for Acme Corp' })).toBeInTheDocument();
     });
   });
@@ -200,7 +200,7 @@ describe('TenantsTab', () => {
 
       expect(await screen.findByRole('button', { name: 'Manage access for Acme Corp: 12 users' })).toHaveTextContent('12');
       expect(screen.getByRole('button', { name: 'Manage access for Globex: 1 user' })).toHaveTextContent('1');
-      expect(screen.getByRole('columnheader', { name: 'Users' })).toBeInTheDocument();
+      expect(screen.getAllByText('Users').length).toBeGreaterThan(0);
     });
 
     it('sorts the tenants by user count', async () => {
@@ -209,9 +209,10 @@ describe('TenantsTab', () => {
 
       await screen.findByRole('button', { name: 'Manage access for Acme Corp: 12 users' });
       const counts = () => screen.getAllByRole('button', { name: /^Manage access for/ }).map((button) => button.textContent);
-      fireEvent.click(screen.getByRole('columnheader', { name: 'Users' }));
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Sort by' }));
+      fireEvent.click(await screen.findByTitle('Users'));
       expect(counts()).toEqual(['1', '3', '12']);
-      fireEvent.click(screen.getByRole('columnheader', { name: 'Users' }));
+      fireEvent.click(screen.getByRole('button', { name: /Sort direction/ }));
       expect(counts()).toEqual(['12', '3', '1']);
     });
 
@@ -466,13 +467,13 @@ describe('TenantsTab', () => {
       ]));
     });
 
-    it('scrolls the tenants table inside its card', async () => {
+    it('keeps the tenants list inside its card without a scroller', async () => {
       global.fetch = mockFetch() as unknown as typeof fetch;
       const { container } = renderTab();
 
       await screen.findByRole('button', { name: 'More actions for Acme Corp' });
-      const table = container.querySelector('.ant-table-content table, .ant-table-body table') as HTMLElement;
-      expect(table.style.width).toBe('max-content');
+      expect(container.querySelector('.ant-table-content, .ant-table-body')).toBeNull();
+      expect(container.querySelector('.lari-dt-rows')).not.toBeNull();
     });
 
     it('disables deleting the first tenant and explains why', async () => {

@@ -4,7 +4,7 @@ This source package contains the reusable Lari.AI React application shell, authe
 
 ## Distribution layout
 
-The root repository `package.json` is the public package wrapper and is versioned `0.1.0-beta-01`. It builds and publishes the output of this source package as `@lari/web` with npm's public access and `beta` tag. This source directory remains `private: true`; publish from the repository root only.
+The root repository `package.json` is the public package wrapper and is versioned `0.1.0-beta-02`. It builds and publishes the output of this source package as `@lari/web` with npm's public access and `beta` tag. This source directory remains `private: true`; publish from the repository root only.
 
 The source manifest at `migration/source-manifest.csv` records file hashes used by the boundary check. The public npm tarball allowlist contains compiled `dist/`, package `src/`, this README, the `LICENSE` (GNU AGPL 3.0 or later, SPDX `AGPL-3.0-or-later`) and `NOTICE`; it excludes the source manifest, tests, and repository-only provenance records. Uses that the AGPL does not suit need a separate commercial agreement with the Lari.AI maintainers. See the [licensing guide](https://github.com/Decolinow/l4ri-oss/blob/main/docs/licensing.md).
 
@@ -13,7 +13,7 @@ The source manifest at `migration/source-manifest.csv` records file hashes used 
 - `@lari/web` and `@lari/web/app`: `LariApplication` (props `modules`, optional `notFound` screen, optional `locale` override and optional `density`), `coreFrontendModules`, the `coreFrontendModule` and `adminFrontendModule` descriptors, `createCoreFrontendModuleRegistry` and the `LariFrontendModule` type;
 - `@lari/web/auth`: the shared `AuthProvider` and `useAuth` context;
 - `@lari/web/sdk`: module contracts and `FrontendModuleRegistry`, access helpers (`contextHasPermission`, `hasModulePermission`, `isAdministrator`), `useFrontendContext`, `useRegisteredAdminPermissionGroups`, `useNavigationTrail`, API helpers (`useApiRequest`, `useAuthenticatedFetch`, `useSignalRAccessTokenFactory`, `getApiBaseUrl`, `ApiRequestError`), locale and formatting hooks, and label helpers (`humanize`, `statusTone`);
-- `@lari/web/ui`: the `Lari*` design-system components, form components and density helpers;
+- `@lari/web/ui`: the `Lari*` design-system components (including `LariDataTable`, `LariMetricGrid`, `LariCardGrid`, `LariFilterRow` and `LariIdCell`), the shared status vocabulary (`StatusTag`, `STATUS_TONES`, `STATUS_LABELS`, `isKnownStatus`), `safeLinkHref` for links built from untrusted data, form components and density helpers;
 - `@lari/web/styles.css`: global reset, fonts, and shell styles.
 
 The module contract and the composition rules are in the [frontend guide](../../../docs/frontend/index.md).

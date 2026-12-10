@@ -11,8 +11,50 @@ namespace Lari.AI.Providers.VoiceStudio.VoiceCloning;
 /// <summary>Creates local VoiceStudio profiles from consented reference audio via <c>POST /profiles</c>.</summary>
 internal sealed class VoiceStudioVoiceCloningClient(
     VoiceStudioOptions options,
-    VoiceStudioHttpTransport transport) : IVoiceCloningClient
+    VoiceStudioHttpTransport transport) : IVoiceCloningClient, IVoiceStudioServiceOperations
 {
+    public async Task<VoiceStudioServiceStatus> GetServiceStatusAsync(CancellationToken cancellationToken = default)
+    {
+        using var healthRequest = transport.CreateRequest(HttpMethod.Get, "health");
+        using var health = await transport.SendProfileAsync(healthRequest, cancellationToken).ConfigureAwait(false);
+        using var enginesRequest = transport.CreateRequest(HttpMethod.Get, "engines/tts");
+        using var engines = await transport.SendProfileAsync(enginesRequest, cancellationToken).ConfigureAwait(false);
+        return new VoiceStudioServiceStatus(
+            ReadString(engines.RootElement, "active"),
+            ReadString(engines.RootElement, "active_model"),
+            ReadString(health.RootElement, "version"),
+            await ReadModelLoadedAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    private async Task<bool?> ReadModelLoadedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = transport.CreateRequest(HttpMethod.Get, "model/status");
+            using var status = await transport.SendProfileAsync(request, cancellationToken).ConfigureAwait(false);
+            return status.RootElement.ValueKind == JsonValueKind.Object
+                && status.RootElement.TryGetProperty("loaded", out var loaded)
+                && loaded.ValueKind is JsonValueKind.True or JsonValueKind.False
+                    ? loaded.GetBoolean()
+                    : null;
+        }
+        catch (VoiceStudioException)
+        {
+            return null;
+        }
+    }
+
+    public async Task<bool> DeleteProfileAsync(string voiceProfileId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(voiceProfileId))
+        {
+            throw new ArgumentException("A voice profile id is required.", nameof(voiceProfileId));
+        }
+
+        using var request = transport.CreateRequest(HttpMethod.Delete, $"profiles/{Uri.EscapeDataString(voiceProfileId.Trim())}");
+        return await transport.SendDeleteAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<VoiceProfileLibraryEntry>> ListProfilesAsync(
         CancellationToken cancellationToken = default)
     {

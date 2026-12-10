@@ -1,4 +1,5 @@
-﻿using Lari.AI.Core.Providers.Domain;
+﻿using Lari.AI.Core.Shared.Errors;
+using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Providers.Amazon.Configuration;
 using Microsoft.Extensions.AI;
@@ -16,8 +17,8 @@ public sealed class BedrockChatClientFactory(IOptions<BedrockHostPolicy>? hostPo
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the connection parameters (<c>Region</c> default <c>us-east-1</c>, <c>ModelId</c>, <c>AccessKey</c>, <c>SecretKey</c>, <c>SessionToken</c>, <c>ProfileName</c>, <c>MaxRetries</c>, <c>Timeout</c> as a time span,
-    /// <c>EndpointOverride</c>, <c>GuardrailId</c>, <c>GuardrailVersion</c>) and the model-specific ones through <see cref="BedrockOptionsReader"/>. An invalid combination throws <see cref="ArgumentException"/>.
-    /// An <c>EndpointOverride</c> is checked against the host policy before any credential is resolved.
+    /// <c>EndpointOverride</c>, <c>GuardrailId</c>, <c>GuardrailVersion</c>) and the model-specific ones through <see cref="BedrockOptionsReader"/>. An invalid combination, an inconsistent credential set or an unknown profile throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/>.
+    /// An <c>EndpointOverride</c> is checked against the host policy before any credential is resolved (<see cref="ArgumentException"/> on a rejection).
     /// </remarks>
     public IChatClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {
@@ -38,7 +39,7 @@ public sealed class BedrockChatClientFactory(IOptions<BedrockHostPolicy>? hostPo
         BedrockOptionsReader.Apply(options, name => config.TryGetValue(name, out var value) ? value : null);
         if (new BedrockOptionsValidator().Validate(null, options) is { Failed: true } invalid)
         {
-            throw new ArgumentException($"The Amazon Bedrock module configuration is invalid: {invalid.FailureMessage}", nameof(config));
+            throw new LariException(LariErrorCategory.InvalidRequest, $"The Amazon Bedrock module configuration is invalid: {invalid.FailureMessage}");
         }
 
         // Signed AWS requests go to this endpoint, so it is checked before any credential is resolved.

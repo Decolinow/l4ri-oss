@@ -25,6 +25,7 @@ public sealed class ProviderNotConfiguredTests
         services.AddZAI();
         services.AddOpenRouter();
         services.AddVertexAIChatClient();
+        services.AddAnthropic();
         return services.BuildServiceProvider().GetServices<ModuleDescriptor>().ToList();
     }
 
@@ -39,10 +40,18 @@ public sealed class ProviderNotConfiguredTests
     [Theory]
     [InlineData("openrouter", "ApiKey")]
     [InlineData("zai", "ApiKey")]
+    [InlineData("anthropic", "ApiKey")]
+    [InlineData("google", "ProjectId")]
     public async Task AChatProviderWithoutAKey_FailsWithTheTypedErrorThatNamesTheKey(string module, string missing)
     {
         var descriptor = Descriptors().Single(d => d.Name == module);
-        IChatClientFactory factory = module == "openrouter" ? new Lari.AI.Providers.OpenRouter.Chat.OpenRouterChatClientFactory() : new Lari.AI.Providers.ZAI.Chat.ZAIChatClientFactory();
+        IChatClientFactory factory = module switch
+        {
+            "openrouter" => new Lari.AI.Providers.OpenRouter.Chat.OpenRouterChatClientFactory(),
+            "zai" => new Lari.AI.Providers.ZAI.Chat.ZAIChatClientFactory(),
+            "anthropic" => new Lari.AI.Providers.Anthropic.Chat.AnthropicChatClientFactory(new NoHttpClientFactory()),
+            _ => new Lari.AI.Providers.Google.Chat.VertexAIChatClientFactory(),
+        };
         var provider = new TenantAwareChatClientProvider(
             new DefaultChatClientProvider(),
             await EnabledAsync(module),
@@ -85,6 +94,11 @@ public sealed class ProviderNotConfiguredTests
             await provider.GetGeneratorAsync(module, Tenant, TestContext.Current.CancellationToken));
 
         Assert.Equal([missing], exception.MissingParameters);
+    }
+
+    private sealed class NoHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
     }
 
     private sealed class FailingDefaultGenerator : IEmbeddingGenerator<string, Embedding<float>>

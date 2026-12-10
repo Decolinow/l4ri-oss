@@ -8,7 +8,7 @@
 
 ![Usage analytics by agent and user, with the Executions table](../screenshots/ui/49-analytics-usage.png)
 
-*Usage analytics of the live stack after the real-provider test round: sessions, tokens and estimated cost by agent and user, the days read from roll-ups and from raw rows, and the Executions table. See the [screenshot gallery](../frontend/screenshots.md#49-usage-analytics).*
+*Usage analytics of the synthetic demo host (a fictional shop): sessions, tokens and estimated cost by agent and user, the days read from roll-ups and from raw rows, and the Executions table. See the [screenshot gallery](../frontend/screenshots.md#49-usage-analytics).*
 
 Model pricing, cost calculation, budgets, the usage ledger and the usage analytics report. Namespaces: `Lari.AI.Core.Billing.Domain` and `Lari.AI.Core.Billing.Ports` (contracts), `Lari.AI.Runtime.Billing` (default implementations).
 

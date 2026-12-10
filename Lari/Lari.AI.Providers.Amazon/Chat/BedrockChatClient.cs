@@ -54,7 +54,7 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
     /// <param name="runtimeClient">Runtime client to use instead of a freshly built one; it is not disposed by this instance.</param>
     /// <param name="bedrockClient">Control-plane client to use instead of a freshly built one; it is not disposed by this instance.</param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
-    /// <exception cref="InvalidOperationException">The credentials are inconsistent (a lone access key or secret, a session token without a pair) or the named profile does not exist.</exception>
+    /// <exception cref="LariException">Category <see cref="LariErrorCategory.InvalidRequest"/>: the credentials are inconsistent (a lone access key or secret, a session token without a pair) or the named profile does not exist.</exception>
     public BedrockChatClient(BedrockOptions options, AmazonBedrockRuntimeClient? runtimeClient = null, AmazonBedrockClient? bedrockClient = null)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -132,15 +132,16 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
         if (!string.IsNullOrEmpty(options.SessionToken)
             && (string.IsNullOrEmpty(options.AccessKey) || string.IsNullOrEmpty(options.SecretKey)))
         {
-            throw new InvalidOperationException("SessionToken requires AccessKey and SecretKey.");
+            throw new LariException(LariErrorCategory.InvalidRequest, "The Amazon Bedrock module configuration is invalid: SessionToken requires AccessKey and SecretKey.");
         }
 
         if (!string.IsNullOrEmpty(options.AccessKey) || !string.IsNullOrEmpty(options.SecretKey))
         {
             if (string.IsNullOrEmpty(options.AccessKey) || string.IsNullOrEmpty(options.SecretKey))
             {
-                throw new InvalidOperationException(
-                    "Both AccessKey and SecretKey must be set when providing AWS credentials explicitly.");
+                throw new LariException(
+                    LariErrorCategory.InvalidRequest,
+                    "The Amazon Bedrock module configuration is invalid: both AccessKey and SecretKey must be set when providing AWS credentials explicitly.");
             }
 
             return string.IsNullOrEmpty(options.SessionToken)
@@ -153,7 +154,7 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
             var chain = new CredentialProfileStoreChain();
             if (!chain.TryGetAWSCredentials(options.ProfileName, out var credentials))
             {
-                throw new InvalidOperationException($"The AWS profile '{options.ProfileName}' was not found.");
+                throw new LariException(LariErrorCategory.InvalidRequest, $"The Amazon Bedrock module configuration is invalid: the AWS profile '{options.ProfileName}' was not found.");
             }
             return credentials;
         }

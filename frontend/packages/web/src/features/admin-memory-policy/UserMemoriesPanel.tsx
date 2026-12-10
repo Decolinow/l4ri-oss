@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Descriptions, Flex, Input, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Badge, Button, Checkbox, Descriptions, Flex, Input, Pagination, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { DeleteOutlined, EyeOutlined, FilterOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useApiRequest } from '../../hooks/useApiRequest';
@@ -9,11 +9,10 @@ import { LariFilterBar } from '../../design-system/components/LariFilterBar';
 import { LariDrawer } from '../../design-system/components/LariDrawer';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { LariFormField } from '../../design-system/components/LariForm';
-import { LariRowActions } from '../../design-system/components/LariRowActions';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
 import { LariErrorState } from '../../design-system/components/LariErrorState';
 import { LariUserFilterSelect } from '../../design-system/components/LariUserFilterSelect';
-import { LARI_TABLE_SCROLL_PROPS } from '../../design-system/components/LariDataTable';
+import { LariDataTable } from '../../design-system/components/LariDataTable';
 import { LariDateTimeCell } from '../../design-system/components/LariDateTimeCell';
 import { useTenantUserOptions } from '../admin/useTenantUserOptions';
 import { userLabelText } from '../../utils/userLabels';
@@ -283,53 +282,57 @@ export default function UserMemoriesPanel({
               {selected.length > 0 ? `Delete ${selected.length} selected` : 'Delete selected'}
             </Button>
           </Flex>
-          <Table<UserMemory>
-            {...LARI_TABLE_SCROLL_PROPS}
-            size="middle"
-            rowKey="id"
+          <LariDataTable<UserMemory>
+            density="compact"
+            layout="rows"
+            items={data?.items ?? []}
+            getKey={(row) => row.id}
             loading={isLoading}
-            dataSource={data?.items ?? []}
-            rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), getCheckboxProps: (row) => ({ 'aria-label': `Select memory from ${userLabel(row.userId)}` } as never) }}
-            locale={{
-              emptyText: (
-                <LariEmptyState
-                  title={hasFilter ? 'No memories match these filters' : 'No memories yet'}
-                  description={hasFilter ? 'Clear a filter to see more.' : 'Agents save memories when memory is enabled in the memory policy and a user shares something worth remembering.'}
-                />
-              ),
-            }}
-            pagination={{
-              current: page,
-              pageSize: PAGE_SIZE,
-              total,
-              showSizeChanger: false,
-              hideOnSinglePage: true,
-              onChange: (next) => { setPage(next); setSelected([]); },
-            }}
+            itemNoun="memories"
+            aria-label="User memories"
+            pageSize={PAGE_SIZE}
+            getRowLabel={(row) => `memory from ${userLabel(row.userId)}`}
+            emptyState={(
+              <LariEmptyState
+                title={hasFilter ? 'No memories match these filters' : 'No memories yet'}
+                description={hasFilter ? 'Clear a filter to see more.' : 'Agents save memories when memory is enabled in the memory policy and a user shares something worth remembering.'}
+              />
+            )}
+            rowTitle={(row) => ({ text: row.excerpt || '—', onOpen: () => setViewing(row) })}
+            rowActions={(row) => [
+              { key: 'view', label: 'View', icon: <EyeOutlined />, primary: true, onClick: () => setViewing(row) },
+              { key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onClick: () => void remove([row.id]) },
+            ]}
             columns={[
-              { title: 'Saved', dataIndex: 'createdAt', width: 120, render: (value: string) => <LariDateTimeCell value={value} /> },
-              { title: 'User', dataIndex: 'userId', width: 180, render: (value: string) => userLabel(value) },
-              { title: 'Agent', dataIndex: 'agentId', width: 160, render: (value?: string | null) => agentName(value) },
-              { title: 'Category', dataIndex: 'category', width: 130, render: (value?: string | null) => (value ? <Tag>{value}</Tag> : '—') },
-              { title: 'Tier', dataIndex: 'tiers', width: 150, render: (value?: string[] | null) => tierTags(value) },
-              { title: 'Excerpt', dataIndex: 'excerpt', render: (value?: string | null) => value ? <Tooltip title={value}><span className="lari-cell-clamp lari-cell-clamp--wide">{value}</span></Tooltip> : '—' },
+              { header: 'Excerpt', key: 'excerpt', role: 'title', render: (row) => row.excerpt || '—' },
+              { header: 'Saved', key: 'saved', kind: 'date', render: (row) => <LariDateTimeCell value={row.createdAt} /> },
+              { header: 'User', key: 'user', role: 'meta', render: (row) => userLabel(row.userId) },
+              { header: 'Agent', key: 'agent', role: 'meta', render: (row) => agentName(row.agentId) },
+              { header: 'Category', key: 'category', role: 'meta', render: (row) => (row.category ? <Tag>{row.category}</Tag> : '—') },
+              { header: 'Tier', key: 'tier', role: 'meta', render: (row) => tierTags(row.tiers) },
               {
-                title: 'Actions',
-                key: 'actions',
-                fixed: 'right',
-                width: 92,
-                render: (_value, row) => (
-                  <LariRowActions
-                    rowLabel={`memory from ${userLabel(row.userId)}`}
-                    actions={[
-                      { key: 'view', label: 'View', icon: <EyeOutlined />, primary: true, onClick: () => setViewing(row) },
-                      { key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onClick: () => void remove([row.id]) },
-                    ]}
+                header: 'Select',
+                key: 'select',
+                kind: 'actions',
+                render: (row) => (
+                  <Checkbox
+                    aria-label={`Select memory from ${userLabel(row.userId)}`}
+                    checked={selected.includes(row.id)}
+                    onChange={(event) => setSelected((current) => (event.target.checked ? [...current, row.id] : current.filter((id) => id !== row.id)))}
                   />
                 ),
               },
             ]}
           />
+          {total > PAGE_SIZE && (
+            <Pagination
+              current={page}
+              pageSize={PAGE_SIZE}
+              total={total}
+              showSizeChanger={false}
+              onChange={(next) => { setPage(next); setSelected([]); }}
+            />
+          )}
         </>
       )}
 

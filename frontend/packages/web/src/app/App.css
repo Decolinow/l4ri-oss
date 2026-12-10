@@ -1060,6 +1060,10 @@ textarea:focus-visible {
 html[data-lari-message-size='small'] { --lari-message-font-size: 12.5px; }
 html[data-lari-message-size='large'] { --lari-message-font-size: 15.5px; }
 
+.message__content--plain {
+  white-space: pre-wrap;
+}
+
 .message__content {
   overflow-x: auto;
   font-size: var(--lari-message-font-size, 13.5px);
@@ -2086,11 +2090,12 @@ html[data-lari-message-size='large'] { --lari-message-font-size: 15.5px; }
   cursor: pointer;
 }
 
+/* The small heading above a card title: sentence case, 12 px semibold, secondary. No capitals and no tracking, so every card header reads the same. */
 .ant-typography.lari-admin-card__eyebrow {
   font-size: var(--font-size-caption, 12px);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .ant-typography.lari-admin-card__description {
@@ -5134,11 +5139,11 @@ html[data-lari-motion='reduce'] *::after {
   color: #8da4ef;
 }
 
-/* Phone: tabs and the overflow trigger of a tab strip were 22 px tall. */
-@media (max-width: 575px) {
+/* Tablet and phone: tabs and the overflow trigger of a tab strip were 22 px tall; 44 px for touch. */
+@media (pointer: coarse), (max-width: 768px) {
   .ant-tabs-tab,
   .ant-tabs-nav-more {
-    min-height: 40px;
+    min-height: var(--lari-touch-target, 44px);
   }
 }
 
@@ -5294,8 +5299,9 @@ html[data-lari-motion='reduce'] *::after {
   padding: 0;
 }
 
-.run-history-row {
-  cursor: pointer;
+.run-history-row--muted .lari-dt-title__text {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.85));
+  font-style: italic;
 }
 
 .run-history-filters .lari-form-grid {
@@ -5835,9 +5841,31 @@ html[data-lari-motion='reduce'] *::after {
 /* Hierarchy: one neutral tag and the delegation counts on a single line. */
 .agent-list__hierarchy {
   display: flex;
-  align-items: center;
-  gap: var(--lari-space-2);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lari-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The provider and the model id are two lines that never break mid-token; each ends in an ellipsis and the full text is the tooltip. */
+.agent-list__model {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-list__model-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agent-list__model-line:not(:first-child) {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
 }
 
 .agent-list__hierarchy .ant-tag {
@@ -5845,6 +5873,10 @@ html[data-lari-motion='reduce'] *::after {
 }
 
 .agent-list__counts {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ant-color-text-tertiary);
   font-size: var(--font-size-caption);
 }
@@ -6357,10 +6389,17 @@ html[data-lari-motion='reduce'] *::after {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--lari-space-1);
+  min-width: 0;
+  max-width: 100%;
 }
 
+/* A long tool name shortens with an ellipsis (the full name is the tooltip) instead of running under the row actions. */
 .catalog-chips .ant-tag {
+  max-width: 100%;
   margin-inline-end: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .catalog-import-results {
@@ -6560,9 +6599,38 @@ html[data-lari-motion='reduce'] *::after {
 /* ---- Runs list --------------------------------------------------------------------------------------------------- */
 
 /* One row of filters: search takes the room, the selects and the period share the rest. */
+/* The breakpoints follow the width of the filters' own container (the page, not the window), so a docked sidebar does not squeeze the selects. */
+.run-history-filters {
+  container-type: inline-size;
+  min-width: 0;
+}
+
 .run-history-filter-row {
-  grid-template-columns: minmax(var(--lari-measure-narrow, 12rem), 2fr) repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(9.5rem, 1fr)) auto;
   align-items: end;
+}
+
+/* Too narrow for one line: the search takes a full line, the selects share the next with at least 10 rem each, and the button follows. */
+@container (max-width: 879px) {
+  .run-history-filter-row {
+    grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+  }
+
+  .run-history-filter-row > .run-history-filter-row__search,
+  .run-history-filter-row > .run-history-filter-row__range {
+    grid-column: 1 / -1;
+  }
+
+  .run-history-filter-row__more {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A phone: every control is a full-width line. */
+@container (max-width: 479px) {
+  .run-history-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* A selected state ("Completed") stays on one line in the narrow select instead of breaking into "Complete / d". */
@@ -6819,7 +6887,7 @@ html[data-lari-motion='reduce'] *::after {
 
 .audit-detail__row > :last-child {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .audit-detail__more,
@@ -7210,136 +7278,8 @@ html[data-lari-motion='reduce'] *::after {
   min-width: 0;
 }
 
-.usage-table__scroll {
-  max-height: 44rem;
-  overflow: auto;
-  border: 1px solid var(--surface-line);
-  border-radius: var(--lari-radius-md, 8px);
-  background: var(--surface-card);
-}
-
-.usage-table__scroll:focus-visible {
-  outline: 2px solid var(--brand-500);
-  outline-offset: 2px;
-}
-
-.usage-table__table {
-  width: 100%;
-  min-width: 50rem;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: var(--font-size-label);
-  font-variant-numeric: tabular-nums;
-}
-
-.usage-table__th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 0;
-  border-bottom: 1px solid var(--surface-line);
-  background: var(--surface-inset);
-  color: var(--ant-color-text-secondary);
-  font-weight: 600;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.usage-table__sort {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--lari-space-1);
-  width: 100%;
-  padding: var(--lari-space-2) var(--lari-space-3);
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.usage-table__cell--numeric .usage-table__sort {
-  justify-content: flex-end;
-}
-
-.usage-table__sort:hover {
-  color: var(--ant-color-text);
-}
-
-.usage-table__sort:focus-visible {
-  outline: 2px solid var(--brand-500);
-  outline-offset: -2px;
-}
-
-.usage-table__sort-icon {
-  font-size: 12px;
-}
-
-.usage-table__sort-idle {
-  opacity: 0.35;
-}
-
-.usage-table__th[aria-sort='ascending'],
-.usage-table__th[aria-sort='descending'] {
-  color: var(--ant-color-text);
-}
-
-.usage-table__td {
-  padding: var(--lari-space-2) var(--lari-space-3);
-  border-bottom: 1px solid var(--surface-line);
-  background: var(--surface-card);
-  font-weight: 400;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.usage-table__row:last-child > .usage-table__td {
-  border-bottom: 0;
-}
-
-.usage-table__row:hover > .usage-table__td,
-.usage-table__row:focus-within > .usage-table__td {
-  background: color-mix(in srgb, var(--brand-500) 7%, var(--surface-card));
-}
-
-.usage-table__cell--numeric {
-  text-align: right;
-}
-
-/* The name stays in view while the numbers scroll sideways on a phone. */
-.usage-table__cell--first {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  min-width: 11rem;
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-right: 1px solid var(--surface-line);
-}
-
-.usage-table__th.usage-table__cell--first {
-  z-index: 3;
-}
-
 .usage-table__cell--share {
   min-width: 10rem;
-}
-
-.usage-table__footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--lari-space-2);
-  color: var(--ant-color-text-secondary);
-  font-size: var(--font-size-caption);
-}
-
-.usage-table__pager {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--lari-space-2);
 }
 
 .usage-share {
@@ -7756,4 +7696,882 @@ html[data-lari-motion='reduce'] *::after {
   .chat-header__title-row:has(.connection-indicator__label) h1 {
     max-width: 100%;
   }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Adaptive lists (LariDataTable): the record row, the priority table and the detail panel.
+   Nothing here scrolls sideways: no overflow-x, no max-content width, no pinned column. The layouts follow the width of the
+   component's own container (data-tier and data-list-tier: xs below 520, sm below 860, md below 960, lg from 960).
+   ------------------------------------------------------------------------------------------------ */
+
+.lari-dt {
+  --lari-dt-target: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 44 px targets for touch: a coarse pointer or a tablet-sized window. */
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-dt {
+    --lari-dt-target: 44px;
+  }
+}
+
+.lari-dt .lari-dt-chip,
+.lari-dt .lari-dt-sort,
+.lari-dt .lari-dt-title__control,
+.lari-dt .lari-dt-toggle.ant-btn,
+.lari-dt .lari-row-actions__button.ant-btn,
+.lari-dt .lari-dt-toolbar .ant-btn,
+.lari-dt .lari-dt-sort-control .ant-select-selector {
+  min-height: var(--lari-dt-target);
+}
+
+.lari-dt .lari-dt-toggle.ant-btn,
+.lari-dt .lari-row-actions__button.ant-btn:not(.lari-row-actions__button--labelled),
+.lari-dt .lari-dt-sort-control .ant-btn {
+  min-width: var(--lari-dt-target);
+}
+
+.lari-dt-toolbar__filters,
+.lari-dt-toolbar__actions,
+.lari-dt-sort-control,
+.lari-dt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/*
+ * One toolbar line: the search on the left, then the filters and the sort grouped together, then the actions on the right.
+ * It wraps as a unit, never as a column of stray controls: the search takes the free width of its line, the groups keep
+ * their natural size, and the actions stay at the end of whichever line they land on.
+ */
+.lari-dt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2) var(--lari-space-3);
+  min-width: 0;
+  max-width: 100%;
+  container: lari-dt-toolbar / inline-size;
+}
+
+.lari-dt-toolbar__main {
+  display: contents;
+}
+
+.lari-dt-toolbar__main > span:empty {
+  display: none;
+}
+
+.lari-dt-search {
+  order: 1;
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.lari-dt-toolbar__filters {
+  order: 2;
+  flex: 0 1 auto;
+}
+
+.lari-dt-toolbar__actions {
+  order: 3;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+/*
+ * When the container is too short for search, filters and actions on one line, the toolbar becomes two deliberate lines: the search and the
+ * actions share the first (the actions stay at the end of it), and the filters take the second. Without a search the order stays as it is.
+ */
+@container lari-dt-toolbar (max-width: 1099px) {
+  .lari-dt-search ~ .lari-dt-toolbar__actions:not(.lari-dt-toolbar__actions--last) {
+    order: 2;
+  }
+
+  .lari-dt-toolbar__main:has(.lari-dt-search) ~ .lari-dt-toolbar__filters:not(.lari-dt-toolbar__filters--sort-only) {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}
+
+/* A sort control alone is not worth a line: it stays beside the search (search, sort, actions) and wraps only when it must. */
+.lari-dt-toolbar__filters--sort-only {
+  flex: 0 0 auto;
+}
+
+.lari-dt-sort-control__select {
+  min-width: 160px;
+  max-width: 100%;
+}
+
+.lari-dt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--ant-color-border, rgba(128, 128, 128, 0.35));
+  border-radius: 999px;
+  background: var(--ant-color-bg-container, transparent);
+  color: var(--ant-color-text, inherit);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lari-dt-chip[aria-pressed='true'] {
+  border-color: var(--ant-color-primary, currentColor);
+  background: var(--ant-color-primary-bg, transparent);
+  color: var(--ant-color-primary, inherit);
+  font-weight: 600;
+}
+
+.lari-dt-chip__count {
+  color: var(--ant-color-text-secondary, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+.lari-dt-chip:focus-visible,
+.lari-dt-sort:focus-visible,
+.lari-dt-title__control:focus-visible,
+.lari-dt-title__line--rich:focus-visible {
+  outline: 2px solid var(--ant-color-primary, currentColor);
+  outline-offset: 2px;
+}
+
+.lari-dt-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.lari-dt-layout--docked {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.lari-dt-list {
+  min-width: 0;
+}
+
+.lari-dt-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* antd puts 2 px before the colon of a description label, which reads as "Publishing :"; the colon hugs the label. */
+.ant-descriptions-item-label::after {
+  margin-inline: 0 var(--lari-space-2);
+}
+
+/*
+ * A: the record row. One separated list, no box or shadow per item. The list is the grid and each row a subgrid of it, so the
+ * title, the status tag, every field and the actions start at the same x on every row (a column of a table, without a table).
+ * Tracks: title | status | fields | actions. The fields zone has one equal track per field (the modifier classes
+ * lari-dt-rows--meta-N say how many); a row without a value for a field keeps the empty cell.
+ */
+.lari-dt-rows {
+  --dt-status-track: fit-content(200px);
+  --dt-meta-track: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+}
+
+.lari-dt-group {
+  grid-column: 1 / -1;
+  padding: var(--lari-space-3) 0 var(--lari-space-1);
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.lari-dt-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  row-gap: var(--lari-space-1);
+  min-width: 0;
+  padding: var(--lari-space-3) var(--lari-space-2) var(--lari-space-3) 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-left: 3px solid transparent;
+}
+
+.lari-dt-row--active {
+  border-left-color: var(--ant-color-primary, currentColor);
+  background: var(--ant-color-primary-bg, transparent);
+}
+
+/* Below 520 px: the title and the actions on the first line, the status and the fields under them. */
+.lari-dt-row__title {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding-inline-end: var(--lari-space-3);
+}
+
+.lari-dt-row__actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.lari-dt-row__actions:empty {
+  display: none;
+}
+
+.lari-dt-row__status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.lari-dt-row__meta,
+.lari-dt-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--lari-space-1) var(--lari-space-4);
+  margin: 0;
+  min-width: 0;
+}
+
+.lari-dt-row__meta {
+  grid-column: 1 / -1;
+}
+
+/*
+ * In the two-line row the fields share lines of at least 160 px, so five or six fields read as 3 + 2 or 3 + 3 and not as 4 + 1 with
+ * one field alone. `auto-fit` drops the tracks no field uses, so one or two long fields (a description, the tools of a skill) take
+ * the whole line instead of a 160 px column beside empty tracks.
+ */
+.lari-dt[data-list-tier='sm'] .lari-dt-row__meta {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.lari-dt-row__more {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: var(--lari-space-2);
+}
+
+/* 520 to 859 px, and a list with more fields than the width holds: title, status and actions on the first line, the fields under. */
+.lari-dt[data-list-tier='sm'] .lari-dt-rows {
+  grid-template-columns: minmax(0, 1fr) fit-content(200px) max-content;
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-rows--no-status {
+  grid-template-columns: minmax(0, 1fr) 0 max-content;
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-row__status {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  flex-wrap: nowrap;
+  padding-inline-end: var(--lari-space-3);
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-row__actions {
+  grid-column: 3;
+}
+
+/* From 860 px the row lines up in fixed zones and reads as a table: title, status, fields, actions. */
+.lari-dt[data-list-tier='md'] .lari-dt-rows,
+.lari-dt[data-list-tier='lg'] .lari-dt-rows {
+  grid-template-columns: minmax(170px, 1.9fr) var(--dt-status-track) var(--dt-meta-track) max-content;
+}
+
+.lari-dt-rows--no-status {
+  --dt-status-track: 0;
+}
+
+.lari-dt-rows--meta-1 { --dt-meta-count: 1; --dt-meta-track: minmax(104px, 1fr); }
+.lari-dt-rows--meta-2 { --dt-meta-count: 2; --dt-meta-track: minmax(208px, 1.8fr); }
+.lari-dt-rows--meta-3 { --dt-meta-count: 3; --dt-meta-track: minmax(312px, 2.7fr); }
+.lari-dt-rows--meta-4 { --dt-meta-count: 4; --dt-meta-track: minmax(416px, 3.6fr); }
+.lari-dt-rows--meta-5 { --dt-meta-count: 5; --dt-meta-track: minmax(520px, 4.5fr); }
+.lari-dt-rows--meta-6 { --dt-meta-count: 6; --dt-meta-track: minmax(624px, 5.4fr); }
+.lari-dt-rows--meta-7 { --dt-meta-count: 7; --dt-meta-track: minmax(728px, 6.3fr); }
+.lari-dt-rows--meta-8 { --dt-meta-count: 8; --dt-meta-track: minmax(832px, 7.2fr); }
+
+.lari-dt[data-list-tier='md'] .lari-dt-row,
+.lari-dt[data-list-tier='lg'] .lari-dt-row {
+  align-items: center;
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__status,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__status {
+  grid-column: 2;
+  grid-row: 1;
+  flex-wrap: nowrap;
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__title,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__title {
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__meta,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__meta {
+  grid-column: 3;
+  grid-row: 1;
+  grid-template-columns: repeat(var(--dt-meta-count, 1), minmax(0, 1fr));
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__actions,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__actions {
+  grid-column: 4;
+}
+
+.lari-dt-row__pair--empty {
+  display: none;
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__pair--empty,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__pair--empty {
+  display: block;
+}
+
+/* The label sits over its value so the value is what aligns down the column. */
+.lari-dt-row__pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-dt-fields__pair {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-dt-row__pair dt,
+.lari-dt-fields__pair dt {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.lari-dt-row__pair dd,
+.lari-dt-fields__pair dd {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: 13px;
+}
+
+.lari-dt-row__pair--money dd,
+.lari-dt-row__pair--number dd {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lari-dt-title {
+  min-width: 0;
+}
+
+.lari-dt-title__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-title__line--rich {
+  cursor: pointer;
+}
+
+.lari-dt-title__control {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ant-color-primary, inherit);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.lari-dt-title__control:hover {
+  text-decoration: underline;
+}
+
+.lari-dt-title__subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-chip-label {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15));
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.lari-dt-toggle__icon {
+  transition: transform 120ms ease;
+}
+
+.lari-dt-toggle__icon--open {
+  transform: rotate(90deg);
+}
+
+.lari-dt-row .lari-dt-toggle__icon--open {
+  transform: rotate(180deg);
+}
+
+/* B: the priority table. A real table that lets columns leave instead of scrolling. */
+.lari-dt-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.lari-dt-table th,
+.lari-dt-table td {
+  min-width: 0;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-table th {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number,
+.lari-dt-table .lari-dt-align-right {
+  text-align: right;
+}
+
+.lari-dt-table .lari-dt-align-center {
+  text-align: center;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number,
+.lari-dt-table .lari-data-table__cell--date {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number {
+  font-variant-numeric: tabular-nums;
+}
+
+.lari-dt-table .lari-data-table__cell--status {
+  white-space: normal;
+}
+
+.lari-dt-table .lari-data-table__cell--actions {
+  width: 1%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.lari-dt-table__toggle-cell {
+  width: 1%;
+  padding-right: 0;
+}
+
+.lari-dt-table .lari-dt-table__detail td {
+  background: var(--ant-color-fill-quaternary, transparent);
+}
+
+.lari-dt-table .lari-data-table__row--active > td {
+  background: var(--ant-color-primary-bg, transparent);
+}
+
+.lari-dt-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.lari-dt-sort__icons {
+  display: inline-flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 0.6;
+}
+
+.lari-dt-sort__icon {
+  opacity: 0.35;
+}
+
+.lari-dt-sort__icon--on {
+  opacity: 1;
+  color: var(--ant-color-primary, currentColor);
+}
+
+.lari-dt-summary,
+.lari-dt-table__summary {
+  padding-top: 8px;
+}
+
+/* C: the detail panel, docked from 960 px of container width and a drawer below. */
+.lari-dt-detail {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-radius: 10px;
+}
+
+.lari-dt-detail__title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-detail__hint {
+  margin: 0;
+  color: var(--ant-color-text-secondary, inherit);
+}
+
+.lari-dt-detail__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lari-dt-detail__body .lari-dt-fields {
+  flex-direction: column;
+}
+
+.lari-dt-detail__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* States. */
+.lari-dt-skeleton {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-dt-skeleton__row {
+  height: 56px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15)) 25%, var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.08)) 50%, var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15)) 75%);
+  background-size: 200% 100%;
+  animation: lari-dt-shimmer 1.4s linear infinite;
+}
+
+@keyframes lari-dt-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-dt-skeleton__row {
+    animation: none;
+  }
+
+  .lari-dt-toggle__icon {
+    transition: none;
+  }
+}
+
+.lari-dt-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--ant-color-error-border, rgba(255, 77, 79, 0.5));
+  border-radius: 8px;
+  background: var(--ant-color-error-bg, transparent);
+}
+
+.lari-dt-error__text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-empty {
+  padding: 16px 0;
+}
+
+.lari-dt-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Metric grid (LariMetricGrid): a row of KPI cards in equal widths and one height. The breakpoints follow the container.
+   ------------------------------------------------------------------------------------------------ */
+
+.lari-metric-grid {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.lari-metric-grid__cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--lari-space-4);
+}
+
+/* Three or fewer cards share the row; two by two when four do not fit on one line; one per line on a phone. */
+.lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+@container (max-width: 859px) {
+  .lari-metric-grid__cells,
+  .lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 479px) {
+  .lari-metric-grid__cells,
+  .lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lari-metric-grid__cells > .ant-card {
+  height: 100%;
+}
+
+.lari-metric-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  height: 100%;
+}
+
+.lari-metric-card .ant-statistic-title {
+  margin-block-end: 0;
+  font-size: 13px;
+}
+
+.lari-metric-card .ant-statistic-content-value {
+  overflow-wrap: anywhere;
+}
+
+.lari-metric-card__detail {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.lari-metric-card__detail small {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* A row of two or three panels (cards) that share the row and stretch to one height; a panel never gets narrower than 320 px. */
+.lari-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--lari-space-4);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.lari-card-grid > .ant-card {
+  height: 100%;
+}
+
+/* The body of a page under its header: its blocks (a metric row, a panel, a list) are one rhythm apart, never touching. */
+.lari-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+  min-width: 0;
+}
+
+/* A row of labelled filters (LariFilterRow, LariFilterField): labels over the controls, one line, the row actions at the end. */
+.lari-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--lari-space-2) var(--lari-space-4);
+  min-width: 0;
+}
+
+.lari-filter-row__fields,
+.lari-filter-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--lari-space-2) var(--lari-space-3);
+  min-width: 0;
+}
+
+.lari-filter-row__actions {
+  margin-inline-start: auto;
+}
+
+.lari-filter-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.lari-filter-field__label {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Shared touch targets (copy chips, pagination, number-input steppers): 44 px for a coarse pointer or a window up to 768 px,
+   the same condition as the data-table targets above, with the shared --lari-touch-target token. Desktop sizes are unchanged. Tabs have their own rule near the tab strip.
+   ------------------------------------------------------------------------------------------------ */
+
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-copy-chip .ant-btn {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  .ant-pagination .ant-pagination-item,
+  .ant-pagination .ant-pagination-prev,
+  .ant-pagination .ant-pagination-next,
+  .ant-pagination .ant-pagination-jump-prev,
+  .ant-pagination .ant-pagination-jump-next,
+  .ant-pagination .ant-pagination-item-link {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+    height: var(--lari-touch-target);
+    line-height: calc(var(--lari-touch-target) - 2px);
+  }
+
+  .ant-pagination .ant-pagination-options .ant-select-selector {
+    min-height: var(--lari-touch-target);
+  }
+
+  /* The steppers sit side by side (one 44 x 44 px button each) instead of stacked in half the field height. */
+  .ant-input-number {
+    min-height: var(--lari-touch-target);
+  }
+
+  .ant-input-number .ant-input-number-input {
+    min-height: calc(var(--lari-touch-target) - 2px);
+    padding-inline-end: calc(var(--lari-touch-target) * 2);
+  }
+
+  .ant-input-number .ant-input-number-handler-wrap {
+    display: flex;
+    flex-direction: row-reverse;
+    width: calc(var(--lari-touch-target) * 2);
+    height: 100%;
+    opacity: 1;
+  }
+
+  .ant-input-number .ant-input-number-handler {
+    display: flex;
+    flex: 0 0 var(--lari-touch-target);
+    align-items: center;
+    justify-content: center;
+    width: var(--lari-touch-target);
+    height: 100%;
+    min-height: var(--lari-touch-target);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--ant-color-border);
+  }
+}
+
+/* Count badge of a navigation entry (LariNavigationItem.badge). */
+.lari-nav-menu .lari-nav-item-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.lari-nav-menu .lari-nav-badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--ant-color-primary, #1677ff);
+  color: var(--ant-color-white, #fff);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
 }

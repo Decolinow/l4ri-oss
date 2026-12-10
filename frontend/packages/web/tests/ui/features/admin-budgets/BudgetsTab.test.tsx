@@ -123,7 +123,7 @@ describe('BudgetsTab dialog', () => {
     const { container } = renderTab([moneyBudget, tokenBudget]);
     await screen.findByText('Monthly');
 
-    const rows = Array.from(container.querySelectorAll('tbody tr'));
+    const rows = Array.from(container.querySelectorAll('.lari-dt-row'));
     const moneyRow = rows.find((row) => row.textContent?.includes('Monthly'))!;
     const tokenRow = rows.find((row) => row.textContent?.includes('Daily'))!;
     expect(moneyRow.querySelector('.entity-card__icon .anticon-dollar')).not.toBeNull();

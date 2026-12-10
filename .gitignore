@@ -37,3 +37,8 @@ frontend/packages/web/.vitest/
 
 # Sign-in token cache of the screenshot tools when run by hand (never commit)
 scripts/screenshots/out/
+
+# Local release record written by scripts/internal/release-public.ps1 after a successful -Commit
+scripts/internal/release-state.json
+# Storage layout files written by a local run of the API host (generated, not sample data).
+/Lari/Lari.AI.Api/data/

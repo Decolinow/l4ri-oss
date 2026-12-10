@@ -1,5 +1,5 @@
 import { permissionLabel } from '../admin/accessControl';
-import type { AccessProfile, PermissionArea, PermissionCatalogEntry, PermissionCatalogue } from '../../types';
+import type { AccessProfile, AccessProfileRef, PermissionArea, PermissionCatalogEntry, PermissionCatalogue } from '../../types';
 
 /** Pure helpers over the permission catalogue and a profile's permission list; nothing here touches React. */
 
@@ -105,4 +105,26 @@ export function isStrongerThanCaller(
     const entry = index.get(key(id));
     return entry !== undefined && !entry.hostLevel && !entry.grantable;
   });
+}
+
+/**
+ * The profiles of a user answer as references, whatever shape the answer has: objects (`{ id, name, builtIn }`), bare text
+ * (an id or a name), or a mix. Entries that are neither are skipped, so a screen never calls a string method on an object.
+ */
+export function normalizeProfileRefs(value: unknown): AccessProfileRef[] {
+  if (!Array.isArray(value)) return [];
+  const refs: AccessProfileRef[] = [];
+  for (const entry of value) {
+    if (typeof entry === 'string') {
+      const id = entry.trim();
+      if (id) refs.push({ id, name: id, builtIn: false });
+    } else if (entry && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>;
+      const id = typeof record.id === 'string' ? record.id.trim() : '';
+      if (!id) continue;
+      const name = typeof record.name === 'string' && record.name.trim() ? record.name : id;
+      refs.push({ id, name, builtIn: record.builtIn === true });
+    }
+  }
+  return refs;
 }

@@ -1,4 +1,5 @@
 using Lari.AI.Core.Modules.Domain;
+using Lari.AI.Core.Shared.Errors;
 
 namespace Lari.AI.Runtime.Modules.Application;
 
@@ -19,7 +20,7 @@ public static class ModuleConfigurationGuard
         {
             return create();
         }
-        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException or InvalidOperationException
+        catch (Exception exception) when (exception is KeyNotFoundException or ArgumentException or InvalidOperationException or LariException
             && exception is not ModuleNotConfiguredException)
         {
             var missing = MissingRequired(descriptor, config);

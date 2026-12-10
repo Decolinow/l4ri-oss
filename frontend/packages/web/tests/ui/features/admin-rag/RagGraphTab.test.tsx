@@ -182,9 +182,11 @@ describe('RagGraphTab', () => {
 
     fireEvent.click(await screen.findByText('List'));
 
-    expect(await screen.findByRole('tab', { name: /Nodes \(3\)/ }).catch(() => screen.getByText('Nodes (3)'))).toBeTruthy();
-    expect(screen.getByRole('cell', { name: 'Returns window' })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Refund' })).toBeInTheDocument();
+    // The Nodes / Edges switch is a segmented control, not a tablist: find it by text. A findByRole('tab') that
+    // never matches would poll for the whole asyncUtilTimeout before a fallback ran.
+    expect(await screen.findByText('Nodes (3)')).toBeInTheDocument();
+    expect(screen.getByText('Returns window').closest('td')).not.toBeNull();
+    expect(screen.getByText('Refund').closest('td')).not.toBeNull();
   });
 
   test('pages the chunks', async () => {

@@ -110,6 +110,8 @@ export function AuditTrailPanel<T extends { id: string }>({
         items={entries}
         getKey={(entry) => entry.id}
         columns={columns}
+        // A trail is read by time, so it stays a table whose low-priority columns move into the row detail.
+        layout="table"
         emptyState={<span className="empty-state">No audit events found.</span>}
         pageSize={25}
       />

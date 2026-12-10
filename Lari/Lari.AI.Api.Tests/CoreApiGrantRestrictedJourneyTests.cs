@@ -9,26 +9,26 @@ using Xunit;
 namespace Lari.AI.Api.Tests;
 
 /// <summary>
-/// Grant-restricted permissions over HTTP: a module declares <c>enterprise.fraud.privileged</c> grant-restricted through
+/// Grant-restricted permissions over HTTP: a module declares <c>sample.module.privileged</c> grant-restricted through
 /// <see cref="IPermissionCatalogContributor"/>; an Administrator who does not hold it cannot grant it through any route, the host-seeded
 /// bootstrap administrator can, and the refusals carry the reason and reach the audit trail.
 /// </summary>
 public sealed class CoreApiGrantRestrictedJourneyTests
 {
     private const string Password = "Valid-password-42!";
-    private const string Restricted = "enterprise.fraud.privileged";
-    private const string Plain = "enterprise.fraud.review";
+    private const string Restricted = "sample.module.privileged";
+    private const string Plain = "sample.module.review";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed class FraudModule : IPermissionCatalogContributor
+    private sealed class SampleModule : IPermissionCatalogContributor
     {
         public IReadOnlyList<PermissionContribution> GetPermissions(string tenantId)
             =>
             [
-                new PermissionContribution(Restricted, "Privileged fraud operations", "Separation of duties.", "fraud", "Fraud") { RestrictedGrant = true },
-                new PermissionContribution(Plain, "Review fraud cases", "Ordinary.", "fraud", "Fraud")
+                new PermissionContribution(Restricted, "Privileged sample operations", "Separation of duties.", "sample", "Sample") { RestrictedGrant = true },
+                new PermissionContribution(Plain, "Review sample cases", "Ordinary.", "sample", "Sample")
             ];
     }
 
@@ -43,7 +43,7 @@ public sealed class CoreApiGrantRestrictedJourneyTests
         return new CoreApiFactory
         {
             Settings = settings,
-            TestServiceConfiguration = services => services.AddSingleton<IPermissionCatalogContributor, FraudModule>()
+            TestServiceConfiguration = services => services.AddSingleton<IPermissionCatalogContributor, SampleModule>()
         };
     }
 
@@ -92,24 +92,24 @@ public sealed class CoreApiGrantRestrictedJourneyTests
         using var _member = member;
 
         // Create.
-        using var create = await administrator.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Fraud grab", permissions = new[] { Plain, Restricted } }, Ct);
+        using var create = await administrator.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Sample grab", permissions = new[] { Plain, Restricted } }, Ct);
         await AssertRefusalAsync(create, HttpStatusCode.Forbidden, "grant_not_allowed", Restricted);
 
         // A holder creates the profile; an Administrator without the permission cannot edit, delete or assign it, and clones it without it.
-        using var made = await holder.Client.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Fraud lead", permissions = new[] { Plain, Restricted } }, Ct);
+        using var made = await holder.Client.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Sample lead", permissions = new[] { Plain, Restricted } }, Ct);
         Assert.Equal(HttpStatusCode.Created, made.StatusCode);
         var profile = await made.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, Ct);
         var profileId = profile.GetProperty("id").GetString()!;
 
         using var edit = await administrator.PutAsJsonAsync(
             $"/api/admin/access-profiles/{profileId}",
-            new { name = "Fraud lead", permissions = new[] { Plain }, version = profile.GetProperty("version").GetInt64() },
+            new { name = "Sample lead", permissions = new[] { Plain }, version = profile.GetProperty("version").GetInt64() },
             Ct);
         await AssertRefusalAsync(edit, HttpStatusCode.Forbidden, "profile_more_powerful", Restricted);
         using var delete = await administrator.DeleteAsync($"/api/admin/access-profiles/{profileId}", Ct);
         await AssertRefusalAsync(delete, HttpStatusCode.Forbidden, "profile_more_powerful", Restricted);
 
-        using var clone = await administrator.PostAsJsonAsync($"/api/admin/access-profiles/{profileId}/clone", new { name = "Fraud copy" }, Ct);
+        using var clone = await administrator.PostAsJsonAsync($"/api/admin/access-profiles/{profileId}/clone", new { name = "Sample copy" }, Ct);
         Assert.Equal(HttpStatusCode.Created, clone.StatusCode);
         var cloned = await clone.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, Ct);
         Assert.Equal([Restricted], cloned.GetProperty("droppedPermissions").EnumerateArray().Select(item => item.GetString()).ToArray());
@@ -151,7 +151,7 @@ public sealed class CoreApiGrantRestrictedJourneyTests
         var entry = await PermissionEntryAsync(admin.Client, Restricted);
         Assert.False(entry.GetProperty("grantable").GetBoolean());
         Assert.Equal("restricted_grant", entry.GetProperty("grantReason").GetString());
-        using var create = await admin.Client.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Fraud lead", permissions = new[] { Restricted } }, Ct);
+        using var create = await admin.Client.PostAsJsonAsync("/api/admin/access-profiles", new { name = "Sample lead", permissions = new[] { Restricted } }, Ct);
         await AssertRefusalAsync(create, HttpStatusCode.Forbidden, "grant_not_allowed", Restricted);
         var profiles = await admin.Client.GetFromJsonAsync<JsonElement>("/api/admin/access-profiles", JsonOptions, Ct);
         Assert.DoesNotContain(profiles.GetProperty("items").EnumerateArray(), item => item.GetProperty("name").GetString() == "Bootstrap restricted permissions");

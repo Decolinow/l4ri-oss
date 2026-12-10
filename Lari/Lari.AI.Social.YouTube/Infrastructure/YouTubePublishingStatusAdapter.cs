@@ -26,7 +26,7 @@ public sealed class YouTubePublishingStatusAdapter(
 
     /// <summary>Reads the <c>uploadStatus</c> of the video.</summary>
     /// <remarks>
-    /// <c>processed</c> and <c>uploaded</c> map to <c>Published</c> (with a watch URL as permalink); <c>deleted</c> and HTTP 404 to <c>NotFound</c>; <c>failed</c> and <c>rejected</c> to <c>Failed</c>; any other upload status to <c>Processing</c>.
+    /// <c>processed</c> maps to <c>Published</c> (with a watch URL as permalink); <c>uploaded</c> (the file is received but YouTube has not finished processing it) maps to <c>Processing</c>; <c>deleted</c> and HTTP 404 to <c>NotFound</c>; <c>failed</c> and <c>rejected</c> to <c>Failed</c>; any other upload status to <c>Processing</c>.
     /// Other HTTP statuses, timeouts, transport errors and unreadable responses are <c>Unknown</c>; an invalid video id is <c>Unknown</c> and no request is sent.
     /// </remarks>
     /// <param name="request">The post to reconcile; <c>ExternalPostId</c> is the YouTube video id.</param>
@@ -89,7 +89,7 @@ public sealed class YouTubePublishingStatusAdapter(
             var status = body?.Items?.FirstOrDefault()?.Status?.UploadStatus?.ToLowerInvariant();
             return status switch
             {
-                "processed" or "uploaded" => new(
+                "processed" => new(
                     PublishingRemoteStatus.Published,
                     DateTimeOffset.UtcNow,
                     PermalinkUrl: $"https://www.youtube.com/watch?v={request.ExternalPostId}"),

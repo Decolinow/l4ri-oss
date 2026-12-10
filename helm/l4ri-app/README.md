@@ -149,7 +149,8 @@ release template owns the Secret; it must expose `LARI_ENCRYPTION_KEY`,
 optional provider keys enabled for this API. For deployed environments, prefer
 this external Secret path so credential values are not stored in Helm release
 values. The chart rejects combining `existingSecret` with inline credential
-values.
+values. The name goes through `tpl`, so it may be a template, for example
+`existingSecret: "{{ .Release.Name }}-api-secrets"`; a plain name is used as written.
 
 The generated Secrets (this one, `<release>-mongodb-auth`, `<release>-neo4j-auth`, `<release>-qdrant-auth` and `<release>-redis-auth`) keep their values across
 upgrades by reading the existing Secret with Helm's `lookup`, and carry `helm.sh/resource-policy: keep`
@@ -416,7 +417,7 @@ a web-only release or `web.enabled=false` for an API-only release.
 | `config.modules.neo4j.uri`, `config.modules.neo4j.user` | `""`, `neo4j` | `Modules__neo4j__Uri` and `Modules__neo4j__User`; an explicit URI overrides the bundled and the external Neo4j (see [RAG stores](#rag-stores-and-default-modules)). |
 | `config.modules.qdrant.host`, `.port`, `.https` | `""`, `6334`, `false` | `Modules__qdrant__Host`, `Port`, `Https`; an explicit host overrides the bundled and the external Qdrant. |
 | `config.openrouter.model`, `baseUrl`, `siteName`, `siteUrl` | `google/gemini-3.5-flash-lite`, `https://openrouter.ai/api/v1`, `L4ri`, `http://localhost:3000` | `Modules__openrouter__*` settings. |
-| `secrets.existingSecret` | `""` | Use this Secret instead of a chart-managed one; cannot be combined with inline credential values. |
+| `secrets.existingSecret` | `""` | Use this Secret instead of a chart-managed one; rendered with `tpl`, so the name can be templated; cannot be combined with inline credential values. |
 | `secrets.name` | `""` | Name of the chart-managed Secret; default `<api name>-secrets`. |
 | `secrets.rolloutNonce` | `""` | Non-secret value hashed into a pod annotation to restart the API after Secret changes. |
 | `secrets.encryptionKey` | `""` | `LARI_ENCRYPTION_KEY`; when empty, generated (48 random characters) on first install and reused from the existing Secret on upgrade. |
@@ -537,15 +538,16 @@ the base values to select images and preserve resource names:
 - `api.image` and `web.image` select the images built by the consumer.
 - `api.secrets.existingSecret` delegates API Secret ownership to an existing
   Secret. It must contain `LARI_ENCRYPTION_KEY` and keys for any enabled
-  providers.
+  providers. The name is rendered through `tpl`, so a consuming chart can pass
+  a template such as `{{ .Release.Name }}-api-secrets`.
 - `api.extraEnv` and `api.extraEnvFrom` add consumer-owned settings and
   references to existing ConfigMaps or Secrets. Put credentials only in a
   Secret and do not override `LARI_ENCRYPTION_KEY`,
   `ConnectionStrings__Mongo`, `ConnectionStrings__Redis`, or `ASPNETCORE_HTTP_PORTS`.
 - `api.extraEnvFrom`, `api.extraVolumes` and `api.podAnnotations` are rendered
   through `tpl`, so a value can build a name from the release, for example
-  `name: '{{ .Release.Name }}-enterprise-config'`, or add an annotation such as
-  `checksum/enterprise-config: '{{ include "my-chart.configChecksum" . | quote }}'` so that a change
+  `name: '{{ .Release.Name }}-extra-config'`, or add an annotation such as
+  `checksum/extra-config: '{{ include "my-chart.configChecksum" . | quote }}'` so that a change
   in the consumer's ConfigMap restarts the pod. A value without `{{` renders exactly as before; a
   literal `{{` in these three values must be escaped (`{{ "{{" }}`). A template runs in the scope of
   this chart, so a helper it includes must be defined there or in the parent chart.

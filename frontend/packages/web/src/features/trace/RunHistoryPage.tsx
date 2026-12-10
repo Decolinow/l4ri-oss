@@ -13,9 +13,8 @@ import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { LariLoader } from '../../design-system/components/LariLoader';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
 import { LariDrawer } from '../../design-system/components/LariDrawer';
-import { LariTable } from '../../design-system/components/LariTable';
-import { LariRowActions, type LariRowAction } from '../../design-system/components/LariRowActions';
-import { toTableColumn } from '../../design-system/components/LariDataTable';
+import { LariDataTable, type LariDataTableColumn, type LariDataTableRowTitle } from '../../design-system/components/LariDataTable';
+import type { LariRowAction } from '../../design-system/components/LariRowActions';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { useFormatters } from '../../hooks/useFormatters';
 import {
@@ -51,33 +50,6 @@ const TraceIcon = lariIcons.inspect;
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 400;
 const TYPE_AHEAD_DEBOUNCE_MS = 300;
-
-/**
- * The width of each column of the run table, in pixels. The Message column has none: it takes what the others leave (and is clamped to two
- * lines). The others are fixed so that the State tag never wraps ("Comp / leted"), an agent name is cut with an ellipsis and a tooltip
- * instead of being squeezed into a column of letters, and the table scrolls inside its container below {@link runTableMinWidth}. The widths add
- * up to less than the content area of a 1440 px window (sidebar open) in both views, so the Cost column is never hidden behind the sticky
- * actions column there; the delegated-runs and approval tags sit under the state tag instead of in a column of their own.
- */
-export const RUN_COLUMN_WIDTHS: Readonly<Record<string, number | undefined>> = {
-  agent: 180,
-  owner: 130,
-  summary: undefined,
-  state: 140,
-  created: 112,
-  duration: 132,
-  cost: 116,
-  // Two icon-only 24 px buttons (View trace, More actions: the name is the tooltip and the accessible name), the gap and the cell padding take 84 px, so 112 leaves room and the sticky column never overflows.
-  actions: 112,
-};
-
-/** The width the Message column needs at least; the table is as wide as the fixed columns plus this. */
-export const RUN_MESSAGE_MIN_WIDTH = 200;
-
-/** The narrowest the run table gets before it scrolls inside its container: the fixed columns of the given view plus the Message column. */
-export const runTableMinWidth = (isAdminView: boolean): number => Object.entries(RUN_COLUMN_WIDTHS)
-  .filter(([key]) => isAdminView || key !== 'owner')
-  .reduce((sum, [, width]) => sum + (width ?? 0), RUN_MESSAGE_MIN_WIDTH);
 
 export interface RunHistoryAgent {
   id: string;
@@ -475,68 +447,20 @@ export function RunHistoryPage({ onOpenRun, onOpenSession, scope = 'own' }: RunH
     />
   );
 
-  const columns = [
+  const agentText = (run: RunHistoryItem) => {
+    const label = describeRunAgent(run);
+    return { label, full: `${label.text}${label.deleted && !label.unknown ? ' (deleted)' : ''}` };
+  };
+
+  // Record rows: the agent is the title (the delegation tag and the parent link sit under it), the state is the status, and the
+  // message, owner, time, duration and cost are fields. Nothing scrolls sideways at any width.
+  const columns: LariDataTableColumn<RunHistoryItem>[] = [
+    { header: 'Agent', key: 'agent', role: 'title', render: (run) => agentText(run).full },
     {
-      key: 'agent',
-      title: 'Agent',
-      width: RUN_COLUMN_WIDTHS.agent,
-      ellipsis: { showTitle: false },
-      render: (_: unknown, run: RunHistoryItem) => {
-        const label = describeRunAgent(run);
-        const full = `${label.text}${label.deleted && !label.unknown ? ' (deleted)' : ''}`;
-        const text = label.deleted
-          ? <Typography.Text type="secondary" className="run-history-muted run-history-ellipsis">{full}</Typography.Text>
-          : <Typography.Text strong className="run-history-ellipsis">{full}</Typography.Text>;
-        return (
-          <Flex vertical gap={2}>
-            <Tooltip title={label.unknown && label.shortId ? `${full}. Agent id starts with ${label.shortId}` : full}>{text}</Tooltip>
-            {run.isDelegated || run.parentRunId ? (
-              <Flex gap="small" align="center" wrap>
-                <Tag>Delegated</Tag>
-                {run.parentRunId ? (
-                  <Button
-                    type="link"
-                    size="small"
-                    className="run-history-inline-link"
-                    onClick={(event) => { event.stopPropagation(); onOpenRun(run.parentRunId as string); }}
-                  >
-                    Open parent run
-                  </Button>
-                ) : null}
-              </Flex>
-            ) : null}
-          </Flex>
-        );
-      },
-    },
-    ...(isAdminView ? [{
-      key: 'owner',
-      title: 'User',
-      width: RUN_COLUMN_WIDTHS.owner,
-      ellipsis: true,
-      render: (_: unknown, run: RunHistoryItem) => {
-        const owner = ownerName(run.owner);
-        return owner.deleted
-          ? <Typography.Text type="secondary" className="run-history-muted">{owner.text}{owner.text === 'Unknown user' ? '' : ' (deleted)'}</Typography.Text>
-          : <Typography.Text>{owner.text}</Typography.Text>;
-      },
-    }] : []),
-    {
-      key: 'summary',
-      title: 'Message',
-      width: RUN_COLUMN_WIDTHS.summary,
-      render: (_: unknown, run: RunHistoryItem) => (
-        <Typography.Paragraph ellipsis={{ rows: 2 }} className="lari-u-margin-0">
-          {run.summary || 'Run without a text prompt'}
-        </Typography.Paragraph>
-      ),
-    },
-    {
+      header: 'State',
       key: 'state',
-      title: 'State',
-      width: RUN_COLUMN_WIDTHS.state,
-      className: 'run-history-nowrap',
-      render: (_: unknown, run: RunHistoryItem) => (
+      kind: 'status',
+      render: (run) => (
         <Flex vertical gap={4} align="flex-start">
           <LariStatusTag status={run.state} labels={RUN_STATE_LABELS} toneMap={RUN_STATE_TONES} />
           {run.childCount && run.childCount > 0
@@ -549,51 +473,77 @@ export function RunHistoryPage({ onOpenRun, onOpenSession, scope = 'own' }: RunH
       ),
     },
     {
+      header: 'Message',
+      key: 'summary',
+      role: 'meta',
+      render: (run) => (
+        <Typography.Paragraph ellipsis={{ rows: 2 }} className="lari-u-margin-0">
+          {run.summary || 'Run without a text prompt'}
+        </Typography.Paragraph>
+      ),
+    },
+    ...(isAdminView ? [{
+      header: 'User',
+      key: 'owner',
+      role: 'meta' as const,
+      render: (run: RunHistoryItem) => {
+        const owner = ownerName(run.owner);
+        return owner.deleted
+          ? <Typography.Text type="secondary" className="run-history-muted">{owner.text}{owner.text === 'Unknown user' ? '' : ' (deleted)'}</Typography.Text>
+          : <Typography.Text>{owner.text}</Typography.Text>;
+      },
+    }] : []),
+    {
+      header: 'Created',
       key: 'created',
-      title: 'Created',
-      width: RUN_COLUMN_WIDTHS.created,
-      className: 'run-history-nowrap',
-      render: (_: unknown, run: RunHistoryItem) => (
+      kind: 'date',
+      render: (run) => (
         <Tooltip title={formatDate(run.createdAt)}>
           <time dateTime={run.createdAt}>{formatRelativeTime(run.createdAt, locale, now)}</time>
         </Tooltip>
       ),
     },
-    // Numbers are right-aligned with tabular figures (the shared column kinds), so a column of durations or costs reads as a column.
-    toTableColumn<RunHistoryItem>({
-      header: 'Duration',
-      key: 'duration',
-      kind: 'number',
-      width: RUN_COLUMN_WIDTHS.duration,
-      render: (run) => formatRunDuration(run.durationMs) || '-',
-    }),
-    toTableColumn<RunHistoryItem>({
+    { header: 'Duration', key: 'duration', kind: 'number', render: (run) => formatRunDuration(run.durationMs) || '-' },
+    {
       header: 'Cost',
       key: 'cost',
       kind: 'money',
-      width: RUN_COLUMN_WIDTHS.cost,
       render: (run) => (run.cost
         ? <span>{run.cost.estimated ? '~' : ''}{formatPreciseMoney(run.cost.amount, run.cost.currency)}</span>
         : '-'),
-    }),
-    // The row itself opens the trace; "View trace" is the one inline action (a link, not a solid button on every row) and
-    // "Open chat" is in the menu.
-    toTableColumn<RunHistoryItem>({
-      header: '',
-      key: 'actions',
-      kind: 'actions',
-      width: RUN_COLUMN_WIDTHS.actions,
-      render: (run) => {
-        const actions: LariRowAction[] = [
-          { key: 'trace', label: 'View trace', icon: <TraceIcon />, primary: true, onClick: () => onOpenRun(run.runId) },
-        ];
-        if (run.sessionId && onOpenSession) {
-          actions.push({ key: 'chat', label: 'Open chat', icon: <ChatIcon />, onClick: () => onOpenSession(run.sessionId as string) });
-        }
-        return <LariRowActions actions={actions} rowLabel={`${describeRunAgent(run).text} run`} max={1} />;
-      },
-    }),
+    },
   ];
+
+  // "View trace" is the one inline action (the name is the tooltip and the accessible name) and "Open chat" is in the menu.
+  const runActions = (run: RunHistoryItem): LariRowAction[] => {
+    const actions: LariRowAction[] = [
+      { key: 'trace', label: 'View trace', icon: <TraceIcon />, primary: true, onClick: () => onOpenRun(run.runId) },
+    ];
+    if (run.sessionId && onOpenSession) {
+      actions.push({ key: 'chat', label: 'Open chat', icon: <ChatIcon />, onClick: () => onOpenSession(run.sessionId as string) });
+    }
+    return actions;
+  };
+
+  const runTitle = (run: RunHistoryItem): LariDataTableRowTitle => ({
+    text: agentText(run).full,
+    subtitle: run.isDelegated || run.parentRunId ? (
+      <Flex gap="small" align="center" wrap>
+        <Tag>Delegated</Tag>
+        {run.parentRunId ? (
+          <Button
+            type="link"
+            size="small"
+            className="run-history-inline-link"
+            onClick={(event) => { event.stopPropagation(); onOpenRun(run.parentRunId as string); }}
+          >
+            Open parent run
+          </Button>
+        ) : null}
+      </Flex>
+    ) : undefined,
+    onOpen: () => onOpenRun(run.runId),
+  });
 
   const emptyState = missingOption ? (
     <LariEmptyState
@@ -701,24 +651,20 @@ export function RunHistoryPage({ onOpenRun, onOpenSession, scope = 'own' }: RunH
       ) : (
         <Flex vertical gap="middle">
           <div role="region" aria-label="Runs" data-testid="run-history-table">
-          <LariTable<RunHistoryItem>
-            dataSource={items}
-            columns={columns as never}
-            tableLayout="fixed"
-            scroll={{ x: runTableMinWidth(isAdminView) }}
-            rowKey="runId"
-            pagination={false}
-            onRow={(run) => ({
-              onClick: () => onOpenRun(run.runId),
-              // The row is the primary target: reachable by keyboard like the link it replaces.
-              tabIndex: 0,
-              onKeyDown: (event: React.KeyboardEvent<HTMLTableRowElement>) => {
-                if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-                event.preventDefault();
-                onOpenRun(run.runId);
-              },
-            })}
-            rowClassName={() => 'run-history-row'}
+          <LariDataTable<RunHistoryItem>
+            items={items}
+            getKey={(run) => run.runId}
+            columns={columns}
+            layout="rows"
+            density="compact"
+            itemNoun="runs"
+            aria-label="Run list"
+            pageSize={Math.max(PAGE_SIZE, items.length)}
+            getRowLabel={(run) => `${describeRunAgent(run).text} run`}
+            rowTitle={runTitle}
+            rowActions={runActions}
+            maxRowActions={1}
+            rowClassName={(run) => (describeRunAgent(run).deleted ? 'run-history-row run-history-row--muted' : 'run-history-row')}
           />
           </div>
           {loadMoreError && <Alert type="error" showIcon role="alert" title={loadMoreError} />}

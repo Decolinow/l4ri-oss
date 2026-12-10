@@ -83,6 +83,9 @@ public sealed class ProviderDefaultsGuardTests
         [("google-gemini", "ModelCatalogCacheMinutes")] = NotModelId("cache lifetime"),
         [("google-gemini-media", "ImageModel")] = Catalog("image"),
         [("google-gemini-media", "VideoModel")] = Catalog("video"),
+        [("google-gemini-media", "SpeechModel")] = NoDefault(
+            "the speech price is not in the bundled catalog yet; an empty parameter makes the client use gemini-3.8-flash-tts (GeminiOptions.DefaultSpeechModel)"),
+        [("google-gemini-media", "DefaultVoiceId")] = NoCatalog("a prebuilt voice name, not a priced model"),
 
         [("openai-media", "ImageModel")] = Catalog("image"),
         [("openai-speech", "Model")] = Catalog("speech"),

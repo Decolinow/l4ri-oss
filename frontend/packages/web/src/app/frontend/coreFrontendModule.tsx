@@ -6,10 +6,20 @@ import { ApprovalsPage } from '../../features/approvals/ApprovalsPage';
 import { PreferencesPage } from '../../features/preferences/PreferencesPage';
 import { canAccessAdmin, hasPermission, RUNS_READ_ALL_PERMISSION } from '../../features/admin/accessControl';
 import { useAuth } from '../AuthContext';
+import { useFrontendHost } from './frontendHostContext';
 import type { FrontendScreenProps, LariFrontendModule } from './frontendContracts';
+
+/**
+ * The address of a new conversation. The root address opens the chat unless the host names a landing route, and then the
+ * root is that route, so a new conversation lives at `/chat`.
+ */
+function useNewChatPath(): string {
+  return useFrontendHost().homePath ? '/chat' : '/';
+}
 
 function ChatScreen({ navigate, params }: FrontendScreenProps) {
   const { profile } = useAuth();
+  const newChatPath = useNewChatPath();
   const canOpenAdmin = canAccessAdmin(profile?.roles, profile?.permissions);
 
   return (
@@ -17,7 +27,7 @@ function ChatScreen({ navigate, params }: FrontendScreenProps) {
       onOpenAdmin={canOpenAdmin ? () => navigate('/admin') : undefined}
       onOpenPreferences={() => navigate('/preferences')}
       initialSessionId={params.sessionId}
-      onSessionChange={(sessionId, options) => navigate(sessionId ? `/chat/${encodeURIComponent(sessionId)}` : '/', options)}
+      onSessionChange={(sessionId, options) => navigate(sessionId ? `/chat/${encodeURIComponent(sessionId)}` : newChatPath, options)}
       onOpenRun={(runId) => navigate(`/runs/${encodeURIComponent(runId)}`)}
     />
   );
@@ -64,10 +74,11 @@ function RunHistoryScreen({ navigate }: FrontendScreenProps) {
 }
 
 function ApprovalsScreen({ navigate }: FrontendScreenProps) {
+  const newChatPath = useNewChatPath();
   return (
     <ApprovalsPage
       onOpenRun={(runId) => navigate(`/runs/${encodeURIComponent(runId)}`)}
-      onOpenChat={(sessionId) => navigate(sessionId ? `/chat/${encodeURIComponent(sessionId)}` : '/')}
+      onOpenChat={(sessionId) => navigate(sessionId ? `/chat/${encodeURIComponent(sessionId)}` : newChatPath)}
     />
   );
 }
@@ -81,6 +92,8 @@ export const coreFrontendModule: LariFrontendModule = {
   navigationGroups: [{ id: 'knowledge-ai', label: 'Knowledge & AI', order: 60 }],
   routes: [
     { id: 'workspace-chat', path: '/', screen: ChatScreen },
+    // The chat when the host names another landing route: the root address then belongs to that route.
+    { id: 'workspace-chat-new', path: '/chat', screen: ChatScreen },
     { id: 'workspace-chat-session', path: '/chat/:sessionId', screen: ChatScreen },
     { id: 'run-history', path: '/runs', screen: RunHistoryScreen, layout: 'page' },
     { id: 'approvals', path: '/approvals', screen: ApprovalsScreen, layout: 'page' },

@@ -54,23 +54,24 @@ export function UsageEntityTable<T extends UsageEntityRow>({
       return supporting.unpricedCalls > 0 ? `${cost} (+ ${formatNumber(supporting.unpricedCalls)} unpriced)` : cost;
     };
     return [
-      { id: 'name', header: entityHeader, sortValue: getName, render: renderName },
-      { id: 'sessions', header: 'Sessions', numeric: true, sortValue: (row) => row.sessionCount, render: (row) => formatNumber(row.sessionCount) },
-      { id: 'tokens', header: 'Tokens', numeric: true, sortValue: (row) => row.totalTokens, render: (row) => formatNumber(row.totalTokens) },
-      { id: 'cost', header: 'Cost', numeric: true, sortValue: (row) => row.totalCost, render: (row) => money(row.totalCost) },
+      { id: 'name', header: entityHeader, priority: 1, sortValue: getName, render: renderName },
+      { id: 'sessions', header: 'Sessions', numeric: true, priority: 2, sortValue: (row) => row.sessionCount, render: (row) => formatNumber(row.sessionCount) },
+      { id: 'tokens', header: 'Tokens', numeric: true, priority: 2, sortValue: (row) => row.totalTokens, render: (row) => formatNumber(row.totalTokens) },
+      { id: 'cost', header: 'Cost', numeric: true, priority: 1, sortValue: (row) => row.totalCost, render: (row) => money(row.totalCost) },
       {
         id: 'average',
         header: 'Cost per session',
         numeric: true,
+        priority: 3,
         sortValue: (row) => averagePerSession(row.totalCost, row.sessionCount),
         render: (row) => {
           const average = averagePerSession(row.totalCost, row.sessionCount);
           return average === null ? '—' : money(average);
         },
       },
-      { id: 'share', header: byCost ? 'Share of cost' : 'Share of tokens', sortValue: shareOfRow, className: 'usage-table__cell--share', render: (row) => <UsageShareBar share={shareOfRow(row)} /> },
-      { id: 'supporting-tokens', header: 'Supporting tokens', numeric: true, sortValue: (row) => row.supporting?.tokens ?? 0, render: (row) => supportingTokens(row.supporting) },
-      { id: 'supporting-cost', header: 'Supporting cost', numeric: true, sortValue: (row) => row.supporting?.cost ?? 0, render: (row) => supportingCost(row.supporting) },
+      { id: 'share', header: byCost ? 'Share of cost' : 'Share of tokens', priority: 2, minWidth: 140, sortValue: shareOfRow, className: 'usage-table__cell--share', render: (row) => <UsageShareBar share={shareOfRow(row)} /> },
+      { id: 'supporting-tokens', header: 'Supporting tokens', numeric: true, priority: 3, sortValue: (row) => row.supporting?.tokens ?? 0, render: (row) => supportingTokens(row.supporting) },
+      { id: 'supporting-cost', header: 'Supporting cost', numeric: true, priority: 3, sortValue: (row) => row.supporting?.cost ?? 0, render: (row) => supportingCost(row.supporting) },
     ];
   }, [entityHeader, formatNumber, locale, currency, tenantCurrency, byCost, totalCost, totalTokens, getName, renderName]);
 

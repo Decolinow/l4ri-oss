@@ -61,7 +61,8 @@ The host operator, not the tenant, decides which hosts the adapter may send the 
 | Key | Default | Effect |
 | --- | --- | --- |
 | `Lari:Providers:VoiceStudio:AllowedBaseHosts` | empty (nothing is accepted) | Hosts a `BaseUrl` may use, as a comma-separated value or indexed children. An entry matches the host itself and its subdomains, over https only. An IP literal, `localhost` or a `*.localhost` name matches only an exact entry. |
-| `Lari:Providers:VoiceStudio:AllowInsecureLoopback` | `false` | Accepts an `http` `BaseUrl` for a loopback host that is also listed by its exact name. Any other `http` URL is rejected. |
+| `Lari:Providers:VoiceStudio:AllowInsecureLoopback` | `false` | Accepts an `http` `BaseUrl` for a loopback host that is also listed by its exact name. |
+| `Lari:Providers:VoiceStudio:AllowInsecurePrivateNetwork` | `false` | Accepts an `http` `BaseUrl` for a private-network IP literal (IPv4 `10/8`, `172.16/12`, `192.168/16`, or IPv6 `fc00::/7`) that is also listed by its exact address. A host name, a public address or a loopback address is never accepted by this key. Any other `http` URL is rejected. |
 
 A tenant's `BaseUrl` must fall inside this list; a tenant cannot add to it (the former tenant parameter `AllowedHttpHosts` no longer exists). A rejected address throws `ArgumentException` naming `VoiceStudio` and the host, never the key, from the factories before a client is built, so no request carries the key to it. The named HTTP client `lari-voicestudio-media` never follows a redirect, and the transport treats any 3xx answer as an error.
 
@@ -80,7 +81,7 @@ A deployment that uses the local service at the default `http://localhost:3900` 
 }
 ```
 
-A remote service lists its host and uses https, for example `"AllowedBaseHosts": "voices.example.com"`. A service on a private-network name (for example `http://voicestudio:3900`) is not loopback and must be put behind https.
+A remote service lists its host and uses https, for example `"AllowedBaseHosts": "voices.example.com"`. A service on a private-network name (for example `http://voicestudio:3900`) is not loopback and must be put behind https. A service reached on a private address of an internal bridge, such as the gateway of a local container network, can stay on http when the operator lists that exact address and sets `AllowInsecurePrivateNetwork`, for example `"AllowedBaseHosts": "172.18.0.1"`. Plain http carries the bearer key, and the audio, unencrypted on that network, so use it only where every host on the network is trusted, or run the service without a key.
 
 ## Synthesis behavior
 
@@ -94,7 +95,12 @@ The adapter accepts an audio response with a declared `audio/*` content type, re
 
 `CloneAsync` requires a name and non-empty audio bytes whose declared content type starts with `audio/`. It strips directory components from the uploaded filename and sends the remaining base name. The service response must include `id` or `profile_id`; otherwise the operation fails.
 
-Voice cloning is sensitive biometric processing. The adapter does not collect or verify consent, enforce retention, delete profiles, or control who can use a cloned voice. The host and VoiceStudio operator must obtain and record appropriate consent and define access, deletion and retention policies before enabling cloning.
+The voice-cloning client the factory creates also implements `IVoiceStudioServiceOperations` (namespace `Lari.AI.Providers.VoiceStudio.VoiceCloning`), so a host that resolved the client through the tenant-aware provider can cast to it. The same module configuration, host policy, key and timeout apply:
+
+- `GetServiceStatusAsync` reads `GET /health`, `GET /engines/tts` and `GET /model/status` and returns `VoiceStudioServiceStatus(ActiveEngine, ActiveModel, Version, ModelLoaded)` from the fields `active`, `active_model`, `version` and `loaded` (each null when absent; a failed model status leaves `ModelLoaded` null). VoiceStudio `0.5.6` answered `omnivoice`, `k2-fsa/OmniVoice` and `0.5.6`. The service reports no fingerprint of the loaded weights. After a start it reports its active engine about 13 seconds before the weights finish loading (`loaded` true about 27 seconds after the container start on an RTX 3050 laptop GPU), so a caller that waits for the service should wait for `ModelLoaded`.
+- `DeleteProfileAsync` sends `DELETE /profiles/{id}` with the id URL-escaped. It returns true on success and false on 404; any other answer throws `VoiceStudioException`. The route is taken from the service's OpenAPI document; a real delete has not been run against a service yet.
+
+Voice cloning is sensitive biometric processing. The adapter does not collect or verify consent, enforce retention, delete profiles on its own, or control who can use a cloned voice. The host and VoiceStudio operator must obtain and record appropriate consent and define access, deletion and retention policies before enabling cloning.
 
 ## Security, limits and failures
 

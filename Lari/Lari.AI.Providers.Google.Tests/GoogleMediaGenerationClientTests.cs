@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Lari.AI.Core.Generation.Domain;
 using Lari.AI.Core.Generation.Ports;
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.Google.Configuration;
 using Lari.AI.Providers.Google.Media;
 using Lari.AI.Testing.Http;
@@ -190,12 +191,14 @@ public sealed class GoogleMediaGenerationClientTests
                 Content = new StringContent("safety blocked", Encoding.UTF8, "text/plain")
             })),
             new FakeTokenProvider());
-        await Assert.ThrowsAsync<HttpRequestException>(() => safetyClient.GenerateAsync(
+        var refused = await Assert.ThrowsAsync<LariException>(() => safetyClient.GenerateAsync(
             new ImageGenerationRequest("unsafe", []), TestContext.Current.CancellationToken));
+        Assert.Equal(LariErrorCategory.InvalidRequest, refused.Category);
+        Assert.Contains("safety blocked", refused.Message);
     }
 
     [Fact]
-    public async Task Veo_times_out_when_operation_never_completes()
+    public async Task Veo_polling_exhausted_is_a_lari_exception_with_model_unavailable()
     {
         var calls = 0;
         var client = new GoogleVeoGenerationClient(
@@ -224,8 +227,11 @@ public sealed class GoogleMediaGenerationClientTests
             })),
             new FakeTokenProvider());
 
-        await Assert.ThrowsAsync<TimeoutException>(() => client.GenerateAsync(
+        var error = await Assert.ThrowsAsync<LariException>(() => client.GenerateAsync(
             new VideoGenerationRequest("timeout", [], 4), TestContext.Current.CancellationToken));
+
+        Assert.Equal(LariErrorCategory.ModelUnavailable, error.Category);
+        Assert.Contains("polling deadline", error.Message);
     }
 
     [Fact]
@@ -272,8 +278,101 @@ public sealed class GoogleMediaGenerationClientTests
 
         Assert.Equal(GenerationJobState.Failed, status.State);
         Assert.Contains("blocked by policy", status.FailureMessage);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResultAsync(handle, TestContext.Current.CancellationToken));
+        var notCompleted = await Assert.ThrowsAsync<LariException>(() => client.GetResultAsync(handle, TestContext.Current.CancellationToken));
+        Assert.Equal(LariErrorCategory.InvalidRequest, notCompleted.Category);
     }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, LariErrorCategory.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden, LariErrorCategory.Unauthorized)]
+    [InlineData(HttpStatusCode.TooManyRequests, LariErrorCategory.RateLimited)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, LariErrorCategory.ModelUnavailable)]
+    [InlineData(HttpStatusCode.BadRequest, LariErrorCategory.InvalidRequest)]
+    [InlineData(HttpStatusCode.InternalServerError, LariErrorCategory.ProviderError)]
+    public async Task Imagen_and_Veo_http_failures_are_lari_exceptions_with_a_category(HttpStatusCode status, LariErrorCategory category)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Json(status, """{"error":"nope"}"""));
+        var imagenOptions = VeoOptions();
+        imagenOptions.ImagenEditModel = "imagen-edit-test";
+        var imagen = new GoogleImagenGenerationClient(imagenOptions, new HttpClient(handler), new FakeTokenProvider());
+        var veo = new GoogleVeoGenerationClient(VeoOptions(), new HttpClient(handler), new FakeTokenProvider());
+
+        var generate = await Assert.ThrowsAsync<LariException>(() => imagen.GenerateAsync(new ImageGenerationRequest("a cat", []), token));
+        var edit = await Assert.ThrowsAsync<LariException>(() => imagen.EditAsync(new ImageEditRequest("a cat", [1, 2, 3], "image/png"), token));
+        var submit = await Assert.ThrowsAsync<LariException>(() => veo.SubmitAsync(new VideoGenerationRequest("animate", [], 8), cancellationToken: token));
+        var poll = await Assert.ThrowsAsync<LariException>(() => ((IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>)veo)
+            .GetStatusAsync(new GenerationJobHandle("projects/project/locations/us-central1/operations/op", "google-veo"), token));
+
+        Assert.All(new[] { generate, edit, submit, poll }, error =>
+        {
+            Assert.Equal(category, error.Category);
+            Assert.Contains($"({(int)status})", error.Message);
+        });
+    }
+
+    [Fact]
+    public async Task Veo_operation_that_fails_while_polling_is_a_lari_provider_error()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            calls++;
+            return calls == 1
+                ? HttpResponses.Json(HttpStatusCode.OK, """{"name":"projects/project/locations/us-central1/operations/op-f"}""")
+                : HttpResponses.Json(HttpStatusCode.OK, """{"done":true,"error":{"code":3,"message":"blocked by policy"}}""");
+        });
+        var client = ValidatingClient(handler);
+
+        var error = await Assert.ThrowsAsync<LariException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+
+        Assert.Equal(LariErrorCategory.ProviderError, error.Category);
+        Assert.Contains("blocked by policy", error.Message);
+    }
+
+    [Fact]
+    public async Task Veo_resolution_defaults_to_720p()
+    {
+        var handler = VeoAcceptingHandler();
+        var client = ValidatingClient(handler);
+
+        await client.GenerateAsync(new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"resolution\":\"720p\"", handler.Requests[0].Body);
+    }
+
+    [Fact]
+    public async Task Veo_resolution_is_taken_from_the_options()
+    {
+        var handler = VeoAcceptingHandler();
+        var options = VeoOptions();
+        options.VideoResolution = "1080p";
+        var client = new GoogleVeoGenerationClient(options, new HttpClient(handler), new FakeTokenProvider());
+
+        await client.GenerateAsync(new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken);
+
+        Assert.Contains("\"resolution\":\"1080p\"", handler.Requests[0].Body);
+    }
+
+    [Theory]
+    [InlineData("1080p", "1080p")]
+    [InlineData(" 4K ", "4k")]
+    [InlineData("720P", "720p")]
+    [InlineData("8k", "720p")]
+    [InlineData("", "720p")]
+    public void Veo_resolution_module_parameter_is_normalised_and_unknown_values_keep_the_default(string value, string expected)
+    {
+        var options = GoogleImagenGenerationClientFactory.BuildOptions(
+            new Dictionary<string, string> { ["ProjectId"] = "project", ["VideoResolution"] = value });
+
+        Assert.Equal(expected, options.VideoResolution);
+    }
+
+    [Fact]
+    public void Veo_resolution_is_720p_when_the_parameter_is_absent()
+        => Assert.Equal("720p", GoogleImagenGenerationClientFactory.BuildOptions(
+            new Dictionary<string, string> { ["ProjectId"] = "project" }).VideoResolution);
 
     [Fact]
     public async Task Veo_status_of_a_running_operation_is_in_progress()

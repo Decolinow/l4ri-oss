@@ -44,7 +44,7 @@ public sealed class BedrockCredentialTests
     [InlineData(null, "secret")]
     public void ResolveCredentials_WithSessionTokenButMissingKeys_Throws(string? accessKey, string? secretKey)
     {
-        var exception = Assert.Throws<InvalidOperationException>(() => BedrockChatClient.ResolveCredentials(new BedrockOptions
+        var exception = Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => BedrockChatClient.ResolveCredentials(new BedrockOptions
         {
             AccessKey = accessKey,
             SecretKey = secretKey,

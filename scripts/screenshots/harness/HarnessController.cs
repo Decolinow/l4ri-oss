@@ -1,3 +1,4 @@
+#pragma warning disable CS1591 // a capture-only controller: no XML documentation (the API project fails the build on a missing one)
 using System.Net;
 using System.Text;
 using Lari.AI.Core.Agents.Domain;

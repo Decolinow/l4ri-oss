@@ -2,7 +2,7 @@
 // reads must exist in values.yaml at the same path. A key that moved under another parent (a block inserted between a map and
 // its last keys) renders as an empty value with `quote`, which is how `providerPreference` and `localEchoEnabled` were lost.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -52,5 +52,20 @@ test('the consumer extension keys exist with default-neutral values and are read
   assert.match(text, /^ {4}sizeLimit: 64Mi$/m, 'the /tmp limit keeps its default');
   for (const path of ['api.extraEnvFrom', 'api.extraVolumes', 'api.podAnnotations']) {
     assert.ok(deployment.includes(`tpl (toYaml .) $`) && values.has(path), `${path} is rendered through tpl`);
+  }
+});
+
+test('api.secrets.existingSecret goes through one tpl helper that every consumer of the name uses', () => {
+  const templates = join(chart, 'templates');
+  const helpers = readFileSync(join(templates, '_helpers.tpl'), 'utf8');
+  assert.match(helpers, /define "l4ri-app\.api\.existingSecret"[\s\S]*?tpl \(\.Values\.api\.secrets\.existingSecret/, 'the helper renders the value with tpl');
+  for (const name of readdirSync(templates)) {
+    if (name === '_helpers.tpl') continue;
+    const lines = readFileSync(join(templates, name), 'utf8').split('\n');
+    const direct = lines.filter((line) => /\.Values\.api\.secrets\.existingSecret/.test(line) && !/fail|printf|^\s*\{\{-?\s*\/\*|^\s*\/\*/.test(line));
+    assert.deepEqual(direct, [], `${name} reads api.secrets.existingSecret without the tpl helper`);
+  }
+  for (const name of ['api-deployment.yaml', 'api-secret.yaml', 'api-contract-validation.yaml', '_stores.tpl']) {
+    assert.ok(readFileSync(join(templates, name), 'utf8').includes('l4ri-app.api.existingSecret'), `${name} uses the helper`);
   }
 });

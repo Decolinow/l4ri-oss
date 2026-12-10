@@ -16,7 +16,7 @@ Not included: prompt authoring, asset libraries, a job queue or polling loop (Co
 
 | Capability | Request and result | Client port (`Lari.AI.Core.Generation.Ports`) |
 | --- | --- | --- |
-| Image generation | `ImageGenerationRequest` (prompt, `ReferenceAsset` list, aspect ratio, count, quality, output format, `ImageModelAdapter` list) returns `ImageGenerationResult` of `GeneratedImage` | `IImageGenerationClient.GenerateAsync` |
+| Image generation | `ImageGenerationRequest` (prompt, `ReferenceAsset` list, aspect ratio, count, quality, output format, `ImageModelAdapter` list, optional per-request `ModelId`) returns `ImageGenerationResult` of `GeneratedImage` | `IImageGenerationClient.GenerateAsync` |
 | Image editing | `ImageEditRequest` (prompt, image bytes, content type, mask, count, quality, format) returns `ImageGenerationResult` | optional `IImageEditingClient.EditAsync` on the same client |
 | Video generation | `VideoGenerationRequest` (prompt, references, `DurationSeconds`, aspect ratio, `GenerateAudio`, output storage URI) returns `VideoGenerationResult` | `IVideoGenerationClient.GenerateAsync` |
 | Image to video | `VideoImageGenerationRequest` (prompt, image, duration, aspect ratio, image URI) | optional `IImageToVideoGenerationClient.GenerateFromImageAsync` |

@@ -51,13 +51,13 @@ The CI workflow ([ci.yml](.github/workflows/ci.yml)) additionally checks the hos
 - Keep product APIs, workflows, screens and domain modules out of this repository.
 - Treat service tokens, OAuth values and API keys as secrets. Use environment variables or a secret manager; never commit real credentials, customer data or machine-specific paths.
 
-Read [the architecture guide](docs/ARCHITECTURE.md) before changing dependency direction; the architecture tests enforce it. When a public contract, configuration key or sample behavior changes, update the corresponding guide under `docs/` and the [changelog](CHANGELOG.md) in the same change.
+Read [the architecture guide](docs/ARCHITECTURE.md) before changing dependency direction; the architecture tests enforce it. When a public contract, configuration key or sample behavior changes, update the corresponding guide under `docs/` in the same change. The [changelog](CHANGELOG.md) of a release is generated from the commit messages by the maintainers, so you do not edit it.
 
 ## Pull requests
 
-Keep each change focused, include tests for behavior changes, and state which commands you ran. Run `git diff --check` before opening the pull request, and `node scripts/check-doc-links.mjs`, `node scripts/check-doc-claims.mjs` (add `--identifiers` after a larger documentation change) and `node scripts/check-mojibake.mjs` when you change Markdown. Commit messages follow the `type(scope): summary` style used in the history (`feat`, `fix`, `test`, `docs`, `refactor`). Documentation, code comments and identifiers are in English. Packages are not published; local validation feeds are for testing only, and releases are prepared by the maintainers.
+Keep each change focused, include tests for behavior changes, and state which commands you ran. Run `git diff --check` before opening the pull request, and `node scripts/check-doc-links.mjs`, `node scripts/check-doc-claims.mjs` (add `--identifiers` after a larger documentation change) and `node scripts/check-mojibake.mjs` when you change Markdown. Commit messages follow the `type(scope): summary` style used in the history (`feat`, `fix`, `test`, `docs`, `refactor`). Only `feat`, `fix`, `perf` and `refactor` commits appear in the changelog; a `Changelog: <text>` line in the commit body sets the text it publishes, and `Changelog: skip` leaves the commit out. Documentation, code comments and identifiers are in English. Packages are not published; local validation feeds are for testing only, and releases are prepared by the maintainers.
 
-Public APIs are pre-1.0 and can change between beta versions, but flag a breaking change in the pull request description and in the changelog.
+Public APIs are pre-1.0 and can change between beta versions, but flag a breaking change in the pull request description and in the commit (`!` after the type, or a `BREAKING CHANGE:` line in the body), so the changelog lists it first.
 
 ## License of contributions
 

@@ -4,7 +4,7 @@
 
 ## Distribution
 
-The root `package.json` is the only publish entry point: it publishes the output of `packages/web` as `@lari/web` (version `0.1.0-beta-01`, public access, `beta` dist-tag). `packages/web` stays `private: true` so it cannot be published directly. Nothing has been published yet; build it from source.
+The root `package.json` is the only publish entry point: it publishes the output of `packages/web` as `@lari/web` (version `0.1.0-beta-02`, public access, `beta` dist-tag). `packages/web` stays `private: true` so it cannot be published directly. Nothing has been published yet; build it from source.
 
 Entry points (`@lari/web`, `/app`, `/auth`, `/sdk`, `/ui`, `/styles.css`) and the package layout are described in the [package README](packages/web/README.md). The community catalog contains the generic chat workspace, run trace and shared administration; hosts add their own module descriptors through the SDK. React, ReactDOM and Ant Design are peer dependencies.
 

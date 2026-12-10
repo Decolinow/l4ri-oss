@@ -82,7 +82,7 @@ describe('SecretsAdminPanel', () => {
     expect(screen.getAllByText(/stored encrypted/)).toHaveLength(1);
     expect(screen.queryByText('Encrypted')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
-    const rows = Array.from(container.querySelectorAll('tbody tr[data-row-key]'));
+    const rows = Array.from(container.querySelectorAll('.lari-dt-row[data-row-key]'));
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       expect(row.querySelector('.entity-card__icon .anticon-key')).not.toBeNull();

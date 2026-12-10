@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Core.Providers.Domain;
@@ -17,7 +18,7 @@ public sealed class ElevenLabsSpeechSynthesisClientFactory(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Throws <see cref="ArgumentException"/> when <c>ApiKey</c> is missing or the BaseUrl is not an https URL on an allowed host.
+    /// Throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when <c>ApiKey</c> is missing, and an <see cref="ArgumentException"/> when the BaseUrl is not an https URL on an allowed host.
     /// </remarks>
     public ISpeechSynthesisClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {

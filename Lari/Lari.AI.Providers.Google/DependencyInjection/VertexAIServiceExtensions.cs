@@ -34,6 +34,7 @@ public static class VertexAIServiceExtensions
                 new ModuleParameterDefinition("ImagenModel", "Imagen model", "Imagen model id for text-to-image. No default: image generation fails with google_media_model_not_configured until it is set to a model available in your project", IsRequired: false, IsSecret: false),
                 new ModuleParameterDefinition("ImagenEditModel", "Imagen edit model", "Imagen model id for edits and for generation with reference images. No default: those calls fail with google_media_model_not_configured until it is set", IsRequired: false, IsSecret: false),
                 new ModuleParameterDefinition("VideoModel", "Veo model", "Veo model id for video generation. No default: video generation fails with google_media_model_not_configured until it is set to a model available in your project", IsRequired: false, IsSecret: false),
+                new ModuleParameterDefinition("VideoResolution", "Veo resolution", "Resolution of the generated video: 720p, 1080p or 4k. Higher resolutions cost more and need a model that supports them", IsRequired: false, IsSecret: false, DefaultValue: GoogleMediaOptions.DefaultVideoResolution) { Type = ModuleParameterType.Enum, AllowedValues = [new("720p"), new("1080p"), new("4k")] },
                 new ModuleParameterDefinition("BaseUrl", "API base URL", "Vertex AI REST base URL, https only, on a host of the operator list (Lari:Providers:GoogleMedia:AllowedBaseHosts)", IsRequired: false, IsSecret: false, DefaultValue: "https://aiplatform.googleapis.com") { Type = ModuleParameterType.Url },
                 new ModuleParameterDefinition("TimeoutSeconds", "Timeout", "Provider timeout", IsRequired: false, IsSecret: false, DefaultValue: "900") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 new ModuleParameterDefinition("PollIntervalSeconds", "Poll interval", "Veo operation poll interval", IsRequired: false, IsSecret: false, DefaultValue: "5") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
@@ -52,6 +53,7 @@ public static class VertexAIServiceExtensions
             options.ImagenEditModel = configuration["Modules:google-media:ImagenEditModel"] ?? options.ImagenEditModel;
             options.VideoModel = configuration["Modules:google-media:VideoModel"] ?? options.VideoModel;
             options.BaseUrl = configuration["Modules:google-media:BaseUrl"] ?? options.BaseUrl;
+            options.VideoResolution = GoogleImagenGenerationClientFactory.NormalizeResolution(configuration["Modules:google-media:VideoResolution"]) ?? options.VideoResolution;
             if (int.TryParse(configuration["Modules:google-media:TimeoutSeconds"], out var timeout) && timeout > 0)
                 options.TimeoutSeconds = timeout;
             if (int.TryParse(configuration["Modules:google-media:PollIntervalSeconds"], out var interval) && interval > 0)

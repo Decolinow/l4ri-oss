@@ -140,6 +140,9 @@ export default function AdminPage({
   });
   const initialNavigation = readAdminNavigation();
   const [tab, setTab] = useState<AdminTab>(initialNavigation.tab);
+  // The first load skips the agent list when the Agents tab is open: that tab reads the list itself, so it is asked once, not twice.
+  const tabRef = React.useRef(tab);
+  tabRef.current = tab;
   const [systemSubTab, setSystemSubTab] = useState<SystemSubTab>(initialNavigation.systemSubTab);
   const [pricingView, setPricingView] = useState<PricingView>(readPricingView);
   const [agentsView, setAgentsView] = useState<AgentsView>(readAgentsView);
@@ -296,17 +299,17 @@ export default function AdminPage({
         canConfigure ? requestJson('/api/admin/settings', { signal: controller.signal }) : Promise.resolve(null),
         canConfigure ? requestJson('/api/admin/modules', { signal: controller.signal }) : Promise.resolve([]),
         // The agent list is context for the settings and the status screens; its absence is not a failure of the console.
-        canManageAgents || canConfigure
+        (canManageAgents || canConfigure) && tabRef.current !== 'agents'
           ? requestJson('/api/admin/agents', { signal: controller.signal }).catch((agentsError: unknown) => {
               if (canManageAgents) throw agentsError;
               return [];
             })
-          : Promise.resolve([]),
+          : Promise.resolve(null),
       ]);
       if (controller.signal.aborted || requestId !== adminRequestIdRef.current) return;
       setSettings(settingsData);
       setModules(modulesData);
-      setAgents(agentsData);
+      if (agentsData !== null) setAgents(agentsData);
     } catch (loadError) {
       if (!controller.signal.aborted && requestId === adminRequestIdRef.current) {
         setAdminFailure({ error: loadError });
@@ -348,15 +351,14 @@ export default function AdminPage({
         if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
         handleUsersChange(usersData);
       } else if (tab === 'agents') {
-        const [agentsData, toolsData, ragCollectionsData, usersData] = await Promise.all([
+        // The tools are read by the Agents tab itself when it opens, so they are not asked here as well.
+        const [agentsData, ragCollectionsData, usersData] = await Promise.all([
           request('/api/admin/agents'),
-          request('/api/admin/tools'),
           requestIf(canManageKnowledge, '/api/admin/rag/collections'),
           requestIf(canManageProfiles, '/api/admin/users'),
         ]);
         if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
         setAgents(agentsData);
-        setTools(toolsData);
         setRagCollections(ragCollectionsData);
         handleUsersChange(usersData);
       } else if (tab === 'budgets') {

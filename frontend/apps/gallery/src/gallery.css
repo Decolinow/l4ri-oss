@@ -341,3 +341,16 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* Adaptive lists page: containers of the widths the console gives a list inside a card. */
+.gallery-adaptive {
+  max-width: 100%;
+  padding: 12px;
+  border: 1px dashed var(--ant-color-border, rgba(128, 128, 128, 0.4));
+}
+
+.gallery-adaptive--w320 { width: 320px; }
+.gallery-adaptive--w604 { width: 604px; }
+.gallery-adaptive--w672 { width: 672px; }
+.gallery-adaptive--w892 { width: 892px; }
+.gallery-adaptive--w1232 { width: 1232px; }

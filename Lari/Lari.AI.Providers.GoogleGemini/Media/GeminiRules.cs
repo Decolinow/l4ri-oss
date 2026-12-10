@@ -31,6 +31,12 @@ internal static partial class GeminiRules
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")]
     private static partial Regex InteractionIdPattern();
 
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")]
+    private static partial Regex VoiceIdPattern();
+
+    /// <summary>A prebuilt voice name (<c>Kore</c>) or a custom voice id (<c>voice_...</c>, <c>voicekey_...</c>).</summary>
+    public static bool IsVoiceId(string? value) => value is not null && VoiceIdPattern().IsMatch(value);
+
     public static bool IsModelId(string? value) => value is not null && ModelIdPattern().IsMatch(value);
 
     /// <summary>Returns the interaction id of a handle, without the optional <c>interactions/</c> prefix, or null when it is not a plain id.</summary>

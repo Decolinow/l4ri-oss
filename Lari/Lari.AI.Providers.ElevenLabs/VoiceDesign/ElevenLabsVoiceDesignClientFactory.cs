@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.ElevenLabs.Configuration;
 using Lari.AI.Providers.ElevenLabs.Speech;
@@ -16,8 +17,8 @@ public sealed class ElevenLabsVoiceDesignClientFactory(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Builds the options like the speech factory does, so it throws <see cref="ArgumentException"/> for a missing <c>ApiKey</c>
-    /// or a BaseUrl that is not an https URL on an allowed host.
+    /// Builds the options like the speech factory does, so it throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> for a missing <c>ApiKey</c>
+    /// and an <see cref="ArgumentException"/> for a BaseUrl that is not an https URL on an allowed host.
     /// </remarks>
     public IVoiceDesignClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
         => new ElevenLabsVoiceDesignClient(

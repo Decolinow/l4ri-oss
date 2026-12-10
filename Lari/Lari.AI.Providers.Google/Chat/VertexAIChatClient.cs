@@ -48,10 +48,10 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
         }.Build();
     }
 
-    /// <summary>Provider name <c>vertex-ai</c>, the regional endpoint derived from <see cref="VertexAIOptions.Location"/> (not <see cref="VertexAIOptions.ApiEndpoint"/>) and the default model.</summary>
+    /// <summary>Provider name <c>vertex-ai</c>, the endpoint (<see cref="VertexAIOptions.ApiEndpoint"/> when set, otherwise the regional host derived from <see cref="VertexAIOptions.Location"/>) and the default model.</summary>
     public ChatClientMetadata Metadata => new(
         providerName: "vertex-ai",
-        providerUri: new Uri($"https://{_options.Location}-aiplatform.googleapis.com"),
+        providerUri: _options.ResolveProviderUri(),
         defaultModelId: _options.ModelId);
 
     /// <inheritdoc/>

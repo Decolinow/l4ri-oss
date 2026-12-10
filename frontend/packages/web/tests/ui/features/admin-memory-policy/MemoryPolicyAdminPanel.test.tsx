@@ -315,7 +315,7 @@ describe('MemoryPolicyAdminPanel', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Audit trail' }));
     await screen.findByText(/Saved a preference\./);
 
-    const tags = Array.from(container.querySelectorAll('tbody .lari-status-tag'));
+    const tags = Array.from(container.querySelectorAll('.lari-dt-row .lari-status-tag, tbody .lari-status-tag'));
     expect(tags.length).toBeGreaterThan(0);
     expect(tags.every((tag) => tag.getAttribute('data-tone') === 'neutral')).toBe(true);
   });

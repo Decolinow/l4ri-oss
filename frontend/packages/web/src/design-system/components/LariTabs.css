@@ -14,6 +14,20 @@
   margin: 0 0 16px;
 }
 
+/*
+ * antd keeps a hidden, absolutely positioned "more" button in the bar even when every tab fits. It is two pixels taller than the bar, and the
+ * tabs root clips with overflow:auto, so a vertical scrollbar appeared at the end of the bar. Nothing here may scroll: the bar scrolls
+ * itself (the nav wrap) and offers the "more" menu when the tabs really overflow.
+ */
+.lari-tabs-root > .ant-tabs {
+  overflow: visible;
+}
+
+.lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-nav-operations-hidden {
+  height: 0;
+  overflow: hidden;
+}
+
 /* A bar without panels is spaced by the layout around it (its parent's gap), not by its own margin. */
 .lari-tabs-root--bar > .ant-tabs > .ant-tabs-nav {
   margin-bottom: 0;
@@ -87,4 +101,31 @@
   .lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
     min-height: 40px;
   }
+}
+
+/* Touch: a tab of either level is 44 px high on a coarse pointer or a window up to 768 px (the compact pill is 32 px on desktop). */
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-tab,
+  .lari-tabs-root--secondary > .ant-tabs > .ant-tabs-nav .ant-tabs-tab {
+    min-height: var(--lari-touch-target, 44px);
+  }
+}
+
+/*
+ * When the tabs overflow, the tab at the edge used to be cut in the middle of its label (a lone "S" beside the "more"
+ * button). The scrolled edge now fades out instead, so a cut label reads as "more tabs this way", not as a glitch.
+ */
+.lari-tabs-root > .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap-ping-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+.lari-tabs-root > .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap-ping-left:not(.ant-tabs-nav-wrap-ping-right) {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+
+.lari-tabs-root > .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap-ping-left.ant-tabs-nav-wrap-ping-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }

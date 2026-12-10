@@ -104,7 +104,7 @@ describe('PricingPanel', () => {
     expect(screen.queryByText(/3f2c9a1e/)).toBeNull();
     expect(screen.getByText('Negotiated rate')).toBeInTheDocument();
     // The table price an override replaces moves into the expandable row.
-    fireEvent.click(screen.getAllByRole('button', { name: /expand row/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /show details/i })[0]);
     expect(await screen.findByText(/Catalog: in \$4\.00 \/ out \$20\.00/)).toBeInTheDocument();
     expect(screen.getByText(/Your price vs table: \+25%/)).toBeInTheDocument();
     expect(screen.getByText('Modules:anthropic:Pricing:claude-sonnet-5-5')).toBeInTheDocument();
@@ -115,9 +115,9 @@ describe('PricingPanel', () => {
     setup();
     await screen.findByText('Claude Opus 5.5');
 
-    expect(screen.getAllByRole('button', { name: /expand row/i })).toHaveLength(overview.items.length);
+    expect(screen.getAllByRole('button', { name: /show details/i })).toHaveLength(overview.items.length);
     // A row with no extra price still explains what it is billed by and who uses it.
-    fireEvent.click(screen.getAllByRole('button', { name: /expand row/i })[3]);
+    fireEvent.click(screen.getAllByRole('button', { name: /show details/i })[3]);
     expect(await screen.findByText('Billed by')).toBeInTheDocument();
     expect(screen.getAllByText(/per image/i).length).toBeGreaterThan(0);
   });
@@ -338,7 +338,7 @@ describe('PricingPanel', () => {
     expect(revert).not.toHaveClass('ant-btn-dangerous');
     expect(revert.querySelector('.anticon-undo')).not.toBeNull();
     // The Host config row is read-only.
-    expect(screen.queryByRole('button', { name: /anthropic \/ claude-sonnet-5-5/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /(Edit|Revert).*anthropic \/ claude-sonnet-5-5/i })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Add override/i }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -447,7 +447,7 @@ describe('PricingPanel', () => {
     await screen.findByText('Flux Pro');
 
     // The media cost preview lives in the expandable row of a media model.
-    const expanders = screen.getAllByRole('button', { name: /expand row/i });
+    const expanders = screen.getAllByRole('button', { name: /show details/i });
     fireEvent.click(expanders[expanders.length - 1]);
     expect(await screen.findByText(/1 image: \$0\.05/)).toBeInTheDocument();
     expect(screen.getByText(/\$0\.05 per image/i)).toBeInTheDocument();

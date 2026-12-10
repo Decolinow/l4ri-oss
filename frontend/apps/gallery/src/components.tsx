@@ -445,3 +445,89 @@ export function ConfirmSafe() {
 }
 export const DrawerDefault = () => <LariDrawer title="Edit document" onClose={noop} footer={<Space><Button>Cancel</Button><Button type="primary">Save</Button></Space>}><LariFormField label="Title"><LariFormInput defaultValue="Refund policy" /></LariFormField><LariFormField label="Content"><LariFormTextarea rows={10} defaultValue={LONG} /></LariFormField></LariDrawer>;
 export const DrawerWide = () => <LariDrawer title={LONG} width={720} onClose={noop}><LariCodeBlock label="payload" code={JSON.stringify({ a: 1, b: [1, 2, 3], c: LONG }, null, 2)} /></LariDrawer>;
+
+type Campaign = { id: string; name: string; goal: string; status: string; budget: number; start: string; channels: string; fingerprint: string };
+const campaigns: Campaign[] = [
+  { id: 'c1', name: 'Spring launch', goal: 'Reach new buyers in the first quarter with a short, paid campaign.', status: 'Active', budget: 12000, start: '2027-01-12', channels: 'Email, Search', fingerprint: '3f2a9c4e-61b7-4d0a-9e2f-7c1d5a8b0e44' },
+  { id: 'c2', name: LONG, goal: LONGWORD, status: 'PendingApproval', budget: 123456789, start: '2027-03-01', channels: 'Social, Search, Email, Display, Video', fingerprint: '11111111-2222-3333-4444-555555555555' },
+  { id: 'c3', name: 'Winter retargeting', goal: 'Bring back visitors who did not finish checkout.', status: 'Paused', budget: 4300, start: '2027-02-10', channels: 'Search', fingerprint: 'ab12' },
+  { id: 'c4', name: LONGWORD, goal: 'A word with no spaces for a title.', status: 'Draft', budget: 800, start: '2027-04-02', channels: 'Social', fingerprint: 'cd34' },
+];
+
+const campaignColumns = [
+  { header: 'Campaign', render: (c: Campaign) => c.name, sortValue: (c: Campaign) => c.name },
+  { header: 'Status', render: (c: Campaign) => <LariStatusTag status={c.status} /> },
+  { header: 'Budget', kind: 'money' as const, render: (c: Campaign) => `R$ ${c.budget.toLocaleString('en-US')}`, sortValue: (c: Campaign) => c.budget },
+  { header: 'Start', kind: 'date' as const, render: (c: Campaign) => c.start, sortValue: (c: Campaign) => c.start },
+  { header: 'Channels', render: (c: Campaign) => c.channels },
+];
+
+type Flow = { id: string; period: string; result: number; balance: number; revenue: number; expense: number; entries: number; closed: string };
+const flows: Flow[] = Array.from({ length: 5 }, (_, i) => ({
+  id: `f${i}`, period: `2027-0${i + 1}`, result: 123456789 - i * 1000, balance: -98765432 + i * 7, revenue: 250000000 + i, expense: 126543211 + i, entries: 12 + i, closed: `2027-0${i + 1}-28 23:59`,
+}));
+const flowColumns = [
+  { header: 'Period', render: (f: Flow) => f.period, sortValue: (f: Flow) => f.period },
+  { header: 'Result', kind: 'money' as const, priority: 1 as const, render: (f: Flow) => `R$ ${f.result.toLocaleString('en-US')}`, sortValue: (f: Flow) => f.result },
+  { header: 'Balance', kind: 'money' as const, render: (f: Flow) => f.balance.toLocaleString('en-US') },
+  { header: 'Revenue', kind: 'money' as const, render: (f: Flow) => f.revenue.toLocaleString('en-US') },
+  { header: 'Expense', kind: 'money' as const, render: (f: Flow) => f.expense.toLocaleString('en-US') },
+  { header: 'Entries', kind: 'number' as const, render: (f: Flow) => f.entries },
+  { header: 'Closed', kind: 'date' as const, render: (f: Flow) => f.closed },
+];
+
+const campaignList = {
+  getKey: (c: Campaign) => c.id,
+  getRowLabel: (c: Campaign) => c.name.slice(0, 24),
+  items: campaigns,
+  columns: campaignColumns,
+  onEdit: noop,
+  onDelete: noop,
+  rowActions: () => [{ key: 'drafts', label: 'Generate drafts', onClick: noop }],
+  itemNoun: 'campaigns',
+};
+
+/** The three adaptive layouts of LariDataTable at the container widths of the console, with extreme data. */
+export function AdaptiveLists() {
+  return (
+    <>
+      <Block title="Record rows (layout A) in a 320 px container: stacked, primary action as an icon, long name and 60 character word wrap">
+        <div className="gallery-adaptive gallery-adaptive--w320"><LariDataTable {...campaignList} aria-label="Campaigns 320" /></div>
+      </Block>
+      <Block title="Record rows in a 672 px container (768 px window): title, status and action, fields on the second line">
+        <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} aria-label="Campaigns 672" onSelect={noop} /></div>
+      </Block>
+      <Block title="Record rows in a 1232 px container (1920 px window): aligned zones, search, chip filter and sort">
+        <div className="gallery-adaptive gallery-adaptive--w1232"><LariDataTable {...campaignList} aria-label="Campaigns 1232" getSearchText={(c: Campaign) => c.name}
+          chipFilter={{ label: 'Status filter', get: (c: Campaign) => c.status, options: [{ value: 'Active', label: 'Active' }, { value: 'Paused', label: 'Paused' }, { value: 'Draft', label: 'Draft' }] }} /></div>
+      </Block>
+      <Block title="Priority table (layout B): 320, 604, 892 and 1232 px containers; low-priority columns move to the row detail">
+        <Flex vertical gap="large">
+          {([['w320', 320], ['w604', 604], ['w892', 892], ['w1232', 1232]] as const).map(([cls, width]) => (
+            <div key={cls} className={`gallery-adaptive gallery-adaptive--${cls}`}>
+              <LariDataTable getKey={(f: Flow) => f.id} items={flows} columns={flowColumns} layout="table" aria-label={`Cash flow ${width}`} onEdit={noop} />
+            </div>
+          ))}
+        </Flex>
+      </Block>
+      <Block title="Master-detail (layout C): docked panel in a 1232 px container, drawer in a 672 px one">
+        <Flex vertical gap="large">
+          {([['w1232', 'Docked'], ['w672', 'Drawer']] as const).map(([cls, label]) => (
+            <div key={cls} className={`gallery-adaptive gallery-adaptive--${cls}`}>
+              <LariDataTable {...campaignList} aria-label={`Audit ${label}`}
+                detail={{ render: (c: Campaign) => ({ title: c.name, fields: [['Budget', `R$ ${c.budget.toLocaleString('en-US')}`], ['Channels', c.channels], ['Fingerprint', c.fingerprint]] }), emptyHint: 'Choose a campaign to see its fields and actions.' }} />
+            </div>
+          ))}
+        </Flex>
+      </Block>
+      <Block title="States: loading, error with Retry, partial, empty with an action">
+        <Flex vertical gap="large">
+          <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} state={{ status: 'loading' }} /></div>
+          <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} state={{ status: 'error', error: 'The campaigns could not be loaded. Check the connection and try again.', onRetry: noop }} /></div>
+          <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} state={{ status: 'partial', error: 'One source did not answer, so the list may be incomplete.' }} /></div>
+          <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} items={[]} state={{ status: 'ready', empty: { title: 'No campaigns yet', description: 'A campaign groups content, budget and channels.', action: { label: 'New campaign', onClick: noop } } }} /></div>
+        </Flex>
+      </Block>
+    </>
+  );
+}

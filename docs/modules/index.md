@@ -12,7 +12,7 @@ extensions.
 
 | Capability | Packages and guide |
 | --- | --- |
-| Model providers | Anthropic, OpenRouter, Z.AI, Google (Vertex, Imagen, Veo), Google Gemini (chat, embeddings, image and video by API key), Amazon Bedrock, OpenAI (media and speech), Pollinations, Runway, ElevenLabs, fal, HeyGen, MuseTalk, VoiceStudio and ComfyUI; see [Providers](../providers/index.md). |
+| Model providers | Anthropic, OpenRouter, Z.AI, Google (Vertex, Imagen, Veo), Google Gemini (chat, embeddings, image, video and speech by API key), Amazon Bedrock, OpenAI (media and speech), Pollinations, Runway, ElevenLabs, fal, HeyGen, MuseTalk, VoiceStudio and ComfyUI; see [Providers](../providers/index.md). |
 | Persistence, vector and graph search | MongoDB, PostgreSQL, Qdrant, Neo4j and in-memory vector storage, plus Redis for locks and coordination; see [Persistence](../persistence/index.md). |
 | Documents and OCR | Parsing, chunking, and optional Tesseract OCR; see [Documents](../documents/index.md). |
 | Object storage | Local disk, S3-compatible, Google Cloud Storage, and Azure Blob; see [Storage](../storage/index.md). |

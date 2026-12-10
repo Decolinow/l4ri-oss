@@ -114,17 +114,17 @@ describe('editor', () => {
 
   test('says that a grant-restricted permission can only be granted by a holder, even an Administrator', async () => {
     const restricted = {
-      id: 'enterprise.fraud.privileged', label: 'Privileged fraud operations', description: 'Declared by the fraud module.', source: 'module',
+      id: 'sample.module.privileged', label: 'Privileged sample operations', description: 'Declared by the sample module.', source: 'module',
       hostLevel: false, grantable: false, restrictedGrant: true, grantReason: 'restricted_grant', declaredBy: [],
     };
     install({
       'GET /api/admin/permissions': () => ({
         ...catalogue,
-        areas: [...catalogue.areas, { id: 'fraud', label: 'Fraud', order: 3, permissions: [restricted] }],
+        areas: [...catalogue.areas, { id: 'sample', label: 'Sample', order: 3, permissions: [restricted] }],
       }),
     });
     const dialog = await openAuditor();
-    const box = within(dialog).getByRole('checkbox', { name: /Privileged fraud operations/ });
+    const box = within(dialog).getByRole('checkbox', { name: /Privileged sample operations/ });
     expect(box).toBeDisabled();
     expect(within(dialog).getByText('Only someone who holds this permission can grant it, even an Administrator.')).toBeInTheDocument();
     // A permission that is merely not held keeps its own sentence.
@@ -133,17 +133,17 @@ describe('editor', () => {
 
   test('a restricted permission the caller holds is an ordinary, enabled checkbox', async () => {
     const held = {
-      id: 'enterprise.fraud.privileged', label: 'Privileged fraud operations', description: 'Declared by the fraud module.', source: 'module',
+      id: 'sample.module.privileged', label: 'Privileged sample operations', description: 'Declared by the sample module.', source: 'module',
       hostLevel: false, grantable: true, restrictedGrant: true, grantReason: null, declaredBy: [],
     };
     install({
       'GET /api/admin/permissions': () => ({
         ...catalogue,
-        areas: [...catalogue.areas, { id: 'fraud', label: 'Fraud', order: 3, permissions: [held] }],
+        areas: [...catalogue.areas, { id: 'sample', label: 'Sample', order: 3, permissions: [held] }],
       }),
     });
     const dialog = await openAuditor();
-    expect(within(dialog).getByRole('checkbox', { name: /Privileged fraud operations/ })).toBeEnabled();
+    expect(within(dialog).getByRole('checkbox', { name: /Privileged sample operations/ })).toBeEnabled();
     expect(within(dialog).queryByText('Only someone who holds this permission can grant it, even an Administrator.')).toBeNull();
   });
 

@@ -314,7 +314,7 @@ export const scenarios = [
       await refuse('a kind that is not a catalog kind', { ...chat, kind: 'lari-demo-tmp-kind' }, /kind/i);
       await refuse('a note over 500 characters', { ...chat, note: 'x'.repeat(501) }, /note|500/i);
       const duplicate = await client.post('/api/admin/pricing/overrides', chat);
-      t.check('a second override for the same provider and model is HTTP 400 "already exists"', duplicate.status === 400 && /already exists/i.test(messageOf(duplicate)), `HTTP ${duplicate.status} ${clip(messageOf(duplicate), 140)}`);
+      t.check('a second override for the same provider and model is HTTP 409 "already exists"', duplicate.status === 409 && /already exists/i.test(messageOf(duplicate)), `HTTP ${duplicate.status} ${clip(messageOf(duplicate), 140)}`);
 
       // The older embedding route over the same store.
       const emb = await client.post('/api/admin/embedding-pricing/overrides', embedding);
@@ -325,7 +325,7 @@ export const scenarios = [
       t.check('the same store backs the Pricing screen: the pricing list shows it as an embedding override', ((await client.get('/api/admin/pricing/overrides', { expect: 200 })).json ?? []).some((row) => row.id === embId && row.pricePer1M === 0.02), 'missing in /pricing/overrides');
       const embPut = await client.put(`/api/admin/embedding-pricing/overrides/${embId}`, { ...embedding, pricePer1M: 0.05 });
       t.check('PUT replaces the price (HTTP 200, 0.05, a later update time)', embPut.status === 200 && embPut.json.pricePer1M === 0.05 && embPut.json.id === embId && new Date(embPut.json.updatedAt) >= new Date(emb.json.updatedAt), `HTTP ${embPut.status}`);
-      t.check('a second override for the same provider and model is HTTP 400', (await client.post('/api/admin/embedding-pricing/overrides', embedding)).status === 400, 'accepted');
+      t.check('a second override for the same provider and model is HTTP 409', (await client.post('/api/admin/embedding-pricing/overrides', embedding)).status === 409, 'accepted');
       t.check('a negative price is HTTP 400 "must not be negative"', await (async () => { const r = await client.post('/api/admin/embedding-pricing/overrides', { ...embedding, modelName: 'lari-demo-tmp-embed-neg', pricePer1M: -1 }); return r.status === 400 && /negative/i.test(messageOf(r)); })(), 'accepted');
       t.check('a missing provider is HTTP 400', (await client.post('/api/admin/embedding-pricing/overrides', { modelName: 'lari-demo-tmp-embed-none', pricePer1M: 1 })).status === 400, 'accepted');
       t.check('an unknown id is HTTP 404 for GET and PUT', (await client.get(`/api/admin/embedding-pricing/overrides/${GHOST}`)).status === 404 && (await client.put(`/api/admin/embedding-pricing/overrides/${GHOST}`, embedding)).status === 404, 'not 404');

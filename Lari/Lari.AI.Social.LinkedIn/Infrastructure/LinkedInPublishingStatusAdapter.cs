@@ -24,7 +24,7 @@ public sealed class LinkedInPublishingStatusAdapter(
 
     /// <summary>Looks the post up by its URN.</summary>
     /// <remarks>
-    /// HTTP 200 maps to <c>Published</c>, 404 to <c>NotFound</c>, and 401 or 403 to <c>Failed</c> (the credential was rejected); any other status, a timeout or a transport error is <c>Unknown</c>.
+    /// HTTP 200 maps to <c>Published</c>, 404 to <c>NotFound</c>, and any other status, a timeout or a transport error to <c>Unknown</c>. A 401 or 403 is <c>Unknown</c> too, with the status as its code: the credential was refused, which says nothing about the post.
     /// An id that is not a <c>urn:li:share</c> or <c>urn:li:ugcPost</c> URN is <c>Unknown</c> with code <c>invalid_post_id</c> and no request is sent.
     /// </remarks>
     /// <param name="request">The post to reconcile; <c>ExternalPostId</c> is the post URN.</param>
@@ -77,7 +77,7 @@ public sealed class LinkedInPublishingStatusAdapter(
             {
                 HttpStatusCode.OK => new(PublishingRemoteStatus.Published, DateTimeOffset.UtcNow),
                 HttpStatusCode.NotFound => new(PublishingRemoteStatus.NotFound, DateTimeOffset.UtcNow, "not_found", "LinkedIn post was not found."),
-                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(PublishingRemoteStatus.Failed, DateTimeOffset.UtcNow, ((int)response.StatusCode).ToString(), "LinkedIn rejected the status credential."),
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => PublishingStatusSnapshot.Unknown(((int)response.StatusCode).ToString(), "LinkedIn rejected the status credential."),
                 _ => PublishingStatusSnapshot.Unknown(((int)response.StatusCode).ToString(), "LinkedIn status lookup failed.")
             };
         }

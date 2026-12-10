@@ -1,5 +1,17 @@
+diff --git a/Lari/Lari.AI.Api/Program.cs b/Lari/Lari.AI.Api/Program.cs
+index da74b29b..8ea77739 100644
+--- a/Lari/Lari.AI.Api/Program.cs
++++ b/Lari/Lari.AI.Api/Program.cs
+@@ -56,6 +56,7 @@ builder.Host.UseDefaultServiceProvider(options =>
+     options.ValidateOnBuild = true;
+ });
+ 
++builder.Services.AddSingleton(new System.Net.Http.HttpClient(new Lari.AI.Api.LocalEcho.HarnessStubHandler()));
+ builder.Services.AddLariWebApi().AddControllersAsServices();
+ builder.Services.AddLariSystemStatus(builder.Configuration);
+ builder.Services.AddLariStatusHealthChecks(builder.Configuration);
 diff --git a/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs b/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
-index 1f58108a..a9e10539 100644
+index 9d73f421..03e6902b 100644
 --- a/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
 +++ b/Lari/Lari.AI.Providers.LocalEcho/LocalEchoChatClient.cs
 @@ -44,8 +44,14 @@ internal sealed partial class LocalEchoChatClient : IChatClient
@@ -61,15 +73,3 @@ index 1f58108a..a9e10539 100644
      private static UsageDetails CountUsage(List<ChatMessage> history, ChatMessage reply)
      {
          var input = history.Sum(message => message.Text.Length);
-diff --git a/Lari/Lari.AI.Api/Program.cs b/Lari/Lari.AI.Api/Program.cs
-index 78043c3f..9a31dd6a 100644
---- a/Lari/Lari.AI.Api/Program.cs
-+++ b/Lari/Lari.AI.Api/Program.cs
-@@ -49,6 +49,7 @@ builder.Host.UseDefaultServiceProvider(options =>
-     options.ValidateOnBuild = true;
- });
- 
-+builder.Services.AddSingleton(new System.Net.Http.HttpClient(new Lari.AI.Api.LocalEcho.HarnessStubHandler()));
- builder.Services.AddLariWebApi().AddControllersAsServices();
- builder.Services.AddLariWeb();
- builder.Services.AddLariCoreAuthentication(builder.Configuration);

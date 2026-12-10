@@ -262,6 +262,26 @@ describe('AdminPage', () => {
     );
   });
 
+  it('asks for the agents and the tools once when the console opens on the Agents tab', async () => {
+    window.history.pushState(null, '', '/admin/agents');
+    const fetchMock = mockFetch();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <AuthProvider>
+        <AdminPage onBack={() => undefined} />
+      </AuthProvider>
+    );
+
+    await screen.findByRole('button', { name: /New agent/i });
+
+    const urls = () =>
+      fetchMock.mock.calls.map(([input]) => String(input).replace(/\?.*$/, ''));
+    await waitFor(() => expect(urls().filter((u) => u.endsWith('/api/admin/tools')).length).toBeGreaterThan(0));
+    expect(urls().filter((u) => u.endsWith('/api/admin/agents'))).toHaveLength(1);
+    expect(urls().filter((u) => u.endsWith('/api/admin/tools'))).toHaveLength(1);
+  });
+
   it('does not claim a system status in the header', async () => {
     // There is no health endpoint behind the header; the Status tab reports on integrations.
     global.fetch = mockFetch() as unknown as typeof fetch;
@@ -470,7 +490,7 @@ describe('AdminPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'System' });
     fireEvent.click(screen.getByRole('menuitem', { name: /Users/i }));
 
-    const userRow = (await screen.findByText('Jane Doe')).closest('tr') as HTMLElement;
+    const userRow = (await screen.findByText('Jane Doe')).closest('li') as HTMLElement;
     fireEvent.click(within(userRow).getByRole('button', { name: 'Edit Jane Doe' }));
 
     await act(async () => {

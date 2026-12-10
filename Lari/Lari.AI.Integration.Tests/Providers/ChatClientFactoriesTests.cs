@@ -78,7 +78,11 @@ public sealed class ChatClientFactoriesTests
         var factory = new VertexAIChatClientFactory();
         var config = new Dictionary<string, string>();
 
-        Assert.Throws<InvalidOperationException>(() => factory.CreateClient("google", config));
+        var error = Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("google", config));
+        Assert.Equal(Lari.AI.Core.Shared.Errors.LariErrorCategory.InvalidRequest, error.Category);
+        Assert.Contains("ProjectId", error.Message);
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
+            () => factory.CreateClient("google", new Dictionary<string, string> { ["ProjectId"] = "  " }));
     }
 
     // ---- Endpoint policy ----

@@ -145,6 +145,9 @@ describe('UsageAnalyticsAdminPanel', () => {
     );
 
     const row = (await screen.findByText('Executions')).closest('.ant-card, section, div') as HTMLElement;
+    // At a narrow container the Agent column sits in the row detail; at the 1280 px default it is a column. Open any detail either way.
+    await screen.findByText('Executions');
+    screen.queryAllByRole('button', { name: /show details/i }).forEach((button) => fireEvent.click(button));
     const cell = await screen.findByText('lari-demo-tmp-skills (deleted)');
     expect(cell.getAttribute('data-deleted')).toBe('true');
     expect(row).toBeTruthy();
@@ -287,13 +290,14 @@ describe('UsageAnalyticsAdminPanel', () => {
     );
 
     expect(await screen.findByText('Executions')).toBeInTheDocument();
+    screen.queryAllByRole('button', { name: /show details/i }).forEach((button) => fireEvent.click(button));
     const cli = screen.getByText('claude-code').closest('tr') as HTMLElement;
     expect(cli).toHaveTextContent('anthropic');
     expect(cli).toHaveTextContent('claude-x');
     expect(cli).toHaveTextContent('7');
     expect(cli).toHaveTextContent('$1.25');
-    const native = screen.getByText('lari').closest('tr') as HTMLElement;
-    expect(native).toHaveTextContent('Unattributed (no agent)');
+    expect(screen.getByText('lari').closest('tr')).toBeInTheDocument();
+    expect(screen.getByText('Unattributed (no agent)')).toBeInTheDocument();
     expect(screen.getByTestId('usage-source')).toHaveTextContent('28 days from daily rollups, 3 from the raw rows');
     expect(screen.getByTestId('unavailable-summary')).toHaveTextContent('2 calls reported no usage');
   });

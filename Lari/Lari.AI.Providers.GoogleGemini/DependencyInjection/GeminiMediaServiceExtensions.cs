@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
-/// <summary>Dependency-injection registration of the <c>google-gemini-media</c> image and video module.</summary>
+/// <summary>Dependency-injection registration of the <c>google-gemini-media</c> image, video and speech module.</summary>
 public static class GeminiMediaServiceExtensions
 {
     /// <summary>Module id: <c>google-gemini-media</c>.</summary>
@@ -20,7 +20,7 @@ public static class GeminiMediaServiceExtensions
     public const string HttpClientName = "lari-google-gemini-media";
 
     /// <summary>
-    /// Registers the <c>google-gemini-media</c> module: its descriptor, the host policy and the image and video factories.
+    /// Registers the <c>google-gemini-media</c> module: its descriptor, the host policy and the image, video and speech factories.
     /// The module needs the API key of a paid-plan project (the free tier does not offer these models and uses the data);
     /// the key is a tenant secret and is only ever sent as the <c>x-goog-api-key</c> header to the configured base URL host.
     /// The ceilings and host lists are host policy under <c>Lari:Providers:GoogleGemini</c> (<c>AllowedBaseHosts</c>,
@@ -32,17 +32,20 @@ public static class GeminiMediaServiceExtensions
     /// </summary>
     public static IServiceCollection AddGoogleGeminiMedia(this IServiceCollection services)
     {
-        services.AddSingleton(new ModuleDescriptor(ModuleName, ModuleCategory.ModelProvider, "Google Gemini Image and Video")
+        services.AddSingleton(new ModuleDescriptor(ModuleName, ModuleCategory.ModelProvider, "Google Gemini Image, Video and Speech")
         {
             Parameters =
             [
                 new ModuleParameterDefinition("ApiKey", "API key", "Gemini API key of a paid-plan project", IsRequired: true, IsSecret: true),
                 Parameter("BaseUrl", "Base URL", "Gemini API base URL, https only, on a host the operator allows", GeminiOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
                 Parameter("ApiRevision", "API revision", "Api-Revision header sent with Interactions calls; never implicit", GeminiOptions.DefaultApiRevision) with { Type = ModuleParameterType.Enum, AllowedValues = [new("2026-05-20")], AllowCustomValue = true, ValidationPattern = @"^[A-Za-z0-9._-]{1,32}$", FormatHint = "up to 32 letters, digits, dot, underscore or hyphen" },
-                Parameter("ImageApi", "Image API", "interactions or generate-content", "interactions") with { Type = ModuleParameterType.Enum, AllowedValues = [new("interactions"), new("generate-content")] },
+                Parameter("ImageApi", "Image API", "interactions or generate-content; empty follows the image model (generate-content for gemini-3.1-flash-lite-image, otherwise interactions)", null) with { Type = ModuleParameterType.Enum, AllowedValues = [new("interactions"), new("generate-content")] },
                 Parameter("ImageModel", "Image model", "Image model id", GeminiOptions.DefaultImageModel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("gemini-nano-banana-2.1"), new("gemini-3.1-flash-lite-image")], AllowCustomValue = true, ValidationPattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", FormatHint = "a model id" },
                 Parameter("ImageSize", "Image size", "1K, 2K or 4K; lowered to the host ceiling", GeminiOptions.DefaultImageSize) with { Type = ModuleParameterType.Enum, AllowedValues = [new("1K"), new("2K"), new("4K")] },
                 Parameter("ThinkingLevel", "Thinking level", "default, minimal, low, medium or high; thinking is billed", GeminiOptions.DefaultThinkingLevel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("default"), new("minimal"), new("low"), new("medium"), new("high")] },
+                Parameter("SpeechModel", "Speech model", "Text-to-speech model id; empty uses gemini-3.8-flash-tts", null) with { Type = ModuleParameterType.Enum, AllowedValues = [new("gemini-3.8-flash-tts"), new("gemini-3.8-flash-lite-tts")], AllowCustomValue = true, ValidationPattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", FormatHint = "a model id" },
+                Parameter("DefaultVoiceId", "Default voice", "Prebuilt voice name (for example Kore) or a voice_... id, used when a speech request names no voice", GeminiOptions.DefaultSpeechVoice) with { ValidationPattern = @"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$", FormatHint = "a voice name or id" },
+                Parameter("SpeechTimeoutSeconds", "Speech timeout", "Deadline of one speech call, retries included, in seconds", "120") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("VideoModel", "Video model", "Gemini Omni model id", GeminiOptions.DefaultVideoModel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("gemini-omni-1.2-flash")], AllowCustomValue = true, ValidationPattern = @"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", FormatHint = "a model id" },
                 Parameter("VideoResolution", "Video resolution", "360p, 720p, 1080p or 4K; lowered to the host ceiling", GeminiOptions.DefaultVideoResolution) with { Type = ModuleParameterType.Enum, AllowedValues = [new("360p"), new("720p"), new("1080p"), new("4K")] },
                 Parameter("MaxDurationSeconds", "Max duration", "Longest video, in seconds; lowered to the host ceiling", "10") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
@@ -67,6 +70,7 @@ public static class GeminiMediaServiceExtensions
                 provider.GetService<IOptions<GeminiHostPolicy>>()?.Value.AllowPrivateDestinations == true));
         services.AddSingleton<IImageGenerationClientFactory, GeminiImageClientFactory>();
         services.AddSingleton<IVideoGenerationClientFactory, GeminiVideoClientFactory>();
+        services.AddSingleton<ISpeechSynthesisClientFactory, GeminiSpeechClientFactory>();
         services.TryAddSingleton(_ => new GeminiModelCatalogCache());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Lari.AI.Core.Providers.Ports.IMediaModelCatalog, GeminiMediaModelCatalog>());
         return services;

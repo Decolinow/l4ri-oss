@@ -61,9 +61,9 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
     /// <summary>
     /// <c>POST api/admin/memory/policies</c>. Creates a policy template from a <see cref="SaveMemoryPolicyRequest"/>; fields left out of the
     /// config keep the defaults of <c>MemoryConfig.CreateDefault</c>. Needs <c>lari.knowledge.manage</c>. Returns 201 with the policy and a
-    /// <c>Location</c> to <see cref="Get"/>; 400 when the name is blank or over 120 characters, a tier is not FullText, Vector or Graph, the
-    /// retrieval settings fail the shared memory configuration validation, or another policy of the tenant already has the name (compared
-    /// case-insensitively).
+    /// <c>Location</c> to <see cref="Get"/>; 400 when the name is blank or over 120 characters, a tier is not FullText, Vector or Graph, or the
+    /// retrieval settings fail the shared memory configuration validation; 409 <c>{ message }</c> when another policy of the tenant already
+    /// has the name (compared case-insensitively, ignoring surrounding spaces).
     /// </summary>
     /// <param name="request">The policy to create.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -83,7 +83,7 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
         if (existing.Any(policy =>
                 policy.Name.Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
-            return BadRequest(new
+            return Conflict(new
             {
                 message = "A policy with this name already exists in the tenant."
             });
@@ -107,7 +107,7 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
     /// <c>PUT api/admin/memory/policies/{policyId}</c>. Replaces the name and description of a policy and, when the request carries a config,
     /// rebuilds its config from the defaults plus the fields sent (fields left out go back to their defaults, they do not keep the stored
     /// value); a request without a config keeps the stored one. Needs <c>lari.knowledge.manage</c>. Returns 200 with the updated policy; 400 for
-    /// the validation failures of <see cref="Create"/> (a name taken by a different policy included); 404 when the policy does not exist in
+    /// the validation failures of <see cref="Create"/>; 409 <c>{ message }</c> for a name taken by a different policy; 404 when the policy does not exist in
     /// the tenant.
     /// </summary>
     /// <param name="policyId">The policy id.</param>
@@ -138,7 +138,7 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
                 && policy.Name.Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (duplicate)
         {
-            return BadRequest(new
+            return Conflict(new
             {
                 message = "A policy with this name already exists in the tenant."
             });

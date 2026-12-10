@@ -63,7 +63,7 @@ public sealed class RagPoliciesAdminController : ControllerBase
     /// </summary>
     /// <param name="request">The policy to create.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns><c>201</c> with the created policy (location is <see cref="Get"/>); <c>400</c> <c>{ message }</c> for a validation failure or a duplicate name; <c>401</c> / <c>403</c> as for the list.</returns>
+    /// <returns><c>201</c> with the created policy (location is <see cref="Get"/>); <c>400</c> <c>{ message }</c> for a validation failure; <c>409</c> <c>{ message }</c> for a duplicate name; <c>401</c> / <c>403</c> as for the list.</returns>
     [HttpPost]
     public async Task<IActionResult> Create(
         [FromBody] SaveRagPolicyRequest request,

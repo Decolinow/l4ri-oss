@@ -3,6 +3,7 @@ import { useAuth } from '../../app/AuthContext';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import { AccessProfileRef, AdminTenant } from '../../types';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
+import { normalizeProfileRefs } from '../admin-access-profiles/accessCatalog';
 import { AccessProfileSelect, BUILT_IN_PROFILE_IDS } from '../admin-access-profiles/AccessProfileSelect';
 import { PERMISSIONS } from '../admin/adminPermissions';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
@@ -299,7 +300,7 @@ export function TenantsTab({
   // answer names. Ids resolve in the target tenant, which refuses one it does not have (profile_not_found).
   const profileChoices = React.useMemo(() => {
     const byId = new Map<string, AccessProfileRef>(BUILT_IN_REFS.map((ref) => [ref.id, ref]));
-    for (const user of accessUsers) for (const ref of user.profiles ?? []) byId.set(ref.id, ref);
+    for (const user of accessUsers) for (const ref of normalizeProfileRefs(user.profiles)) byId.set(ref.id, ref);
     return Array.from(byId.values());
   }, [accessUsers]);
   const updateAccessUser = (patch: Partial<TenantUserAccess>) =>
@@ -633,7 +634,7 @@ export function TenantsTab({
                 <AccessProfileSelect
                   aria-label="Tenant access profiles"
                   profiles={profileChoices}
-                  knownRefs={selectedAccessUser.profiles}
+                  knownRefs={normalizeProfileRefs(selectedAccessUser.profiles)}
                   value={selectedAccessUser.profileIds ?? []}
                   onChange={(values) => updateAccessUser({ profileIds: values })}
                 />

@@ -65,9 +65,9 @@ public sealed class GeminiModuleTests
     {
         using var provider = BuildProvider();
 
-        Assert.Throws<ArgumentException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => provider.GetRequiredService<IImageGenerationClientFactory>().CreateClient("google-gemini-media", new Dictionary<string, string>()));
-        Assert.Throws<ArgumentException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => provider.GetRequiredService<IVideoGenerationClientFactory>().CreateClient("google-gemini-media", new Dictionary<string, string> { ["ApiKey"] = " " }));
     }
 
@@ -194,7 +194,15 @@ public sealed class GeminiModuleTests
     [InlineData("VideoResolution", "8k")]
     public void InvalidParametersAreRefused(string key, string value)
     {
-        Assert.Throws<ArgumentException>(() => GeminiOptionsBuilder.Build(Config((key, value))));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => GeminiOptionsBuilder.Build(Config((key, value))));
+    }
+
+    [Fact]
+    public void TheFlashLiteImageModelDefaultsToGenerateContentAndAnExplicitValueWins()
+    {
+        Assert.Equal(GeminiImageApi.GenerateContent, GeminiOptionsBuilder.Build(Config(("ImageModel", "gemini-3.1-flash-lite-image"))).ImageApi);
+        Assert.Equal(GeminiImageApi.Interactions, GeminiOptionsBuilder.Build(Config(("ImageModel", "gemini-3.1-flash-lite-image"), ("ImageApi", "interactions"))).ImageApi);
+        Assert.Equal(GeminiImageApi.Interactions, GeminiOptionsBuilder.Build(Config(("ImageModel", "gemini-nano-banana-2.1"))).ImageApi);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Lari.AI.Providers.GoogleGemini.Configuration;
 using Lari.AI.Providers.GoogleGemini.Exceptions;
 using Lari.AI.Providers.GoogleGemini.Http;
 using Lari.AI.Providers.GoogleGemini.Wire;
+using Microsoft.Extensions.Logging;
 
 namespace Lari.AI.Providers.GoogleGemini.Media;
 
@@ -20,7 +21,7 @@ namespace Lari.AI.Providers.GoogleGemini.Media;
 /// host allowed <c>StoreInteractions</c>.
 /// </para>
 /// </summary>
-public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClient) : IImageGenerationClient, IImageEditingClient
+public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClient, ILogger? logger = null) : IImageGenerationClient, IImageEditingClient
 {
     private readonly GeminiRequestSender _sender = new(options, httpClient);
 
@@ -33,14 +34,15 @@ public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClie
     {
         ArgumentNullException.ThrowIfNull(request);
         GeminiRules.Prompt(request.Prompt);
-        GeminiRules.Count(options, request.Count);
+        var effective = EffectiveOptions(request.ModelId);
+        GeminiRules.Count(effective, request.Count);
         GeminiRules.OutputFormat(request.OutputFormat);
         var call = new GeminiImageCall(
             request.Prompt,
-            GeminiRules.ImageReferences(options, request.References),
+            GeminiRules.ImageReferences(effective, request.References),
             GeminiRules.AspectRatio(request.AspectRatio, GeminiRules.ImageAspectRatios, "image"),
-            GeminiRules.ImageSize(options, request.Quality));
-        return await RunAsync(call, request.Count, cancellationToken).ConfigureAwait(false);
+            GeminiRules.ImageSize(effective, request.Quality));
+        return await RunAsync(effective, call, request.Count, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -62,38 +64,59 @@ public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClie
             [GeminiRules.Inline(request.Image, request.ContentType)],
             null,
             GeminiRules.ImageSize(options, request.Quality));
-        return await RunAsync(call, request.Count, cancellationToken).ConfigureAwait(false);
+        return await RunAsync(options, call, request.Count, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ImageGenerationResult> RunAsync(GeminiImageCall call, int count, CancellationToken cancellationToken)
+    /// <summary>The configured options, or a copy with the model of one request; a model id that is not usable is refused before any call.</summary>
+    private GeminiOptions EffectiveOptions(string? modelId)
     {
-        var body = GeminiImageWire.Build(options, call);
-        if (body.Length > options.MaxRequestBytes)
+        if (string.IsNullOrWhiteSpace(modelId) || string.Equals(modelId.Trim(), options.ImageModel, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException(
-                $"The request is {body.Length} bytes, above the {options.MaxRequestBytes} byte cap; use fewer or smaller references.", nameof(call));
+            return options;
         }
 
-        var path = GeminiImageWire.Path(options);
-        var revision = options.ImageApi == GeminiImageApi.Interactions;
+        return GeminiRules.IsModelId(modelId.Trim())
+            ? options.ForImageModel(modelId.Trim())
+            : throw new ArgumentException("The image model must be a model id of letters, digits, dot, underscore and hyphen.", nameof(modelId));
+    }
+
+    private static string ApiName(GeminiImageApi api) => api == GeminiImageApi.Interactions ? "interactions" : "generate-content";
+
+    private async Task<ImageGenerationResult> RunAsync(GeminiOptions effective, GeminiImageCall call, int count, CancellationToken cancellationToken)
+    {
+        var sender = ReferenceEquals(effective, options) ? _sender : new GeminiRequestSender(effective, httpClient);
+        var body = GeminiImageWire.Build(effective, call);
+        if (body.Length > effective.MaxRequestBytes)
+        {
+            throw new ArgumentException(
+                $"The request is {body.Length} bytes, above the {effective.MaxRequestBytes} byte cap; use fewer or smaller references.", nameof(call));
+        }
+
+        var path = GeminiImageWire.Path(effective);
+        var revision = effective.ImageApi == GeminiImageApi.Interactions;
         var images = new List<GeneratedImage>(count);
         for (var index = 0; index < count; index++)
         {
             GeminiImageOutput output;
             try
             {
-                var response = await _sender.SendAsync(
-                    () => _sender.Create(HttpMethod.Post, path, body, revision),
-                    options.ImageTimeoutSeconds,
-                    options.MaxResponseBytes + 4096,
+                var response = await sender.SendAsync(
+                    () => sender.Create(HttpMethod.Post, path, body, revision),
+                    effective.ImageTimeoutSeconds,
+                    effective.MaxResponseBytes + 4096,
                     cancellationToken).ConfigureAwait(false);
-                output = GeminiImageWire.Parse(options, response.Body);
+                output = GeminiImageWire.Parse(effective, response.Body);
             }
-            catch (GeminiException exception) when (index > 0)
+            catch (GeminiException exception)
             {
+                var api = ApiName(effective.ImageApi);
+                logger?.LogWarning(
+                    "Gemini image call failed: model {Model}, api {Api}, status {Status}, code {Code}, detail: {Detail}",
+                    effective.ImageModel, api, exception.StatusCode is { } status ? (int)status : 0, exception.Code, exception.Message);
+                var billed = index > 0 ? $" {index} of {count} images were already generated and billed; they are not returned." : string.Empty;
                 throw new GeminiException(
                     exception.Category,
-                    $"{exception.Message} {index} of {count} images were already generated and billed; they are not returned.",
+                    $"Gemini image call failed (model {effective.ImageModel}, api {api}): {exception.Message}{billed}",
                     exception.StatusCode,
                     exception.RetryAfter,
                     exception.IsOutcomeUnknown,
@@ -110,6 +133,6 @@ public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClie
                 Usage: output.Usage).WithDimensionsFromContent());
         }
 
-        return new ImageGenerationResult(images, GeminiOptions.ProviderName, options.ImageModel);
+        return new ImageGenerationResult(images, GeminiOptions.ProviderName, effective.ImageModel);
     }
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { coreFrontendModules, LariApplication, type LariFrontendModule } from '../../../dist/app/index.js';
 import { useLariDensity } from '../../../dist/ui.js';
@@ -162,4 +162,68 @@ test('marks the sidebar entry of the tab named in the admin query form as curren
   expect(await screen.findByRole('button', { name: 'Back to chat' })).toBeInTheDocument();
   const current = Array.from(container.querySelectorAll('[aria-current="page"]')).map((node) => node.textContent);
   expect(current).toEqual(['Users']);
+});
+
+function landingModule(): LariFrontendModule {
+  return {
+    id: 'landing-probe',
+    version: '1.0.0',
+    label: 'Landing probe',
+    navigationGroups: [{ id: 'landing-probe', label: 'Landing probe' }],
+    routes: [{ id: 'brand-home', path: '/brand-home', layout: 'page', screen: () => <div>Brand home screen</div> }],
+    navigation: [{ id: 'brand-home-nav', label: 'Brand home', group: 'landing-probe', routeId: 'brand-home' }],
+  };
+}
+
+test('opens the landing route the host names instead of the chat when the address is the root', async () => {
+  window.history.pushState(null, '', '/');
+  render(<LariApplication modules={[...coreFrontendModules, landingModule()]} landingPath="/brand-home" />);
+
+  expect(await screen.findByText('Brand home screen')).toBeInTheDocument();
+  // The root address is replaced, not pushed: Back does not return to a root that only redirects.
+  expect(window.location.pathname).toBe('/brand-home');
+  expect(screen.queryByRole('button', { name: 'Open admin' })).not.toBeInTheDocument();
+});
+
+test('keeps the chat reachable at /chat and sends "Back to home" to the landing route', async () => {
+  window.history.pushState(null, '', '/chat');
+  render(<LariApplication modules={[...coreFrontendModules, landingModule()]} landingPath="/brand-home" />);
+
+  expect(await screen.findByRole('button', { name: 'Open admin' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/chat');
+
+  window.history.pushState(null, '', '/approvals');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Back to home' }));
+  expect(window.location.pathname).toBe('/brand-home');
+});
+
+test('falls back to the chat when the landing route is not registered or not visible to the user', async () => {
+  window.history.pushState(null, '', '/');
+  const { unmount } = render(<LariApplication modules={coreFrontendModules} landingPath="/nowhere" />);
+  expect(await screen.findByRole('button', { name: 'Open admin' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/');
+  unmount();
+
+  // Only same-origin absolute paths count: a protocol-relative address is ignored.
+  render(<LariApplication modules={[...coreFrontendModules, landingModule()]} landingPath="//evil.example/x" />);
+  expect(await screen.findByRole('button', { name: 'Open admin' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('does not change the root address when the host sets no landing route', async () => {
+  window.history.pushState(null, '', '/');
+  render(<LariApplication modules={[...coreFrontendModules, landingModule()]} />);
+  expect(await screen.findByRole('button', { name: 'Open admin' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('the not-found screen offers the landing route as home when the host names one', async () => {
+  window.history.pushState(null, '', '/missing');
+  const { container } = render(<LariApplication modules={[...coreFrontendModules, landingModule()]} landingPath="/brand-home" />);
+  await screen.findByRole('heading', { level: 1, name: 'Page not found' });
+  // The sidebar has a "Back to home" button too; this is the one in the page header.
+  fireEvent.click(within(container.querySelector('.lari-page-header') as HTMLElement).getByRole('button', { name: 'Back to home' }));
+  expect(window.location.pathname).toBe('/brand-home');
+  expect(await screen.findByText('Brand home screen')).toBeInTheDocument();
 });

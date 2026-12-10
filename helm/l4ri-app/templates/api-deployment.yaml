@@ -6,8 +6,9 @@
 {{- end }}
 {{- $fullName := include "l4ri-app.api.fullname" . -}}
 {{- $secretName := default (printf "%s-secrets" $fullName) .Values.api.secrets.name -}}
-{{- if .Values.api.secrets.existingSecret -}}
-  {{- $secretName = .Values.api.secrets.existingSecret -}}
+{{- $existingSecretName := include "l4ri-app.api.existingSecret" . -}}
+{{- if $existingSecretName -}}
+  {{- $secretName = $existingSecretName -}}
 {{- end }}
 {{- /* api.secrets.injectAllKeys=false injects only LARI_ENCRYPTION_KEY and api.secrets.allowedKeys instead of the whole Secret. */ -}}
 {{- $injectAllKeys := ne (toString .Values.api.secrets.injectAllKeys) "false" -}}

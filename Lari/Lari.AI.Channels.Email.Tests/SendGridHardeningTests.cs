@@ -70,6 +70,49 @@ public sealed class SendGridHardeningTests
     }
 
     [Fact]
+    public async Task AcceptedSend_WithoutMessageIdHeader_HasUnknownExternalIdNotTheIdempotencyKey()
+    {
+        var handler = new DelegateHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)));
+
+        var result = await Send(handler);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.ExternalMessageId);
+    }
+
+    [Fact]
+    public async Task AcceptedSend_WithBlankMessageIdHeader_HasUnknownExternalId()
+    {
+        var handler = new DelegateHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Accepted);
+            response.Headers.TryAddWithoutValidation("X-Message-Id", " ");
+            return Task.FromResult(response);
+        });
+
+        var result = await Send(handler);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.ExternalMessageId);
+    }
+
+    [Fact]
+    public async Task AcceptedSend_WithMessageIdHeader_ReportsThatId()
+    {
+        var handler = new DelegateHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Accepted);
+            response.Headers.TryAddWithoutValidation("X-Message-Id", "sg-123");
+            return Task.FromResult(response);
+        });
+
+        var result = await Send(handler);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("sg-123", result.ExternalMessageId);
+    }
+
+    [Fact]
     public async Task OversizedResponse_IsNotRetryableResponseTooLarge()
     {
         var handler = new DelegateHandler((_, _) => Task.FromResult(Text(HttpStatusCode.BadRequest, new string('x', 300 * 1024))));

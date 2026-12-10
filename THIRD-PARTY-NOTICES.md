@@ -2,7 +2,7 @@
 
 Lari.AI is distributed under the GNU Affero General Public License, version 3 or later (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). It builds on the third-party software listed here, which stays under its own license. This file names the main components that the repository's artifacts (the NuGet packages, the `@lari/web` npm package, the reference web host and the container and chart assets) ship or reference, with the version pinned in this repository and the license that the package declares. It does not reproduce the license texts of permissive components; follow the links, or the `license` metadata of each package, for the full terms. The one exception is the font license in [Fonts](#fonts), because that license requires its text to accompany the font files.
 
-This list was derived from `Directory.Packages.props`, the project files, and the `package-lock.json` files of the frontend at version `0.1.0-beta-01`. It is a good-faith inventory, not legal advice, and is not a substitute for the notices shipped inside each package. Packages used only to build or test (test frameworks, Testcontainers, BenchmarkDotNet, bundlers, linters) are not listed because they are not part of the artifacts. When a dependency changes, update this file in the same change.
+This list was derived from `Directory.Packages.props`, the project files, and the `package-lock.json` files of the frontend at version `0.1.0-beta-02`. It is a good-faith inventory, not legal advice, and is not a substitute for the notices shipped inside each package. Packages used only to build or test (test frameworks, Testcontainers, BenchmarkDotNet, bundlers, linters) are not listed because they are not part of the artifacts. When a dependency changes, update this file in the same change.
 
 ## .NET packages
 
@@ -157,7 +157,7 @@ SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Container images that the deployment assets reference
 
-The Compose files and the Helm charts name these images. They are pulled by the operator when installing; they are not part of the Lari.AI source packages and the repository does not redistribute them. Each stays under its own license, and the operator who runs or redistributes an image is responsible for complying with it. The versions below are the defaults at `0.1.0-beta-01`; the charts let you replace every image.
+The Compose files and the Helm charts name these images. They are pulled by the operator when installing; they are not part of the Lari.AI source packages and the repository does not redistribute them. Each stays under its own license, and the operator who runs or redistributes an image is responsible for complying with it. The versions below are the defaults at `0.1.0-beta-02`; the charts let you replace every image.
 
 | Component | Default image | License of the upstream project |
 | --- | --- | --- |

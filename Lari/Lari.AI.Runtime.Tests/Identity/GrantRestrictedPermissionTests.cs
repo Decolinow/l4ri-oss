@@ -17,8 +17,8 @@ namespace Lari.AI.Runtime.Tests.Identity;
 public sealed class GrantRestrictedPermissionTests
 {
     private const string Tenant = "acme";
-    private const string Restricted = "enterprise.fraud.privileged";
-    private const string Plain = "enterprise.fraud.review";
+    private const string Restricted = "sample.module.privileged";
+    private const string Plain = "sample.module.review";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -32,8 +32,8 @@ public sealed class GrantRestrictedPermissionTests
         public IReadOnlyList<PermissionContribution> GetPermissions(string tenantId) => throw new InvalidOperationException("faulty module");
     }
 
-    private static readonly PermissionContribution RestrictedEntry = new(Restricted, "Privileged fraud operations", "Needs separation of duties.", "fraud", "Fraud") { RestrictedGrant = true };
-    private static readonly PermissionContribution PlainEntry = new(Plain, "Review fraud cases", "Ordinary permission.", "fraud", "Fraud");
+    private static readonly PermissionContribution RestrictedEntry = new(Restricted, "Privileged sample operations", "Needs separation of duties.", "sample", "Sample") { RestrictedGrant = true };
+    private static readonly PermissionContribution PlainEntry = new(Plain, "Review sample cases", "Ordinary permission.", "sample", "Sample");
 
     private static AccessCaller Administrator()
         => new("admin-1", Tenant, LariPermissionCatalog.TenantLevelIds.ToHashSet(StringComparer.OrdinalIgnoreCase), IsAdministrator: true);
@@ -158,7 +158,7 @@ public sealed class GrantRestrictedPermissionTests
     {
         var harness = Default();
 
-        var result = await harness.Service.CreateAsync(Administrator(), new AccessProfileInput("Fraud lead", "x", [Plain, Restricted]), Ct);
+        var result = await harness.Service.CreateAsync(Administrator(), new AccessProfileInput("Sample lead", "x", [Plain, Restricted]), Ct);
 
         Assert.False(result.Succeeded);
         Assert.Equal(403, result.Failure!.Status);
@@ -179,7 +179,7 @@ public sealed class GrantRestrictedPermissionTests
     {
         var harness = Default();
 
-        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Fraud lead", "x", [Restricted]), Ct);
+        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Sample lead", "x", [Restricted]), Ct);
 
         Assert.True(created.Succeeded);
         var createdEntry = Assert.Single(await AuditAsync(harness, SecurityAuditAction.AccessProfileCreated));
@@ -188,7 +188,7 @@ public sealed class GrantRestrictedPermissionTests
             Assert.Equal([Restricted], detail.RootElement.GetProperty("restrictedGranted").EnumerateArray().Select(item => item.GetString()).ToArray());
         }
 
-        var updated = await harness.Service.UpdateAsync(Holder(), created.Value!.Id, new AccessProfileInput("Fraud lead", "y", [Restricted, Plain], created.Value.Version), Ct);
+        var updated = await harness.Service.UpdateAsync(Holder(), created.Value!.Id, new AccessProfileInput("Sample lead", "y", [Restricted, Plain], created.Value.Version), Ct);
         Assert.True(updated.Succeeded);
         Assert.Empty(await AuditAsync(harness, SecurityAuditAction.AccessGrantRefused));
     }
@@ -197,9 +197,9 @@ public sealed class GrantRestrictedPermissionTests
     public async Task AnAdministratorCannotAddARestrictedPermissionToAnExistingProfile()
     {
         var harness = Default();
-        var created = await harness.Service.CreateAsync(Administrator(), new AccessProfileInput("Fraud reviewers", "x", [Plain]), Ct);
+        var created = await harness.Service.CreateAsync(Administrator(), new AccessProfileInput("Sample reviewers", "x", [Plain]), Ct);
 
-        var result = await harness.Service.UpdateAsync(Administrator(), created.Value!.Id, new AccessProfileInput("Fraud reviewers", "x", [Plain, Restricted], created.Value.Version), Ct);
+        var result = await harness.Service.UpdateAsync(Administrator(), created.Value!.Id, new AccessProfileInput("Sample reviewers", "x", [Plain, Restricted], created.Value.Version), Ct);
 
         Assert.Equal("grant_not_allowed", result.Failure!.Code);
         Assert.Equal("restricted_grant", Reason(result.Failure));
@@ -210,12 +210,12 @@ public sealed class GrantRestrictedPermissionTests
     public async Task AnAdministratorCannotEditOrDeleteAProfileThatHoldsTheRestrictedPermissionButCanCloneItWithoutIt()
     {
         var harness = Default();
-        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Fraud lead", "x", [Plain, Restricted]), Ct);
+        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Sample lead", "x", [Plain, Restricted]), Ct);
         var profile = created.Value!;
 
-        var edit = await harness.Service.UpdateAsync(Administrator(), profile.Id, new AccessProfileInput("Fraud lead", "x", [Plain], profile.Version), Ct);
+        var edit = await harness.Service.UpdateAsync(Administrator(), profile.Id, new AccessProfileInput("Sample lead", "x", [Plain], profile.Version), Ct);
         var delete = await harness.Service.DeleteAsync(Administrator(), profile.Id, Ct);
-        var clone = await harness.Service.CloneAsync(Administrator(), profile.Id, "Fraud copy", Ct);
+        var clone = await harness.Service.CloneAsync(Administrator(), profile.Id, "Sample copy", Ct);
 
         Assert.Equal("profile_more_powerful", edit.Failure!.Code);
         Assert.Equal("restricted_grant", Reason(edit.Failure));
@@ -236,7 +236,7 @@ public sealed class GrantRestrictedPermissionTests
     public async Task AnAdministratorCannotAssignAProfileThatContainsTheRestrictedPermissionAndAHolderCan()
     {
         var harness = Default();
-        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Fraud lead", "x", [Restricted]), Ct);
+        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Sample lead", "x", [Restricted]), Ct);
         var id = created.Value!.Id;
 
         var refused = await harness.Service.ValidateAssignmentAsync(Administrator(), Tenant, ["viewer"], ["viewer", id], Ct);
@@ -261,7 +261,7 @@ public sealed class GrantRestrictedPermissionTests
     public async Task ARegistrationDefaultThatContainsTheRestrictedPermissionIsRefusedToAnAdministrator()
     {
         var harness = Default();
-        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Fraud lead", "x", [Restricted]), Ct);
+        var created = await harness.Service.CreateAsync(Holder(), new AccessProfileInput("Sample lead", "x", [Restricted]), Ct);
 
         var refused = await harness.Service.ValidateRegistrationDefaultsAsync(Administrator(), ["viewer"], [created.Value!.Id], Ct);
         var allowed = await harness.Service.ValidateRegistrationDefaultsAsync(Holder(), ["viewer"], [created.Value.Id], Ct);
@@ -288,7 +288,7 @@ public sealed class GrantRestrictedPermissionTests
     // ------------------------------------------------------------------ bootstrap
 
     [Theory]
-    [InlineData("enterprise.fraud.privileged", true)]
+    [InlineData("sample.module.privileged", true)]
     [InlineData("lari.audit.read", false)]
     [InlineData("lari.tenants.manage", false)]
     [InlineData("Not A Valid Id", false)]

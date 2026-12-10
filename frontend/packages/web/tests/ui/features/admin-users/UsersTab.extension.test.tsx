@@ -60,22 +60,22 @@ function UsersTabHarness({ onUsersChange, currentUserId = 'another-user' }: { on
 
 async function openEditDialog(currentUserId?: string) {
   render(<UsersTabHarness currentUserId={currentUserId} />);
-  const userRow = (await screen.findByText('Test User')).closest('tr') as HTMLElement;
+  const userRow = (await screen.findByText('Test User')).closest('li') as HTMLElement;
   fireEvent.click(within(userRow).getByRole('button', { name: 'Edit Test User' }));
   return screen.findByRole('dialog');
 }
 
 test('shows the profiles a user holds as tags in the table', async () => {
   render(<UsersTabHarness />);
-  const row = (await screen.findByText('Test User')).closest('tr') as HTMLElement;
+  const row = (await screen.findByText('Test User')).closest('li') as HTMLElement;
   expect(within(row).getByText('Viewer')).toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: /Access profiles/ })).toBeInTheDocument();
+  expect(within(row).getByText('Access profiles')).toBeInTheDocument();
 });
 
 test('assigns profiles with a multi-select and saves only isActive and profileIds', async () => {
   const onUsersChange = vi.fn();
   render(<UsersTabHarness onUsersChange={onUsersChange} />);
-  const row = (await screen.findByText('Test User')).closest('tr') as HTMLElement;
+  const row = (await screen.findByText('Test User')).closest('li') as HTMLElement;
   fireEvent.click(within(row).getByRole('button', { name: 'Edit Test User' }));
   const dialog = await screen.findByRole('dialog');
 
@@ -127,15 +127,16 @@ test('has no dead "Invite user" action: users come from the identity provider', 
 
 test('shows the account status as a coloured text tag', async () => {
   render(<UsersTabHarness />);
-  const row = (await screen.findByText('Test User')).closest('tr') as HTMLElement;
+  const row = (await screen.findByText('Test User')).closest('li') as HTMLElement;
   expect(within(row).getByText('Active').closest('.ant-tag')).toHaveClass('ant-tag-success');
 });
 
-test('scrolls the users table inside its card', async () => {
+test('lists the users as adaptive record rows with no table and no sideways scroller', async () => {
   const { container } = render(<UsersTabHarness />);
   await screen.findByText('Test User');
-  const table = container.querySelector('.ant-table-content table, .ant-table-body table') as HTMLElement;
-  expect(table.style.width).toBe('max-content');
+  expect(container.querySelector('[data-layout="rows"]')).not.toBeNull();
+  expect(container.querySelector('.ant-table, .ant-table-content, .ant-table-body')).toBeNull();
+  expect(container.querySelector('[style*="overflow-x"]')).toBeNull();
 });
 
 test('puts the Active switch in the dialog body: the footer holds Cancel and the primary action only', async () => {
@@ -157,4 +158,16 @@ test('marks the row actions of the users table so the Edit icon can be a 44 px t
   const { container } = render(<UsersTabHarness />);
   await screen.findByText('Test User');
   expect(container.querySelector('.users-tab .lari-row-actions__button')).not.toBeNull();
+});
+
+test('reads a user whose profiles come as text or as objects without calling a string method on an object', async () => {
+  const mixed = { ...fixtureUser, profileIds: undefined, profiles: ['viewer', { id: 'apf_auditor', name: 'Auditor', builtIn: false }] } as unknown as UserAccessProfile;
+  render(<UsersTab users={[mixed]} onUsersChange={() => undefined} currentUserId="another-user" onNotice={() => undefined} onError={() => undefined} />);
+  const row = (await screen.findByText('Test User')).closest('li') as HTMLElement;
+  expect(within(row).getByText('Auditor')).toBeInTheDocument();
+  fireEvent.click(within(row).getByRole('button', { name: 'Edit Test User' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /Save user$/i }));
+  await waitFor(() => expect(api.calls.some((call) => call.method === 'PUT')).toBe(true));
+  expect(api.calls.find((call) => call.method === 'PUT')!.body).toEqual({ isActive: true, profileIds: ['viewer', 'apf_auditor'] });
 });

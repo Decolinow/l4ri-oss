@@ -86,7 +86,7 @@ public sealed class ComfyUiModuleTests
         using var provider = BuildProvider(HostSettings());
         var factory = provider.GetRequiredService<IImageGenerationClientFactory>();
 
-        var failure = Assert.Throws<InvalidOperationException>(
+        var failure = Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => factory.CreateClient("comfyui-media", TenantConfig(c => c["BaseUrl"] = baseUrl)));
 
         Assert.Contains("allowlist", failure.Message);
@@ -99,7 +99,7 @@ public sealed class ComfyUiModuleTests
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<IImageGenerationClientFactory>();
 
-        Assert.Throws<InvalidOperationException>(() => factory.CreateClient("comfyui-media", TenantConfig()));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("comfyui-media", TenantConfig()));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class ComfyUiModuleTests
         var factory = provider.GetRequiredService<IImageGenerationClientFactory>();
 
         Assert.NotNull(factory.CreateClient("comfyui-media", TenantConfig()));
-        Assert.Throws<InvalidOperationException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => factory.CreateClient("comfyui-media", TenantConfig(c => c["BaseUrl"] = "http://127.0.0.1:8189")));
     }
 
@@ -122,7 +122,7 @@ public sealed class ComfyUiModuleTests
         using var provider = BuildProvider(new() { ["Lari:Providers:ComfyUi:AllowedBaseUrls"] = baseUrl });
         var factory = provider.GetRequiredService<IImageGenerationClientFactory>();
 
-        Assert.ThrowsAny<Exception>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c["BaseUrl"] = baseUrl)));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c["BaseUrl"] = baseUrl)));
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class ComfyUiModuleTests
         using var provider = BuildProvider(HostSettings());
         var factory = provider.GetRequiredService<IImageGenerationClientFactory>();
 
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c.Remove("BaseUrl"))));
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c.Remove("WorkflowTemplate"))));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c.Remove("BaseUrl"))));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("comfyui-media", TenantConfig(c => c.Remove("WorkflowTemplate"))));
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public sealed class ComfyUiModuleTests
             enablement, services.GetServices<IImageGenerationClientFactory>(), store, null,
             new StaticRegistry(services.GetServices<ModuleDescriptor>().ToArray()));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<Lari.AI.Core.Shared.Errors.LariException>(
             async () => await provider.GetClientAsync("comfyui-media", Tenant, TestContext.Current.CancellationToken));
     }
 
