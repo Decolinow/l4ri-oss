@@ -1,6 +1,6 @@
 {
   "name": "lari-design-system-gallery",
-  "version": "0.1.0-beta-01",
+  "version": "0.1.0-beta-02",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -12,6 +12,7 @@
     "build": "node scripts/build-core.mjs && tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
     "capture": "node scripts/capture.mjs",
+    "measure:no-hscroll": "node scripts/measure-no-hscroll.mjs",
     "check:boundary": "node scripts/check-boundary.mjs"
   },
   "dependencies": {

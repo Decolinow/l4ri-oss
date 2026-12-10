@@ -24,6 +24,7 @@ export const sections: Section[] = [
   { id: 'lari-forms', title: 'Lari: Form*, EntitySelect, MultiSelect, ChoiceGroup, SettingToggle, RepeatableFieldList', render: C.FormsC },
   { id: 'lari-form-system', title: 'Lari: Form system (FormField, FormGrid, FormSection, FormFooter) in both densities', render: FormSystem },
   { id: 'lari-data-table', title: 'Lari: DataTable', render: C.Tables },
+  { id: 'lari-adaptive-lists', title: 'Lari: DataTable adaptive lists (record rows, priority table, master-detail, states) at console container widths', render: C.AdaptiveLists },
   { id: 'lari-row-actions', title: 'Lari: RowActions (inline, overflow, disabled, confirm) and DataTable rowActions', render: C.RowActions },
   { id: 'lari-filter-tabs-workflow', title: 'Lari: FilterBar, Tabs, ApprovalWorkflow', render: C.FilterTabs },
   { id: 'lari-audit-trail', title: 'Lari: AuditTrailPanel', render: C.Audit },

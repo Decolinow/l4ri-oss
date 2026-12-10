@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Providers.Google.Configuration;
@@ -16,7 +17,7 @@ public sealed class GoogleImagenGenerationClientFactory(
     public string ModuleName => "google-media";
 
     /// <inheritdoc/>
-    /// <remarks><c>ProjectId</c> is required (<see cref="ArgumentException"/> when missing); a <c>BaseUrl</c> outside the operator host list is rejected before any credential is requested.</remarks>
+    /// <remarks><c>ProjectId</c> is required (a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when missing); a <c>BaseUrl</c> outside the operator host list is rejected with an <see cref="ArgumentException"/> before any credential is requested.</remarks>
     public IImageGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
         => new GoogleImagenGenerationClient(
             BuildOptions(config, hostPolicy?.Value),
@@ -36,6 +37,7 @@ public sealed class GoogleImagenGenerationClientFactory(
             ImagenModel = Value(config, "ImagenModel", string.Empty),
             ImagenEditModel = Value(config, "ImagenEditModel", string.Empty),
             VideoModel = Value(config, "VideoModel", string.Empty),
+            VideoResolution = Resolution(config, "VideoResolution", GoogleMediaOptions.DefaultVideoResolution),
             BaseUrl = Value(config, "BaseUrl", "https://aiplatform.googleapis.com"),
             TimeoutSeconds = Positive(config, "TimeoutSeconds", 900),
             PollIntervalSeconds = Positive(config, "PollIntervalSeconds", 5),
@@ -46,13 +48,20 @@ public sealed class GoogleImagenGenerationClientFactory(
         return options;
     }
 
+    // 720p, 1080p or 4k (any case); an absent or unknown value keeps the default.
+    private static string Resolution(IReadOnlyDictionary<string, string> config, string key, string fallback)
+        => config.TryGetValue(key, out var value) && NormalizeResolution(value) is { } resolution ? resolution : fallback;
+
+    internal static string? NormalizeResolution(string? value)
+        => value?.Trim().ToLowerInvariant() switch { "720p" => "720p", "1080p" => "1080p", "4k" => "4k", _ => null };
+
     private static long PositiveLong(IReadOnlyDictionary<string, string> config, string key, long fallback)
         => config.TryGetValue(key, out var value) && long.TryParse(value, out var parsed) && parsed > 0 ? parsed : fallback;
 
     private static string Required(IReadOnlyDictionary<string, string> config, string key)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value
-            : throw new ArgumentException($"Google media configuration requires '{key}'.", nameof(config));
+            : throw new LariException(LariErrorCategory.InvalidRequest, $"The Google media module requires the '{key}' parameter.");
 
     private static string Value(IReadOnlyDictionary<string, string> config, string key, string fallback)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : fallback;

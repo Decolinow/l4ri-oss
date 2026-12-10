@@ -24,7 +24,7 @@ public sealed class InstagramPublishingStatusAdapter(
 
     /// <summary>Reads the <c>status_code</c> of the media.</summary>
     /// <remarks>
-    /// <c>FINISHED</c> maps to <c>Published</c> (with the permalink when returned), <c>IN_PROGRESS</c> to <c>Processing</c>, <c>ERROR</c> to <c>Failed</c>, <c>EXPIRED</c> and HTTP 404 to <c>NotFound</c>; HTTP 401 and 403 map to <c>Failed</c>;
+    /// <c>FINISHED</c> maps to <c>Published</c> (with the permalink when returned), <c>IN_PROGRESS</c> to <c>Processing</c>, <c>ERROR</c> to <c>Failed</c>, <c>EXPIRED</c> and HTTP 404 to <c>NotFound</c>; HTTP 401 and 403 map to <c>Unknown</c> (the credential was refused, which says nothing about the media, so the status code is kept as the code);
     /// anything else is <c>Unknown</c>. A non-numeric media id or an invalid API version is <c>Unknown</c> and no request is sent.
     /// </remarks>
     /// <param name="request">The post to reconcile; <c>ExternalPostId</c> is the Instagram media id.</param>
@@ -86,7 +86,7 @@ public sealed class InstagramPublishingStatusAdapter(
 
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                return new(PublishingRemoteStatus.Failed, DateTimeOffset.UtcNow, ((int)response.StatusCode).ToString(), "Instagram rejected the status credential.");
+                return PublishingStatusSnapshot.Unknown(((int)response.StatusCode).ToString(), "Instagram rejected the status credential.");
             }
 
             if (!response.IsSuccessStatusCode)

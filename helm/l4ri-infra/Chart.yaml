@@ -2,8 +2,8 @@ apiVersion: v2
 name: l4ri-infra
 description: Optional local infrastructure services for the L4ri Community framework
 type: application
-version: 0.1.0-beta-01
-appVersion: "0.1.0-beta-01"
+version: 0.1.0-beta-02
+appVersion: "0.1.0-beta-02"
 annotations:
   licenses: AGPL-3.0-or-later
 keywords:

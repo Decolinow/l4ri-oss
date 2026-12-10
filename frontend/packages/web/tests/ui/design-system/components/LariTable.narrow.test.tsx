@@ -82,24 +82,6 @@ describe('LariTable on a narrow screen', () => {
     );
     expect(container.querySelector('table')).not.toBeNull();
   });
-
-  it('applies to LariDataTable, including row actions', () => {
-    const { container } = render(
-      <LariDataTable
-        items={rows}
-        getKey={(row) => row.id}
-        columns={[
-          { header: 'User', render: (row: Row) => row.name },
-          { header: 'Status', render: (row: Row) => row.status },
-        ]}
-        onEdit={() => undefined}
-        getRowLabel={(row) => row.name}
-      />
-    );
-    expect(container.querySelector('table')).toBeNull();
-    expect(container.querySelectorAll('.lari-table-cards__card')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Edit Ada' })).toBeInTheDocument();
-  });
 });
 
 describe('LariTable on a wide screen', () => {

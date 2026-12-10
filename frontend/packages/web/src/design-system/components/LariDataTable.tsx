@@ -1,113 +1,53 @@
-import { Button, Flex, Input, Tooltip } from 'antd';
+import { Button, Input, Pagination, Select, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { KeyboardEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LariDensity, useLariDensity } from '../theme/LariDensity';
+import { LariAlert } from './LariAlert';
+import { LariDrawer } from './LariDrawer';
+import { LariEmptyState } from './LariEmptyState';
 import { LariRowActions } from './LariRowActions';
-import { LariTable } from './LariTable';
 import type { LariRowAction } from './LariRowActions';
+import {
+  TIER_LG_MIN,
+  chooseLayout,
+  compareSortValues,
+  EXPAND_COLUMN_WIDTH,
+  KIND_MIN_WIDTH,
+  planColumns,
+  resolveColumns,
+  rowsTierFor,
+  tierFor,
+} from './dataTable/columnPlan';
+import { DataTableRows, FieldValue } from './dataTable/DataTableRows';
+import { DataTableTable, columnKeyOf, type SortState } from './dataTable/DataTableTable';
+import type { LariDataTableColumn, LariDataTableProps, RowContext } from './dataTable/types';
+import { useContainerWidth } from './dataTable/useContainerWidth';
 
-export interface LariDataTableColumn<T> {
-  header: string;
-  render: (item: T) => ReactNode;
-  className?: string;
-  key?: string;
-  /** When provided, enables real column sorting using this comparable value. */
-  sortValue?: (item: T) => string | number | boolean | null | undefined;
-  align?: 'left' | 'right' | 'center';
-  width?: number | string;
-  /**
-   * Column preset. `text` truncates with an ellipsis and a tooltip, `money` and
-   * `number` right-align with tabular numerals (a count, a duration, a token
-   * total), `date` and `status` never wrap, and
-   * `actions` pins the column to the right edge while the table scrolls.
-   * Columns without a kind render exactly as before.
-   */
-  kind?: LariDataTableColumnKind;
-  /** Preferred width in pixels; defaults to a sensible value for the `kind`. */
-  minWidth?: number;
-}
+export type {
+  LariDataTableChipFilter,
+  LariDataTableColumn,
+  LariDataTableColumnKind,
+  LariDataTableDetail,
+  LariDataTableGroupBy,
+  LariDataTableProps,
+  LariDataTableRowTitle,
+  LariDataTableState,
+} from './dataTable/types';
+export type { LariColumnPriority, LariColumnRole, LariTableLayout } from './dataTable/columnPlan';
 
-export type LariDataTableColumnKind = 'text' | 'money' | 'number' | 'date' | 'status' | 'actions';
-
-const KIND_MIN_WIDTH: Record<LariDataTableColumnKind, number | undefined> = {
-  text: 160,
-  money: 112,
-  number: 96,
-  date: 112,
-  status: 96,
-  actions: undefined,
-};
-
-export interface LariDataTableProps<T> {
-  newLabel?: string;
-  onNew?: () => void;
-  /**
-   * Secondary toolbar controls (import, refresh) rendered before the primary
-   * "new" button. Keep them default or link buttons: the toolbar has one primary action.
-   */
-  toolbarExtra?: ReactNode;
-  canCreate?: boolean;
-  items: T[];
-  getKey: (item: T) => string;
-  columns: LariDataTableColumn<T>[];
-  onEdit?: (item: T) => void;
-  onSelect?: (item: T) => void;
-  isActive?: (item: T) => boolean;
-  onDelete?: (item: T) => void;
-  canDelete?: (item: T) => boolean;
-  canEdit?: (item: T) => boolean;
-  /**
-   * Names a row for its action buttons. When provided, the edit and delete
-   * buttons read "Edit <label>" and "Delete <label>" (accessible name and
-   * tooltip) so they are distinguishable from row to row. Without it they stay
-   * plain "Edit" and "Delete".
-   */
-  getRowLabel?: (item: T) => string;
-  /**
-   * Extra per-row actions, rendered after Edit and before Delete in the same
-   * Actions column. Together with `onEdit`/`onDelete` they follow the
-   * LariRowActions rules (inline primary, overflow menu, danger last).
-   */
-  rowActions?: (item: T) => LariRowAction[];
-  /**
-   * Secondary details of a row (rarely used prices, long notes) shown in an expandable row under it, so the main
-   * columns stay narrow. Return `null` for a row with nothing more to show: it gets no expand control.
-   */
-  expandedRow?: (item: T) => ReactNode;
-  /** Maximum inline controls in the Actions column before the rest move to a menu. Defaults to 2. */
-  maxRowActions?: number;
-  /** Width of the Actions column in pixels; raise it when an action shows its label. Defaults to 92. */
-  actionsColumnWidth?: number;
-  emptyState?: ReactNode;
-  /** Adds a class to a row, for example to emphasise an overdue item. */
-  rowClassName?: (item: T) => string | undefined;
-  /** Rendered under the rows (totals, notes); receives the rows currently shown. */
-  summary?: (rows: readonly T[]) => ReactNode;
-  searchPlaceholder?: string;
-  getSearchText?: (item: T) => string;
-  pageSize?: number;
-  /** Shows the table's built-in loading state while the collection is fetched. */
-  loading?: boolean;
-  /**
-   * `compact` renders tighter rows and 32 px search controls for dense tables. Inherits the
-   * ambient density (comfortable unless a `LariDensity` or the provider says otherwise).
-   */
-  density?: 'comfortable' | 'compact';
-  /**
-   * `cards` (the default) lets the table turn into stacked cards on a phone and in a narrow container. `scroll` keeps it a table
-   * that scrolls sideways inside its own container, for reporting tables whose columns are compared row by row.
-   */
-  narrowLayout?: 'cards' | 'scroll';
-}
-
-/** One page holds up to 25 rows; a table that fits on one page shows no pager. */
+/** One page holds up to 25 rows; a list that fits on one page shows no pager. */
 const DEFAULT_PAGE_SIZE = 25;
 
+/** Width of the docked detail panel and the space between it and the list. */
+const DETAIL_PANEL_WIDTH = 360;
+const DETAIL_PANEL_GAP = 16;
+
 /**
- * Props that make an antd table scroll horizontally inside its own container
- * with a sticky header. Spread them on any antd `Table` that is not rendered
- * through LariDataTable so it behaves the same way.
+ * Props that make an antd table scroll horizontally inside its own container with a sticky header.
+ *
+ * @deprecated Scrolling sideways is not the console's pattern any more. `LariDataTable` no longer uses these props; they stay
+ * only so that a screen still on a raw antd `Table` keeps compiling until it moves to `LariDataTable`.
  */
 export const LARI_TABLE_SCROLL_PROPS = {
   scroll: { x: 'max-content' },
@@ -115,7 +55,10 @@ export const LARI_TABLE_SCROLL_PROPS = {
   sticky: true,
 } as const;
 
-/** Maps a LariDataTable column definition (kind, preferred width, sortValue) to an antd column. */
+/**
+ * Maps a LariDataTable column definition (kind, preferred width, sortValue) to an antd column, for the screens that still render a
+ * raw antd `Table` (the audit trail panel). `LariDataTable` itself does not use it.
+ */
 export function toTableColumn<T>(column: LariDataTableColumn<T>): TableColumnsType<T>[number] {
   const { kind } = column;
   const minWidth = column.minWidth ?? (kind ? KIND_MIN_WIDTH[kind] : undefined);
@@ -134,33 +77,32 @@ export function toTableColumn<T>(column: LariDataTableColumn<T>): TableColumnsTy
       return text ? <Tooltip title={text}>{node}</Tooltip> : node;
     },
     ...(column.sortValue
-      ? {
-          sorter: (a: T, b: T) => {
-            const left = column.sortValue!(a);
-            const right = column.sortValue!(b);
-            if (left == null && right == null) return 0;
-            if (left == null) return -1;
-            if (right == null) return 1;
-            if (typeof left === 'string' || typeof right === 'string') {
-              return String(left).localeCompare(String(right));
-            }
-            return Number(left) - Number(right);
-          },
-        }
+      ? { sorter: (a: T, b: T) => compareSortValues(column.sortValue!(a), column.sortValue!(b)) }
       : {}),
   };
 }
 
+const sortRows = <T,>(rows: readonly T[], column: LariDataTableColumn<T> | undefined, direction: SortState['direction']): T[] => {
+  if (!column?.sortValue) return [...rows];
+  const factor = direction === 'descend' ? -1 : 1;
+  const sortValue = column.sortValue;
+  return [...rows].sort((left, right) => factor * compareSortValues(sortValue(left), sortValue(right)));
+};
 
 /**
- * Shared table primitive for management and reporting screens. It keeps the
- * old EntityTable contract while delegating rendering and pagination to antd.
- * Read-only consumers only need `items`, `getKey`, and `columns`.
+ * Shared list primitive for management and reporting screens. It adapts to the width of its own container and never scrolls
+ * sideways:
+ * - `rows` (a record row: title, status, label/value fields, one primary action) for lists of entities;
+ * - `table` (a real table whose columns leave by priority into a row detail) for numbers compared across rows;
+ * - `detail` adds a master-detail panel (docked from 960 px of container width, a drawer below) for investigative screens.
+ * Call sites written for the earlier table contract (`columns`, `onEdit`, `onDelete`, `rowActions`, `getSearchText`, ...) keep
+ * working: roles and priorities are derived from each column's `kind`.
  */
 export function LariDataTable<T>({
   newLabel,
   onNew,
   toolbarExtra,
+  filters,
   canCreate = true,
   items,
   getKey,
@@ -174,7 +116,6 @@ export function LariDataTable<T>({
   getRowLabel,
   rowActions,
   maxRowActions,
-  actionsColumnWidth,
   expandedRow,
   emptyState,
   rowClassName,
@@ -184,125 +125,360 @@ export function LariDataTable<T>({
   pageSize = DEFAULT_PAGE_SIZE,
   loading = false,
   density: densityProp,
-  narrowLayout = 'cards',
+  narrowLayout,
+  layout = 'auto',
+  rowTitle,
+  detail,
+  chipFilter,
+  groupBy,
+  state,
+  defaultSort,
+  itemNoun = 'items',
+  'aria-label': ariaLabel,
+  containerWidth,
 }: LariDataTableProps<T>) {
-  void isActive;
   const ambientDensity = useLariDensity();
   const density = densityProp ?? ambientDensity;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const width = useContainerWidth(rootRef, containerWidth);
+  const tier = tierFor(width);
+  const docked = Boolean(detail) && width >= TIER_LG_MIN;
+
   const [query, setQuery] = useState('');
+  const [chip, setChip] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState | null>(defaultSort ?? null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const status = state?.status ?? (loading ? 'loading' : 'ready');
 
   useEffect(() => {
-    // A new filter result can have fewer pages than the previous result. Keep
-    // the user on a valid page instead of rendering an apparently empty table.
+    // A new result can have fewer pages than the previous one. Keep the user on a valid page.
     setCurrentPage(1);
-  }, [items, query]);
+  }, [items, query, chip, sort]);
 
-  const filtered = useMemo(() => {
+  const resolved = useMemo(() => resolveColumns(columns), [columns]);
+  const effectiveLayout = chooseLayout(narrowLayout === 'scroll' && layout === 'auto' ? 'table' : layout, columns, Boolean(detail));
+
+  const searched = useMemo(() => {
     if (!getSearchText || !query.trim()) return items;
     const needle = query.trim().toLowerCase();
     return items.filter((item) => getSearchText(item).toLowerCase().includes(needle));
   }, [getSearchText, items, query]);
 
-  const tableColumns = useMemo<TableColumnsType<T>>(() => {
-    const dataColumns: TableColumnsType<T> = columns.map(toTableColumn);
+  const chipCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!chipFilter) return counts;
+    for (const item of searched) counts.set(chipFilter.get(item), (counts.get(chipFilter.get(item)) ?? 0) + 1);
+    return counts;
+  }, [chipFilter, searched]);
 
-    if (!onEdit && !onDelete && !rowActions) return dataColumns;
+  const filtered = useMemo(
+    () => (chipFilter && chip !== null ? searched.filter((item) => chipFilter.get(item) === chip) : searched),
+    [chip, chipFilter, searched],
+  );
 
-    dataColumns.push({
-      title: 'Actions',
-      key: 'actions',
-      fixed: 'right',
-      width: actionsColumnWidth ?? 92,
-      render: (_value, item) => {
-        const actions: LariRowAction[] = [];
-        if (onEdit && (canEdit ? canEdit(item) : true)) {
-          actions.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, primary: true, onClick: () => onEdit(item) });
-        }
-        if (rowActions) actions.push(...rowActions(item));
-        if (onDelete && (canDelete ? canDelete(item) : true)) {
-          actions.push({ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onClick: () => onDelete(item) });
-        }
-        return <LariRowActions actions={actions} rowLabel={getRowLabel?.(item)} max={maxRowActions} />;
-      },
-    });
+  const sortColumn = sort ? columns.find((column) => columnKeyOf(column) === sort.key) : undefined;
+  const ordered = useMemo(
+    () => (sort ? sortRows(filtered, sortColumn, sort.direction) : filtered),
+    [filtered, sort, sortColumn],
+  );
 
-    return dataColumns;
-  }, [actionsColumnWidth, canDelete, canEdit, columns, getRowLabel, maxRowActions, onDelete, onEdit, rowActions]);
+  const pageRows = useMemo(
+    () => (ordered.length > pageSize ? ordered.slice((currentPage - 1) * pageSize, currentPage * pageSize) : ordered),
+    [currentPage, ordered, pageSize],
+  );
 
-  const rowClick = onSelect || onEdit;
-  // A row that only opens the editor is a pointer shortcut: its Edit button is the keyboard route, so the
-  // row itself is not a tab stop (one stop per row). A row that selects keeps its own stop, because
-  // selection has no other keyboard route.
-  const rowIsTabStop = Boolean(onSelect);
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!groupBy) return counts;
+    for (const item of ordered) counts.set(groupBy.get(item), (counts.get(groupBy.get(item)) ?? 0) + 1);
+    return counts;
+  }, [groupBy, ordered]);
+
+  const groupedRows = useMemo(() => {
+    if (!groupBy || effectiveLayout !== 'rows') return pageRows;
+    const order: string[] = [];
+    const byGroup = new Map<string, T[]>();
+    for (const item of pageRows) {
+      const key = groupBy.get(item);
+      if (!byGroup.has(key)) {
+        byGroup.set(key, []);
+        order.push(key);
+      }
+      byGroup.get(key)!.push(item);
+    }
+    return order.flatMap((key) => byGroup.get(key)!);
+  }, [effectiveLayout, groupBy, pageRows]);
+
+  const selectedItem = selectedKey === null ? undefined : items.find((item) => getKey(item) === selectedKey);
+
+  const open = onSelect || onEdit || detail
+    ? (item: T) => {
+      if (detail) setSelectedKey(getKey(item));
+      (onSelect ?? onEdit)?.(item);
+    }
+    : undefined;
+
+  const hasBuiltInActions = Boolean(onEdit || onDelete || rowActions);
+  const actionsOf = (item: T): LariRowAction[] => {
+    const actions: LariRowAction[] = [];
+    if (onEdit && (canEdit ? canEdit(item) : true)) {
+      actions.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, primary: true, onClick: () => onEdit(item) });
+    }
+    if (rowActions) actions.push(...rowActions(item));
+    if (onDelete && (canDelete ? canDelete(item) : true)) {
+      actions.push({ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onClick: () => onDelete(item) });
+    }
+    return actions;
+  };
+
+  const ctx: RowContext<T> = {
+    keyOf: getKey,
+    label: (item) => getRowLabel?.(item),
+    titleOf: rowTitle,
+    open,
+    opensWithKeyboardOnly: Boolean(onSelect || detail),
+    actionsOf,
+    maxRowActions,
+    isActive: (item) => Boolean(isActive?.(item)) || (detail !== undefined && selectedKey === getKey(item)),
+    rowClassName,
+    expandedRow,
+    tier,
+  };
+
+  const listWidth = docked ? width - DETAIL_PANEL_WIDTH - DETAIL_PANEL_GAP : width;
+  const dataEntries = resolved.filter((entry) => entry.role !== 'actions');
+  const actionColumns = resolved.filter((entry) => entry.role === 'actions');
+  const detailColumns = resolved.filter((entry) => entry.role === 'detail');
+  const reserved = (hasBuiltInActions ? KIND_MIN_WIDTH.actions : 0) + actionColumns.length * KIND_MIN_WIDTH.actions + EXPAND_COLUMN_WIDTH;
+  const plan = useMemo(() => planColumns(dataEntries, listWidth, reserved), [dataEntries, listWidth, reserved]);
+
+  const sortable = columns.filter((column) => column.sortValue);
+  const demotedSortable = plan.demoted.some((entry) => entry.column.sortValue);
+  const showSortSelect = sortable.length > 0 && (effectiveLayout === 'rows' || demotedSortable);
+
+  const toggleSort = (key: string) => setSort((previous) => {
+    const first = columns.find((column) => columnKeyOf(column) === key)?.firstSort ?? 'ascend';
+    if (previous?.key !== key) return { key, direction: first };
+    if (previous.direction === first) return { key, direction: first === 'ascend' ? 'descend' : 'ascend' };
+    return null;
+  });
+
+  const filtersActive = query.trim() !== '' || chip !== null;
+  const liveText = filtersActive
+    ? `${ordered.length} of ${items.length} ${itemNoun} shown`
+    : `${items.length} ${itemNoun}`;
+
+  // A toolbar whose only filter is the sort control keeps it on the line of the search instead of giving it a line of its own.
+  const sortOnly = !chipFilter && !filters && showSortSelect;
+  const toolbarVisible = getSearchText || toolbarExtra || filters || (canCreate && onNew && newLabel);
+
+  const clearFilters = () => {
+    setQuery('');
+    setChip(null);
+  };
+
+  const emptyNode = (() => {
+    if (items.length > 0) {
+      return (
+        <LariEmptyState
+          title="Nothing matches"
+          description={query.trim() ? `No results for "${query}".` : 'No item matches the selected filter.'}
+          action={{ label: 'Clear filters', onClick: clearFilters }}
+        />
+      );
+    }
+    if (state?.empty) {
+      return (
+        <LariEmptyState title={state.empty.title} description={state.empty.description} action={state.empty.action} />
+      );
+    }
+    if (emptyState) return <>{emptyState}</>;
+    return <LariEmptyState>No data</LariEmptyState>;
+  })();
+
+  const body = (() => {
+    if (status === 'loading') {
+      return (
+        <ul className="lari-dt-skeleton" aria-busy="true" aria-label="Loading">
+          {[0, 1, 2].map((index) => <li key={index} className="lari-dt-skeleton__row" />)}
+        </ul>
+      );
+    }
+    if (status === 'error') {
+      return (
+        <div role="alert" className="lari-dt-error">
+          <div className="lari-dt-error__text">{state?.error ?? 'The list could not be loaded.'}</div>
+          {state?.onRetry ? <Button onClick={state.onRetry}>Retry</Button> : null}
+        </div>
+      );
+    }
+    if (ordered.length === 0) return <div className="lari-dt-empty">{emptyNode}</div>;
+    return effectiveLayout === 'table' ? (
+      <DataTableTable<T>
+        rows={pageRows}
+        plan={plan}
+        actionColumns={actionColumns}
+        detailColumns={detailColumns}
+        hasBuiltInActions={hasBuiltInActions}
+        ctx={ctx}
+        ariaLabel={ariaLabel}
+        sort={sort}
+        onSort={toggleSort}
+        summary={summary ? summary(pageRows) : undefined}
+      />
+    ) : (
+      <>
+        <DataTableRows<T>
+          rows={groupedRows}
+          columns={resolved}
+          ctx={ctx}
+          ariaLabel={ariaLabel}
+          group={groupBy}
+          groupCounts={groupCounts}
+        />
+        {summary ? <div className="lari-dt-summary">{summary(pageRows)}</div> : null}
+      </>
+    );
+  })();
+
+  const detailView = detail && selectedItem !== undefined ? detail.render(selectedItem) : null;
+  const detailBody = detailView && selectedItem !== undefined ? (
+    <div className="lari-dt-detail__body">
+      <dl className="lari-dt-fields">
+        {detailView.fields.map(([label, value]) => (
+          <div key={label} className="lari-dt-fields__pair">
+            <dt>{label}</dt>
+            <dd><FieldValue>{value}</FieldValue></dd>
+          </div>
+        ))}
+      </dl>
+      <div className="lari-dt-detail__actions">
+        <LariRowActions actions={actionsOf(selectedItem)} rowLabel={getRowLabel?.(selectedItem)} max={Number.MAX_SAFE_INTEGER} />
+      </div>
+    </div>
+  ) : null;
 
   const content = (
-    <Flex vertical gap="middle" className="lari-data-table">
-      {(getSearchText || toolbarExtra || (canCreate && onNew && newLabel)) && (
-        <Flex justify="space-between" align="center" gap="middle" wrap>
-          {getSearchText ? (
-            <Input.Search
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-              allowClear
-              className="lari-u-width-100-percent lari-u-max-width-420px"
-            />
-          ) : <span />}
-          {toolbarExtra || (canCreate && onNew && newLabel) ? (
-            <Flex align="center" gap="small" wrap className="lari-data-table__toolbar-actions">
-              {toolbarExtra}
-              {canCreate && onNew && newLabel ? (
-                <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>{newLabel}</Button>
+    <div
+      ref={rootRef}
+      className={['lari-data-table', 'lari-dt', density === 'compact' ? 'lari-dt--compact' : ''].filter(Boolean).join(' ')}
+      data-layout={effectiveLayout}
+      data-tier={tier}
+      data-list-tier={rowsTierFor(listWidth, resolved.filter((entry) => entry.role === 'meta').length)}
+      data-docked={docked ? 'true' : undefined}
+      data-state={status}
+    >
+      {toolbarVisible || chipFilter || showSortSelect ? (
+        <div className="lari-dt-toolbar">
+          {getSearchText || toolbarExtra || (canCreate && onNew && newLabel) ? (
+            <div className="lari-dt-toolbar__main">
+              {getSearchText ? (
+                <Input.Search
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  allowClear
+                  className="lari-dt-search"
+                />
+              ) : <span />}
+              {toolbarExtra || (canCreate && onNew && newLabel) ? (
+                <div className={['lari-dt-toolbar__actions lari-data-table__toolbar-actions', sortOnly ? 'lari-dt-toolbar__actions--last' : ''].filter(Boolean).join(' ')}>
+                  {toolbarExtra}
+                  {canCreate && onNew && newLabel ? (
+                    <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>{newLabel}</Button>
+                  ) : null}
+                </div>
               ) : null}
-            </Flex>
+            </div>
           ) : null}
-        </Flex>
-      )}
+          {chipFilter || filters || showSortSelect ? (
+            <div className={sortOnly ? 'lari-dt-toolbar__filters lari-dt-toolbar__filters--sort-only' : 'lari-dt-toolbar__filters'}>
+              {chipFilter ? (
+                <div role="group" aria-label={chipFilter.label} className="lari-dt-chips">
+                  <button type="button" className="lari-dt-chip" aria-pressed={chip === null} onClick={() => setChip(null)}>
+                    All <span className="lari-dt-chip__count">{searched.length}</span>
+                  </button>
+                  {chipFilter.options.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className="lari-dt-chip"
+                      aria-pressed={chip === option.value}
+                      onClick={() => setChip(chip === option.value ? null : option.value)}
+                    >
+                      {option.label} <span className="lari-dt-chip__count">{chipCounts.get(option.value) ?? 0}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {filters}
+              {showSortSelect ? (
+                <div className="lari-dt-sort-control">
+                  <Select
+                    aria-label="Sort by"
+                    placeholder="Sort by"
+                    allowClear
+                    className="lari-dt-sort-control__select"
+                    value={sort?.key}
+                    options={sortable.map((column) => ({ value: columnKeyOf(column), label: column.header }))}
+                    onChange={(value: string | undefined) => setSort(value ? { key: value, direction: sort?.direction ?? 'ascend' } : null)}
+                  />
+                  <Button
+                    icon={sort?.direction === 'descend' ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
+                    disabled={!sort}
+                    aria-label={`Sort direction: ${sort?.direction === 'descend' ? 'descending' : 'ascending'}. Activate to reverse.`}
+                    onClick={() => setSort((previous) => (previous ? { key: previous.key, direction: previous.direction === 'ascend' ? 'descend' : 'ascend' } : previous))}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <LariTable<any>
-        size={density === 'compact' ? 'small' : 'middle'}
-        {...LARI_TABLE_SCROLL_PROPS}
-        cardLayout={narrowLayout === 'scroll' ? 'never' : 'auto'}
-        dataSource={filtered}
-        columns={tableColumns}
-        rowKey={getKey}
-        expandable={expandedRow ? {
-          expandedRowRender: (item) => <div className="lari-data-table__expanded">{expandedRow(item)}</div>,
-          rowExpandable: (item) => expandedRow(item) != null,
-        } : undefined}
-        rowClassName={rowClassName ? (item) => rowClassName(item) ?? '' : undefined}
-        summary={summary ? (rows) => summary(rows) : undefined}
-        loading={loading}
-        locale={{ emptyText: emptyState ?? (query.trim() ? `No results for "${query}".` : undefined) }}
-        pagination={{
-          current: currentPage,
-          defaultPageSize: pageSize,
-          pageSize,
-          showSizeChanger: false,
-          hideOnSinglePage: true,
-          showTotal: (total) => `${total} item${total === 1 ? '' : 's'}`,
-          onChange: (page) => setCurrentPage(page),
-        }}
-        onRow={rowClick || isActive ? (item) => ({
-          onClick: rowClick ? () => rowClick(item) : undefined,
-          onKeyDown: rowIsTabStop && rowClick ? (event: KeyboardEvent<HTMLTableRowElement>) => {
-            if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-            event.preventDefault();
-            rowClick(item);
-          } : undefined,
-          tabIndex: rowIsTabStop ? 0 : undefined,
-          className: [rowClick ? 'lari-data-table__row--selectable' : '', isActive?.(item) ? 'lari-data-table__row--active' : '']
-            .filter(Boolean)
-            .join(' ') || undefined,
-          'aria-selected': isActive ? isActive(item) : undefined,
-        }) : undefined}
-      />
-    </Flex>
+      <div role="status" className="sr-only">{liveText}</div>
+      {status === 'partial' ? (
+        <LariAlert tone="warning" action={state?.onRetry ? { label: 'Retry', onClick: state.onRetry } : undefined}>
+          {state?.error ?? 'Some data could not be loaded. The list below may be incomplete.'}
+        </LariAlert>
+      ) : null}
+
+      <div className={docked ? 'lari-dt-layout lari-dt-layout--docked' : 'lari-dt-layout'}>
+        <div className="lari-dt-list" aria-busy={status === 'loading' ? true : undefined}>
+          {body}
+          {status !== 'loading' && status !== 'error' && ordered.length > pageSize ? (
+            <Pagination
+              className="lari-dt-pagination"
+              size="small"
+              current={currentPage}
+              pageSize={pageSize}
+              total={ordered.length}
+              showSizeChanger={false}
+              showTotal={(total) => `${total} item${total === 1 ? '' : 's'}`}
+              onChange={(page) => setCurrentPage(page)}
+            />
+          ) : null}
+        </div>
+        {docked ? (
+          <aside className="lari-dt-detail" aria-label="Details">
+            {detailView ? <h3 className="lari-dt-detail__title" tabIndex={-1}>{detailView.title}</h3> : null}
+            {detailBody ?? <p className="lari-dt-detail__hint">{detail?.emptyHint ?? 'Select a row to see its details.'}</p>}
+          </aside>
+        ) : null}
+      </div>
+      {detail && !docked && detailView ? (
+        <LariDrawer title={detailView.title} onClose={() => setSelectedKey(null)} width={tier === 'xs' ? '100%' : 420}>
+          {detailBody}
+        </LariDrawer>
+      ) : null}
+    </div>
   );
 
   return densityProp && densityProp !== ambientDensity
     ? <LariDensity density={densityProp}>{content}</LariDensity>
     : content;
 }
+

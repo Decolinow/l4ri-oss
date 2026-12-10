@@ -26,12 +26,12 @@ public sealed class SendGridEmailProviderClient(
     /// <remarks>
     /// Failures are returned, not thrown: <c>provider_not_supported</c> (provider option is not sendgrid) and <c>provider_not_configured</c> (no API key or from address) before any request; a non-success status is a failure coded by the
     /// status number with sanitized response text and is not retryable. A timeout or a connection failure after the request may have been sent is <c>email_outcome_unknown</c> (not retryable); only a failure that provably never left is a retryable
-    /// <c>transport_error</c>. On success the id is the <c>X-Message-Id</c> response header, or the idempotency key when the header is absent. The idempotency key is sent as <c>X-Idempotency-Key</c>.
+    /// <c>transport_error</c>. On success the id is the <c>X-Message-Id</c> response header, or <see langword="null"/> (unknown) when the header is absent or blank; the idempotency key is never reported as the provider id. The idempotency key is sent as <c>X-Idempotency-Key</c>.
     /// </remarks>
     /// <param name="message">The email to send.</param>
     /// <param name="idempotencyKey">Key that is unique per intended email.</param>
     /// <param name="cancellationToken">Token to cancel the send.</param>
-    /// <returns>A success result with the provider message id, or a classified failure.</returns>
+    /// <returns>A success result with the provider message id (<see langword="null"/> when SendGrid sent none), or a classified failure.</returns>
     public async Task<OutboundSendResult> SendAsync(
         EmailProviderMessage message,
         string idempotencyKey,
@@ -75,9 +75,11 @@ public sealed class SendGridEmailProviderClient(
             if (response.IsSuccessStatusCode)
             {
                 var externalId = response.Headers.TryGetValues("X-Message-Id", out var values)
-                    ? values.FirstOrDefault()
+                    ? values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
                     : null;
-                return OutboundSendResult.Success(externalId ?? idempotencyKey);
+                return externalId is null
+                    ? new OutboundSendResult(IsSuccess: true)
+                    : OutboundSendResult.Success(externalId);
             }
 
             // A redirect is not followed: its status is the failure code.

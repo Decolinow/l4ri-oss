@@ -2018,7 +2018,9 @@ public sealed class AdminController : ControllerBase
             return "The budget period is not valid.";
         }
 
-        if (request.Limit <= 0)
+        var hasPerRequestTokenLimit = request.LimitType == BudgetLimitType.Tokens
+            && (request.MaxTokensPerConversation is not null || request.MaxTokensPerEmbedding is not null);
+        if (request.Limit < 0 || (request.Limit == 0 && !hasPerRequestTokenLimit))
         {
             return "The budget limit must be greater than zero.";
         }
@@ -2091,7 +2093,10 @@ public sealed class AdminController : ControllerBase
             AgentId: NormalizeOptional(request.AgentId),
             MaxTokensPerConversation: request.MaxTokensPerConversation,
             MaxTokensPerEmbedding: request.MaxTokensPerEmbedding,
-            MaxTokensTotal: request.MaxTokensTotal);
+            MaxTokensTotal: request.MaxTokensTotal,
+            IsUnlimited: request.LimitType == BudgetLimitType.Tokens
+                && request.Limit == 0
+                && request.MaxTokensTotal is null);
 
     private static string? NormalizeUserId(string? userId)
         => NormalizeOptional(userId);
@@ -2972,7 +2977,7 @@ public sealed record SaveAgentSkillBindingRequest(
 /// <summary>The body of <c>POST api/admin/budgets</c> and <c>PUT api/admin/budgets/{budgetId}</c>.</summary>
 /// <param name="UserId">The user the budget applies to; blank means the whole tenant. Must belong to the tenant.</param>
 /// <param name="LimitType">Whether the limit is a currency amount or a token count.</param>
-/// <param name="Limit">The cap of the period; must be above 0.</param>
+/// <param name="Limit">The cap of the period; must be above 0. A token budget that sets <c>MaxTokensPerConversation</c> or <c>MaxTokensPerEmbedding</c> may use 0, which means no aggregate cap for the period (only the per-conversation and per-embedding limits apply).</param>
 /// <param name="Period">The window over which usage accumulates.</param>
 /// <param name="AlertThreshold">Fraction of the limit at which an alert is raised; above 0 up to 1.</param>
 /// <param name="IsActive">Whether the budget is enforced.</param>

@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Core.Providers.Domain;
@@ -21,7 +22,7 @@ public sealed class FalImageToVideoGenerationClientFactory(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Throws <see cref="ArgumentException"/> when <c>ApiKey</c> is missing or the <c>BaseUrl</c> is not an https URL on a host of
+    /// Throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when <c>ApiKey</c> is missing, and an <see cref="ArgumentException"/> when the <c>BaseUrl</c> is not an https URL on a host of
     /// <see cref="FalOptions.AllowedBaseHosts"/> (the key is sent to it). The tenant parameters are read into
     /// <see cref="FalOptions"/> with the defaults of that class; the download host list is the host operator list narrowed by the
     /// tenant value.

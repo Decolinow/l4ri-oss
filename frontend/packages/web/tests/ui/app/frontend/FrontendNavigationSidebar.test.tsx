@@ -218,3 +218,116 @@ test('names every menu item and does not read the icon glyph into the name', () 
   // The glyph name of the icon is not part of the name.
   expect(screen.getByRole('menuitem', { name: 'Agents' })).toBeInTheDocument();
 });
+
+function badgeModule(badge: LariFrontendModule['navigation'][number]['badge']): LariFrontendModule {
+  return {
+    id: 'inbox',
+    version: '1.0.0',
+    label: 'Inbox',
+    navigationGroups: [{ id: 'inbox', label: 'Inbox' }],
+    navigation: [
+      { id: 'inbox-approve-nav', label: 'To approve', group: 'inbox', routeId: 'inbox-approve', badge },
+      { id: 'inbox-done-nav', label: 'Done', group: 'inbox', routeId: 'inbox-done' },
+    ],
+    routes: [
+      { id: 'inbox-approve', path: '/inbox/approve', screen: EmptyScreen },
+      { id: 'inbox-done', path: '/inbox/done', screen: EmptyScreen },
+    ],
+  };
+}
+
+function renderBadge(badge: LariFrontendModule['navigation'][number]['badge']) {
+  const registry = new FrontendModuleRegistry([badgeModule(badge)]);
+  return render(
+    <FrontendHostProvider value={{ context, path: '/inbox/done', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} collapseInactiveGroups={false} />
+    </FrontendHostProvider>,
+  );
+}
+
+test('shows the count of an item badge and names the entry with it', () => {
+  renderBadge(() => 3);
+  const entry = screen.getByRole('menuitem', { name: 'To approve, 3' });
+  expect(entry).toHaveAttribute('aria-label', 'To approve, 3');
+  expect(entry.querySelector('.lari-nav-badge')?.textContent).toBe('3');
+  // The count is decorative for assistive technology: the name already carries it.
+  expect(entry.querySelector('.lari-nav-badge')).toHaveAttribute('aria-hidden', 'true');
+  // An entry without a badge keeps its plain name.
+  expect(screen.getByRole('menuitem', { name: 'Done' })).toBeInTheDocument();
+});
+
+test('hides the badge for zero, a missing value, a non-number or a function that throws', () => {
+  [() => 0, () => null, () => undefined, () => Number.NaN, () => -2, () => { throw new Error('store unavailable'); }].forEach((badge) => {
+    const view = renderBadge(badge);
+    expect(screen.getByRole('menuitem', { name: 'To approve' })).toBeInTheDocument();
+    expect(view.container.querySelector('.lari-nav-badge')).toBeNull();
+    cleanup();
+  });
+});
+
+test('caps a large count at 99+ and passes the host context to the badge', () => {
+  const badge = vi.fn(() => 250);
+  renderBadge(badge);
+  expect(screen.getByRole('menuitem', { name: 'To approve, 250' }).querySelector('.lari-nav-badge')?.textContent).toBe('99+');
+  expect(badge).toHaveBeenCalledWith(context);
+});
+
+test('follows the count when the sidebar renders again', () => {
+  let count = 1;
+  const registry = new FrontendModuleRegistry([badgeModule(() => count)]);
+  const tree = () => (
+    <FrontendHostProvider value={{ context, path: '/inbox/done', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} collapseInactiveGroups={false} />
+    </FrontendHostProvider>
+  );
+  const view = render(tree());
+  expect(screen.getByRole('menuitem', { name: 'To approve, 1' })).toBeInTheDocument();
+  count = 4;
+  view.rerender(tree());
+  expect(screen.getByRole('menuitem', { name: 'To approve, 4' })).toBeInTheDocument();
+});
+
+function soloModule(extra: { leafWhenSingle?: boolean }, _permissions: string[]): LariFrontendModule {
+  return {
+    id: 'solo',
+    version: '1.0.0',
+    label: 'Solo',
+    navigationGroups: [{ id: 'solo', label: 'Workers group', ...extra }],
+    navigation: [
+      { id: 'solo-workers-nav', label: 'Workers', group: 'solo', routeId: 'solo-workers', requiredPermissions: ['solo.workers'] },
+      { id: 'solo-audit-nav', label: 'Audit trail', group: 'solo', routeId: 'solo-audit', requiredPermissions: ['solo.audit'] },
+    ],
+    routes: [
+      { id: 'solo-workers', path: '/solo/workers', screen: EmptyScreen },
+      { id: 'solo-audit', path: '/solo/audit', screen: EmptyScreen },
+    ],
+  };
+}
+
+function renderSolo(extra: Parameters<typeof soloModule>[0], permissions: string[]) {
+  const navigate = vi.fn();
+  const registry = new FrontendModuleRegistry([soloModule(extra, permissions)]);
+  render(
+    <FrontendHostProvider value={{ context: { ...context, permissions }, path: '/', registry }}>
+      <FrontendNavigationSidebar navigate={navigate} />
+    </FrontendHostProvider>,
+  );
+  return navigate;
+}
+
+test('shows the only visible item of a leafWhenSingle group at the top level', () => {
+  const navigate = renderSolo({ leafWhenSingle: true }, ['solo.workers']);
+  expect(screen.queryByRole('menuitem', { name: 'Workers group' })).not.toBeInTheDocument();
+  const leaf = screen.getByRole('menuitem', { name: 'Workers' });
+  expect(leaf).not.toHaveAttribute('aria-expanded');
+  fireEvent.click(leaf);
+  expect(navigate).toHaveBeenCalledWith('/solo/workers');
+});
+
+test('keeps the group heading when a leafWhenSingle group has two visible items or the flag is off', () => {
+  renderSolo({ leafWhenSingle: true }, ['solo.workers', 'solo.audit']);
+  expect(screen.getByRole('menuitem', { name: 'Workers group' })).toBeInTheDocument();
+  cleanup();
+  renderSolo({}, ['solo.workers']);
+  expect(screen.getByRole('menuitem', { name: 'Workers group' })).toBeInTheDocument();
+});

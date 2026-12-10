@@ -30,8 +30,7 @@ public sealed class DefaultDocumentContentExtractor : IDocumentContentExtractor
     /// <remarks>
     /// A file with the extension <c>.txt</c>, <c>.md</c>, <c>.csv</c>, <c>.json</c> or <c>.html</c> (case-insensitive) is read as text
     /// (UTF-8, or the encoding of its byte order mark) and returned as it is, with no structure, attachments or metadata; the stream
-    /// is left open. Any other extension is parsed by <see cref="DocumentParsingProvider"/> without a tenant, so OCR is not gated by
-    /// the tenant's modules. <paramref name="contentType"/> is not used: the decision is made by the file name. An extension no
+    /// is left open. Any other extension is parsed by <see cref="DocumentParsingProvider"/> without a tenant, so OCR does not run. <paramref name="contentType"/> is not used: the decision is made by the file name. An extension no
     /// parser handles raises <see cref="NotSupportedException"/>; a corrupt <c>.docx</c>, <c>.xlsx</c>, <c>.xls</c> or <c>.pdf</c> raises <see cref="InvalidDataException"/>.
     /// </remarks>
     public Task<DocumentContent> ExtractAsync(
@@ -44,7 +43,7 @@ public sealed class DefaultDocumentContentExtractor : IDocumentContentExtractor
     /// <inheritdoc/>
     /// <remarks>
     /// Same as the overload without a tenant, except that <paramref name="tenantId"/> is passed to <see cref="DocumentParsingProvider"/>,
-    /// so OCR of embedded images runs only when the <c>tesseract</c> module is enabled for the tenant (when a module enablement store is registered).
+    /// so OCR of embedded images runs only for a tenant: when a module enablement store is registered the <c>tesseract</c> module must be enabled for it.
     /// </remarks>
     public Task<DocumentContent> ExtractAsync(
         string tenantId,

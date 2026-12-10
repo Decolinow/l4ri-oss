@@ -11,7 +11,7 @@ namespace Lari.AI.Providers.Google.Media;
 /// <summary>
 /// Imagen image generation and editing over the Vertex AI REST <c>predict</c> endpoint, authorized with a bearer token from <see cref="IGoogleAccessTokenProvider"/>.
 /// Requests are sent once, without retry. A call whose model id is not configured fails before any request with <see cref="GoogleMediaConfigurationException"/>.
-/// Non-success answers are thrown as <see cref="HttpRequestException"/> with the bounded answer.
+/// Non-success answers are thrown as <see cref="Lari.AI.Core.Shared.Errors.LariException"/> (category by status: 401/403 unauthorized, 429 rate limited, 408/502/503/504 model unavailable, 400/404/422 invalid request, otherwise provider error) with the bounded answer.
 /// </summary>
 /// <param name="options">Endpoint, project and model ids.</param>
 /// <param name="httpClient">HTTP client used for the calls.</param>
@@ -65,7 +65,7 @@ public sealed class GoogleImagenGenerationClient(
         var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Google Imagen failed ({(int)response.StatusCode}): {Bounded(payload)}");
+            throw GoogleMediaErrors.Http("Google Imagen failed", response.StatusCode, payload);
         }
 
         var requestId = response.Headers.TryGetValues("x-request-id", out var requestIds)
@@ -151,7 +151,7 @@ public sealed class GoogleImagenGenerationClient(
         var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Google Imagen edit failed ({(int)response.StatusCode}): {Bounded(payload)}");
+            throw GoogleMediaErrors.Http("Google Imagen edit failed", response.StatusCode, payload);
         }
 
         var requestId = response.Headers.TryGetValues("x-request-id", out var requestIds)

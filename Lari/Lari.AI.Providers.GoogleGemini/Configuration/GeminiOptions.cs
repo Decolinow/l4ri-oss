@@ -45,8 +45,17 @@ public sealed class GeminiOptions
 
     /// <summary>Default image model: <c>gemini-nano-banana-2.1</c>.</summary>
     public const string DefaultImageModel = "gemini-nano-banana-2.1";
+
+    /// <summary>The image model that returns no image through Interactions and is served by <c>generateContent</c>; the default surface for it.</summary>
+    public const string GenerateContentOnlyImageModel = "gemini-3.1-flash-lite-image";
     /// <summary>Default video model: <c>gemini-omni-1.2-flash</c>.</summary>
     public const string DefaultVideoModel = "gemini-omni-1.2-flash";
+    /// <summary>Default speech model: <c>gemini-3.8-flash-tts</c> (Interactions API text to speech).</summary>
+    public const string DefaultSpeechModel = "gemini-3.8-flash-tts";
+    /// <summary>Default prebuilt speech voice: <c>Kore</c> (the voice the speech guide uses in its examples).</summary>
+    public const string DefaultSpeechVoice = "Kore";
+    /// <summary>Default speech <see cref="SpeechTimeoutSeconds"/>: 120 seconds.</summary>
+    public const int DefaultSpeechTimeoutSeconds = 120;
     /// <summary>Default <see cref="ImageSize"/>: <c>1K</c>.</summary>
     public const string DefaultImageSize = "1K";
     /// <summary>Default <see cref="ThinkingLevel"/> of image calls: <c>minimal</c>.</summary>
@@ -73,8 +82,33 @@ public sealed class GeminiOptions
     public string BaseUrl { get; set; } = DefaultBaseUrl;
     /// <summary>Value of the <c>Api-Revision</c> header sent with Interactions calls (parameter <c>ApiRevision</c>, at most 32 letters, digits, dot, underscore or hyphen). Default <see cref="DefaultApiRevision"/>.</summary>
     public string ApiRevision { get; set; } = DefaultApiRevision;
-    /// <summary>API used for image calls (parameter <c>ImageApi</c>: <c>interactions</c> or <c>generate-content</c>). Default <see cref="GeminiImageApi.Interactions"/>.</summary>
-    public GeminiImageApi ImageApi { get; set; } = GeminiImageApi.Interactions;
+    /// <summary>API used for image calls (parameter <c>ImageApi</c>: <c>interactions</c> or <c>generate-content</c>). Default: <see cref="GeminiImageApi.GenerateContent"/> for <see cref="GenerateContentOnlyImageModel"/>, otherwise <see cref="GeminiImageApi.Interactions"/>.</summary>
+    public GeminiImageApi ImageApi
+    {
+        get => _imageApi;
+        set
+        {
+            _imageApi = value;
+            ImageApiExplicit = true;
+        }
+    }
+
+    private GeminiImageApi _imageApi = GeminiImageApi.Interactions;
+
+    /// <summary>True when <see cref="ImageApi"/> was set on purpose (parameter <c>ImageApi</c> not empty). An explicit surface is kept for every model, including a model chosen per request.</summary>
+    public bool ImageApiExplicit { get; private set; }
+
+    /// <summary>Lets the surface follow the image model (the parameter <c>ImageApi</c> is empty); a later model override may then switch it.</summary>
+    internal void UseModelDefaultImageApi(string imageModel)
+    {
+        _imageApi = DefaultImageApiFor(imageModel);
+        ImageApiExplicit = false;
+    }
+
+    internal static GeminiImageApi DefaultImageApiFor(string imageModel)
+        => string.Equals(imageModel, GenerateContentOnlyImageModel, StringComparison.OrdinalIgnoreCase)
+            ? GeminiImageApi.GenerateContent
+            : GeminiImageApi.Interactions;
     /// <summary>Default chat model (parameter <c>ModelId</c>; letters, digits, dot, underscore and hyphen). Default <see cref="DefaultChatModel"/>.</summary>
     public string ChatModel { get; set; } = DefaultChatModel;
     /// <summary>Default embedding model (parameter <c>EmbedModel</c>; letters, digits, dot, underscore and hyphen). Default <see cref="DefaultEmbeddingModel"/>.</summary>
@@ -104,6 +138,12 @@ public sealed class GeminiOptions
     public string ImageSize { get; set; } = DefaultImageSize;
     /// <summary>Thinking level of image calls (parameter <c>ThinkingLevel</c>, one of <see cref="ThinkingLevels"/>; thinking is billed). Default <see cref="DefaultThinkingLevel"/>.</summary>
     public string ThinkingLevel { get; set; } = DefaultThinkingLevel;
+    /// <summary>Speech model (parameter <c>SpeechModel</c>; letters, digits, dot, underscore and hyphen). Default <see cref="DefaultSpeechModel"/>.</summary>
+    public string SpeechModel { get; set; } = DefaultSpeechModel;
+    /// <summary>Default speech voice (parameter <c>DefaultVoiceId</c>): a prebuilt voice name such as <c>Kore</c> or a <c>voice_...</c> id. Default <see cref="DefaultSpeechVoice"/>.</summary>
+    public string SpeechVoice { get; set; } = DefaultSpeechVoice;
+    /// <summary>Deadline in seconds of one speech call, retries included (parameter <c>SpeechTimeoutSeconds</c>). Default 120; positive and at most the host <see cref="GeminiHostPolicy.MaxTimeoutSeconds"/>.</summary>
+    public int SpeechTimeoutSeconds { get; set; } = DefaultSpeechTimeoutSeconds;
     /// <summary>Video model (parameter <c>VideoModel</c>; letters, digits, dot, underscore and hyphen). Default <see cref="DefaultVideoModel"/>.</summary>
     public string VideoModel { get; set; } = DefaultVideoModel;
     /// <summary>Video resolution (parameter <c>VideoResolution</c>: <c>360p</c>, <c>720p</c>, <c>1080p</c> or <c>4K</c>), already lowered to <see cref="MaxVideoResolution"/>. Default <see cref="DefaultVideoResolution"/>.</summary>
@@ -145,4 +185,21 @@ public sealed class GeminiOptions
     public IReadOnlyList<string> AllowedDownloadHosts { get; set; } = DefaultAllowedDownloadHosts;
     /// <summary>Largest video download in bytes (parameter <c>MaxDownloadBytes</c>). Default <see cref="GeminiHostPolicy.DefaultMaxDownloadBytes"/>; positive and at most the host <see cref="GeminiHostPolicy.MaxDownloadBytes"/>.</summary>
     public long MaxDownloadBytes { get; set; } = GeminiHostPolicy.DefaultMaxDownloadBytes;
+
+    /// <summary>
+    /// A copy that runs one image request with another model. An explicit <see cref="ImageApi"/> is kept for
+    /// the model; without one the surface follows the model (<see cref="GenerateContentOnlyImageModel"/> needs generateContent, every other model uses Interactions); every host
+    /// ceiling and every other setting of this instance is kept.
+    /// </summary>
+    internal GeminiOptions ForImageModel(string imageModel)
+    {
+        var copy = (GeminiOptions)MemberwiseClone();
+        copy.ImageModel = imageModel;
+        if (!ImageApiExplicit)
+        {
+            copy.UseModelDefaultImageApi(imageModel);
+        }
+
+        return copy;
+    }
 }

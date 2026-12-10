@@ -91,8 +91,8 @@ public sealed class OpenAIImageEndpointPolicyTests
     {
         var factory = Factory(new StubHandler(_ => Ok()));
 
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("openai-media", Tenant(apiKey: null)));
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("openai-media", Tenant(apiKey: "  ")));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("openai-media", Tenant(apiKey: null)));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("openai-media", Tenant(apiKey: "  ")));
     }
 
     [Fact]

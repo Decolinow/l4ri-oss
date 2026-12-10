@@ -531,7 +531,7 @@ public sealed class BedrockRequestShapingTests
         });
         Assert.NotNull(client);
 
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("amazon", new Dictionary<string, string>
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("amazon", new Dictionary<string, string>
         {
             ["Region"] = "us-east-1",
             ["ModelId"] = Sonnet46,

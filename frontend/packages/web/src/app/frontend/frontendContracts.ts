@@ -18,6 +18,12 @@ export interface LariNavigationGroup {
   sections?: readonly LariNavigationSection[];
   /** Optional landing page: when set, the group's breadcrumb entry links to it. */
   path?: string;
+  /**
+   * When true and exactly one item of the group is visible to the user, the sidebar shows that item at the top level
+   * (a leaf entry named by the item's own label) instead of a group heading with one child. With two or more visible
+   * items the group is shown as usual. Optional and additive; the breadcrumb trail still names the group.
+   */
+  leafWhenSingle?: boolean;
 }
 
 /** Generic icon identifiers understood by the shared navigation component. */
@@ -96,6 +102,13 @@ export interface LariFrontendRoute extends FrontendAccessRequirements {
   navigationRouteId?: string;
 }
 
+/**
+ * A count shown next to a navigation entry, for example how many items wait for a decision. It receives the same context
+ * as `visibleWhen`; return `0`, `null` or `undefined` to show nothing. The sidebar calls it on every render, so keep it
+ * cheap and free of side effects (read a value the host already holds).
+ */
+export type LariNavigationBadge = (context: FrontendContext) => number | null | undefined;
+
 export interface LariNavigationItem extends FrontendAccessRequirements {
   id: string;
   label: string;
@@ -106,6 +119,11 @@ export interface LariNavigationItem extends FrontendAccessRequirements {
   section?: string;
   /** A generic icon identifier; domain modules do not modify the shell icon map. */
   icon?: FrontendNavigationIcon;
+  /**
+   * Optional count badge. Shown when the function returns a number above zero (99 and above read "99+"); the entry's
+   * accessible name then ends with the count, for example "To approve, 3". Optional and additive.
+   */
+  badge?: LariNavigationBadge;
 }
 
 export interface LariFrontendModule extends FrontendAccessRequirements {
@@ -135,6 +153,7 @@ export interface RegisteredNavigationGroup {
   order: number;
   sections: readonly LariNavigationSection[];
   path?: string;
+  leafWhenSingle?: boolean;
   items: RegisteredNavigationItem[];
 }
 

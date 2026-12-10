@@ -3,6 +3,7 @@ using Lari.AI.Core.Generation.Domain;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.GoogleGemini.Configuration;
 using Lari.AI.Providers.GoogleGemini.Exceptions;
+using Lari.AI.Providers.GoogleGemini.Media;
 using Lari.AI.Providers.GoogleGemini.Tests;
 using Lari.AI.Testing.Http;
 using Xunit;
@@ -494,6 +495,138 @@ public sealed class GeminiImageClientTests
             () => ImageClient(handler, Options(o => o.MaxRequestBytes = 200)).GenerateAsync(Request([big]), Token));
 
         Assert.Empty(handler.Requests);
+    }
+
+[Fact]
+    public async Task ARequestModel_RunsThatModelAndReportsIt_WithoutChangingTheConfiguredOne()
+    {
+        var handler = Script(RespondOk("interactions-image-success.json"), RespondOk("interactions-image-success.json"));
+        var client = ImageClient(handler, Options(o => o.ImageModel = "gemini-3.1-flash-lite-image"));
+
+        var pro = await client.GenerateAsync(Request(quality: "2K") with { ModelId = "gemini-3-pro-image" }, Token);
+        var configured = await client.GenerateAsync(Request(), Token);
+
+        Assert.Equal("gemini-3-pro-image", pro.ModelId);
+        using var first = Body(handler.Requests[0]);
+        Assert.Equal("gemini-3-pro-image", first.RootElement.GetProperty("model").GetString());
+        Assert.Equal("2K", first.RootElement.GetProperty("generation_config").GetProperty("image_config").GetProperty("image_size").GetString());
+        Assert.Equal($"https://{ApiHost}{InteractionsPath}", handler.Requests[0].Uri!.ToString());
+        Assert.Equal("gemini-3.1-flash-lite-image", configured.ModelId);
+    }
+
+    [Fact]
+    public async Task ARequestModel_TakesTheSurfaceOfThatModel()
+    {
+        var handler = Script(RespondOk("generate-content-success.json"));
+        var client = ImageClient(handler);
+
+        var result = await client.GenerateAsync(Request() with { ModelId = "gemini-3.1-flash-lite-image" }, Token);
+
+        Assert.Equal("gemini-3.1-flash-lite-image", result.ModelId);
+        Assert.Equal("/v1beta/models/gemini-3.1-flash-lite-image:generateContent", Assert.Single(handler.Requests).Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task AnExplicitImageApi_IsKeptForARequestModel_AndNeverSwitchedSilently()
+    {
+        var handler = Script(RespondOk("generate-content-success.json"));
+        var configured = GeminiOptionsBuilder.Build(new Dictionary<string, string>
+        {
+            ["ApiKey"] = ApiKey,
+            ["ImageApi"] = "generate-content",
+            ["ImageModel"] = "gemini-3.1-flash-lite-image"
+        });
+        var client = new GeminiImageClient(configured, new HttpClient(handler));
+
+        var result = await client.GenerateAsync(Request() with { ModelId = "gemini-3-pro-image" }, Token);
+
+        Assert.Equal("gemini-3-pro-image", result.ModelId);
+        var sent = Assert.Single(handler.Requests);
+        Assert.Equal("/v1beta/models/gemini-3-pro-image:generateContent", sent.Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task AnExplicitInteractionsApi_IsKeptEvenForTheGenerateContentOnlyModel()
+    {
+        var handler = Script(RespondOk("interactions-image-success.json"));
+        var client = ImageClient(handler, Options(o => o.ImageApi = GeminiImageApi.Interactions));
+
+        await client.GenerateAsync(Request() with { ModelId = "gemini-3.1-flash-lite-image" }, Token);
+
+        Assert.Equal(InteractionsPath, Assert.Single(handler.Requests).Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task AFailedCall_NamesTheModelAndTheApi_AndLogsTheStatusAndTheBoundedBodyWithoutTheKey()
+    {
+        var handler = Script(Respond(HttpStatusCode.BadRequest, "error-400.json"));
+        var logger = new CapturingLogger();
+        var client = new GeminiImageClient(
+            Options(o => o.ImageApi = GeminiImageApi.GenerateContent), new HttpClient(handler), logger);
+
+        var exception = await Assert.ThrowsAsync<GeminiException>(
+            () => client.GenerateAsync(Request() with { ModelId = "gemini-3-pro-image" }, Token));
+
+        Assert.Equal("invalid_request", exception.Code);
+        Assert.Contains("gemini-3-pro-image", exception.Message);
+        Assert.Contains("generate-content", exception.Message);
+        Assert.Contains("Invalid value at generation_config", exception.Message);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, entry.Level);
+        Assert.Contains("gemini-3-pro-image", entry.Text);
+        Assert.Contains("generate-content", entry.Text);
+        Assert.Contains("400", entry.Text);
+        Assert.Contains("Invalid value at generation_config", entry.Text);
+        Assert.DoesNotContain(ApiKey, entry.Text);
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<(Microsoft.Extensions.Logging.LogLevel Level, string Text)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add((logLevel, formatter(state, exception)));
+    }
+
+    [Fact]
+    public async Task ARequestModel_IsCheckedAgainstTheSizesAndTheCeilingsOfThatModel()
+    {
+        var handler = Script(RespondOk("interactions-image-success.json"));
+        var client = ImageClient(handler, Options(o => o.MaxImageSize = "2K"));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request(quality: "2K") with { ModelId = "gemini-3.1-flash-lite-image" }, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request(quality: "4K") with { ModelId = "gemini-3-pro-image" }, Token));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("../models/other")]
+    [InlineData("model with space")]
+    [InlineData("gemini-3-pro-image?key=1")]
+    public async Task ARequestModelThatIsNotAModelId_IsRefusedBeforeTheNetwork(string model)
+    {
+        var handler = Script(RespondOk("interactions-image-success.json"));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => ImageClient(handler).GenerateAsync(Request() with { ModelId = model }, Token));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ABlankRequestModel_KeepsTheConfiguredModel()
+    {
+        var handler = Script(RespondOk("interactions-image-success.json"));
+
+        var result = await ImageClient(handler).GenerateAsync(Request() with { ModelId = " " }, Token);
+
+        Assert.Equal("gemini-nano-banana-2.1", result.ModelId);
     }
 
     private static HttpResponseMessage WithRetryAfter(HttpResponseMessage response, TimeSpan delay)

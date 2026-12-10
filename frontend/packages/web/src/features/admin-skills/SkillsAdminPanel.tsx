@@ -318,7 +318,7 @@ export default function SkillsAdminPanel({
                 </div>
               ),
             },
-            { header: 'Description', kind: 'text', minWidth: 220, render: (skill) => skill.description || '—' },
+            { header: 'Description', kind: 'text', minWidth: 320, render: (skill) => skill.description || '—' },
             {
               header: 'Tools granted',
               render: (skill) => renderToolChips(skill.allowedTools),

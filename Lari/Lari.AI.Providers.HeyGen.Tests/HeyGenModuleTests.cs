@@ -40,7 +40,7 @@ public sealed class HeyGenModuleTests
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<ITalkingAvatarGenerationClientFactory>();
 
-        Assert.Throws<ArgumentException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => factory.CreateClient("heygen-media", new Dictionary<string, string>()));
     }
 

@@ -88,6 +88,7 @@ export class FrontendModuleRegistry {
           order: definition?.order ?? 0,
           sections: sortNavigationSections(definition?.sections ?? []),
           path: definition?.path,
+          leafWhenSingle: definition?.leafWhenSingle,
           items: items.sort(compareNavigationItems),
         };
       })

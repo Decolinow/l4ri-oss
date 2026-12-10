@@ -4,7 +4,7 @@
 
 ![RAG admin screen with a collection, its documents and the add-knowledge form](../screenshots/ui/30-rag-collections.png)
 
-*The RAG admin screen. The documents are Ready because a real embedding provider (Google Gemini) indexed them; without an embedding provider they stay Failed. See the [screenshot gallery](../frontend/screenshots.md#30-rag-collections-and-documents).*
+*The RAG admin screen. The documents are Ready because an embedding provider indexed them (the picture comes from the offline demo host, whose client is `local-echo`); without an embedding provider they stay Failed. See the [screenshot gallery](../frontend/screenshots.md#30-rag-collections-and-documents).*
 
 ![RAG policy templates with hybrid search settings](../screenshots/ui/32-rag-policies.png)
 

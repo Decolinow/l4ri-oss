@@ -63,13 +63,17 @@ public sealed class CoreApiSessionAndUploadJourneyTests
             "/api/lari/sessions",
             new { title = "Real agent", agentId },
             cancellationToken);
-        Assert.Equal(HttpStatusCode.OK, known.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, known.StatusCode);
+        using var knownBody = JsonDocument.Parse(await known.Content.ReadAsStringAsync(cancellationToken));
+        Assert.EndsWith(
+            $"/api/lari/sessions/{knownBody.RootElement.GetProperty("id").GetGuid()}/history",
+            known.Headers.Location?.ToString());
 
         using var noAgent = await tenant.Client.PostAsJsonAsync(
             "/api/lari/sessions",
             new { title = "No agent" },
             cancellationToken);
-        Assert.Equal(HttpStatusCode.OK, noAgent.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, noAgent.StatusCode);
     }
 
     [Fact]
@@ -83,7 +87,7 @@ public sealed class CoreApiSessionAndUploadJourneyTests
             "/api/lari/sessions",
             new { title = "Owner session", tenantId = "forged-tenant" },
             cancellationToken);
-        Assert.Equal(HttpStatusCode.OK, createResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         using var createdDocument = JsonDocument.Parse(
             await createResponse.Content.ReadAsStringAsync(cancellationToken));
         var created = createdDocument.RootElement;

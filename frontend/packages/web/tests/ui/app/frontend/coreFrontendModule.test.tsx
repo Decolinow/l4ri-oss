@@ -38,3 +38,11 @@ test('opens a chat conversation from /chat/:sessionId and keeps / for a new one'
   expect(linked?.route.id).toBe('workspace-chat-session');
   expect(linked?.params).toEqual({ sessionId: 'session-42' });
 });
+
+test('keeps the chat reachable at /chat for a host that gives the root address to another landing route', () => {
+  const registry = new FrontendModuleRegistry([coreFrontendModule]);
+
+  expect(registry.errors).toEqual([]);
+  expect(registry.resolveRoute('/chat', context)?.route.id).toBe('workspace-chat-new');
+  expect(registry.resolveRoute('/chat', context)?.route.layout ?? 'workspace').toBe('workspace');
+});

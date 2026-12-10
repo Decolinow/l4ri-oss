@@ -1638,13 +1638,13 @@ api:
       enabled: false
   extraEnvFrom:
     - configMapRef:
-        name: '{{ .Release.Name }}-enterprise-config'
+        name: '{{ .Release.Name }}-extra-config'
   extraVolumes:
     - name: extra-ca
       configMap:
         name: '{{ .Release.Name }}-extra-ca'
   podAnnotations:
-    checksum/enterprise-config: '{{ "settings" | sha256sum }}'
+    checksum/extra-config: '{{ "settings" | sha256sum }}'
   secrets:
     injectAllKeys: false
     allowedKeys:
@@ -1659,7 +1659,7 @@ ext_api="$(read_deployment "${EXT_RENDER_FILE}" api)"
 assert_contains "${ext_api}" $'  strategy:\n    type: Recreate' 'api.strategy renders under spec.strategy'
 assert_contains "${ext_api}" $'name: tmp\n          emptyDir:\n            sizeLimit: 128Mi' 'api.tmp.sizeLimit is rendered'
 assert_contains "${ext_api}" $'name: workspace\n          emptyDir:\n            sizeLimit: 1Gi' 'api.workspace.sizeLimit is rendered on the emptyDir workspace'
-assert_contains "${ext_api}" 'my-rel-enterprise-config' 'api.extraEnvFrom is rendered through tpl'
+assert_contains "${ext_api}" 'my-rel-extra-config' 'api.extraEnvFrom is rendered through tpl'
 assert_contains "${ext_api}" 'my-rel-extra-ca' 'api.extraVolumes is rendered through tpl'
 assert_contains "${ext_api}" "$(printf 'settings' | sha256sum | cut -d' ' -f1)" 'api.podAnnotations is rendered through tpl'
 assert_absent "${ext_api}" '- secretRef:' 'injectAllKeys=false drops the whole-Secret envFrom'

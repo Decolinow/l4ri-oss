@@ -22,6 +22,12 @@ public sealed class GoogleMediaOptions
 
     /// <summary>Veo model id for video generation. Empty by default; set it explicitly.</summary>
     public string VideoModel { get; set; } = string.Empty;
+    /// <summary>The default Veo output resolution: <c>720p</c>.</summary>
+    public const string DefaultVideoResolution = "720p";
+
+    /// <summary>Veo output resolution sent with every request (parameter <c>VideoResolution</c>): <c>720p</c> (the default), <c>1080p</c> or <c>4k</c>; a higher resolution costs more and needs a model that supports it.</summary>
+    public string VideoResolution { get; set; } = DefaultVideoResolution;
+
     /// <summary>Vertex AI REST base URL (parameter <c>BaseUrl</c>), default <c>https://aiplatform.googleapis.com</c>. It receives the access token, so it must be https on a host of <see cref="GoogleMediaHostPolicy.AllowedBaseHosts"/>.</summary>
     public string BaseUrl { get; set; } = "https://aiplatform.googleapis.com";
     /// <summary>Timeout in seconds (parameter <c>TimeoutSeconds</c>). Default 900; positive. It sets the timeout of the shared HTTP client.</summary>

@@ -1,4 +1,5 @@
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.Anthropic.Configuration;
 using Lari.AI.Providers.Anthropic.Models;
 using Microsoft.Extensions.AI;
@@ -30,7 +31,7 @@ public sealed class AnthropicChatClientFactory(
     public string ModuleName => "anthropic";
 
     /// <inheritdoc/>
-    /// <remarks>Throws <see cref="ArgumentException"/> for another module name or a base URL outside the host policy, and <see cref="KeyNotFoundException"/> when <c>ApiKey</c> or <c>Model</c> is missing. Invalid numeric parameters are logged and replaced by their defaults.</remarks>
+    /// <remarks>Throws <see cref="ArgumentException"/> for another module name or a base URL outside the host policy, and a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when <c>ApiKey</c> or <c>Model</c> is missing or blank. Invalid numeric parameters are logged and replaced by their defaults.</remarks>
     public IChatClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {
         if (!string.Equals(moduleName, ModuleName, StringComparison.OrdinalIgnoreCase))
@@ -50,6 +51,10 @@ public sealed class AnthropicChatClientFactory(
             logger?.LogWarning("Anthropic module parameter {Parameter} must be an integer between {Min} and {Max}; using {Default}.", name, min, max, fallback);
             return fallback;
         }
+        string Required(string name)
+            => config.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
+                ? value
+                : throw new LariException(LariErrorCategory.InvalidRequest, $"The Anthropic module requires the '{name}' parameter.");
         var defaultEffort = string.Empty;
         if (config.TryGetValue("DefaultEffort", out var effortText) && !string.IsNullOrWhiteSpace(effortText))
         {
@@ -77,8 +82,8 @@ public sealed class AnthropicChatClientFactory(
                 && Enum.TryParse<AnthropicForcedToolChoicePolicy>(policyText?.Trim(), ignoreCase: true, out var policy)
                     ? policy : AnthropicForcedToolChoicePolicy.Fail,
             DefaultEffort = defaultEffort,
-            ApiKey = config["ApiKey"],
-            Model = config["Model"],
+            ApiKey = Required("ApiKey"),
+            Model = Required("Model"),
             BaseUrl = config.TryGetValue("BaseUrl", out var baseUrl) && !string.IsNullOrWhiteSpace(baseUrl)
                 ? baseUrl : AnthropicOptions.DefaultBaseUrl,
             ApiVersion = config.TryGetValue("ApiVersion", out var apiVersion) && !string.IsNullOrWhiteSpace(apiVersion)

@@ -15,7 +15,7 @@ reference for every controller in that assembly.
 
 **Tenant resolution:** The tenant ID is extracted from the authenticated user's claims (`LariClaimTypes.TenantId`). All data operations are scoped to this tenant. Most controllers fall back to the tenant `default` when the claim is missing, `SecretsAdminController` falls back to an empty string, and `GET /api/lari/budgets/status` answers `401`; the [host API guide](../web/host-api.md#authentication-tenant-and-rate-limit-ownership) lists the consequences for a host.
 
-**Error shape:** Validation failures return `400` with `{ "message": "..." }` (a few routes return a bare string or `application/problem+json`, noted where it applies). Routes that need a store or service the host did not register answer `404` or `501` as documented per route. A module that is not enabled for the tenant yields `403` through `ModuleNotEnabledExceptionHandler`.
+**Error shape:** Validation failures return `400` with `{ "message": "..." }`, and a duplicate name or key on create or update is a `409` with the same body (a few routes return a bare string or `application/problem+json`, noted where it applies). Routes that need a store or service the host did not register answer `404` or `501` as documented per route. A module that is not enabled for the tenant yields `403` through `ModuleNotEnabledExceptionHandler`.
 
 **Rate limiting:** A small set of endpoints enforce request-rate ceilings (independent of budget/spend limits) to protect shared infrastructure. See [Rate Limiting](#rate-limiting) below.
 
@@ -104,7 +104,7 @@ Returns runtime status: the version, counts of enabled agents, tools and provide
 **Response `200 OK`:**
 ```json
 {
-  "version": "0.1.0-beta-01",
+  "version": "0.1.0-beta-02",
   "serverTime": "2026-11-23T10:00:00Z",
   "agentCount": 3,
   "toolCount": 14,
@@ -806,7 +806,7 @@ Create a new empty session.
 
 `title` and `agentId` are optional. An `agentId` that names no agent visible to the caller's tenant (unknown, or another tenant's) is refused with `404` and `{ "message": "Agent not found." }`; no session is created. The request record also declares `tenantId`, but the controller ignores it: the session is always created for the caller's claim-derived tenant and user.
 
-**Response `200 OK`:** `ChatSession`. `404` for an unknown `agentId` (above).
+**Response `201 Created`:** `ChatSession`, with a `Location` header pointing to the history route of the new session. `404` for an unknown `agentId` (above).
 
 ### `PATCH /api/lari/sessions/{id}`
 
@@ -1668,7 +1668,7 @@ Create a budget.
 ```
 
 - `userId` and `agentId` scope the budget to one user of the tenant and/or one agent of the tenant; both `null` is a tenant-wide budget. An unknown user or agent is a `400`.
-- `limit` must be greater than zero and `alertThreshold` greater than 0 and at most 1. A `Currency` budget needs a `currency`.
+- `limit` must be greater than zero, except for a token budget that sets `maxTokensPerConversation` or `maxTokensPerEmbedding`: there `limit` may be `0`, which means no aggregate cap for the period (only the per-conversation and per-embedding limits apply). `alertThreshold` greater than 0 and at most 1. A `Currency` budget needs a `currency`.
 - A `Tokens` budget needs at least one of `maxTokensPerConversation`, `maxTokensPerEmbedding` and `maxTokensTotal` (all positive when set); `maxTokensTotal` overrides `limit` as the cap. See [Billing and pricing](../core/billing-and-pricing.md#budgets).
 
 **Response `201 Created`:** `LariBudget`
@@ -2363,7 +2363,7 @@ Named, tenant-owned `MemoryPolicy` templates that an agent binds with `memoryPol
 }
 ```
 
-`name` is required, at most 120 characters and unique (case-insensitive) within the tenant. Valid tiers are `FullText`, `Vector` and `Graph`, and at least one is required. An omitted `config` or an omitted `config` field takes the `MemoryConfig` default (`FullText` tier, `ScoreMerge`, 20 per backend, 5 final). The bounds are those of the ranking policy above: `topKPerBackend` 1 to 50, `finalTopK` 1 to 20, `minScore` and `importanceWeight` between 0 and 1, `recencyHalfLifeHours` not negative, `tierWeights` keys `fulltext`, `vector`, `graph` with values 0 to 1 (at least one active tier above 0), `rrfK` 1 to 1000, `rerankCandidates` 1 to 50, `rerankModelId` a registered chat client, `autoInjectTokenBudget` 1 to 4000. `POST` returns `201` with the template (`id`, `tenantId`, `name`, `description`, `config`, `updatedAt`, `updatedBy`), `PUT` returns `200`, `404` for an unknown template and `400` for a validation error or duplicate name. The default stores are in-memory; see [Budgets, Memory & Identity](../core/budgets-memory-identity.md#search-configuration) for durability.
+`name` is required, at most 120 characters and unique (case-insensitive) within the tenant. Valid tiers are `FullText`, `Vector` and `Graph`, and at least one is required. An omitted `config` or an omitted `config` field takes the `MemoryConfig` default (`FullText` tier, `ScoreMerge`, 20 per backend, 5 final). The bounds are those of the ranking policy above: `topKPerBackend` 1 to 50, `finalTopK` 1 to 20, `minScore` and `importanceWeight` between 0 and 1, `recencyHalfLifeHours` not negative, `tierWeights` keys `fulltext`, `vector`, `graph` with values 0 to 1 (at least one active tier above 0), `rrfK` 1 to 1000, `rerankCandidates` 1 to 50, `rerankModelId` a registered chat client, `autoInjectTokenBudget` 1 to 4000. `POST` returns `201` with the template (`id`, `tenantId`, `name`, `description`, `config`, `updatedAt`, `updatedBy`), `PUT` returns `200`, `404` for an unknown template, `400` for a validation error and `409` `{ "message" }` for a duplicate name. The default stores are in-memory; see [Budgets, Memory & Identity](../core/budgets-memory-identity.md#search-configuration) for durability.
 
 ---
 
@@ -2699,8 +2699,8 @@ The single Pricing screen uses two routes. Reads need `lari.billing.manage`; the
 | `GET` | `/api/admin/pricing/overview` | One row per model with a price anywhere, used by an agent of the caller's tenant or seen in the tenant's unpriced generation calls of the last 90 days (`unpricedGenerationCalls` on the row) |
 | `GET` | `/api/admin/pricing/overrides` | List overrides |
 | `GET` | `/api/admin/pricing/overrides/{id}` | Read one (`404` when absent) |
-| `POST` | `/api/admin/pricing/overrides` | Create an override (`201`; `400` when invalid or the provider and model already have one) |
-| `PUT` | `/api/admin/pricing/overrides/{id}` | Replace an override |
+| `POST` | `/api/admin/pricing/overrides` | Create an override (`201`; `400` when invalid; `409` when the provider and model already have one) |
+| `PUT` | `/api/admin/pricing/overrides/{id}` | Replace an override (`409` when another override has the provider and model) |
 | `DELETE` | `/api/admin/pricing/overrides/{id}` | Revert the model to its table price (`204`, or `404`) |
 
 **Overview.** `{ "overridesScope": "host", "catalog": { asOf, oldestAsOf, oldestAgeDays, staleAfterDays, isStale, disclaimer }, "units": [...], "kinds": [...], "unitsByKind": { "image": [...], ... }, "items": [...] }` (`unitsByKind` lists, per kind, the price units its cost formula reads; an override with any other unit, or a media list that mixes two billing bases, is rejected with `400`). Each item: `key` (`<provider>/<modelId>`), `provider`, `modelId`, `displayName`, `kind`, `currency`, `effective` and `table` (each `{ source, currency, prices, tiers }`, `prices` keyed by catalog unit such as `per_1m_input_tokens` or `per_image`; `table` is the price without an override, `null` when no table has one), `override` (`{ id, kind, note, updatedAt, updatedBy, currency, provider, modelName }` or `null`; `provider` and `modelName` are the identity the override is stored under, which an alias or vendor-prefixed sibling row that the override also prices shows too, so edit and revert use them, not the row's own), `isVerified`, `unverifiedReason`, `catalogEntry` (whether a catalog file lists the model), `asOf`, `ageDays`, `isStale`, `sourceUrl`, `usedByAgents` (agents of the caller's tenant) and `configKey` (the `Modules:<module>:Pricing:<model>` key of a Host config price). `source` is `override`, `host-config`, `provider`, `catalog` or `unknown`. `503` when the pricing service cannot report sources.
@@ -2715,11 +2715,11 @@ Host-global price overrides for embedding models (`EmbeddingPricingOverride`; `l
 | --- | --- | --- |
 | `GET` | `/api/admin/embedding-pricing/overrides` | List overrides |
 | `GET` | `/api/admin/embedding-pricing/overrides/{id}` | Read one (`404` when absent) |
-| `POST` | `/api/admin/embedding-pricing/overrides` | Create an override |
-| `PUT` | `/api/admin/embedding-pricing/overrides/{id}` | Replace an override |
+| `POST` | `/api/admin/embedding-pricing/overrides` | Create an override (`201`; `400` when invalid; `409` for a duplicate) |
+| `PUT` | `/api/admin/embedding-pricing/overrides/{id}` | Replace an override (`409` for a duplicate) |
 | `DELETE` | `/api/admin/embedding-pricing/overrides/{id}` | Delete an override (`204`, or `404`) |
 
-**Request body (`POST`, `PUT`):** `{ "provider": "openai", "modelName": "text-embedding-3-small", "pricePer1M": 0.02, "currency": "USD" }`. `provider` and `modelName` are required, `pricePer1M` must not be negative, and `currency` (at most 8 characters, default `USD`) is optional. A second override for the same provider and model is a `400`. The stored override is returned with `id`, `provider`, `modelName`, `pricePer1M`, `currency`, `updatedAt` and `updatedBy`.
+**Request body (`POST`, `PUT`):** `{ "provider": "openai", "modelName": "text-embedding-3-small", "pricePer1M": 0.02, "currency": "USD" }`. `provider` and `modelName` are required, `pricePer1M` must not be negative, and `currency` (at most 8 characters, default `USD`) is optional. A second override for the same provider and model (compared ignoring case and surrounding spaces) is a `409` `{ "message" }` on create or update. The stored override is returned with `id`, `provider`, `modelName`, `pricePer1M`, `currency`, `updatedAt` and `updatedBy`.
 
 ---
 

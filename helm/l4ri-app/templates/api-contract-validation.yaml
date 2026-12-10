@@ -1,5 +1,5 @@
 {{- if .Values.api.enabled -}}
-{{- $existingSecret := .Values.api.secrets.existingSecret | default "" | trim -}}
+{{- $existingSecret := include "l4ri-app.api.existingSecret" . -}}
 {{- $neo4jUri := .Values.api.config.modules.neo4j.uri | default .Values.neo4j.external.uri | default "" | trim -}}
 {{- $mongoConnectionString := .Values.api.secrets.mongoConnectionString | default "" | trim -}}
 {{- $postgresConnectionString := .Values.api.secrets.postgresConnectionString | default "" | trim -}}

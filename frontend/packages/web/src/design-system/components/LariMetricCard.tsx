@@ -10,7 +10,10 @@ export interface LariMetricCardProps {
   className?: string;
 }
 
-/** Consistent metric tile for admin and vertical overview screens. */
+/**
+ * Consistent metric tile for admin and vertical overview screens. Put several in a `LariMetricGrid` so they share the row in
+ * equal widths and one height; the explanation under the value (`trend`) is a secondary line.
+ */
 export function LariMetricCard({
   title,
   value,
@@ -20,14 +23,14 @@ export function LariMetricCard({
   className,
 }: LariMetricCardProps) {
   return (
-    <Card className={className} size="small">
+    <Card className={['lari-metric-card', className].filter(Boolean).join(' ')} size="small">
       <Statistic
         title={title}
         value={value}
         prefix={icon}
         suffix={suffix}
       />
-      {trend}
+      {trend ? <div className="lari-metric-card__detail">{trend}</div> : null}
     </Card>
   );
 }

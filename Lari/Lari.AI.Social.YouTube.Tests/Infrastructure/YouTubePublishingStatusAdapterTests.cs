@@ -17,16 +17,40 @@ public sealed class YouTubePublishingStatusAdapterTests
                 $$$"""{"items":[{"status":{"uploadStatus":"{{{uploadStatus}}}"}}]}"""))) { BaseAddress = new Uri("https://www.googleapis.com") },
             Options.Create(new YouTubeOptions { AccessToken = "token" }));
 
-    [Theory]
-    [InlineData("processed")]
-    [InlineData("uploaded")]
-    public async Task PublishedVideo_CarriesTheWatchUrlBuiltFromTheVideoId(string uploadStatus)
+    [Fact]
+    public async Task ProcessedVideo_IsPublishedAndCarriesTheWatchUrlBuiltFromTheVideoId()
     {
-        var snapshot = await CreateAdapter(uploadStatus).GetStatusAsync(
+        var snapshot = await CreateAdapter("processed").GetStatusAsync(
             new PublishingStatusRequest("youtube", "dQw4w9WgXcQ"), TestContext.Current.CancellationToken);
 
         Assert.Equal(PublishingRemoteStatus.Published, snapshot.Status);
         Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", snapshot.PermalinkUrl);
+    }
+
+    [Fact]
+    public async Task UploadedVideo_IsStillProcessingAndHasNoPermalink()
+    {
+        var snapshot = await CreateAdapter("uploaded").GetStatusAsync(
+            new PublishingStatusRequest("youtube", "dQw4w9WgXcQ"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PublishingRemoteStatus.Processing, snapshot.Status);
+        Assert.Null(snapshot.PermalinkUrl);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task RejectedCredential_IsUnknown(HttpStatusCode status)
+    {
+        var adapter = new YouTubePublishingStatusAdapter(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(status))) { BaseAddress = new Uri("https://www.googleapis.com") },
+            Options.Create(new YouTubeOptions { AccessToken = "token" }));
+
+        var snapshot = await adapter.GetStatusAsync(
+            new PublishingStatusRequest("youtube", "dQw4w9WgXcQ"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PublishingRemoteStatus.Unknown, snapshot.Status);
+        Assert.Equal(((int)status).ToString(), snapshot.ErrorCode);
     }
 
     [Theory]

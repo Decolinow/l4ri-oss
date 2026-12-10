@@ -2,6 +2,64 @@
 
 This project follows pre-1.0 versioning. Public packages and charts use the same version unless a package-specific note says otherwise. Dates are not recorded; the release date is set when a version is tagged.
 
+<!-- changelog:auto:start 0.1.0-beta-02 -->
+## 0.1.0-beta-02
+
+### Breaking changes
+
+- Provider factories throw LariException (category InvalidRequest, naming the parameter) instead of ArgumentException, InvalidOperationException or KeyNotFoundException when a required parameter is missing or a value is invalid; code that catches the old types must catch LariException (a URL rejected by the operator host policy and an unsupported module name still throw ArgumentException)
+- POST /api/lari/sessions answers 201 Created with a Location header instead of 200 OK, and the tenant is always the caller's claim (tenantId in the body is not read)
+- Admin API: a duplicate memory policy name, a duplicate chat, media or embedding price override and a duplicate RAG policy name answer 409 Conflict instead of 400 Bad Request
+- Social: the X, LinkedIn, Instagram and Facebook status adapters answer Unknown (with the HTTP status as ErrorCode) for HTTP 401 and 403 instead of Failed, because a refused credential says nothing about the post
+
+### Added
+
+- **providers:** Allow http to a listed private-network address for VoiceStudio
+- **providers:** VoiceStudio service status and profile removal
+- **providers:** Report whether the VoiceStudio model finished loading
+- **web:** Aligned list zones, KPI grids and single-line toolbar
+- **web:** Usable run filters, id cell, two-line toolbar, tab bar and list fixes
+- **web:** Export the shared status registry and the safe link helper from the UI surface
+- **web:** A navigation entry can carry a count badge (LariNavigationItem.badge, a function of the host context; shown next to the label and in the accessible name, 99+ from 99), and a navigation group can set leafWhenSingle so that its only visible entry is shown at the top level of the sidebar
+- **web:** LariApplication accepts landingPath, the route that opens at the root address instead of the chat (when it is registered and visible to the user); the chat stays reachable at the new /chat route, and "Back to home" goes to the landing route
+- **gemini:** The Gemini media module now offers text to speech (Interactions API, WAV output, prebuilt or custom voice, style prompt)
+
+### Changed
+
+- **web:** Data-table controls, copy chips, pagination, number-input steppers and tab strips are 44 px high for a coarse pointer or a window up to 768 px (tablet widths); desktop sizes are unchanged
+- **web:** Status probes report a timeout or a cancellation as Unhealthy instead of rethrowing it, so a slow dependency no longer logs an unhandled exception
+- **web:** The console start asks the sign-in options and the profile at the same time instead of in turn, and apiFetch keeps one identity until the access token changes
+- **web:** The SignalR client, the markdown parser and its sanitiser are loaded on first use instead of with the entry chunk (about 132 kB less before the first screen); the first message of a visit shows as plain text until the parser has arrived
+- API: POST /api/lari/sessions answers 201 Created with the session and a Location header; the tenant is always the caller's claim and tenantId in the body is not read
+- API: a token budget with a per-conversation or per-embedding limit may have limit 0, meaning no aggregate cap for the period (stored with isUnlimited true); every other budget needs a limit above zero
+- Documents: the parsing overloads that take no tenant never run OCR (ocr = skipped_no_tenant); OCR runs only when a tenant is passed and the tesseract module is enabled for it
+- Email: when SendGrid answers without X-Message-Id the result has no external message id (null) instead of reporting the idempotency key as one
+- Social: the X, LinkedIn, Instagram and Facebook status adapters answer Unknown for HTTP 401 and 403 with the HTTP status as ErrorCode (a Facebook lookup that Graph rejects with error code 190 or 10 on another status stays Failed), and the YouTube adapter maps uploadStatus uploaded to Processing; only processed is Published
+- Google Vertex and media: Veo resolution is the module parameter VideoResolution (720p by default, 1080p or 4k); Imagen and Veo provider failures are LariException with a category, including a Veo operation still running when the polling attempts end (ModelUnavailable, not TimeoutException); the Vertex client metadata reports ApiEndpoint before Location as its provider URI
+- Providers: every provider factory throws a LariException of category InvalidRequest that names the parameter when a required one is missing or blank or a value is invalid, instead of ArgumentException, InvalidOperationException or KeyNotFoundException; a base URL or endpoint rejected by the operator host policy still throws ArgumentException, and so does an unsupported module name
+- Providers: structured-output schemas sent to Anthropic and Gemini are a sanitized copy without the keywords those providers reject (numeric and string bounds, large array bounds, open additionalProperties, not; oneOf becomes anyOf) while the full schema still validates the answer; the Gemini image module uses generate-content by default for gemini-3.1-flash-lite-image
+- Gemini image: ImageGenerationRequest.ModelId (optional, additive) runs one request with another model than the module ImageModel; size rules and API surface follow that model and the result reports it
+- Gemini image: an explicit ImageApi of the google-gemini-media module is kept when a request names another image model, and a failed image call names the model and the API and logs the HTTP status, the code and the bounded, key-free error body
+- Admin API: a duplicate memory policy name or chat, media or embedding price override answers 409 Conflict on create and update (it was 400), as RAG policies, prompts, skills and placeholders already did; the RAG policy create route documentation now says 409 as well
+- Helm: api.secrets.existingSecret of the l4ri-app chart is rendered through tpl, so the Secret name can be a template such as {{ .Release.Name }}-api-secrets; a plain name renders as before
+- Web: the Users and Tenants screens read the profiles of a user answer as objects, as bare text or as a mix, and the user editor sends only isActive and profileIds
+- Web: LariDataTable adapts to the width of its container instead of scrolling inside its card (record rows, priority tables with a row detail, a master-detail panel docked from 960 px) and assumes a 1280 px container where nothing can be measured; the run history, users, user memories and usage tables use it, and the Agents tab asks once for agents and tools
+
+### Fixed
+
+- **web:** Fade the overflowing edge of a tab bar instead of cutting a label
+- **web:** Record-row fields use the full line, lone sort stays beside the search, ids in the audit detail, description colon
+- **web:** Tool chips stay inside their cell, permission names break after dots, narrower actor and event columns in the audit trail
+- **web:** Cap the value box of a record-row field at its column so a long chip stays inside it
+- **web:** Widen skill descriptions
+- **pollinations:** An optional model discovery endpoint with an invalid JSON body is skipped instead of failing the catalog
+
+### Documentation
+
+- **screenshots:** The screenshot gallery shows the current adaptive lists; 38 images were retaken from a synthetic demo host
+
+<!-- changelog:auto:end 0.1.0-beta-02 -->
+
 ## 0.1.0-beta-01 — first public beta
 
 Lari.AI is a modular .NET framework for building AI agent systems: a governed run loop, tools with approvals, retrieval and memory, provider and channel adapters, durable stores, tenancy and observability, plus a community API host and a React web console. It is licensed under the GNU Affero General Public License, version 3 or later (SPDX `AGPL-3.0-or-later`), with a separate commercial license for uses the AGPL does not suit (see [licensing](docs/licensing.md)); third-party dependencies keep their own licenses. Start with the [README](README.md), then the [documentation index](docs/README.md) and the [offline examples](docs/examples/index.md), which run with no key and no network.

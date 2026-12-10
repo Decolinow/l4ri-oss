@@ -19,7 +19,7 @@ This repository contains reusable framework packages, the community API host, th
 
 ## Status
 
-Version `0.1.0-beta-01` is the first public beta. It covers 59 .NET packages, `@lari/web` and both Helm charts. Build the packages from source or from a [local feed](docs/local-package-feed.md). See the [changelog](CHANGELOG.md) and the [security reporting policy](SECURITY.md).
+Version `0.1.0-beta-02` is the second public beta; the first one was `0.1.0-beta-01`. It covers 59 .NET packages, `@lari/web` and both Helm charts. Build the packages from source or from a [local feed](docs/local-package-feed.md). See the [changelog](CHANGELOG.md) and the [security reporting policy](SECURITY.md).
 
 This is pre-1.0 software. APIs, package support, persistence coverage, and deployment guidance can change between beta releases. In particular, the provider, channel, social and CLI-agent adapters are covered by fakes, fixtures and scripted endpoints; opt-in live suites check them against the real services with your own credentials.
 

@@ -27,6 +27,15 @@ public class VertexAIOptions
     /// <summary>Endpoint host (or host:port) overriding <c>{Location}-aiplatform.googleapis.com</c> (parameter <c>ApiEndpoint</c>); <see langword="null"/> by default. It must be on the host operator list.</summary>
     public string? ApiEndpoint { get; set; }
 
+    /// <summary>
+    /// The provider URI reported in client metadata: <c>https://{ApiEndpoint}</c> when an endpoint is set (it takes priority over the location),
+    /// otherwise the regional host <c>https://{Location}-aiplatform.googleapis.com</c>.
+    /// </summary>
+    internal Uri ResolveProviderUri()
+        => new(string.IsNullOrWhiteSpace(ApiEndpoint)
+            ? $"https://{Location}-aiplatform.googleapis.com"
+            : $"https://{ApiEndpoint.Trim()}");
+
     /// <summary>Publisher segment of the model path; defaults to "google".</summary>
     public string ModelPublisher { get; set; } = "google";
 

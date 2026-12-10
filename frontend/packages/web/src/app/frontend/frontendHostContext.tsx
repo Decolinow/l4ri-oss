@@ -7,6 +7,11 @@ export interface FrontendHostState {
   path: string;
   /** The host-owned registry is shared by the router and the menu renderer. */
   registry?: FrontendModuleRegistry;
+  /**
+   * The landing route the host chose (`LariApplication` `landingPath`) when it is registered and visible to the user.
+   * Undefined when the host set none: the root address then opens the chat, as before.
+   */
+  homePath?: string;
 }
 
 const FrontendHostContext = createContext<FrontendHostState | null>(null);

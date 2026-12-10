@@ -22,17 +22,17 @@ public sealed class ModuleAccessPolicyTests
     {
         var administrator = User(administrator: true);
 
-        Assert.True(LariModuleAccessPolicy.HasPermission(administrator, "enterprise.fraud.privileged"));
-        Assert.False(LariModuleAccessPolicy.HasExplicitPermission(administrator, "enterprise.fraud.privileged"));
+        Assert.True(LariModuleAccessPolicy.HasPermission(administrator, "sample.module.privileged"));
+        Assert.False(LariModuleAccessPolicy.HasExplicitPermission(administrator, "sample.module.privileged"));
     }
 
     [Fact]
     public void AnExplicitClaimPassesBothChecksAndIsCaseInsensitive()
     {
-        var holder = User(administrator: false, "Enterprise.Fraud.Privileged");
+        var holder = User(administrator: false, "Sample.Module.Privileged");
 
-        Assert.True(LariModuleAccessPolicy.HasPermission(holder, "enterprise.fraud.privileged"));
-        Assert.True(LariModuleAccessPolicy.HasExplicitPermission(holder, "enterprise.fraud.privileged"));
-        Assert.False(LariModuleAccessPolicy.HasExplicitPermission(holder, "enterprise.fraud.review"));
+        Assert.True(LariModuleAccessPolicy.HasPermission(holder, "sample.module.privileged"));
+        Assert.True(LariModuleAccessPolicy.HasExplicitPermission(holder, "sample.module.privileged"));
+        Assert.False(LariModuleAccessPolicy.HasExplicitPermission(holder, "sample.module.review"));
     }
 }

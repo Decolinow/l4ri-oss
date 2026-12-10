@@ -54,6 +54,37 @@ public sealed class RagPoliciesAdminControllerValidationTests
         Assert.True(stored!.HybridSearch.KeywordEnabled);
     }
 
+    [Fact]
+    public async Task Create_WithADuplicateNameIgnoringCase_AnswersConflictAndKeepsOnePolicy()
+    {
+        var store = new InMemoryRagPolicyStore();
+        var controller = CreateController(store);
+        Assert.IsType<CreatedAtActionResult>(await controller.Create(new SaveRagPolicyRequest("Balanced"), Ct));
+
+        var result = await controller.Create(new SaveRagPolicyRequest("  balanced "), Ct);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Contains(
+            "already exists",
+            JsonSerializer.SerializeToElement(conflict.Value).GetProperty("message").GetString());
+        Assert.Single(await store.ListAsync("tenant-a", Ct));
+    }
+
+    [Fact]
+    public async Task Update_WithTheNameOfAnotherPolicy_AnswersConflictAndKeepsThePolicy()
+    {
+        var store = new InMemoryRagPolicyStore();
+        var controller = CreateController(store);
+        Assert.IsType<CreatedAtActionResult>(await controller.Create(new SaveRagPolicyRequest("First"), Ct));
+        var second = Assert.IsType<RagPolicy>(
+            Assert.IsType<CreatedAtActionResult>(await controller.Create(new SaveRagPolicyRequest("Second"), Ct)).Value);
+
+        var result = await controller.Update(second.Id, new SaveRagPolicyRequest("FIRST"), Ct);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("Second", (await store.GetAsync(second.Id, "tenant-a", Ct))!.Name);
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

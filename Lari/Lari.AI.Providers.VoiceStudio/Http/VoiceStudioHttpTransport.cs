@@ -68,6 +68,27 @@ internal sealed class VoiceStudioHttpTransport(VoiceStudioOptions options, HttpC
         }
     }
 
+    /// <summary>Sends a request whose answer body is not read. True on success, false on 404; any other answer throws.</summary>
+    public async Task<bool> SendDeleteAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var timeout = CreateTimeout(cancellationToken);
+        try
+        {
+            using var response = await SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return false;
+            }
+
+            await EnsureSuccessAsync(response, timeout.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new VoiceStudioException("The VoiceStudio request timed out.", innerException: exception);
+        }
+    }
+
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         try

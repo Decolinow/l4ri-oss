@@ -1,5 +1,6 @@
 ﻿using Google.Cloud.AIPlatform.V1;
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.Google.Configuration;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Options;
@@ -8,8 +9,8 @@ namespace Lari.AI.Providers.Google.Embeddings;
 
 /// <summary>
 /// Factory that creates <see cref="VertexAIEmbeddingGenerator"/> instances for
-/// the "google" module using per-tenant configuration values. <c>ProjectId</c> is required (a missing key throws
-/// <see cref="KeyNotFoundException"/> so the caller can name the setting); the other parameters fall back to their defaults. An optional client is accepted so tests can
+/// the "google" module using per-tenant configuration values. <c>ProjectId</c> is required (a missing or blank value throws a
+/// <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the setting); the other parameters fall back to their defaults. An optional client is accepted so tests can
 /// avoid building a live <see cref="PredictionServiceClient"/> (no network).
 /// </summary>
 public sealed class VertexAIEmbeddingGeneratorFactory : IEmbeddingGeneratorFactory
@@ -32,15 +33,17 @@ public sealed class VertexAIEmbeddingGeneratorFactory : IEmbeddingGeneratorFacto
     public string ModuleName => "google";
 
     /// <inheritdoc/>
-    /// <remarks>Reads <c>ProjectId</c> (required; a missing key throws <see cref="KeyNotFoundException"/>), <c>Location</c>, <c>ModelId</c>, <c>EmbedModel</c> and <c>ApiEndpoint</c>, then checks the endpoint against the host policy before the client is built.</remarks>
+    /// <remarks>Reads <c>ProjectId</c> (required; a missing or blank value throws a <see cref="LariException"/> that names it), <c>Location</c>, <c>ModelId</c>, <c>EmbedModel</c> and <c>ApiEndpoint</c>, then checks the endpoint against the host policy before the client is built.</remarks>
     public IEmbeddingGenerator<string, Embedding<float>> CreateGenerator(
         string moduleName,
         IReadOnlyDictionary<string, string> config)
     {
         var options = new VertexAIOptions
         {
-            // Indexer: a missing project fails here, so the tenant-aware provider can say which setting is missing.
-            ProjectId = config["ProjectId"],
+            // A missing project fails here with an error that names the setting.
+            ProjectId = config.TryGetValue("ProjectId", out var projectId) && !string.IsNullOrWhiteSpace(projectId)
+                ? projectId
+                : throw new LariException(LariErrorCategory.InvalidRequest, "Vertex AI requires the 'ProjectId' configuration value."),
             Location = config.TryGetValue("Location", out var location) ? location : "us-central1",
             ModelId = config.TryGetValue("ModelId", out var modelId) ? modelId : VertexAIOptions.DefaultModelId,
             EmbedModel = config.TryGetValue("EmbedModel", out var embedModel) ? embedModel : VertexAIOptions.DefaultEmbedModel,

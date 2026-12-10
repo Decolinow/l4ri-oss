@@ -335,6 +335,7 @@ api:
     # Set existingSecret to let a wrapper own the Secret while keeping the same
     # environment contract. It must contain LARI_ENCRYPTION_KEY and the keys for
     # every configured adapter, including ConnectionStrings__Redis when enabled.
+    # The value is rendered with tpl, so it may be a template such as "{{ .Release.Name }}-api-secrets".
     existingSecret: ""
     name: ""
     # Bump this non-secret value to restart the API after any managed or

@@ -2,6 +2,14 @@
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/*
+  Name of the Secret the API reads instead of the chart-managed one (api.secrets.existingSecret), or empty. The value goes
+  through tpl, so a wrapper chart can template it (for example "{{ .Release.Name }}-api-secrets"); a plain name is unchanged.
+*/}}
+{{- define "l4ri-app.api.existingSecret" -}}
+{{- tpl (.Values.api.secrets.existingSecret | default "" | toString) . | trim -}}
+{{- end -}}
+
 {{- define "l4ri-app.api.fullname" -}}
 {{- default (printf "%s-api" .Release.Name) .Values.api.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

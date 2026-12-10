@@ -267,6 +267,26 @@ public sealed class PollinationsProviderTests
     }
 
     [Fact]
+    public async Task Model_catalog_skips_an_optional_endpoint_that_answers_with_invalid_json()
+    {
+        var handler = new FakeHttpMessageHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/v1/models" => HttpResponses.Json(HttpStatusCode.OK, """
+                {"data":[{"id":"openai","name":"OpenAI"}]}
+                """),
+            "/image/models" => HttpResponses.Json(HttpStatusCode.OK, "<html>not json</html>"),
+            _ => HttpResponses.Json(HttpStatusCode.NotFound, "{}")
+        });
+        using var catalog = new PollinationsModelCatalog(
+            new PollinationsOptions { BaseUrl = "https://pollinations.test" },
+            new HttpClient(handler));
+
+        var models = await catalog.GetModelsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(models, model => model.Id == "openai");
+    }
+
+    [Fact]
     public void AddPollinations_registers_module_clients_factories_and_options()
     {
         var services = new ServiceCollection();

@@ -15,7 +15,7 @@ The source package is [frontend/packages/web](../../frontend/packages/web/README
 | Page | Scope |
 | --- | --- |
 | This page | Application root, authentication, chat and trace, module extension contract, shared UI, security rules, adoption checklist |
-| [Screenshot gallery](screenshots.md) | 82 screenshots of every screen and state (sign-in, loading, chat, run trace, approvals, each admin screen and dialog, responsive and dark theme) with a navigation map and the screenshot script |
+| [Screenshot gallery](screenshots.md) | 153 screenshots of every screen and state (sign-in, loading, chat, run trace, approvals, each admin screen and dialog, responsive and dark theme) with a navigation map and the screenshot script |
 | [Administration screens](administration.md) | The eighteen admin routes, their tabs and subtabs, visibility gates and the API paths each panel uses |
 | [Hosting and runtime configuration](hosting.md) | `config.js` and `LARI_API_URL`, development servers and ports, the container image, Compose variables, Kubernetes |
 | [Agent editor](agent-editor.md) | The Edit agent dialog: fixed header and footer, section navigation, the one-line host summary with name lists on demand, host-owned fields, inline validation and the unsaved-changes prompt |
@@ -89,6 +89,18 @@ unknown token) on a later authenticated call (`apiFetch`, run creation,
 approval or cancellation) does the same through
 `AuthContextValue.expireSession()`; a 401 that carries a message, such as
 switch-tenant refusing an inactive tenant, leaves the session alone.
+
+**Start-up requests.** The page asks `GET /api/auth/status` and, when a session
+is stored, `GET /api/auth/me` at the same time, and lists the tenants in a third
+request of its own, so the first step costs the slowest of them, not their sum.
+The calls that need the profile (the user's preferences, the enabled backend
+modules and, for an administrator, the module categories) follow once it has
+arrived and are also made together. `AuthContextValue.apiFetch` keeps one
+identity for as long as the access token is the same: it changes only on
+sign-in, tenant switch, `adoptSession`, sign-out or an ended session, and not
+when the profile is reloaded. A screen that lists `apiFetch` among the
+dependencies of an effect therefore requests its data once at start-up, and
+again only for a new session.
 
 `FrontendContext` passes the current tenant id, roles, permissions, enabled
 backend module names and optional feature flags to screens and visibility
@@ -409,6 +421,19 @@ A `LariFrontendModule` contributes:
 - navigation entries (`group`, optional `section`, `order`, and an `icon` from
   the fixed `FrontendNavigationIcon` set) and optional groups or sections,
   which can carry a landing `path` for breadcrumbs;
+- an optional `badge` on a navigation entry: a function of `FrontendContext`
+  that returns a count (`LariNavigationBadge`). The sidebar shows the count
+  next to the label when it is above zero (`99+` from 99), names the entry with
+  it (for example "To approve, 3") and shows nothing for `0`, `null`,
+  `undefined`, a non-number or a function that throws. The sidebar calls the
+  function on every render, so read a value the host already holds and keep it
+  free of side effects; it re-reads the count whenever the sidebar renders
+  again (a navigation, or a change of the host context);
+- an optional `leafWhenSingle` on a navigation group: when exactly one entry of
+  the group is visible to the user, the sidebar shows that entry at the top
+  level (a leaf named by the entry's own label) instead of a group with one
+  child. With two or more visible entries the group looks as usual, and the
+  breadcrumb trail still names the group;
 - optional `adminPermissionGroups` for shared administration;
 - optional visibility requirements (`requiredPermissions`,
   `requiredBackendModule`, `visibleWhen`) on the module, a route or a
@@ -429,6 +454,17 @@ const modules = [...coreFrontendModules, ...productModules];
 
 root.render(<LariApplication modules={modules} />);
 ~~~
+
+**Landing route.** By default the address `/` opens the core chat. A host that
+wants another entry (for example a home screen) passes `landingPath` to
+`LariApplication`: `<LariApplication modules={modules} landingPath="/home" />`.
+The root address is then replaced (not pushed) by that route, "Back to home"
+and the not-found button go there ("Back to home" instead of "Back to chat"),
+and a new conversation lives at `/chat`, a core route that is always
+registered. The setting applies only when the path is an absolute path of this
+origin (one leading slash, not `//`), names a registered route and the route is
+visible to the signed-in user; otherwise `/` stays the chat. A host screen that
+links home calls `navigate('/')`, which the shell resolves to the landing route.
 
 `FrontendModuleRegistry` checks module, route and navigation identifiers,
 paths, group/section consistency and contributed permissions. The application
@@ -462,8 +498,8 @@ One rule per concern, applied by a shared component or token so a screen does no
 - **Chat home** has no caps eyebrow; each of the three suggestion cards has its own icon.
 - **Page titles.** Every screen has one h1 and it equals its sidebar entry (`ADMIN_TAB_TITLES` in `adminFrontendRouteManifest.ts` is the one table; `adminTitlesAlign.test.ts` fails when a title and its entry drift apart). Sub-views of a tab keep their own name.
 - **Row actions** (`LariRowActions`): one primary action stays inline; a destructive action (Delete, Revert, Cancel) is never inline, it is the last item of the "More actions" menu after a divider. The one exception is a decision that is two equal choices: Approve and Deny stay inline with their labels (`showLabel`, `keepInline`).
-- **Tables** (`LariDataTable`, `LariTable`) page by 25 rows; a column of kind `number` is right-aligned with tabular figures. A reporting table whose columns are compared row by row (usage and cost) passes `narrowLayout="scroll"` and stays a table that scrolls inside its card on a phone and in a narrow card; the usage analytics tables (`UsageEntityTable`) and charts (`UsageCostChart`, `UsageRankedBars`) are drawn with SVG and the theme tokens, in a fixed-height box.
-- **Status** is always a `LariStatusTag` in one of five tones (success, info, warning, error, neutral); feature code never passes a colour to an antd tag. Enumerations such as tool risk and permissions go through `toolRiskLabel` and `permissionLabel`, so a screen never prints `Write` or `lari.tools.execute`.
+- **Lists** (`LariDataTable`) page by 25 rows and never scroll sideways: by the width of their own container they are a record row, a priority table (columns leave by priority into a row detail; right-aligned tabular figures for `money` and `number`) or a master-detail with a panel or drawer. A reporting list whose columns are compared row by row (usage and cost) passes `layout="table"` (the old `narrowLayout="scroll"` means the same). See [adaptive lists](adaptive-lists.md). The usage analytics tables (`UsageEntityTable`) and charts (`UsageCostChart`, `UsageRankedBars`) are drawn with SVG and the theme tokens, in a fixed-height box. `LariTable` stays for a screen that still renders a raw antd `Table`.
+- **Status** is always a `LariStatusTag` in one of five tones (success, info, warning, error, neutral); feature code never passes a colour to an antd tag. The content and review screens of a host share one vocabulary: `StatusTag`, with `STATUS_TONES`, `STATUS_LABELS` and `isKnownStatus` (exported from `@lari/web/ui`), gives a value the same tone and wording on every screen (`labels` overrides the words of one screen, never the tone), and a test fails on an enum value the registry does not know. A link built from imported or searched data goes through `safeLinkHref` (`@lari/web/ui`), which accepts only absolute `http`, `https`, `mailto` and `tel` URLs and returns null for anything else. Enumerations such as tool risk and permissions go through `toolRiskLabel` and `permissionLabel`, so a screen never prints `Write` or `lari.tools.execute`.
 - **Notes** use `LariAlert` (tone `note` with a heading for a standing explanation); an empty state keeps its text to about 72 characters per line; a code block shows 12 lines and a "Show all" toggle.
 - **Machine text** (a configuration key, an id) stays out of the sentence that tells the person what to do: `LariTechnicalDetails` holds it in a closed "Technical details" disclosure. A value the host owns (a pinned module parameter) is shown as read-only text, not as a disabled input, and a secret is shown as "Set (hidden)".
 - **Setting rows** (`LariSettingToggle`) put the switch first, then the label and its explanation.
@@ -472,7 +508,7 @@ One rule per concern, applied by a shared component or token so a screen does no
 - **Forms.** An on/off setting is a switch inside the dialog body (never the footer); a long dialog is a flat list of `LariFormSection`s with optional settings under an "Advanced settings (N)" disclosure; a form ends with a `LariFormFooter` right under its fields (sticky when it scrolls) that names why Save is disabled (`blockedReason`). A decimal field is a `LariDecimalInput`: it shows and accepts the tenant locale separator and always hands the canonical "." value to the code.
 - **Tables.** The pinned Actions column is opaque, a sorted header keeps the header fill, a row of a list opens its record, cost and count columns are right-aligned, and a list that fits one page shows no pager.
 - **Page rhythm.** The admin shell keeps 16 px between header and tabs (`admin-page-shell`); under 576 px icon buttons, row actions and navigation entries are 44 px high.
-- **Touch targets and overflow on a phone.** At 576 px and below every primary button (`.ant-btn-primary`, the legacy `.button--primary`, the dialog footer buttons and the chat Send button) is at least `--lari-touch-target` (44 px) on both axes, from one shared block of `App.css` that is not scoped to a screen, so dialogs and drawers are covered. The page shell and the admin page can shrink below their content, and the modules table scrolls inside its card, so no screen widens the page at 390 px.
+- **Touch targets and overflow on a phone.** At 576 px and below every primary button (`.ant-btn-primary`, the legacy `.button--primary`, the dialog footer buttons and the chat Send button) is at least `--lari-touch-target` (44 px) on both axes, from one shared block of `App.css` that is not scoped to a screen, so dialogs and drawers are covered. The page shell and the admin page can shrink below their content, and the modules table scrolls inside its card, so no screen widens the page at 390 px. For a coarse pointer or a window up to 768 px the data-table controls, copy chips, pagination, number-input steppers and tab strips reach 44 px as well (see [adaptive lists](adaptive-lists.md)).
 - **Dialog focus.** `LariModal`, `LariDrawer` and `useLariConfirm` wrap Tab inside the dialog (Tab on the last control goes to the first, Shift+Tab on the first goes to the last, from `design-system/hooks/useDialogFocus.ts`) and give the focus back to the control that opened the dialog when it closes by Escape, the close icon or the footer, even though the page unmounts the dialog.
 - **Chat conversations.** The conversation list has a rename button on every row (`Rename <title>`, floating over the end of the row on hover and on keyboard focus, and always visible on touch screens; the open conversation carries `aria-current`) that opens a one-field dialog (`RenameConversationDialog`: required, at most 120 characters, the API's refusal is shown inside the dialog, Save is disabled with a reason until the name changed) and calls `PATCH /api/lari/sessions/{id}`. The address is the source of truth for the open conversation: `/chat/<id>` loads that conversation on a direct open, a reload and Back or Forward, `/` is a new conversation, and an id that does not exist or belongs to another account shows "Conversation not found" with a New conversation action, not an error to retry. A conversation started by the first message puts its id in the address without reloading it; deleting the open conversation replaces the address with `/`. A run that is cancelled shows a neutral "Cancelled" badge, never "Failed".
 
@@ -484,6 +520,8 @@ One loading indicator serves the whole application: the animated Lari mark. The 
 - **`LariLoader`** (`src/design-system/components/LariLoader.tsx`, exported from the design system). Variants: `screen` (fills the viewport, used for the bootstrap when no splash covers it), `page` (centred in the content area of a page or tab, `min-height` 320 px) and `inline` (the small mark next to text, for refresh actions, chat lists and captions). Props: `label` (visible text, also the accessible name), `hiddenLabel` (screen-reader only, default "Loading"), `delayMs` (default 150, so a fast load never flashes a loader; `0` shows it at once). It is a `role="status"` with `aria-busy` and `aria-live="polite"`, follows the antd theme variables (dark mode needs no extra rules) and adds the class `lari-loader--reduced-motion` for `prefers-reduced-motion`.
 - **Helpers.** `LariLoaderGate` (`loading`, children: the loader or the content), `useDelayedVisible(active, delayMs)` and `LariSkeleton` (placeholder bars for a table or card body). `LariLoading` is kept as a thin wrapper that renders the `page` variant with its label, so older call sites look the same as new ones.
 - **Rules.** Use `LariLoader` for page, tab, screen and lazy-route loading; keep the antd button `loading` prop or the icon spinner for a button that is saving. The loader is never positioned from the corner of its parent: only `screen` is fixed, with `inset: 0`, and a guard test (`tests/ui/design-system/theme/loaderLayout.test.ts`) keeps it so. Tables that use the antd `loading` prop keep antd's own overlay.
+
+- **Heavy libraries load on first use.** The SignalR client (`@microsoft/signalr`), the markdown parser (`marked`) and its sanitiser (`dompurify`) are not part of the entry chunk. `services/realtime/signalr.ts` (`loadSignalR`) loads the client when the chat or a run trace first opens a live connection; `utils/markdownLoader.ts` loads the parser and sanitiser (`utils/markdown.ts`) when the first message is rendered. Both share one promise and forget a failed load, so the next attempt retries. `MarkdownContent` shows the text as plain text, line breaks kept, until the parser has arrived (a single short request on the first message of a visit), then switches to the formatted message. A host that builds on `@lari/web` and imports these libraries itself keeps them in its own chunks; the package no longer forces them into the entry.
 
 Screenshots: [Loading experience](screenshots.md#4-splash-on-first-load-light).
 

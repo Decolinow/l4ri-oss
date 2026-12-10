@@ -91,7 +91,7 @@ export function validateCorpus({ log = () => {} } = {}) {
 export function forbiddenInCorpus() {
   const { files } = loadCorpus('full');
   // The link to the private repository is rewritten by the public export, so it is not a leak of the public text.
-  const patterns = [/C:\\Users\\/, /Users\/andre/, /sk-[A-Za-z0-9]{20,}/];
+  const patterns = [/C:\\Users\\/, /Users\/[^/\s]+\//, /sk-[A-Za-z0-9]{20,}/];
   const hits = [];
   for (const file of files) {
     const content = readCorpusFile(file);

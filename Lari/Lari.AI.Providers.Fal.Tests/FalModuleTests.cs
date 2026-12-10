@@ -40,7 +40,7 @@ public sealed class FalModuleTests
         using var provider = BuildProvider();
         var factory = provider.GetRequiredService<IVideoGenerationClientFactory>();
 
-        Assert.Throws<ArgumentException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => factory.CreateClient("fal-media", new Dictionary<string, string>()));
     }
 

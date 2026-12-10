@@ -418,7 +418,7 @@ public sealed class ComfyUiHardeningTests
         var policy = Policy();
         Assert.Empty(policy.AllowedBaseUrls);
 
-        Assert.Throws<InvalidOperationException>(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(
             () => new ComfyUiImageGenerationClient(Options(), policy, new HttpClient(new FakeComfyServer().Handler)));
 
         policy.AllowedBaseUrls = [BaseUrl];
@@ -456,8 +456,8 @@ public sealed class ComfyUiHardeningTests
     {
         var policy = Policy(p => p.AllowedBaseUrls = ["http://127.0.0.1:8188"]);
 
-        Assert.Throws<InvalidOperationException>(() => ComfyUiImageGenerationClientFactory.EnsureAllowed("http://localhost:8188", policy));
-        Assert.Throws<InvalidOperationException>(() => ComfyUiImageGenerationClientFactory.EnsureAllowed("http://foo.localhost:8188", policy));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => ComfyUiImageGenerationClientFactory.EnsureAllowed("http://localhost:8188", policy));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => ComfyUiImageGenerationClientFactory.EnsureAllowed("http://foo.localhost:8188", policy));
 
         policy.AllowedBaseUrls = ["http://localhost:8188"];
         ComfyUiImageGenerationClientFactory.EnsureAllowed("http://LOCALHOST.:8188", policy);

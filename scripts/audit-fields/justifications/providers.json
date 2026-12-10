@@ -6,6 +6,7 @@
     "comfyui-media.Checkpoint": "A checkpoint file name that must be on the operator allowlist (Lari:Providers:ComfyUi:AllowedCheckpoints); the list is host policy, not part of the descriptor.",
     "comfyui-media.AspectRatioSizes": "A list of ratio=WxH pairs; the module parses and bounds it itself (MaxPixels), and the description gives the format.",
     "elevenlabs-media.DefaultVoiceId": "The id of a voice in the tenant's own ElevenLabs account; the adapter has no voice listing for the form.",
+    "google-gemini-media.DefaultVoiceId": "A prebuilt Gemini voice name or a voice id; the speech API offers no voice listing to the form, and the field has a validation pattern and a default.",
     "google-media.ImagenModel": "Imagen model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",
     "google-media.ImagenEditModel": "Imagen edit model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",
     "google-media.VideoModel": "Veo model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",

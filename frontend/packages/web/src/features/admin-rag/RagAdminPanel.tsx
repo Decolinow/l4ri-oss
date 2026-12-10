@@ -687,7 +687,11 @@ export default function RagAdminPanel({
         searchPlaceholder="Search collections…"
         getSearchText={(collection) => `${stripFixtureMarkers(collection.name)} ${stripFixtureMarkers(collection.description)}`}
         emptyState={
-          <EmptyState>No collections yet.</EmptyState>
+          <EmptyState
+            title="Organized knowledge, better answers"
+            description="Create collections and add documents with editorial context."
+            action={{ label: 'Create collection', onClick: () => beginCollection() }}
+          />
         }
         columns={[
           {
@@ -716,9 +720,10 @@ export default function RagAdminPanel({
         ]}
       />
 
-      <div className="rag-workspace">
+      {/* With no collection the list shows the one empty state; the workspace has nothing to say. */}
+      <div className="rag-workspace" hidden={collections.length === 0}>
         {!selectedCollection ? (
-          <EmptyState
+          collections.length === 0 ? null : <EmptyState
             title="Organized knowledge, better answers"
             description="Create collections and add documents with editorial context."
             action={{ label: 'Create collection', onClick: () => beginCollection() }}

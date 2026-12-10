@@ -163,7 +163,7 @@ describe('AgentsTab design consistency', () => {
     global.fetch = mockFetch() as unknown as typeof fetch;
     renderTab([defaultAgent, writer]);
 
-    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('li') as HTMLElement;
     expect(within(row).getByText('Automatic (set per tenant)')).toBeInTheDocument();
     expect(row.textContent).not.toMatch(/no model/);
     expect(row.textContent).not.toMatch(/·\s*$/);
@@ -182,12 +182,12 @@ describe('AgentsTab design consistency', () => {
     global.fetch = mockFetch() as unknown as typeof fetch;
     renderTab([defaultAgent, writer]);
 
-    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('li') as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Edit DefaultAgent' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(within(row).getByRole('button', { name: 'More actions for DefaultAgent' })).toBeInTheDocument();
 
-    const writerRow = screen.getByText('Writer', { selector: 'strong' }).closest('tr') as HTMLElement;
+    const writerRow = screen.getByText('Writer', { selector: 'strong' }).closest('li') as HTMLElement;
     expect(within(writerRow).queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(within(writerRow).getByRole('button', { name: 'More actions for Writer' })).toBeInTheDocument();
   });

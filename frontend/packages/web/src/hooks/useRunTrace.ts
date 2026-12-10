@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import * as signalR from '@microsoft/signalr';
+import type { HubConnection } from '@microsoft/signalr';
+import { HUB_STATE, loadSignalR } from '../services/realtime/signalr';
 import { RunTrace } from '../types';
 import { createEmptyTrace, isTerminalTraceState, reduceTraceEvent } from '../features/trace/traceProjection';
 import { API_URL } from '../services/http/api';
@@ -22,7 +23,7 @@ export const useRunTrace = (
   const [trace, setTrace] = useState<RunTrace>(() => createEmptyTrace(runId || ''));
   const [status, setStatus] = useState<'idle' | 'connecting' | 'streaming' | 'done' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const connectionRef = useRef<signalR.HubConnection | null>(null);
+  const connectionRef = useRef<HubConnection | null>(null);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
   const generationRef = useRef(0);
   const terminalRef = useRef(false);
@@ -41,6 +42,8 @@ export const useRunTrace = (
     setTrace(traceRef.current);
     setStatus('connecting');
     setError(null);
+    // Warm the live-connection library while the history loads (a finished run never needs it, so a failure is ignored here).
+    void loadSignalR().catch(() => undefined);
 
     try {
       const response = await fetch(
@@ -86,6 +89,18 @@ export const useRunTrace = (
       return;
     }
 
+    let signalR: Awaited<ReturnType<typeof loadSignalR>>;
+    try {
+      signalR = await loadSignalR();
+    } catch (loadError) {
+      if (generationRef.current === generation) {
+        setStatus('error');
+        setError(loadError instanceof Error ? loadError.message : 'Could not load the live connection.');
+      }
+      return;
+    }
+    if (generationRef.current !== generation) return;
+
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(`${baseUrl}/hubs/lari/runs`, {
         accessTokenFactory: () => accessToken,
@@ -121,7 +136,7 @@ export const useRunTrace = (
         if (
           generationRef.current === generation
           && !terminalRef.current
-          && connection.state === signalR.HubConnectionState.Connected
+          && connection.state === HUB_STATE.Connected
         ) {
           setStatus('error');
           setError('Could not subscribe to the run trace.');

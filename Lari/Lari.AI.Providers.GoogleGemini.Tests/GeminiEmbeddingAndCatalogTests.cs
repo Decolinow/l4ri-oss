@@ -356,8 +356,8 @@ public sealed class GeminiChatModuleTests
     {
         var factory = new GeminiChatClientFactory(new GeminiChatClientTests.TestHttpClientFactory());
 
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("google-gemini", new Dictionary<string, string> { ["ApiKey"] = "k", ["ModelId"] = "a/b" }));
-        Assert.Throws<ArgumentException>(() => factory.CreateClient("google-gemini", new Dictionary<string, string> { ["ModelId"] = "gemini-3.5-flash-lite" }));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("google-gemini", new Dictionary<string, string> { ["ApiKey"] = "k", ["ModelId"] = "a/b" }));
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient("google-gemini", new Dictionary<string, string> { ["ModelId"] = "gemini-3.5-flash-lite" }));
         Assert.Throws<ArgumentException>(() => factory.CreateClient("other", new Dictionary<string, string> { ["ApiKey"] = "k" }));
     }
 }

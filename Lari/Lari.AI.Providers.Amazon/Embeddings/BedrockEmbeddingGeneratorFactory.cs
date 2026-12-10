@@ -36,7 +36,7 @@ public sealed class BedrockEmbeddingGeneratorFactory : IEmbeddingGeneratorFactor
     /// <remarks>
     /// Reads <c>Region</c>, <c>ModelId</c>, <c>EmbedModel</c>, <c>AccessKey</c>, <c>SecretKey</c>, <c>SessionToken</c>, <c>ProfileName</c>, <c>ApiKey</c>,
     /// <c>MaxRetries</c>, <c>Timeout</c> and <c>EndpointOverride</c> like the chat factory; missing values fall back to the defaults. An
-    /// <c>EndpointOverride</c> is checked against the host policy before any credential is resolved (<see cref="ArgumentException"/> on a rejection).
+    /// <c>EndpointOverride</c> is checked against the host policy before any credential is resolved (<see cref="ArgumentException"/> on a rejection); an inconsistent credential set or an unknown profile throws a <see cref="Lari.AI.Core.Shared.Errors.LariException"/> of category <see cref="Lari.AI.Core.Shared.Errors.LariErrorCategory.InvalidRequest"/>.
     /// </remarks>
     public IEmbeddingGenerator<string, Embedding<float>> CreateGenerator(
         string moduleName,

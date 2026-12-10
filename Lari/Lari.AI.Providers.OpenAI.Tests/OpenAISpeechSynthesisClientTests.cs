@@ -327,7 +327,7 @@ public sealed class OpenAISpeechSynthesisClientTests
         Assert.Throws<ArgumentException>(() => factory.CreateClient(
             "openai-speech",
             new Dictionary<string, string> { ["ApiKey"] = Key, ["BaseUrl"] = "http://api.openai.com/v1" }));
-        Assert.Throws<ArgumentException>(() => factory.CreateClient(
+        Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateClient(
             "openai-speech", new Dictionary<string, string> { ["BaseUrl"] = "https://api.openai.com/v1" }));
     }
 

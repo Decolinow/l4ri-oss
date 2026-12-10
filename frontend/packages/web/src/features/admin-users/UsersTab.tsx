@@ -7,32 +7,30 @@ import {
 import { useApiRequest } from '../../hooks/useApiRequest';
 import { AccessProfile, AccessProfileRef, UserAccessProfile } from '../../types';
 import {
-  Avatar,
   Button,
   Flex,
   Input,
   Modal,
-  Space,
   Tag,
   Typography,
 } from 'antd';
-import { LARI_TABLE_SCROLL_PROPS } from '../../design-system/components/LariDataTable';
-import { LariTable } from '../../design-system/components/LariTable';
-import { LariRowActions } from '../../design-system/components/LariRowActions';
+import { LariDataTable } from '../../design-system/components/LariDataTable';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
+import { normalizeProfileRefs } from '../admin-access-profiles/accessCatalog';
 import { AccessProfileSelect } from '../admin-access-profiles/AccessProfileSelect';
 import { EffectivePermissions } from '../admin-access-profiles/EffectivePermissions';
 import { useAccessCatalog } from '../admin-access-profiles/useAccessCatalog';
 import { useAccessProfiles } from '../admin-access-profiles/useAccessProfiles';
 import { PERMISSIONS } from '../admin/adminPermissions';
-import { EditOutlined, SaveOutlined, UserOutlined } from '@ant-design/icons';
+import { EditOutlined, SaveOutlined } from '@ant-design/icons';
 
 const HOST_LEVEL = new Set<string>([PERMISSIONS.tenantsManage, PERMISSIONS.platformView]);
 
 /** The profiles a user holds, with names: the answer's `profiles`, or the bare ids when an older answer has none. */
 function profilesOf(user: UserAccessProfile): AccessProfileRef[] {
-  if (user.profiles && user.profiles.length > 0) return user.profiles;
-  return (user.profileIds ?? []).map((id) => ({ id, name: id, builtIn: false }));
+  const named = normalizeProfileRefs(user.profiles);
+  if (named.length > 0) return named;
+  return normalizeProfileRefs(user.profileIds);
 }
 
 interface UserDraft {
@@ -66,6 +64,8 @@ export function UsersTab({
     if (!needle) return users;
     return users.filter((user) => `${user.displayName} ${user.userName} ${user.email}`.toLowerCase().includes(needle));
   }, [query, users]);
+
+  const sortedUsers = useMemo(() => [...filteredUsers].sort((a, b) => a.displayName.localeCompare(b.displayName)), [filteredUsers]);
 
   // The dialog is mounted only while a user is edited, so the browser cannot return the focus to the row action by itself.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -122,35 +122,25 @@ export function UsersTab({
     <Flex vertical gap="middle" className="users-tab">
       {/* Users are provisioned by the identity provider; there is nothing to "invite" from here. */}
       <Input.Search value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search users…" aria-label="Search users" allowClear className="lari-u-width-100-percent lari-u-max-width-420px" />
-      <LariTable
-        {...LARI_TABLE_SCROLL_PROPS}
-        rowKey={(user) => user.userId}
-        dataSource={filteredUsers}
-        locale={{ emptyText: query ? `No users match “${query}”.` : 'No users found.' }}
-        pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }}
+      <LariDataTable<UserAccessProfile>
+        density="compact"
+        layout="rows"
+        items={sortedUsers}
+        getKey={(user) => user.userId}
+        itemNoun="users"
+        aria-label="Users"
+        getRowLabel={(user) => user.displayName}
+        emptyState={<Typography.Text type="secondary">{query ? `No users match “${query}”.` : 'No users found.'}</Typography.Text>}
+        rowTitle={(user) => ({ text: user.displayName, subtitle: `@${user.userName} · ${user.email}` })}
+        rowActions={(user) => [{ key: 'edit', label: 'Edit', icon: <EditOutlined />, primary: true, onClick: () => startEditing(user) }]}
         columns={[
+          { header: 'User', key: 'user', role: 'title', sortValue: (user) => user.displayName.toLowerCase(), render: (user) => user.displayName },
           {
-            title: 'User',
-            key: 'user',
-            sorter: (a, b) => a.displayName.localeCompare(b.displayName),
-            defaultSortOrder: 'ascend',
-            render: (_value, user) => (
-              <Space>
-                <Avatar icon={<UserOutlined />}>
-                  {user.displayName.slice(0, 2).toUpperCase()}
-                </Avatar>
-                <Flex vertical>
-                  <Typography.Text strong>{user.displayName}</Typography.Text>
-                  <Typography.Text type="secondary">@{user.userName} · {user.email}</Typography.Text>
-                </Flex>
-              </Space>
-            ),
-          },
-          {
-            title: 'Access profiles',
+            header: 'Access profiles',
             key: 'profiles',
-            sorter: (a, b) => profilesOf(a).map((profile) => profile.name).join(',').localeCompare(profilesOf(b).map((profile) => profile.name).join(',')),
-            render: (_value, user) => {
+            role: 'meta',
+            sortValue: (user) => profilesOf(user).map((profile) => profile.name).join(',').toLowerCase(),
+            render: (user) => {
               const held = profilesOf(user);
               return held.length > 0
                 ? <Flex gap={4} wrap>{held.map((profile) => <Tag key={profile.id}>{profile.name}</Tag>)}</Flex>
@@ -158,21 +148,11 @@ export function UsersTab({
             },
           },
           {
-            title: 'Status',
+            header: 'Status',
             key: 'status',
-            sorter: (a, b) => Number(a.isActive) - Number(b.isActive),
-            render: (_value, user) => <LariStatusTag status={user.isActive ? 'Active' : 'Inactive'} />,
-          },
-          {
-            title: 'Actions',
-            key: 'actions',
-            fixed: 'right',
-            render: (_value, user) => (
-              <LariRowActions
-                rowLabel={user.displayName}
-                actions={[{ key: 'edit', label: 'Edit', icon: <EditOutlined />, primary: true, onClick: () => startEditing(user) }]}
-              />
-            ),
+            kind: 'status',
+            sortValue: (user) => Number(user.isActive),
+            render: (user) => <LariStatusTag status={user.isActive ? 'Active' : 'Inactive'} />,
           },
         ]}
       />

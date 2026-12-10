@@ -129,7 +129,7 @@ describe('AgentsTab views', () => {
     installFetch();
     renderTab();
 
-    const search = await screen.findByRole('searchbox', { name: 'Search agents…' }).catch(() => screen.findByLabelText('Search agents…'));
+    const search = await screen.findByLabelText('Search agents…');
     fireEvent.change(search, { target: { value: 'editor' } });
     fireEvent.click(screen.getByRole('tab', { name: /Delegation hierarchy/ }));
     await screen.findByRole('tabpanel', { name: /Delegation hierarchy/ });

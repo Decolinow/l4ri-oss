@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using System.Globalization;
 
 namespace Lari.AI.Providers.HeyGen.Configuration;
@@ -8,7 +9,7 @@ internal static class ModuleConfigReader
     public static string Required(IReadOnlyDictionary<string, string> config, string key)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value
-            : throw new ArgumentException($"HeyGen configuration requires '{key}'.", nameof(config));
+            : throw new LariException(LariErrorCategory.InvalidRequest, $"The HeyGen module requires the '{key}' parameter.");
 
     public static string Value(IReadOnlyDictionary<string, string> config, string key, string fallback)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : fallback;

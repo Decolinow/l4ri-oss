@@ -193,9 +193,9 @@ export const scenarios = [
 
       // Names: unique per tenant, case-insensitive, on create and on update.
       const duplicate = await ctx.client.post('/api/admin/memory/policies', { name: `${name}-FULL` });
-      t.check('a name that exists in another case is refused with 400 (create)', duplicate.status === 400 && /already exists/i.test(messageOf(duplicate)), `HTTP ${duplicate.status} ${clip(messageOf(duplicate), 160)}`);
+      t.check('a name that exists in another case is refused with 409 (create)', duplicate.status === 409 && /already exists/i.test(messageOf(duplicate)), `HTTP ${duplicate.status} ${clip(messageOf(duplicate), 160)}`);
       const rename = await ctx.client.put(`/api/admin/memory/policies/${defaults.id}`, { name: `${name}-full` });
-      t.check('renaming a template to a name another one holds is refused with 400 (update)', rename.status === 400 && /already exists/i.test(messageOf(rename)), `HTTP ${rename.status} ${clip(messageOf(rename), 160)}`);
+      t.check('renaming a template to a name another one holds is refused with 409 (update)', rename.status === 409 && /already exists/i.test(messageOf(rename)), `HTTP ${rename.status} ${clip(messageOf(rename), 160)}`);
 
       // Update: the id stays; without a config the stored config stays; with a config, an omitted field is back at its default.
       const renamed = await ctx.client.put(`/api/admin/memory/policies/${stored.id}`, { name: `${name}-full`, description: 'Renamed only' }, { expect: 200 });

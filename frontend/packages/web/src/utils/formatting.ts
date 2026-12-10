@@ -1,5 +1,3 @@
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
 
 export function mergeStreamingText(current: string, incoming: unknown): string {
   if (typeof incoming !== 'string' || incoming.length === 0) return current;
@@ -24,19 +22,6 @@ export function mergeStreamingText(current: string, incoming: unknown): string {
   // legitimate delta can be one character long or repeat the previous
   // character, and heuristics would silently corrupt the answer.
   return current + incoming;
-}
-
-export function markdownToHtml(markdown: string): string {
-  if (!markdown) return '';
-  
-  // Configure marked to handle common options
-  const rawHtml = marked.parse(markdown, {
-    gfm: true,
-    breaks: true,
-  }) as string;
-
-  // Sanitize HTML to prevent XSS
-  return DOMPurify.sanitize(rawHtml);
 }
 
 export function getInitials(displayName?: string | null): string {

@@ -85,8 +85,8 @@ describe('usage analytics layout', () => {
       expect(headers.slice(0, 5)).toEqual([headers[0], 'Sessions', 'Tokens', 'Cost', 'Cost per session']);
       expect(headers).toContain('Share of cost');
       // Sessions, Tokens, Cost, Cost per session and the two supporting columns are numbers.
-      expect(card.querySelectorAll('thead th.usage-table__cell--numeric')).toHaveLength(6);
-      expect(card.querySelectorAll('tbody tr:first-child td.usage-table__cell--numeric')).toHaveLength(6);
+      expect(card.querySelectorAll('thead th.lari-data-table__cell--number')).toHaveLength(6);
+      expect(card.querySelectorAll('tr.lari-dt-table__row:first-child td.lari-data-table__cell--number')).toHaveLength(6);
       expect(card.querySelector('.usage-share__bar')).not.toBeNull();
       // Never the stacked cards of a narrow card.
       expect(card.querySelector('.lari-table-cards')).toBeNull();
@@ -113,7 +113,7 @@ describe('usage analytics layout', () => {
     mockReport();
     render(<AuthProvider><UsageAnalyticsAdminPanel onError={() => undefined} /></AuthProvider>);
     const byAgent = (await screen.findByText('By agent')).closest('.ant-card') as HTMLElement;
-    const names = () => Array.from(byAgent.querySelectorAll('tbody th')).map((cell) => cell.textContent);
+    const names = () => Array.from(byAgent.querySelectorAll('tr.lari-dt-table__row')).map((row) => row.querySelector('td:not(.lari-dt-table__toggle-cell)')?.textContent);
     // Cost descending is the default: Billing Bot (1.5) before Support Bot (0.00001).
     expect(names()).toEqual(['Billing Bot', 'Support Bot']);
     const costHeader = within(byAgent).getByRole('columnheader', { name: /^Cost$/ });

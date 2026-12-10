@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using System.Globalization;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.OpenAI.Configuration;
@@ -17,7 +18,7 @@ public sealed class OpenAISpeechSynthesisClientFactory(
     public string ModuleName => OpenAISpeechOptions.ModuleName;
 
     /// <inheritdoc/>
-    /// <remarks>Builds the options with <c>BuildOptions</c> under the host policy: <c>ApiKey</c> is required (<see cref="ArgumentException"/>), numeric values are lowered to the host ceilings and the <c>BaseUrl</c> must be on the narrowed host list.</remarks>
+    /// <remarks>Builds the options with <c>BuildOptions</c> under the host policy: <c>ApiKey</c> is required (a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter), numeric values are lowered to the host ceilings and the <c>BaseUrl</c> must be on the narrowed host list (<see cref="ArgumentException"/> on a rejection).</remarks>
     public ISpeechSynthesisClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
         => new OpenAISpeechSynthesisClient(
             BuildOptions(config, hostPolicy?.Value), httpClientFactory.CreateClient(OpenAIMediaServiceExtensions.SpeechHttpClientName));
@@ -65,7 +66,7 @@ public sealed class OpenAISpeechSynthesisClientFactory(
     private static string Required(IReadOnlyDictionary<string, string> config, string key)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim()
-            : throw new ArgumentException($"OpenAI speech configuration requires '{key}'.", nameof(config));
+            : throw new LariException(LariErrorCategory.InvalidRequest, $"The OpenAI speech module requires the '{key}' parameter.");
 
     private static string Value(IReadOnlyDictionary<string, string> config, string key, string fallback)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : fallback;

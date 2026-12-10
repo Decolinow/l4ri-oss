@@ -110,7 +110,7 @@ A caller may hand on only what it holds. The rule is the same on every route tha
 
 #### Grant-restricted permissions
 
-A permission that must stay under separation of duties (for example an enterprise permission for privileged fraud operations) is declared by the module that owns it as grant-restricted. What that means for a tenant administrator:
+A permission that must stay under separation of duties (for example a permission for privileged operations of a module) is declared by the module that owns it as grant-restricted. What that means for a tenant administrator:
 
 - The built-in `administrator` profile does **not** include a grant-restricted permission, and being an administrator does not let you grant it. Only a custom profile holds it, and only a person who holds it can create or edit that profile, assign it to a user or make it a registration default.
 - The first person to hold it comes from the host setting `Authentication:BootstrapRestrictedPermissions` (comma-separated ids, empty by default). When the first administrator is created, the host also creates a custom profile named `Bootstrap restricted permissions` with those ids and assigns it to that person, who can then hand it on. Only the first tenant gets a holder from this setting; a tenant that already exists, or one created later with `POST /api/admin/tenants`, gets none, and the host operator seeds one directly in the store.

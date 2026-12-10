@@ -99,21 +99,35 @@ public class DocumentParsingProviderOcrTests
     }
 
     [Fact]
-    public async Task ParseAsync_WithoutTenant_KeepsLegacyBehaviorAndRunsOcr()
+    public async Task ParseAsync_WithoutTenant_DoesNotRunOcrAndMarksMetadata()
     {
         var ocr = new CountingOcrService();
         var store = new CountingEnablementStore();
 
         var content = await ParseAsync(CreateProvider(ocr, store), tenantId: null);
 
-        Assert.Contains(OcrHeader, content.Text);
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.Contains("Body text", content.Text);
+        Assert.Equal("skipped_no_tenant", content.Metadata!["ocr"]);
+        Assert.Equal(0, ocr.Calls);
         Assert.Equal(0, store.Lookups);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WithoutTenantAndWithoutEnablementStore_DoesNotRunOcr()
+    {
+        var ocr = new CountingOcrService();
+
+        var content = await ParseAsync(CreateProvider(ocr, null), tenantId: null);
+
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.Equal(0, ocr.Calls);
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task ParseAsync_WithABlankTenant_DoesNotRunOcrWhenTheModulesCanBeChecked(string tenantId)
+    public async Task ParseAsync_WithABlankTenant_DoesNotRunOcr(string tenantId)
     {
         var ocr = new CountingOcrService();
         var store = new CountingEnablementStore().Enable(tenantId);
@@ -121,7 +135,7 @@ public class DocumentParsingProviderOcrTests
         var content = await ParseAsync(CreateProvider(ocr, store), tenantId);
 
         Assert.DoesNotContain(OcrHeader, content.Text);
-        Assert.Equal("skipped_module_disabled", content.Metadata?["ocr"]);
+        Assert.Equal("skipped_no_tenant", content.Metadata?["ocr"]);
         Assert.Equal(0, ocr.Calls);
     }
 
@@ -137,15 +151,50 @@ public class DocumentParsingProviderOcrTests
     }
 
     [Fact]
-    public async Task ParseAsync_TenantlessOverload_KeepsCurrentBehavior()
+    public async Task ParseAsync_TenantlessStreamOverload_DoesNotRunOcr()
     {
         var ocr = new CountingOcrService();
-        var provider = CreateProvider(ocr, new CountingEnablementStore());
+        var provider = CreateProvider(ocr, new CountingEnablementStore().Enable("tenant-a"));
 
         using var stream = new MemoryStream(CreateDocxWithImage());
         var content = await provider.ParseAsync(stream, "image.docx", TestContext.Current.CancellationToken);
 
-        Assert.Contains(OcrHeader, content.Text);
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.Equal("skipped_no_tenant", content.Metadata!["ocr"]);
+        Assert.Equal(0, ocr.Calls);
+    }
+
+    [Fact]
+    public async Task ParseAsync_TenantlessFileOverload_DoesNotRunOcr()
+    {
+        var ocr = new CountingOcrService();
+        var provider = CreateProvider(ocr, null);
+        var path = Path.Combine(Path.GetTempPath(), $"lari-ocr-{Guid.NewGuid():N}.docx");
+        await File.WriteAllBytesAsync(path, CreateDocxWithImage(), TestContext.Current.CancellationToken);
+        try
+        {
+            var content = await provider.ParseAsync(path, TestContext.Current.CancellationToken);
+
+            Assert.DoesNotContain(OcrHeader, content.Text);
+            Assert.Equal(0, ocr.Calls);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Extractor_TenantlessOverload_DoesNotRunOcr()
+    {
+        var ocr = new CountingOcrService();
+        var extractor = new DefaultDocumentContentExtractor(CreateProvider(ocr, null));
+
+        using var stream = new MemoryStream(CreateDocxWithImage());
+        var content = await extractor.ExtractAsync(stream, "image.docx", null, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.Equal(0, ocr.Calls);
     }
 
     [Fact]

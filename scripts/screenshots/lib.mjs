@@ -9,7 +9,8 @@ export { SHOWN_PASSWORD };
 export const WEB = process.env.LARI_URL || 'http://localhost:5801';
 export const API = process.env.LARI_API || 'http://localhost:5800';
 export const OUT = process.env.OUT_DIR || path.resolve('out');
-process.env.LARI_ADMIN_USER ||= process.env.LARI_TEST_USER; process.env.LARI_ADMIN_PASSWORD ||= process.env.LARI_TEST_PASSWORD; process.env.LARI_STAFF_PASSWORD ||= process.env.LARI_TEST_PASSWORD2; // the names of the real-test scripts work too
+// The names of the real-test scripts work too; an unset variable is never assigned (assigning undefined to process.env stores the text "undefined").
+for (const [name, alias] of [['LARI_ADMIN_USER', 'LARI_TEST_USER'], ['LARI_ADMIN_PASSWORD', 'LARI_TEST_PASSWORD'], ['LARI_STAFF_PASSWORD', 'LARI_TEST_PASSWORD2']]) if (!process.env[name] && process.env[alias]) process.env[name] = process.env[alias];
 if (!process.env.LARI_ADMIN_PASSWORD) throw new Error('Set LARI_ADMIN_PASSWORD to the throwaway password of the administrator (see scripts/screenshots/README.md).');
 /** The administrator that takes the pictures: the scenes say DEMO.login (the synthetic data set); LARI_ADMIN_USER names the real one on a live stack. */
 export const ADMIN_USER = process.env.LARI_ADMIN_USER || DEMO.login;

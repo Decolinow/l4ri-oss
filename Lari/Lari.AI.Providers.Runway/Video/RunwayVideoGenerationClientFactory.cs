@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Core.Providers.Domain;
@@ -21,7 +22,7 @@ public sealed class RunwayVideoGenerationClientFactory(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Throws <see cref="ArgumentException"/> when <c>ApiKey</c> is missing or the <c>BaseUrl</c> is not an https URL on an allowed API host.
+    /// Throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when <c>ApiKey</c> is missing, and an <see cref="ArgumentException"/> when the <c>BaseUrl</c> is not an https URL on an allowed API host.
     /// </remarks>
     public IVideoGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
         => new RunwayVideoGenerationClient(BuildOptions(config), httpClientFactory.CreateClient("lari-runway-media"));
@@ -58,7 +59,7 @@ public sealed class RunwayVideoGenerationClientFactory(
     private static string Required(IReadOnlyDictionary<string, string> config, string key)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value
-            : throw new ArgumentException($"Runway configuration requires '{key}'.", nameof(config));
+            : throw new LariException(LariErrorCategory.InvalidRequest, $"The Runway module requires the '{key}' parameter.");
 
     private static string Value(IReadOnlyDictionary<string, string> config, string key, string fallback)
         => config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : fallback;

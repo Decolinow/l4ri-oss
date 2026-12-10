@@ -819,14 +819,23 @@ export function AgentsTab({
                   {
                     header: 'Provider / Model',
                     sortValue: (agent) => agent.chatClientName,
-                    render: (agent) => describeAgentModel(agent),
+                    render: (agent) => {
+                      const model = describeAgentModel(agent);
+                      const [provider, ...rest] = model.split(" · ");
+                      return (
+                        <span className="agent-list__model" title={model}>
+                          <span className="agent-list__model-line">{provider}</span>
+                          {rest.length > 0 ? <span className="agent-list__model-line">{rest.join(" · ")}</span> : null}
+                        </span>
+                      );
+                    },
                   },
                   {
                     header: 'Hierarchy',
                     render: (agent) => (
                       <div className="agent-list__hierarchy">
                         <Tag>{getAgentHierarchyLabel(agent)}</Tag>
-                        <span className="agent-list__counts">{hierarchyCounts(agent)}</span>
+                        <span className="agent-list__counts" title={hierarchyCounts(agent)}>{hierarchyCounts(agent)}</span>
                       </div>
                     ),
                   },

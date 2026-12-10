@@ -72,7 +72,21 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
             endpoint,
             new { provider = provider.ToUpperInvariant(), modelName = model.ToUpperInvariant(), pricePer1M = 3m },
             cancellationToken);
-        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var duplicateBody = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Contains("already exists", duplicateBody.RootElement.GetProperty("message").GetString());
+
+        using var other = await tenantA.Client.PostAsJsonAsync(
+            endpoint,
+            new { provider, modelName = "other-embedding-model", pricePer1M = 1m },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        using var otherBody = JsonDocument.Parse(await other.Content.ReadAsStringAsync(cancellationToken));
+        using var duplicateUpdate = await tenantA.Client.PutAsJsonAsync(
+            $"{endpoint}/{otherBody.RootElement.GetProperty("id").GetGuid()}",
+            new { provider = provider.ToUpperInvariant(), modelName = model.ToUpperInvariant(), pricePer1M = 3m },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateUpdate.StatusCode);
 
         // The pricing override store is intentionally host-global. An administrator
         // authenticated in another tenant sees and can update the same override.
@@ -99,6 +113,9 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
         using var afterDelete = await tenantA.Client.GetAsync($"{endpoint}/{id}", cancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
+        using var deleteOther = await tenantA.Client.DeleteAsync(
+            $"{endpoint}/{otherBody.RootElement.GetProperty("id").GetGuid()}", cancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, deleteOther.StatusCode);
         var after = (await overrideStore.ListAsync(cancellationToken))
             .Count(item => item.Provider.Equals(provider, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(before, after);
@@ -245,7 +262,7 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
 
         using var create = await tenant.Client.PostAsJsonAsync(
             endpoint,
-            new { provider = "anthropic", modelName = "claude-opus-5-5", kind = "chat", note = "Negotiated enterprise rate", prices },
+            new { provider = "anthropic", modelName = "claude-opus-5-5", kind = "chat", note = "Negotiated contract rate", prices },
             cancellationToken);
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         using var created = JsonDocument.Parse(await create.Content.ReadAsStringAsync(cancellationToken));
@@ -270,7 +287,7 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
         Assert.Equal("override", opus.GetProperty("effective").GetProperty("source").GetString());
         Assert.Equal(6m, opus.GetProperty("effective").GetProperty("prices").GetProperty("per_1m_input_tokens").GetDecimal());
         Assert.Equal(4m, opus.GetProperty("table").GetProperty("prices").GetProperty("per_1m_input_tokens").GetDecimal());
-        Assert.Equal("Negotiated enterprise rate", opus.GetProperty("override").GetProperty("note").GetString());
+        Assert.Equal("Negotiated contract rate", opus.GetProperty("override").GetProperty("note").GetString());
         // The override carries the name of the person who set it (resolved from the caller's tenant), not only the raw user id.
         var updatedByName = opus.GetProperty("override").GetProperty("updatedByName").GetString();
         Assert.False(string.IsNullOrWhiteSpace(updatedByName));
@@ -291,7 +308,7 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
         var audit = await factory.Services.GetRequiredService<Lari.AI.Core.Identity.Ports.ISecurityAuditStore>()
             .ListAsync(tenant.TenantId, null, 100, cancellationToken);
         Assert.Contains(audit, entry => entry.Action == Lari.AI.Core.Identity.Auditing.SecurityAuditAction.PricingOverrideSet
-            && entry.Detail.Contains("claude-opus-5-5") && entry.Detail.Contains("Negotiated enterprise rate"));
+            && entry.Detail.Contains("claude-opus-5-5") && entry.Detail.Contains("Negotiated contract rate"));
         Assert.Contains(audit, entry => entry.Action == Lari.AI.Core.Identity.Auditing.SecurityAuditAction.PricingOverrideRemoved);
     }
 

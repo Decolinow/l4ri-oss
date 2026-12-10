@@ -274,6 +274,24 @@ public sealed class GeminiChatClientTests
     }
 
     [Fact]
+    public async Task StructuredOutputDropsTheStringBoundsButKeepsTheRest()
+    {
+        var handler = GeminiTestSupport.Script(_ => Json(Answer("{\"text\":\"{}\"}")));
+        var client = NewChat(handler);
+        using var schema = JsonDocument.Parse("{\"type\":\"object\",\"properties\":{\"s\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":9},\"n\":{\"type\":\"integer\",\"minimum\":1}},\"additionalProperties\":false}");
+
+        await client.GetResponseAsync(
+            [User("one")], new ChatOptions { ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement.Clone(), "x") });
+
+        var sent = Body(handler).GetProperty("generationConfig").GetProperty("responseJsonSchema");
+        var s = sent.GetProperty("properties").GetProperty("s");
+        Assert.False(s.TryGetProperty("minLength", out _));
+        Assert.False(s.TryGetProperty("maxLength", out _));
+        Assert.Equal(1, sent.GetProperty("properties").GetProperty("n").GetProperty("minimum").GetInt32());
+        Assert.False(sent.GetProperty("additionalProperties").GetBoolean());
+    }
+
+    [Fact]
     public async Task PlainJsonSendsOnlyTheMimeType()
     {
         var handler = GeminiTestSupport.Script(_ => Json(Answer("{\"text\":\"{}\"}")));

@@ -113,7 +113,10 @@ public sealed class SessionsController : ControllerBase
 
     /// <summary><c>POST api/lari/sessions</c>: creates a conversation for the caller, optionally with a default agent.</summary>
     /// <param name="request">Optional title and default agent. The tenant is always the caller's: <c>TenantId</c> in the body is not read.</param>
-    /// <returns>200 with the created session; 404 <c>{ message }</c> when the agent does not exist or belongs to another tenant.</returns>
+    /// <returns>
+    /// 201 Created with the created session (the <c>Location</c> header points to <c>GET api/lari/sessions/{id}/history</c>); 404 <c>{ message }</c>
+    /// when the agent does not exist or belongs to another tenant.
+    /// </returns>
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateSessionRequest request)
     {
@@ -144,7 +147,7 @@ public sealed class SessionsController : ControllerBase
         };
 
         await _sessionStore.UpsertAsync(session, HttpContext.RequestAborted);
-        return Ok(session);
+        return Created($"/api/lari/sessions/{session.Id}/history", session);
     }
 
     /// <summary>

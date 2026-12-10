@@ -9,7 +9,7 @@
 ## Capabilities
 
 - `LinkedInContentPublishingAdapter` (`IContentPublishingAdapter`, network `linkedin`) calls `POST /v2/ugcPosts` with a `PUBLISHED` text share (`shareMediaCategory: NONE`) and `PUBLIC` member-network visibility. The post id is the `x-restli-id` response header; when LinkedIn returns none, the idempotency key is returned as the id (so the status adapter will refuse it as `invalid_post_id`).
-- `LinkedInPublishingStatusAdapter` calls `GET /v2/ugcPosts/{urn}`: 200 is `Published`, 404 `NotFound`, 401 or 403 `Failed`, anything else `Unknown`. No permalink is returned.
+- `LinkedInPublishingStatusAdapter` calls `GET /v2/ugcPosts/{urn}`: 200 is `Published`, 404 `NotFound`, 401 or 403 `Unknown` (the HTTP status is the `ErrorCode`), anything else `Unknown`. No permalink is returned.
 - `SupportsAccountRouting` is true when an `ISocialAccountCredentialResolver` is registered; the selected account supplies the access token and, unless the metadata gives `externalAccountId`, the author URN.
 - Not supported: media (`media_not_supported`), link cards, reshares, scheduling, visibility other than public, and deletion. An empty caption fails with `empty_caption`.
 

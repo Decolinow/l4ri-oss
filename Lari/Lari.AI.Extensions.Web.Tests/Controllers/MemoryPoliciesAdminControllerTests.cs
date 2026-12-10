@@ -40,6 +40,48 @@ public sealed class MemoryPoliciesAdminControllerTests
         => new(name, "description", config);
 
     [Fact]
+    public async Task Create_WithADuplicateNameIgnoringCaseAndSpaces_AnswersConflictAndKeepsOnePolicy()
+    {
+        var store = new InMemoryMemoryPolicyTemplateStore();
+        var controller = Controller(store);
+        Assert.IsType<CreatedAtActionResult>(await controller.Create(Request(new MemoryConfigDto(), "Balanced"), Ct));
+
+        var result = await controller.Create(Request(new MemoryConfigDto(), "  balanced "), Ct);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Contains(
+            "already exists",
+            System.Text.Json.JsonSerializer.SerializeToElement(conflict.Value).GetProperty("message").GetString());
+        Assert.Single(await store.ListAsync("tenant-a", Ct));
+    }
+
+    [Fact]
+    public async Task Update_WithTheNameOfAnotherPolicy_AnswersConflictAndKeepsThePolicy()
+    {
+        var store = new InMemoryMemoryPolicyTemplateStore();
+        var controller = Controller(store);
+        Assert.IsType<CreatedAtActionResult>(await controller.Create(Request(new MemoryConfigDto(), "First"), Ct));
+        var second = Assert.IsType<MemoryPolicy>(
+            Assert.IsType<CreatedAtActionResult>(await controller.Create(Request(new MemoryConfigDto(), "Second"), Ct)).Value);
+
+        var result = await controller.Update(second.Id, Request(new MemoryConfigDto(), "FIRST"), Ct);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("Second", (await store.GetAsync(second.Id, "tenant-a", Ct))!.Name);
+    }
+
+    [Fact]
+    public async Task Update_KeepingItsOwnName_IsNotAConflict()
+    {
+        var store = new InMemoryMemoryPolicyTemplateStore();
+        var controller = Controller(store);
+        var created = Assert.IsType<MemoryPolicy>(
+            Assert.IsType<CreatedAtActionResult>(await controller.Create(Request(new MemoryConfigDto(), "Balanced"), Ct)).Value);
+
+        Assert.IsType<OkObjectResult>(await controller.Update(created.Id, Request(new MemoryConfigDto(), "BALANCED"), Ct));
+    }
+
+    [Fact]
     public async Task ACompleteConfigurationRoundTripsEveryRetrievalField()
     {
         var store = new InMemoryMemoryPolicyTemplateStore();

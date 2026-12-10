@@ -274,7 +274,7 @@ export function PriceOverrideDialog({
             maxLength={500}
             value={draft.note}
             disabled={isSaving}
-            placeholder="E.g.: negotiated enterprise rate, self-hosted GPU cost, provider raised its price"
+            placeholder="E.g.: negotiated contract rate, self-hosted GPU cost, provider raised its price"
             onChange={(event) => setDraft((current) => ({ ...current, note: event.target.value }))}
           />
         </FormField>

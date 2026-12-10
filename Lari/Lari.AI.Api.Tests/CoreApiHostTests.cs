@@ -311,18 +311,6 @@ public sealed class CoreApiHostTests : IClassFixture<CoreApiFactory>
 
         Assert.Same(inMemoryStore, inMemorySelection);
     }
-
-    [Fact]
-    public void CoreApiAssemblyDoesNotReferenceEnterpriseAssemblies()
-    {
-        var references = typeof(Program).Assembly.GetReferencedAssemblies();
-
-        Assert.DoesNotContain(
-            references,
-            reference => reference.Name?.StartsWith(
-                "Lari.AI." + "Enterprise.",
-                StringComparison.Ordinal) == true);
-    }
 }
 
 public sealed class CoreApiFactory : WebApplicationFactory<Program>

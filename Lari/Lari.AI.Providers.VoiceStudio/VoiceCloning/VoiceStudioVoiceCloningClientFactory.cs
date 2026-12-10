@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.VoiceStudio.Configuration;
 using Lari.AI.Providers.VoiceStudio.Http;
@@ -19,8 +20,8 @@ public sealed class VoiceStudioVoiceCloningClientFactory(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Throws <see cref="ArgumentException"/> when the BaseUrl is not accepted by the host policy, the output format is not
-    /// supported or a limit is not positive.
+    /// Throws an <see cref="ArgumentException"/> when the BaseUrl is not accepted by the host policy, and a <see cref="LariException"/> of
+    /// category <see cref="LariErrorCategory.InvalidRequest"/> when the output format is not supported or a limit is not positive.
     /// </remarks>
     public IVoiceCloningClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {

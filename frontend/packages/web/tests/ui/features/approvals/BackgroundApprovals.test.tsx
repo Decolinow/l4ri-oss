@@ -133,7 +133,7 @@ describe('background actions in the approvals inbox', () => {
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
     await screen.findByText('send_report');
-    const names = screen.getAllByRole('row').map((row) => row.textContent ?? '');
+    const names = Array.from(document.querySelectorAll('.lari-dt-row')).map((row) => row.textContent ?? '');
     const bgIndex = names.findIndex((text) => text.includes('send_report'));
     const inlineIndex = names.findIndex((text) => text.includes('send_email'));
     expect(bgIndex).toBeGreaterThan(-1);

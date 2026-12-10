@@ -42,6 +42,30 @@ public sealed class AnthropicStructuredOutputTests
     }
 
     [Fact]
+    public async Task KeywordsTheApiRejectsAreNotSentAndTheCallerSchemaIsUntouched()
+    {
+        const string full = """{"type":"object","properties":{"n":{"type":"integer","minimum":1,"maximum":5},"s":{"type":"string","maxLength":4},"l":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":9},"x":{"oneOf":[{"type":"string"},{"type":"null"}]}},"additionalProperties":{"type":"string"}}""";
+        var handler = new Handler(Ok);
+        using var client = Client(handler);
+        var element = JsonDocument.Parse(full).RootElement.Clone();
+
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hi")], Options(ChatResponseFormat.ForJsonSchema(element, "x")), TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(handler.MessageBody!);
+        var sent = body.RootElement.GetProperty("output_config").GetProperty("format").GetProperty("schema");
+        var props = sent.GetProperty("properties");
+        Assert.False(props.GetProperty("n").TryGetProperty("minimum", out _));
+        Assert.False(props.GetProperty("n").TryGetProperty("maximum", out _));
+        Assert.False(props.GetProperty("s").TryGetProperty("maxLength", out _));
+        Assert.False(props.GetProperty("l").TryGetProperty("minItems", out _));
+        Assert.False(props.GetProperty("l").TryGetProperty("maxItems", out _));
+        Assert.False(props.GetProperty("x").TryGetProperty("oneOf", out _));
+        Assert.Equal(2, props.GetProperty("x").GetProperty("anyOf").GetArrayLength());
+        Assert.False(sent.TryGetProperty("additionalProperties", out _));
+        Assert.True(JsonElement.DeepEquals(JsonDocument.Parse(full).RootElement, element));
+    }
+
+    [Fact]
     public async Task TheFormatIsMergedWithAnEffortInTheSameOutputConfig()
     {
         var handler = new Handler(Ok);

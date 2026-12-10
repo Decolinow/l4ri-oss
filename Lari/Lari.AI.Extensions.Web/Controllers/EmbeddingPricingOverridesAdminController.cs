@@ -67,8 +67,8 @@ public sealed class EmbeddingPricingOverridesAdminController : ControllerBase
     /// <param name="request">Provider, model, price per 1M tokens and optional currency.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>
-    /// 201 with the override. 400 when the provider or model is missing, the price is negative, the currency is longer than 8 characters, or an
-    /// override for the same provider and model (case-insensitive) already exists; 403 without the host policy; 503 when no store is registered.
+    /// 201 with the override. 400 when the provider or model is missing, the price is negative or the currency is longer than 8 characters; 409 <c>{ message }</c>
+    /// when an override for the same provider and model (case-insensitive) already exists; 403 without the host policy; 503 when no store is registered.
     /// </returns>
     [Authorize(Policy = LariAuthorizationPolicyNames.HostPricingManage)]
     [HttpPost]
@@ -89,7 +89,7 @@ public sealed class EmbeddingPricingOverridesAdminController : ControllerBase
                 pricingOverride.Provider.Equals(request.Provider.Trim(), StringComparison.OrdinalIgnoreCase)
                 && pricingOverride.ModelName.Equals(request.ModelName.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
-            return BadRequest(new
+            return Conflict(new
             {
                 message = "An override for this provider and model already exists."
             });
@@ -115,7 +115,7 @@ public sealed class EmbeddingPricingOverridesAdminController : ControllerBase
     /// <param name="id">Identifier of the override.</param>
     /// <param name="request">The new values.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>200 with the updated override; 400 for the same reasons as create (duplicate of another override); 404 when it does not exist; 403 without the host policy; 503 when no store is registered.</returns>
+    /// <returns>200 with the updated override; 400 for the validation failures of create; 409 <c>{ message }</c> for a duplicate of another override; 404 when it does not exist; 403 without the host policy; 503 when no store is registered.</returns>
     [Authorize(Policy = LariAuthorizationPolicyNames.HostPricingManage)]
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(
@@ -144,7 +144,7 @@ public sealed class EmbeddingPricingOverridesAdminController : ControllerBase
                 && pricingOverride.ModelName.Equals(request.ModelName.Trim(), StringComparison.OrdinalIgnoreCase));
         if (duplicate)
         {
-            return BadRequest(new
+            return Conflict(new
             {
                 message = "An override for this provider and model already exists."
             });

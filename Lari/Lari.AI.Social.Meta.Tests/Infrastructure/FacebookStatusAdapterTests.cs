@@ -193,13 +193,26 @@ public sealed class FacebookStatusAdapterTests
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, "401")]
     [InlineData(HttpStatusCode.Forbidden, "403")]
-    public async Task AnUnexplainedAuthStatus_IsStillFailedWithTheStatusCode(HttpStatusCode status, string expected)
+    public async Task AnAuthStatus_IsUnknownWithTheStatusCode(HttpStatusCode status, string expected)
     {
         var (adapter, _) = Create(status, "");
 
         var snapshot = await adapter.GetStatusAsync(Request(), Ct);
 
-        Assert.Equal(PublishingRemoteStatus.Failed, snapshot.Status);
+        Assert.Equal(PublishingRemoteStatus.Unknown, snapshot.Status);
+        Assert.Equal(expected, snapshot.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "401")]
+    [InlineData(HttpStatusCode.Forbidden, "403")]
+    public async Task AnAuthStatusWithAGraphErrorBody_IsStillUnknownWithTheStatusCode(HttpStatusCode status, string expected)
+    {
+        var (adapter, _) = Create(status, """{"error":{"message":"Expired","code":190}}""");
+
+        var snapshot = await adapter.GetStatusAsync(Request(), Ct);
+
+        Assert.Equal(PublishingRemoteStatus.Unknown, snapshot.Status);
         Assert.Equal(expected, snapshot.ErrorCode);
     }
 

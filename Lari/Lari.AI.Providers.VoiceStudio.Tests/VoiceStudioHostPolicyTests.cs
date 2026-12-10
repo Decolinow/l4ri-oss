@@ -23,6 +23,9 @@ public sealed class VoiceStudioHostPolicyTests
     private static VoiceStudioHostPolicy Policy(bool loopback = false, params string[] hosts)
         => new() { AllowedBaseHosts = hosts, AllowInsecureLoopback = loopback };
 
+    private static VoiceStudioHostPolicy PrivateNetwork(params string[] hosts)
+        => new() { AllowedBaseHosts = hosts, AllowInsecurePrivateNetwork = true };
+
     [Fact]
     public void TheDefaultPolicyListsNoHostAndDoesNotAllowLoopback()
     {
@@ -30,6 +33,7 @@ public sealed class VoiceStudioHostPolicyTests
 
         Assert.Empty(policy.AllowedBaseHosts);
         Assert.False(policy.AllowInsecureLoopback);
+        Assert.False(policy.AllowInsecurePrivateNetwork);
         Assert.Equal("Lari:Providers:VoiceStudio", VoiceStudioHostPolicy.ConfigurationSection);
     }
 
@@ -80,6 +84,34 @@ public sealed class VoiceStudioHostPolicyTests
         Assert.Throws<ArgumentException>(() => Build("http://localhost:3900", Policy(true, "example.test")));
         Assert.Throws<ArgumentException>(() => Build("http://app.localhost:3900", Policy(true, "localhost")));
         Assert.Throws<ArgumentException>(() => Build("http://127.0.0.1:3900", Policy(true, "0.0.1")));
+    }
+
+    [Theory]
+    [InlineData("http://172.18.0.1:3900", "172.18.0.1")]
+    [InlineData("http://10.0.0.5:3900", "10.0.0.5")]
+    [InlineData("http://192.168.1.20:3900/", "192.168.1.20")]
+    [InlineData("http://[fd00::1]:3900", "fd00::1")]
+    public void APrivateNetworkAddressIsAcceptedOverHttpWhenListedExactlyAndOptedIn(string baseUrl, string host)
+    {
+        Assert.StartsWith("http://", Build(baseUrl, PrivateNetwork(host)).BaseUrl);
+
+        // Listed but no opt-in, and opt-in but not listed.
+        Assert.Throws<ArgumentException>(() => Build(baseUrl, Policy(false, host)));
+        Assert.Throws<ArgumentException>(() => Build(baseUrl, PrivateNetwork("192.168.99.99")));
+    }
+
+    [Theory]
+    [InlineData("http://8.8.8.8:3900", "8.8.8.8")]
+    [InlineData("http://172.32.0.1:3900", "172.32.0.1")]
+    [InlineData("http://voicestudio:3900", "voicestudio")]
+    [InlineData("http://voices.example.test", "voices.example.test")]
+    [InlineData("http://[2001:db8::1]:3900", "2001:db8::1")]
+    [InlineData("http://localhost:3900", "localhost")]
+    public void ThePrivateNetworkOptInNeverCoversAPublicAddressAHostNameOrLoopback(string baseUrl, string host)
+    {
+        var failure = Assert.Throws<ArgumentException>(() => Build(baseUrl, PrivateNetwork(host)));
+
+        Assert.DoesNotContain(Key, failure.Message);
     }
 
     [Theory]
@@ -190,11 +222,13 @@ public sealed class VoiceStudioHostPolicyTests
         var policy = ResolvePolicy(new Dictionary<string, string?>
         {
             ["Lari:Providers:VoiceStudio:AllowedBaseHosts"] = "localhost, voices.example.test",
-            ["Lari:Providers:VoiceStudio:AllowInsecureLoopback"] = "true"
+            ["Lari:Providers:VoiceStudio:AllowInsecureLoopback"] = "true",
+            ["Lari:Providers:VoiceStudio:AllowInsecurePrivateNetwork"] = "true"
         });
 
         Assert.Equal(["localhost", "voices.example.test"], policy.AllowedBaseHosts);
         Assert.True(policy.AllowInsecureLoopback);
+        Assert.True(policy.AllowInsecurePrivateNetwork);
     }
 
     [Fact]
@@ -217,6 +251,7 @@ public sealed class VoiceStudioHostPolicyTests
 
         Assert.Empty(empty.AllowedBaseHosts);
         Assert.False(empty.AllowInsecureLoopback);
+        Assert.False(empty.AllowInsecurePrivateNetwork);
 
         var services = new ServiceCollection();
         services.AddVoiceStudio();

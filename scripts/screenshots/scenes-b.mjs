@@ -2,6 +2,8 @@
 import { maskNames } from './display-names.mjs';
 import { authedPage, shot, fit, settle, WEB, DEMO, api, tokenFor } from './lib.mjs';
 
+/** A data row of the adaptive list: a table row where all columns fit, a record row (li) where they do not. */
+export const ROW = 'tr, li.lari-dt-row';
 export async function open(browser, path, { user = DEMO.login, tenant = 'default', dark = false, width = 1440, height = 900, wait = 1500 } = {}) {
   const p = await authedPage(browser, user, { tenant, theme: dark ? 'dark' : undefined, dark: false, width, height });
   await p.goto(WEB + path); await settle(p, wait);
@@ -12,8 +14,8 @@ export const click = async (p, text, wait = 900) => { await p.getByRole('button'
 export async function done(p, slug, fitOpts) { if (fitOpts !== false) await fit(p, fitOpts ?? {}); await shot(p, slug); await p.context().close(); }
 export const editRow = async (p, name) => {
   const shown = maskNames(name); // the page shows the display name of the base data (display-names.mjs)
-  if (!(await p.locator('tr', { hasText: shown }).count())) { await p.getByPlaceholder(/^Search/).first().fill(name); await p.waitForTimeout(1200); } // the table is paged: search for the row
-  const row = p.locator('tr', { hasText: shown }).first(); await row.getByRole('button', { name: /edit/i }).first().click().catch(async () => { await row.locator('button').first().click(); }); await p.waitForTimeout(1500); };
+  if (!(await p.locator(ROW, { hasText: shown }).filter({ visible: true }).count())) { await p.getByPlaceholder(/^Search/).first().fill(name); await p.waitForTimeout(1200); } // the table is paged: search for the row
+  const row = p.locator(ROW, { hasText: shown }).filter({ visible: true }).first(); await row.getByRole('button', { name: /edit/i }).first().click().catch(async () => { await row.locator('button').first().click(); }); await p.waitForTimeout(1500); };
 // The agent editor has a section navigation that repeats the section names, so a heading is looked for first.
 export const scrollModalTo = async (p, text) => {
   await p.waitForTimeout(1200);
@@ -36,12 +38,12 @@ export const scenes = {
   async 'approvals-deny-dialog'({ browser }) {
     const p = await open(browser, '/approvals');
     await p.getByRole('button', { name: /Deny/ }).first().click(); await p.waitForTimeout(900);
-    await p.locator('textarea').last().fill('Not needed for this check: the echo endpoint is only a connectivity test.'); await p.waitForTimeout(300);
+    await p.locator('textarea').last().fill('The 30-day return window has passed. Offer store credit instead.'); await p.waitForTimeout(300);
     await shot(p, 'approvals-deny-dialog'); await p.context().close();
   },
   async 'approvals-background-details'({ browser }) {
     const p = await open(browser, '/approvals'); await tab(p, 'History');
-    const d = p.locator('tr', { hasText: 'Succeeded' }).getByRole('button', { name: /^Details/ }).first(); await d.click(); await p.waitForTimeout(1500);
+    const d = p.locator(ROW, { hasText: 'Succeeded' }).filter({ visible: true }).getByRole('button', { name: /^Details/ }).first(); await d.click(); await p.waitForTimeout(1500);
     await shot(p, 'approvals-background-details'); await p.context().close();
   },
   // the hook events of a real run: the scene makes an agent with four hooks (two of them fail on purpose), runs it once with the cheap default model, photographs the
@@ -106,9 +108,9 @@ export const scenes = {
   async 'rag-graph-tab'({ browser }) {
     const p = await open(browser, '/admin/rag', { height: 1100 }); await tab(p, 'Graph', 1500);
     await p.getByText('Loading collection').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
-    await p.locator('.ant-table-row').first().click(); await p.waitForTimeout(1500); await p.getByText('Loading document').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
+    await p.locator(ROW).filter({ visible: true }).first().click(); await p.waitForTimeout(1500); await p.getByText('Loading document').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
     await fit(p, { max: 1800 }); await shot(p, 'rag-graph-tab');
-    await p.locator('.ant-table-row').nth(14).click().catch(() => {}); await p.waitForTimeout(2500);
+    await p.locator(ROW).filter({ visible: true }).nth(14).click().catch(() => {}); await p.waitForTimeout(2500);
     await shot(p, 'rag-graph-chunk-drawer'); await p.context().close();
   },
   async 'rag-document-editor'({ browser }) {
@@ -126,7 +128,7 @@ export const scenes = {
   async 'memory-user-memories'({ browser }) { const p = await open(browser, '/admin/memory', { width: 1800 }); await tab(p, 'User memories', 2200); await done(p, 'memory-user-memories'); },
   async 'memory-user-memory-drawer'({ browser }) {
     const p = await open(browser, '/admin/memory'); await tab(p, 'User memories', 2200);
-    await p.getByRole('row').nth(1).getByRole('button', { name: /^View/ }).first().click(); await p.waitForTimeout(1500);
+    await p.locator(ROW).filter({ visible: true }).first().getByRole('button', { name: /^View/ }).first().click(); await p.waitForTimeout(1500);
     await shot(p, 'memory-user-memory-drawer'); await p.context().close();
   },
   async 'skills'({ browser }) { const p = await open(browser, '/admin/skills'); await done(p, 'skills'); },

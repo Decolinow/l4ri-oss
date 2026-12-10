@@ -45,7 +45,7 @@ public sealed class PollinationsModelCatalog : ILariKindModelProvider, IDisposab
     /// <summary>
     /// Reads <c>v1/models</c>, <c>models</c>, <c>image/models</c>, <c>text/models</c>, <c>audio/models</c> and <c>embeddings/models</c> and merges the entries by
     /// model id (case-insensitive), ordered by id. Only <c>v1/models</c> is required: its failure throws <see cref="Exceptions.PollinationsException"/>,
-    /// while a failed status on the other endpoints is ignored. Each endpoint is read with retry on transient failures. Nothing is cached; every call queries the service.
+    /// while a failed status, or a body that is not valid JSON, on the other endpoints is ignored. Each endpoint is read with retry on transient failures. Nothing is cached; every call queries the service.
     /// </summary>
     public async Task<IReadOnlyList<PollinationsModel>> GetModelsAsync(
         CancellationToken cancellationToken = default)
@@ -134,7 +134,15 @@ public sealed class PollinationsModelCatalog : ILariKindModelProvider, IDisposab
         }
 
         var payload = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-        return ParseModels(payload, path, endpointCapability);
+        try
+        {
+            return ParseModels(payload, path, endpointCapability);
+        }
+        catch (JsonException) when (!required)
+        {
+            // An optional endpoint that answers with a body that is not valid JSON is skipped, like one that answers with an error status.
+            return [];
+        }
     }
 
     private static IReadOnlyList<PollinationsModel> ParseModels(

@@ -308,7 +308,8 @@ internal static class GeminiChatRequestBuilder
             config["responseMimeType"] = "application/json";
             if (structured.Schema is { } schema)
             {
-                config["responseJsonSchema"] = schema;
+                // The service drops the string bounds; the caller still validates the answer against its full schema.
+                config["responseJsonSchema"] = ProviderSafeSchema.Sanitize(schema, ProviderSchemaDialect.Gemini);
             }
         }
 

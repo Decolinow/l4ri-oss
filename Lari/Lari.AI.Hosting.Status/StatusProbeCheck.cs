@@ -30,8 +30,12 @@ internal abstract class StatusProbeCheck(string label, TimeSpan timeout) : IHeal
             var detail = await ProbeAsync(linked.Token).WaitAsync(timeout, cancellationToken);
             return HealthCheckResult.Healthy(string.IsNullOrWhiteSpace(detail) ? $"{label} is reachable" : detail);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
+            // The registration timeout (the same length as the probe's own) cancels the token the framework passes in, so a
+            // cancelled token does not mean the caller gave up: the timer of the framework can win the race against the probe's
+            // own timer. Every failure, a timeout and a cancellation included, is a result with a fixed text; rethrowing it made
+            // the framework log "threw an unhandled exception" for a dependency that was merely slow.
             return Failure(exception);
         }
     }

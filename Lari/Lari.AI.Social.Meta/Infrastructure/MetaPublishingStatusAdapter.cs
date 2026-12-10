@@ -30,7 +30,7 @@ public sealed class MetaPublishingStatusAdapter(
 
     /// <summary>Reads the remote state of a Page post or Reel.</summary>
     /// <remarks>
-    /// An invalid <c>facebook.format</c> value, a missing credential, no access token or an invalid API version is <c>Unknown</c> with a stable code and no request is sent. HTTP 404 is <c>NotFound</c>; other failed lookups are mapped through <see cref="FacebookErrorCodes"/>;
+    /// An invalid <c>facebook.format</c> value, a missing credential, no access token or an invalid API version is <c>Unknown</c> with a stable code and no request is sent. HTTP 404 is <c>NotFound</c>; HTTP 401 and 403 are <c>Unknown</c> with the HTTP status as <c>ErrorCode</c> (the answer is about the credential, not the post); other failed lookups are mapped through <see cref="FacebookErrorCodes"/>;
     /// transport and JSON errors are <c>Unknown</c>. The request uses the HTTP client's own 15 second timeout, not <c>MetaOptions.RequestTimeoutSeconds</c>.
     /// </remarks>
     /// <param name="request">The post to reconcile; <c>ExternalPostId</c> is the post id or the Reel <c>video_id</c>.</param>
@@ -116,15 +116,21 @@ public sealed class MetaPublishingStatusAdapter(
             return new(PublishingRemoteStatus.NotFound, DateTimeOffset.UtcNow, "not_found", "Facebook post was not found.");
         }
 
+        // A refused credential (HTTP 401 or 403) says nothing about the post, so it is Unknown with the status as the
+        // code, as for the X, LinkedIn and Instagram adapters.
+        if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return PublishingStatusSnapshot.Unknown(((int)status).ToString(), "Meta rejected the status credential.");
+        }
+
         var mapped = FacebookGraphErrors.Map(body, accessToken);
         return mapped.Code switch
         {
-            // A rejected credential is a definite answer about this lookup, not about the post.
+            // A Graph error code that rejects the token or the permission on another status (such as 400) is a definite
+            // answer about this lookup, not about the post.
             FacebookErrorCodes.TokenInvalid or FacebookErrorCodes.PermissionMissing
                 => new(PublishingRemoteStatus.Failed, DateTimeOffset.UtcNow, mapped.Code, mapped.Text),
             not null => PublishingStatusSnapshot.Unknown(mapped.Code, mapped.Text),
-            _ when status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                => new(PublishingRemoteStatus.Failed, DateTimeOffset.UtcNow, ((int)status).ToString(), "Meta rejected the status credential."),
             _ => PublishingStatusSnapshot.Unknown(((int)status).ToString(), mapped.Text),
         };
     }

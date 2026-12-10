@@ -26,4 +26,12 @@ public sealed class VoiceStudioHostPolicy
     /// <c>Lari:Providers:Anthropic:AllowInsecureLoopback</c>. Default <c>false</c>.
     /// </summary>
     public bool AllowInsecureLoopback { get; set; }
+
+    /// <summary>
+    /// Accepts an <c>http</c> base URL for a private-network IP literal (IPv4 10/8, 172.16/12 or 192.168/16, or an
+    /// IPv6 unique local fc00::/7 address) that is also listed by its exact address in <see cref="AllowedBaseHosts"/>,
+    /// for a service reached on an internal bridge such as a container network gateway. A host name is never
+    /// accepted over http by this option. Default <c>false</c>.
+    /// </summary>
+    public bool AllowInsecurePrivateNetwork { get; set; }
 }

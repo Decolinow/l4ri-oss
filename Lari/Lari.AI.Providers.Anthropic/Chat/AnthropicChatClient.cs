@@ -429,7 +429,8 @@ public sealed class AnthropicChatClient : IChatClient, ILariModelProvider
     /// <summary>
     /// Sends a JSON Schema response format as <c>output_config.format</c>. The API enforces the schema itself, so the
     /// <c>Strict</c> flag has no counterpart. A model that reports no structured-output support, and a request for
-    /// plain JSON (the API has no such mode), are refused before anything is sent.
+    /// plain JSON (the API has no such mode), are refused before anything is sent. The schema is sent without the keywords the API
+    /// rejects (<see cref="ProviderSafeSchema"/>); the caller still validates the answer against its full schema.
     /// </summary>
     private static void ApplyStructuredOutput(Dictionary<string, object?> body, ChatOptions? options,
         AnthropicModelCapabilities capabilities, string model)
@@ -445,7 +446,7 @@ public sealed class AnthropicChatClient : IChatClient, ILariModelProvider
         var config = body.TryGetValue("output_config", out var existing) && existing is Dictionary<string, object?> current
             ? current
             : new Dictionary<string, object?>();
-        config["format"] = new Dictionary<string, object?> { ["type"] = "json_schema", ["schema"] = schema };
+        config["format"] = new Dictionary<string, object?> { ["type"] = "json_schema", ["schema"] = ProviderSafeSchema.Sanitize(schema, ProviderSchemaDialect.Anthropic) };
         body["output_config"] = config;
     }
 

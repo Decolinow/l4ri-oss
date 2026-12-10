@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Button } from 'antd';
-import { CaretDownOutlined, CaretUpOutlined } from '@ant-design/icons';
+import React, { useMemo } from 'react';
+import { LariDataTable, type LariDataTableColumn } from '../../design-system/components/LariDataTable';
 import { useFormatters } from '../../hooks/useFormatters';
 import { lariChartPalette } from '../../design-system/tokens/tokens';
-import { sortRows, type SortDirection, type SortValue } from './usageBreakdown';
+import type { SortDirection, SortValue } from './usageBreakdown';
 
 export interface UsageColumn<T> {
   id: string;
@@ -15,20 +14,24 @@ export interface UsageColumn<T> {
   render: (row: T) => React.ReactNode;
   /** Extra class for the cells of the column. */
   className?: string;
+  /** 1 never leaves the table; 2 and 3 move to the row detail first when the container narrows. Defaults by position. */
+  priority?: 1 | 2 | 3;
+  /** Pixels the column needs before it moves to the row detail. */
+  minWidth?: number;
 }
 
 export interface UsageBreakdownTableProps<T> {
   rows: readonly T[];
   getKey: (row: T) => string;
   columns: readonly UsageColumn<T>[];
-  /** Accessible name of the table and of its scroll region. */
+  /** Accessible name of the table. */
   label: string;
   defaultSort?: { id: string; direction: SortDirection };
   pageSize?: number;
   emptyText?: string;
-  /** The full text of a row's name, as the title of the first cell: a long name is cut with an ellipsis, the title shows it whole. */
+  /** Kept for callers written before the adaptive table; the full text of a row's name is now always readable in the row. */
   rowTitle?: (row: T) => string;
-  /** What the rows are called in "Showing 1 to 15 of 40 agents". */
+  /** What the rows are called in "40 agents". */
   noun?: { one: string; other: string };
 }
 
@@ -36,9 +39,9 @@ export interface UsageBreakdownTableProps<T> {
 export const USAGE_TABLE_PAGE_SIZE = 15;
 
 /**
- * A dense, sortable table for the usage screens. It is a real table at every width: on a phone it scrolls sideways inside its own
- * region (the first column stays in view) instead of turning each row into a card. The header sticks while the body scrolls, the
- * sort controls are real buttons with `aria-sort` on the header, and long lists are paged.
+ * A dense, sortable table for the usage screens. It is the adaptive table of the console: it never scrolls sideways, and when its
+ * container narrows the columns of lower priority move into a detail row (a toggle in the first cell) instead of running off the
+ * edge. The header sort controls are real buttons with `aria-sort` on the header, and long lists are paged.
  */
 export function UsageBreakdownTable<T>({
   rows,
@@ -49,88 +52,37 @@ export function UsageBreakdownTable<T>({
   pageSize = USAGE_TABLE_PAGE_SIZE,
   emptyText = 'No data in this range.',
   noun = { one: 'row', other: 'rows' },
-  rowTitle,
 }: UsageBreakdownTableProps<T>) {
-  const { formatNumber } = useFormatters();
-  const [sort, setSort] = useState<{ id: string; direction: SortDirection } | null>(defaultSort ?? null);
-  const [page, setPage] = useState(1);
+  const tableColumns = useMemo<LariDataTableColumn<T>[]>(() => columns.map((column, index) => ({
+    header: column.header,
+    key: column.id,
+    kind: column.numeric ? 'number' as const : undefined,
+    role: index === 0 ? 'title' as const : 'meta' as const,
+    priority: column.priority ?? (index === 0 ? 1 : 2),
+    minWidth: column.minWidth,
+    className: column.className,
+    sortValue: column.sortValue,
+    firstSort: column.numeric ? 'descend' as const : 'ascend' as const,
+    render: column.render,
+  })), [columns]);
 
-  const sorted = useMemo(() => {
-    const column = sort ? columns.find((candidate) => candidate.id === sort.id) : undefined;
-    return column?.sortValue ? sortRows(rows, column.sortValue, sort!.direction) : [...rows];
-  }, [rows, columns, sort]);
-
-  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const current = Math.min(page, pageCount);
-  useEffect(() => { setPage(1); }, [rows]);
-  const visible = sorted.slice((current - 1) * pageSize, current * pageSize);
-
-  const toggleSort = (column: UsageColumn<T>) => {
-    setPage(1);
-    setSort((previous) => {
-      if (previous?.id !== column.id) return { id: column.id, direction: column.numeric ? 'desc' : 'asc' };
-      return { id: column.id, direction: previous.direction === 'asc' ? 'desc' : 'asc' };
-    });
-  };
+  const items = useMemo(() => [...rows], [rows]);
 
   if (rows.length === 0) return <p className="empty-state">{emptyText}</p>;
 
-  const first = (current - 1) * pageSize + 1;
-  const last = Math.min(sorted.length, current * pageSize);
-
   return (
     <div className="usage-table" data-testid="usage-table">
-      <div className="usage-table__scroll" role="region" aria-label={label} tabIndex={0}>
-        <table className="usage-table__table">
-          <thead>
-            <tr>
-              {columns.map((column, index) => {
-                const active = sort?.id === column.id;
-                const ariaSort = column.sortValue ? (active ? (sort!.direction === 'asc' ? 'ascending' : 'descending') : 'none') : undefined;
-                const className = ['usage-table__th', column.numeric ? 'usage-table__cell--numeric' : '', index === 0 ? 'usage-table__cell--first' : ''].filter(Boolean).join(' ');
-                return (
-                  <th key={column.id} scope="col" className={className} aria-sort={ariaSort}>
-                    {column.sortValue ? (
-                      <button type="button" className="usage-table__sort" onClick={() => toggleSort(column)}>
-                        <span>{column.header}</span>
-                        <span className="usage-table__sort-icon" aria-hidden="true">
-                          {active ? (sort!.direction === 'asc' ? <CaretUpOutlined /> : <CaretDownOutlined />) : <CaretDownOutlined className="usage-table__sort-idle" />}
-                        </span>
-                      </button>
-                    ) : column.header}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((row) => (
-              <tr key={getKey(row)} className="usage-table__row">
-                {columns.map((column, index) => {
-                  const className = ['usage-table__td', column.numeric ? 'usage-table__cell--numeric' : '', index === 0 ? 'usage-table__cell--first' : '', column.className ?? ''].filter(Boolean).join(' ');
-                  return index === 0
-                    ? <th key={column.id} scope="row" className={className} title={rowTitle?.(row)}>{column.render(row)}</th>
-                    : <td key={column.id} className={className}>{column.render(row)}</td>;
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="usage-table__footer">
-        <span className="usage-table__count" aria-live="polite">
-          {pageCount > 1
-            ? `Showing ${formatNumber(first)} to ${formatNumber(last)} of ${formatNumber(sorted.length)} ${noun.other}`
-            : `${formatNumber(sorted.length)} ${sorted.length === 1 ? noun.one : noun.other}`}
-        </span>
-        {pageCount > 1 && (
-          <span className="usage-table__pager">
-            <Button size="small" disabled={current <= 1} onClick={() => setPage(current - 1)}>Previous</Button>
-            <span className="usage-table__page">Page {formatNumber(current)} of {formatNumber(pageCount)}</span>
-            <Button size="small" disabled={current >= pageCount} onClick={() => setPage(current + 1)}>Next</Button>
-          </span>
-        )}
-      </div>
+      <LariDataTable<T>
+        items={items}
+        getKey={getKey}
+        columns={tableColumns}
+        layout="table"
+        density="compact"
+        aria-label={label}
+        itemNoun={noun.other}
+        pageSize={pageSize}
+        defaultSort={defaultSort ? { key: defaultSort.id, direction: defaultSort.direction === 'asc' ? 'ascend' : 'descend' } : undefined}
+      />
     </div>
   );
 }

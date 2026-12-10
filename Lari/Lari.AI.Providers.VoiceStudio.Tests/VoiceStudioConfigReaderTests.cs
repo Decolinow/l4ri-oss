@@ -78,7 +78,7 @@ public sealed class VoiceStudioConfigReaderTests
     [InlineData("ogg")]
     [InlineData("m4a")]
     public void Build_UnsupportedOutputFormat_Throws(string format)
-        => Assert.Throws<ArgumentException>(() => Build(("OutputFormat", format)));
+        => Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => Build(("OutputFormat", format)));
 
     [Theory]
     [InlineData("mp3")]

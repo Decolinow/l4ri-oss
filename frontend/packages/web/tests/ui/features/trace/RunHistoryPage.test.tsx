@@ -1,7 +1,7 @@
 import React from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { RUN_COLUMN_WIDTHS, RUN_MESSAGE_MIN_WIDTH, RunHistoryPage, runTableMinWidth } from '../../../../dist/features/trace/RunHistoryPage.js';
+import { RunHistoryPage } from '../../../../dist/features/trace/RunHistoryPage.js';
 import {
   buildRunFilterChips,
   buildRunsQuery,
@@ -189,45 +189,23 @@ test('loads recent runs with the new row fields and opens their trace and chat',
   expect(first.searchParams.has('offset')).toBe(false);
 });
 
-test('the columns have fixed widths so a state tag and an agent name never wrap', async () => {
-  // The State column holds "Awaiting approval" (the longest label) on one line, with room for the tag padding.
-  expect(RUN_COLUMN_WIDTHS.state).toBeGreaterThanOrEqual(140);
-  for (const key of ['agent', 'state', 'created', 'duration', 'cost', 'actions']) {
-    expect(RUN_COLUMN_WIDTHS[key], key).toBeGreaterThanOrEqual(100);
-  }
-  // Duration holds "59 min 59 s" (the longest short form below an hour) on one line next to the cell padding: it was clipped at 100.
-  expect(RUN_COLUMN_WIDTHS.duration).toBeGreaterThanOrEqual(130);
-  // Message is the one flexible column.
-  expect(RUN_COLUMN_WIDTHS.summary).toBeUndefined();
-  expect(runTableMinWidth(false)).toBe(RUN_MESSAGE_MIN_WIDTH + 180 + 140 + 112 + 132 + 116 + 112);
-  expect(runTableMinWidth(true)).toBe(runTableMinWidth(false) + RUN_COLUMN_WIDTHS.owner!);
-  // The content area of a 1440 px window with the sidebar open is 1128 px: the admin table (the wider one) fits, so Cost is not scrolled under the sticky actions column.
-  expect(runTableMinWidth(true)).toBeLessThanOrEqual(1128);
-  // The actions column holds two icon-only 24 px buttons, the 4 px gap and the 2 x 16 px cell padding.
-  expect(RUN_COLUMN_WIDTHS.actions!).toBeGreaterThanOrEqual(24 * 2 + 4 + 32);
-
+test('the runs are adaptive record rows: no table, no sideways scroller, and a long agent name stays one line with the full text', async () => {
+  const longName = 'A very long agent name that does not fit in its column at all';
   serve({
     runs: () => ({
-      items: [run({ state: 'Completed', agent: { id: AGENT_ID, name: 'A very long agent name that does not fit in its column at all', shortId: '3f2a9c1d' } })],
+      items: [run({ state: 'Completed', agent: { id: AGENT_ID, name: longName, shortId: '3f2a9c1d' } })],
       hasMore: false,
       nextCursor: null,
     }),
   });
   render(<RunHistoryPage onOpenRun={() => undefined} />);
   await screen.findByText('Where is my order 4711?');
-  const table = screen.getByTestId('run-history-table');
-
-  // Every fixed column is declared to the table, in the order of the headers.
-  const widths = Array.from(table.querySelectorAll('colgroup col')).map((col) => (col as HTMLElement).style.width);
-  expect(widths).toContain(`${RUN_COLUMN_WIDTHS.cost}px`);
-  expect(widths).toContain(`${RUN_COLUMN_WIDTHS.agent}px`);
-  // The State cell never wraps.
-  const stateCell = screen.getByText('Completed').closest('td') as HTMLElement;
-  expect(stateCell).toHaveClass('run-history-nowrap');
-  // The agent name is one line cut with an ellipsis; the full name is the tooltip.
-  const name = screen.getByText('A very long agent name that does not fit in its column at all');
-  expect(name.closest('.run-history-ellipsis')).not.toBeNull();
-  expect(name.closest('td')).toHaveClass('ant-table-cell-ellipsis');
+  const region = screen.getByTestId('run-history-table');
+  expect(region.querySelector('[data-layout="rows"]')).not.toBeNull();
+  expect(region.querySelector('table, .ant-table, .ant-table-content')).toBeNull();
+  expect(region.querySelector('[style*="overflow-x"]')).toBeNull();
+  expect(screen.getByText('Completed')).toBeInTheDocument();
+  expect(screen.getByText(longName)).toBeInTheDocument();
 });
 
 test('Load more pages with nextCursor, appends the rows and never repeats page one', async () => {
@@ -335,9 +313,9 @@ test('a deleted agent is muted with (deleted) and an unknown agent never shows a
   render(<RunHistoryPage onOpenRun={() => undefined} />);
 
   const deleted = await screen.findByText(/Old helper \(deleted\)/);
-  expect(deleted).toHaveClass('run-history-muted');
+  expect(deleted.closest('li')).toHaveClass('run-history-row--muted');
   const unknown = screen.getByText('Unknown agent');
-  expect(unknown).toHaveClass('run-history-muted');
+  expect(unknown.closest('li')).toHaveClass('run-history-row--muted');
   expect(document.body.textContent).not.toContain(GONE_ID);
   expect(document.body.textContent).not.toContain(AGENT_ID);
 });
@@ -431,7 +409,7 @@ test('the administrator view reads /api/admin/runs, shows the owner and the User
   render(<RunHistoryPage scope="all" onOpenRun={() => undefined} />);
 
   expect(await screen.findByText('Bruno Lima')).toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: 'User' })).toBeInTheDocument();
+  expect(screen.getByText('User', { selector: 'dt, .lari-dt-row__label, span' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
   expect(screen.getByRole('combobox', { name: 'User' })).toBeInTheDocument();
   expect(listCalls()[0].pathname).toBe('/api/admin/runs');
@@ -443,7 +421,7 @@ test('a member does not get the User filter or an owner column', async () => {
   render(<RunHistoryPage onOpenRun={() => undefined} />);
   await screen.findByText('Where is my order 4711?');
   expect(screen.queryByRole('combobox', { name: 'User' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('columnheader', { name: 'User' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Ana Souza')).not.toBeInTheDocument();
   expect(listCalls()[0].pathname).toBe('/api/lari/runs');
 });
 
@@ -461,14 +439,14 @@ test('the filter controls are labelled', async () => {
   expect(screen.getByRole('searchbox', { name: 'Search runs' })).toBeInTheDocument();
 });
 
-test('on a phone the rows are cards and the filters sit in a drawer', async () => {
+test('on a phone the rows stay record rows and the filters sit in a drawer', async () => {
   mockPhone();
   setUrl('?state=Failed');
   serve({ runs: () => ({ items: [run()], hasMore: false, nextCursor: null }) });
   const { container } = render(<RunHistoryPage onOpenRun={() => undefined} />);
   await screen.findByText('Where is my order 4711?');
 
-  expect(container.querySelector('.lari-table-cards')).not.toBeNull();
+  expect(container.querySelector('[data-layout="rows"]')).not.toBeNull();
   expect(container.querySelector('table')).toBeNull();
   // The filter controls are not on the page until the drawer opens.
   expect(screen.queryByRole('searchbox', { name: 'Search runs' })).not.toBeInTheDocument();

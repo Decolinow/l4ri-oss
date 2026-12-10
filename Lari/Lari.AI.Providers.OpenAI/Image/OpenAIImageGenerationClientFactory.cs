@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Core.Providers.Domain;
@@ -23,7 +24,7 @@ public sealed class OpenAIImageGenerationClientFactory(
     public string ModuleName => "openai-media";
 
     /// <inheritdoc/>
-    /// <remarks>Builds the options with <c>BuildOptions</c>: a missing key (module value, then the host options) throws <see cref="ArgumentException"/>, and a <c>BaseUrl</c> outside the narrowed host list is rejected.</remarks>
+    /// <remarks>Builds the options with <c>BuildOptions</c>: a missing key (module value, then the host options) throws a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter, and a <c>BaseUrl</c> outside the narrowed host list is rejected with an <see cref="ArgumentException"/>.</remarks>
     public IImageGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
     {
         var options = BuildOptions(config, hostOptions?.Value, hostPolicy?.Value);
@@ -43,7 +44,7 @@ public sealed class OpenAIImageGenerationClientFactory(
             : hostOptions?.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            throw new ArgumentException("OpenAI media configuration requires 'ApiKey'.", nameof(config));
+            throw new LariException(LariErrorCategory.InvalidRequest, "The OpenAI media module requires the 'ApiKey' parameter.");
         }
 
         var options = new OpenAIOptions

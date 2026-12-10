@@ -75,7 +75,7 @@
 {{- end -}}
 
 {{- define "l4ri-app.redis.internal" -}}
-{{- if and .Values.api.enabled .Values.redis.enabled (not (.Values.api.secrets.redisConnectionString | default "" | trim)) (not (.Values.api.secrets.existingSecret | default "" | trim)) -}}true{{- end -}}
+{{- if and .Values.api.enabled .Values.redis.enabled (not (.Values.api.secrets.redisConnectionString | default "" | trim)) (not (include "l4ri-app.api.existingSecret" .)) -}}true{{- end -}}
 {{- end -}}
 
 {{/* The persistence provider the API is given: api.config.persistence.provider (mongodb by default), lower-cased. api-contract-validation.yaml rejects an unknown value and a provider without its connection string. */}}
@@ -104,7 +104,7 @@
   password Secret is then yours and the API reads its connection-string key from it).
 */}}
 {{- define "l4ri-app.mongodb.internal" -}}
-{{- if and .Values.api.enabled .Values.mongodb.enabled (eq (include "l4ri-app.persistence.provider" .) "mongodb") (not (include "l4ri-app.mongodb.externalUri" .)) (or (not (.Values.api.secrets.existingSecret | default "" | trim)) (.Values.mongodb.auth.existingSecret | default "" | trim)) -}}true{{- end -}}
+{{- if and .Values.api.enabled .Values.mongodb.enabled (eq (include "l4ri-app.persistence.provider" .) "mongodb") (not (include "l4ri-app.mongodb.externalUri" .)) (or (not (include "l4ri-app.api.existingSecret" .)) (.Values.mongodb.auth.existingSecret | default "" | trim)) -}}true{{- end -}}
 {{- end -}}
 
 {{/* Percent-encoded user-info password (urlquery writes a space as +, which a MongoDB URI would read literally). */}}

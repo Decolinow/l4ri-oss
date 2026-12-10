@@ -1,6 +1,6 @@
 {
   "name": "@lari/web",
-  "version": "0.1.0-beta-01",
+  "version": "0.1.0-beta-02",
   "type": "module",
   "description": "Shared LARI React shell and frontend extension SDK",
   "license": "AGPL-3.0-or-later",

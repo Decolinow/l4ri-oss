@@ -41,7 +41,7 @@ import logo from '../../assets/logo.svg';
 import logoLight from '../../assets/logo-light.svg';
 import { useOptionalLariTheme } from '../../design-system/theme/LariThemeProvider';
 import { FrontendModuleRegistry } from './frontendModuleRegistry';
-import type { FrontendNavigationIcon, RegisteredNavigationItem } from './frontendContracts';
+import type { FrontendContext, FrontendNavigationIcon, RegisteredNavigationItem } from './frontendContracts';
 import { useFrontendHost } from './frontendHostContext';
 import { FrontendTenantSwitcher } from './FrontendTenantSwitcher';
 
@@ -110,6 +110,21 @@ function navigationIconFor(iconName?: FrontendNavigationIcon): React.ReactNode {
     case 'team': return <TeamOutlined />;
     case 'tool': return <ToolOutlined />;
     default: return null;
+  }
+}
+
+/** From this count on the badge reads "99+". */
+const BADGE_CAP = 99;
+
+/** The count a navigation badge shows: a whole number above zero, or 0 when the item has none (or its function throws). */
+function badgeCount(item: RegisteredNavigationItem, context: FrontendContext): number {
+  if (!item.badge) return 0;
+  try {
+    const value = item.badge(context);
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  } catch {
+    // A failing badge must not take the whole menu down; the entry simply shows no count.
+    return 0;
   }
 }
 
@@ -219,14 +234,26 @@ export function FrontendNavigationSidebar({
     if (route) navigate(route.path);
   }, [navigate, registry]);
 
-  const navigationItem = useCallback((item: RegisteredNavigationItem): NonNullable<MenuProps['items']>[number] => ({
-    key: item.routeId,
-    icon: renderNavigationIcon(item),
-    label: <span aria-current={currentRouteId === item.routeId ? 'page' : undefined}>{item.label}</span>,
-    ...accessibleName(item.label),
-  }), [currentRouteId]);
+  // The badge functions are read on every render; the joined counts make the memoised menu below notice a change.
+  const badgeKey = navigation.flatMap((group) => group.items).map((item) => badgeCount(item, context)).join(',');
+  const navigationItem = useCallback((item: RegisteredNavigationItem): NonNullable<MenuProps['items']>[number] => {
+    const count = badgeCount(item, context);
+    return {
+      key: item.routeId,
+      icon: renderNavigationIcon(item),
+      label: (
+        <span className="lari-nav-item-label">
+          <span aria-current={currentRouteId === item.routeId ? 'page' : undefined}>{item.label}</span>
+          {count > 0 ? <span className="lari-nav-badge" aria-hidden="true">{count >= BADGE_CAP ? `${BADGE_CAP}+` : count}</span> : null}
+        </span>
+      ),
+      ...accessibleName(count > 0 ? `${item.label}, ${count}` : item.label),
+    };
+  }, [badgeKey, context, currentRouteId]);
 
-  const menuItems = useMemo<NonNullable<MenuProps['items']>>(() => navigation.map((group) => {
+  const menuItems = useMemo<NonNullable<MenuProps['items']>>(() => navigation.flatMap((group) => {
+    // A group that asks for it, and has one visible entry, shows that entry at the top level.
+    if (group.leafWhenSingle && group.items.length === 1) return [navigationItem(group.items[0])];
     const sections = getNavigationSections(group.items, group.sections);
     const hasSectionedItems = group.items.some((item) => item.section);
     const children = hasSectionedItems
@@ -238,7 +265,7 @@ export function FrontendNavigationSidebar({
           children: sectionItems.map(navigationItem),
         }])
       : group.items.map(navigationItem);
-    return { key: group.id, label: group.label, children };
+    return [{ key: group.id, label: group.label, children }];
   }), [navigation, navigationItem]);
 
   const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(({ key }) => {

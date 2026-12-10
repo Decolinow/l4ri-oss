@@ -79,7 +79,8 @@ public class ProviderEmbeddingFactoriesTests
     public void VertexAIEmbeddingGeneratorFactory_OnlyTheProject_UsesDeclaredDefaults()
     {
         var factory = new VertexAIEmbeddingGeneratorFactory(new Mock<PredictionServiceClient>().Object);
-        Assert.Throws<KeyNotFoundException>(() => factory.CreateGenerator("google", new Dictionary<string, string>()));
+        var missing = Assert.Throws<Lari.AI.Core.Shared.Errors.LariException>(() => factory.CreateGenerator("google", new Dictionary<string, string>()));
+        Assert.Contains("ProjectId", missing.Message);
         var generator = (VertexAIEmbeddingGenerator)factory.CreateGenerator("google", new Dictionary<string, string> { ["ProjectId"] = "test-project" });
 
         Assert.Equal("text-embedding-005", generator.Metadata.DefaultModelId);

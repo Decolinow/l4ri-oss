@@ -2,7 +2,7 @@
 
 # Placeholders
 
-![Placeholders page with the runtime catalog and the empty list of custom placeholders](../screenshots/ui/70-placeholders-catalog.png)
+![Placeholders page with the runtime catalog and the list of the tenant's custom placeholders](../screenshots/ui/70-placeholders-catalog.png)
 
 *The placeholders admin screen. See the [screenshot gallery](../frontend/screenshots.md#70-placeholders).*
 

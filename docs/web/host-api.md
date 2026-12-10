@@ -192,7 +192,7 @@ AddLariWeb() registers an in-memory IModuleRegistry fallback but does not regist
 | POST | /api/lari/runs/{runId}/cancel | Owner or administrator | Requests cancellation of an active run. |
 | GET | /api/lari/runs/{runId}/events | Owner or administrator | Lists durable run events after a sequence number. |
 | GET | /api/lari/runs/{runId}/artifacts and /api/lari/runs/{runId}/artifacts/{fileId} | Owner or administrator | Lists the files a CLI run handed back and streams one of them as a `text/plain` attachment; `404` when the run is not accessible or the host registered no artifact store. |
-| GET / POST | /api/lari/sessions | Authenticated user | Lists or creates sessions in the tenant/user scope. |
+| GET / POST | /api/lari/sessions | Authenticated user | Lists sessions, or creates one (`201 Created` with a `Location` header) in the tenant/user scope. |
 | GET | /api/lari/sessions/{id}/history and /api/lari/sessions/{id}/history/events | Authenticated user | Reads session messages or event history. |
 | GET | /api/lari/sessions/{id}/large-inputs/{fileId} | Authenticated user (session owner) | The saved text of a chat message that was too long for the model (line endings normalized, very long lines wrapped), with `modifiedSinceSent` when the file changed after it was sent; `404` with `code: "large_input_not_found"` once it expired ([Long input as a file](../runtime/long-chat-input.md)). History marks such a message with `largeInput` and returns only its preview. |
 | PATCH | /api/lari/sessions/{id} | Authenticated user (session owner) | Renames a conversation (`{ "title": "..." }`, trimmed, 1 to 120 characters; `400` otherwise, `404` for another user's or tenant's session). Only the title changes. |

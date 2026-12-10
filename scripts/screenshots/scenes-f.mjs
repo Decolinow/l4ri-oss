@@ -35,6 +35,8 @@ export const scenes = {
     // the audit trail also holds the erasures of test accounts: the entries of the signed-in administrator are chosen in the user filter
     await p.getByLabel(/Filter by user/i).first().click(); await p.keyboard.type(ADMIN_USER, { delay: 30 }); await p.waitForTimeout(700); // the option list is filtered by the real login (the page shows the fictional one)
     await p.locator('.ant-select-item-option').first().click(); await settle(p, 1500);
+    // the synthetic host (seed4.mjs) writes the memory entries of the shop's customers, not of the administrator: choose the first customer that has entries
+    if (await p.getByText(/No audit events found/).count()) { await p.getByLabel(/Filter by user/i).first().click(); await p.keyboard.press('Control+A'); await p.keyboard.type('ben', { delay: 30 }); await p.waitForTimeout(700); await p.locator('.ant-select-item-option').first().click(); await settle(p, 1500); }
     await fit(p, { max: 1000 }); await shot(p, 'memory-audit'); // the newest entries only: the memories that `live-memories.mjs up` saved just before the capture await p.context().close();
   },
   async 'pricing-override-dialog-media'({ browser }) {
