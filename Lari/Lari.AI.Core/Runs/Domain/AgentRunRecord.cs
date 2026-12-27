@@ -1,4 +1,5 @@
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Voice.Domain;
 
 namespace Lari.AI.Core.Runs.Domain;
 
@@ -47,11 +48,27 @@ public sealed record AgentRun(
     /// </summary>
     public bool HadApproval { get; init; }
 
+    /// <summary>
+    /// The brand the host pinned the run to (<see cref="AgentRunRequest.BrandId"/>), written when the run starts; null when it had none and for
+    /// a run stored before the field existed. The run history filters by it.
+    /// </summary>
+    public string? BrandId { get; init; }
+
+    /// <summary>The permission ceiling of the caller who started the run (<see cref="AgentRunRequest.PermissionCeiling"/>); null when there is none
+    /// and for a run stored before the field existed. A continuation keeps it: whoever approves or answers never widens it.</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
+
     /// <summary>The chat session the run belongs to; null for a one-off run and for a delegated child.</summary>
     public string? SessionId { get; init; }
 
     /// <summary>The user the run acts for; empty for a run started by the system.</summary>
     public string UserId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Display name of <see cref="UserId"/> when the run was created. Null for runs stored before it was kept, for system runs and
+    /// after the person's data is erased. The first-party stores fill it.
+    /// </summary>
+    public string? UserName { get; init; }
 
     /// <summary>When execution began; null while the run is queued.</summary>
     public DateTimeOffset? StartedAt { get; init; }
@@ -82,6 +99,36 @@ public sealed record AgentRun(
     /// caller when the run was accepted and is authorized again when it is copied into the attempt's workspace.
     /// </summary>
     public IReadOnlyList<string> AttachmentFileIds { get; init; } = [];
+
+    /// <summary>
+    /// The media the caller attached by id (<c>mediaIds</c>): a snapshot of each item's kind, type, size, dimensions and expiry taken
+    /// when the run was accepted, after the host checked that it belongs to the caller. Never the bytes. Empty for a run without media.
+    /// </summary>
+    public IReadOnlyList<Lari.AI.Core.UserMedia.Domain.MediaReference> MediaReferences { get; init; } = [];
+
+    /// <summary>Whether someone is there to answer the run's questions; see <see cref="AgentRunRequest.AllowsUserQuestions"/>.</summary>
+    public bool AllowsUserQuestions { get; init; }
+
+    /// <summary>The per-run temperature override (<see cref="AgentRunRequest.TemperatureOverride"/>), kept so a later dispatch or resume samples the same way.</summary>
+    public float? TemperatureOverride { get; init; }
+
+    /// <summary>Whether the run may use provider batch processing (<see cref="AgentRunRequest.BatchProcessing"/>), kept for later dispatches and resumes.</summary>
+    public bool BatchProcessing { get; init; }
+
+    /// <summary>Whether every change asks for approval (<see cref="AgentRunRequest.RequireApprovalForChanges"/>), kept for later dispatches and resumes.</summary>
+    public bool RequireApprovalForChanges { get; init; }
+
+    /// <summary>How the input arrived (<see cref="AgentRunRequest.InputOrigin"/>), kept for later dispatches and resumes.</summary>
+    public InputOrigin InputOrigin { get; init; } = InputOrigin.Typed;
+
+    /// <summary>The channel the run was asked from (see <c>AgentChannels</c>), inherited by a delegated child; null when none asked.</summary>
+    public string? Channel { get; init; }
+
+    /// <summary>The recording the input was transcribed from (<see cref="AgentRunRequest.VoiceAudioId"/>), stored with the user message.</summary>
+    public string? VoiceAudioId { get; init; }
+
+    /// <summary>See <see cref="AgentRunRequest.ModelContext"/>; kept so a queued or recovered run still gets it.</summary>
+    public string? ModelContext { get; init; }
 
     /// <summary>The run that delegated to this one. Null for a top-level run.</summary>
     public AgentRunId? ParentRunId { get; init; }

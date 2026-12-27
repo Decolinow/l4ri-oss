@@ -32,6 +32,7 @@ public static class CoreAgentSupportServiceExtensions
         services.TryAddSingleton<IToolCallPipeline>(ToolCallPipelineFactory.Create);
         services.TryAddSingleton(provider => HookAuthoringOptions.FromConfiguration(provider.GetService<IConfiguration>()));
         services.TryAddSingleton<IHookExecutor, DefaultHookExecutor>();
+        services.TryAddSingleton(provider => HookServiceOptions.FromConfiguration(provider.GetService<IConfiguration>()));
         services.TryAddSingleton<IHookService, DefaultHookService>();
         services.TryAddSingleton<IPlaceholderTextSubstitutionService>(provider =>
             DefaultPlaceholderTextSubstitutionService.CreateDefault(
@@ -41,7 +42,9 @@ public static class CoreAgentSupportServiceExtensions
                 provider.GetRequiredService<ISecretEncryptionService>(),
                 moduleConfigStore: provider.GetService<IModuleConfigStore>(),
                 runtimeProviders: provider.GetServices<IRuntimePlaceholderProvider>(),
-                promptCatalog: provider.GetRequiredService<IPromptCatalog>()));
+                promptCatalog: provider.GetRequiredService<IPromptCatalog>(),
+                systemSettings: provider.GetService<Lari.AI.Core.Identity.Ports.ISystemSettingsStore>(),
+                clock: provider.GetService<TimeProvider>()));
 
         return services;
     }

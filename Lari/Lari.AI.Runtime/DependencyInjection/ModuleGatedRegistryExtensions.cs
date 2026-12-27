@@ -27,6 +27,7 @@ public static class ModuleGatedRegistryExtensions
 
         // Tenants' customizations of host-defined agents. A durable adapter registered earlier wins; otherwise they live in memory.
         services.TryAddSingleton<IAgentOverrideStore, InMemoryAgentOverrideStore>();
+        services.TryAddSingleton(_ => new AgentDraftStore());
         services.RemoveAll<IMutableAgentRegistry>();
         services.RemoveAll<IAgentRegistry>();
         // The overlay is the outermost layer: every reader gets the host agents with the tenant's customization merged in.
@@ -35,7 +36,8 @@ public static class ModuleGatedRegistryExtensions
                 new ModuleGatedAgentRegistry(
                     agentRegistryFactory(provider),
                     provider.GetRequiredService<IModuleEnablementStore>()),
-                provider.GetRequiredService<IAgentOverrideStore>()));
+                provider.GetRequiredService<IAgentOverrideStore>(),
+                provider.GetRequiredService<AgentDraftStore>()));
         services.AddSingleton<IMutableAgentRegistry>(provider =>
             provider.GetRequiredService<AgentOverlayRegistry>());
         services.AddSingleton<IAgentRegistry>(provider =>

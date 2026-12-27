@@ -113,14 +113,17 @@ public sealed class GeminiImageClient(GeminiOptions options, HttpClient httpClie
                 logger?.LogWarning(
                     "Gemini image call failed: model {Model}, api {Api}, status {Status}, code {Code}, detail: {Detail}",
                     effective.ImageModel, api, exception.StatusCode is { } status ? (int)status : 0, exception.Code, exception.Message);
-                var billed = index > 0 ? $" {index} of {count} images were already generated and billed; they are not returned." : string.Empty;
+                var billed = index > 0 ? $" {index} of {count} images were already generated and billed; they are attached as PartialResult." : string.Empty;
                 throw new GeminiException(
                     exception.Category,
                     $"Gemini image call failed (model {effective.ImageModel}, api {api}): {exception.Message}{billed}",
                     exception.StatusCode,
                     exception.RetryAfter,
                     exception.IsOutcomeUnknown,
-                    exception);
+                    exception)
+                {
+                    PartialResult = index > 0 ? new ImageGenerationResult([.. images], GeminiOptions.ProviderName, effective.ImageModel) : null
+                };
             }
 
             images.Add(new GeneratedImage(

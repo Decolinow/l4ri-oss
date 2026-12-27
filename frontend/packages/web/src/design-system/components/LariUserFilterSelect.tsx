@@ -1,5 +1,6 @@
 import { KeyboardEvent, useMemo, useState } from 'react';
 import { Input, Select } from 'antd';
+import { t } from '../../i18n';
 
 /** The few user fields the filter shows; a full access profile satisfies it. */
 export interface LariUserFilterOption {
@@ -19,6 +20,7 @@ export interface LariUserFilterSelectProps {
   /** The users to choose from. Without a list the control is a plain text field for the id. */
   users?: LariUserFilterOption[];
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  /** What an empty choice means here ("Your own memories"); the default is "All users" ("User ID" for the text field). */
   placeholder?: string;
   'aria-label'?: string;
 }
@@ -40,8 +42,8 @@ export function LariUserFilterSelect({
   onCommit,
   users,
   onKeyDown,
-  placeholder = 'User ID',
-  'aria-label': ariaLabel = 'Filter by user (optional)',
+  placeholder,
+  'aria-label': ariaLabel = t('Filter by user (optional)'),
 }: LariUserFilterSelectProps) {
   const [search, setSearch] = useState('');
 
@@ -55,7 +57,7 @@ export function LariUserFilterSelect({
     const extras: typeof items = [];
     const typed = search.trim();
     if (typed && !known(typed)) {
-      extras.push({ value: typed, label: `Use the id "${typed}"`, searchText: typed.toLowerCase() });
+      extras.push({ value: typed, label: t('Use the id "{id}"', { id: typed }), searchText: typed.toLowerCase() });
     }
     if (value && !known(value) && value !== typed) {
       extras.push({ value, label: value, searchText: value.toLowerCase() });
@@ -72,7 +74,7 @@ export function LariUserFilterSelect({
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => onCommit(value)}
         onKeyDown={onKeyDown}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t('User ID')}
       />
     );
   }
@@ -84,7 +86,7 @@ export function LariUserFilterSelect({
       allowClear
       virtual={false}
       className="lari-u-width-100-percent"
-      placeholder="All users"
+      placeholder={placeholder ?? t('All users')}
       value={value || undefined}
       options={options}
       filterOption={(input, option) => {

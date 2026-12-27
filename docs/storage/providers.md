@@ -69,9 +69,13 @@ A `BasePath` is relative, with segments separated by `/` (no leading slash, no e
 ending in `.`), made of letters, digits, `.`, `_` and `-`, at most 200 characters; a trailing slash is trimmed. An invalid value
 fails the start and names the setting.
 
-**The tenant folder** is the tenant id itself when it matches `^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$` and does not end with `.`;
-otherwise it is `~` followed by the first 32 lower-case hex characters of the SHA-256 of the id (a `~` cannot appear in a
-literal id, so a hashed folder never collides with a literal one). `TenantPrefix=auto` means: on when the store is empty, and
+**The tenant folder** is the lower-cased tenant id when that matches `^[a-z0-9_-][a-z0-9._-]{0,63}$`, does not end with `.` and is
+not a name Windows reserves for a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, with or without an
+extension); otherwise it is `~` followed by the first 32 lower-case hex characters of the SHA-256 of the lower-cased id (a `~`
+cannot appear in a literal id, so a hashed folder never collides with a literal one). The case is folded because the tenant stores
+compare ids without case: one tenant never splits into two folders on a case-sensitive store, and two spellings never share one on a
+case-insensitive file system. Moving data written under a capitalised tenant id, or under a reserved device name on a cloud
+provider, means renaming its folder (or prefix) to the new name. `TenantPrefix=auto` means: on when the store is empty, and
 what the layout marker says otherwise.
 
 **The layout marker** `.lari-storage-layout.json` (`{ "schema": 1, "basePath": "lari/prod", "tenantPrefix": true }`) is stored at
@@ -153,6 +157,8 @@ Project: `Lari.AI.Storage.Aws.S3`. Also targets any S3-compatible endpoint
 | `ServiceUrl` | No | No | — | `STORAGE_AWS_S3_SERVICE_URL` |
 | `ForcePathStyle` | No | No | `false` | `STORAGE_AWS_S3_FORCE_PATH_STYLE` |
 | `BasePath` | No | No | empty (key prefix in the bucket) | `STORAGE_AWS_S3_BASE_PATH` |
+| `MaxBufferedReadBytes` | No | No | 268435456 (256 MiB) | `STORAGE_AWS_S3_MAX_BUFFERED_READ_BYTES` |
+| `MaxListedKeys` | No | No | 1000000 | `STORAGE_AWS_S3_MAX_LISTED_KEYS` |
 
 Streaming: `PutAsync(Stream, ...)` streams directly for seekable input, with
 multipart upload via `TransferUtility` at ≥64 MiB. Non-seekable input is
@@ -181,6 +187,8 @@ module parameter — set it before the host starts).
 | `ProjectId` | No | No | — | `STORAGE_GCP_GCS_PROJECT_ID` |
 | `JsonCredentialsPath` | No | Yes | — (omit for Application Default Credentials) | `STORAGE_GCP_GCS_JSON_CREDENTIALS_PATH` |
 | `BasePath` | No | No | empty (object name prefix in the bucket) | `STORAGE_GCP_GCS_BASE_PATH` |
+| `MaxBufferedReadBytes` | No | No | 268435456 (256 MiB) | `STORAGE_GCP_GCS_MAX_BUFFERED_READ_BYTES` |
+| `MaxListedKeys` | No | No | 1000000 | `STORAGE_GCP_GCS_MAX_LISTED_KEYS` |
 
 Streaming: `PutAsync(Stream, ...)` streams directly via `UploadObjectAsync`,
 no buffering. `OpenReadAsync` downloads to a bounded temp file first, then
@@ -211,6 +219,8 @@ Storage emulator) via `ConnectionString = "UseDevelopmentStorage=true"`.
 | `Container` | Yes | No | — | `STORAGE_AZURE_BLOB_CONTAINER` |
 | `ConnectionString` | Yes | Yes | — | `STORAGE_AZURE_BLOB_CONNECTION_STRING` |
 | `BasePath` | No | No | empty (blob name prefix in the container) | `STORAGE_AZURE_BLOB_BASE_PATH` |
+| `MaxBufferedReadBytes` | No | No | 268435456 (256 MiB) | `STORAGE_AZURE_BLOB_MAX_BUFFERED_READ_BYTES` |
+| `MaxListedKeys` | No | No | 1000000 | `STORAGE_AZURE_BLOB_MAX_LISTED_KEYS` |
 
 Streaming: `PutAsync(Stream, ...)` streams via `BlobClient.UploadAsync`, no
 buffering — large objects stage block blobs as they're read. `OpenReadAsync`
@@ -226,6 +236,10 @@ credential (`BlobClient.CanGenerateSasUri`) — true for every
 ```csharp
 services.AddLariStorageAzureBlob(configuration);
 ```
+
+## Bounds of the cloud providers
+
+`aws-s3`, `gcp-gcs` and `azure-blob` bound what one call holds in memory. `GetAsync` refuses an object over `MaxBufferedReadBytes` with an `InvalidOperationException` (`OpenReadAsync` streams any size), and `ListAsync` fails the same way when the listing holds more than `MaxListedKeys` keys; it never returns a part of it, and there is no paged listing on `IObjectStorage`. A list prefix must be a safe relative key, like every other key (`..` segments and rooted paths are refused). The two settings are read from host configuration (`Modules:storage:<module>:<name>`) at start and are not module parameters.
 
 ## Statistics capability
 

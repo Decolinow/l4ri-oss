@@ -78,7 +78,7 @@ describe('MemoryReindexPanel', () => {
     expect(bar).toHaveAttribute('aria-valuenow', '77');
     expect(screen.getByLabelText('Run counts').textContent).toMatch(/Queued 120 · done 92 · waiting 20 · running 5 · failed 1 · dead 2/);
     const queue = screen.getByRole('region', { name: 'Vector queue' });
-    expect(queue.textContent).toMatch(/Waiting 20 · running 5 · failed 1 · dead 2 · oldest waiting job 2 min \(whole host\)/);
+    expect(queue.textContent).toMatch(/Waiting 20 · running 5 · failed 1 · dead 2 · oldest waiting job 2 min \(whole server\)/);
     expect(queue.textContent).toMatch(/kept for 7 days/);
     expect(screen.queryByRole('button', { name: 'Start re-embedding' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel the run' })).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('MemoryReindexPanel', () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel the run' }));
     let dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/The tenant keeps the embedding it has now/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/The organization keeps the embedding it has now/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep running' }));
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

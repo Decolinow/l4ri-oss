@@ -74,7 +74,7 @@ test('a single-tenant host shows no tenant block, even when several tenants exis
   const { container } = renderSidebar();
 
   expect(container.querySelector('.lari-tenant-switcher')).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: 'Active tenant' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Active organization' })).not.toBeInTheDocument();
 });
 
 test('a multi-tenant host shows a select for a user who can switch, and switches with the shared call', async () => {
@@ -82,7 +82,7 @@ test('a multi-tenant host shows a select for a user who can switch, and switches
   setAuth({ tenantMode: 'MultiTenant', availableTenants: tenants, switchTenant });
   renderSidebar();
 
-  const select = screen.getByRole('combobox', { name: 'Active tenant' });
+  const select = screen.getByRole('combobox', { name: 'Active organization' });
   expect(screen.getByText('Default tenant')).toBeInTheDocument();
 
   fireEvent.mouseDown(select);
@@ -96,7 +96,7 @@ test('a failed switch is announced next to the select', async () => {
   setAuth({ tenantMode: 'MultiTenant', availableTenants: tenants, switchTenant });
   renderSidebar();
 
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Active tenant' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Active organization' }));
   fireEvent.click(await screen.findByTitle('Northwind Outfitters'));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Tenant access was removed.');
@@ -106,7 +106,7 @@ test('a multi-tenant host with one reachable tenant shows its name as read-only 
   setAuth({ tenantMode: 'MultiTenant', availableTenants: tenants.slice(0, 1) });
   renderSidebar();
 
-  expect(screen.getByRole('group', { name: 'Current tenant' })).toHaveTextContent('Default tenant');
+  expect(screen.getByRole('group', { name: 'Current organization' })).toHaveTextContent('Default tenant');
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 });
 

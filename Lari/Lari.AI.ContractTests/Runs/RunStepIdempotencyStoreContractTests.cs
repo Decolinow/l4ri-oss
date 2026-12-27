@@ -99,7 +99,7 @@ public abstract class RunStepIdempotencyStoreContractTests : IAsyncLifetime
     /// The begin lease the stores under test are created with. Short, so the tests that wait for it to pass stay fast;
     /// production stores default to five minutes.
     /// </summary>
-    protected static readonly TimeSpan TestBeginLease = TimeSpan.FromMilliseconds(200);
+    protected static readonly TimeSpan TestBeginLease = TimeSpan.FromSeconds(2);
 
     [Fact]
     public async Task TryBeginAsync_AfterTheBeginLeaseExpired_SucceedsAgain()

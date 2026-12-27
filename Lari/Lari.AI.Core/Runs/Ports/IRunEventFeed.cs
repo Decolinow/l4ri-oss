@@ -20,6 +20,9 @@ public interface IRunEventFeed
     /// </summary>
     bool IsShared => true;
 
+    /// <summary>False when the bus was configured not to write the feed: nothing that reads it can start.</summary>
+    bool IsAvailable => true;
+
     /// <summary>
     /// Delivers the events of one partition, in order, to the single caller that holds it. The caller acknowledges each delivery after it
     /// has handled it; a delivery that is not acknowledged is delivered again (to this or another consumer) after the claim idle time.

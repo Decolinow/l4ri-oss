@@ -1,14 +1,13 @@
 import React, { useMemo } from 'react';
+import { t, tn } from '../../i18n';
 import { Button } from 'antd';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { GraphExplorer, type GraphNodeDetailContext } from '../graph-explorer';
 import type { GraphEntityDetail } from './graphLayout';
 import { RAG_GRAPH_EDGE_KINDS, buildRagEntityModel, type RagEdgeMeta, type RagNodeMeta } from './ragGraphModel';
 
-const LABELS = {
-  propWeight: 'Mentions',
-  nodeCount: (count: number, formatted: string) => `${formatted} ${count === 1 ? 'entity' : 'entities'} (the entity and its neighbours)`,
-};
+const nodeCount = (count: number, formatted: string) =>
+  tn(count, '{count} entity (the entity and its neighbours)', '{count} entities (the entity and its neighbours)', { count: formatted });
 
 /**
  * The picture of an entity in the Entities mode: the shared graph explorer fed with the entity and its strongest neighbours. It is a
@@ -16,17 +15,17 @@ const LABELS = {
  * from the detail panel with the "Open this entity" button.
  */
 export function RagEntityNeighborhood({ detail, onSelect }: { detail: GraphEntityDetail; onSelect: (entityId: string) => void }) {
-  const { formatNumber } = useFormatters();
+  const { formatNumber } = useAdminFormatters();
   const model = useMemo(() => buildRagEntityModel(detail), [detail]);
 
   const renderNodeDetail = ({ node }: GraphNodeDetailContext<RagNodeMeta, RagEdgeMeta>) => {
     const meta = node.meta;
     if (meta?.type !== 'entity') return null;
     return {
-      properties: [{ label: 'Normalized name', value: meta.entity.normalizedName }],
+      properties: [{ label: t('Normalized name'), value: meta.entity.normalizedName }],
       actions: meta.centre ? undefined : (
         <Button size="small" type="primary" onClick={() => onSelect(node.id)}>
-          Open this entity
+          {t('Open this entity')}
         </Button>
       ),
     };
@@ -35,11 +34,11 @@ export function RagEntityNeighborhood({ detail, onSelect }: { detail: GraphEntit
   return (
     <GraphExplorer<RagNodeMeta, RagEdgeMeta>
       model={model}
-      edgeKinds={RAG_GRAPH_EDGE_KINDS}
-      ariaLabel={`Neighbors of ${detail.entity.name}`}
+      edgeKinds={Object.fromEntries(Object.entries(RAG_GRAPH_EDGE_KINDS).map(([kind, definition]) => [kind, { ...definition, label: definition.label && t(definition.label) }]))}
+      ariaLabel={t('Neighbors of {name}', { name: detail.entity.name })}
       formatCount={formatNumber}
       renderNodeDetail={renderNodeDetail}
-      labels={LABELS}
+      labels={{ propWeight: t('Mentions'), nodeCount }}
     />
   );
 }

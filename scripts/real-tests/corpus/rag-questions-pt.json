@@ -1,0 +1,1329 @@
+{
+ "description": "Gold questions in Brazilian Portuguese over synthetic documents of a fictional company. Classes: direct, numeric, paraphrase, exact (codes, contract numbers and rare proper names), accent-plural (typed without accents or in another number) and negative (not in the documents).",
+ "files": [
+  "scripts/real-tests/corpus/pt/ferias.md",
+  "scripts/real-tests/corpus/pt/reembolso.md",
+  "scripts/real-tests/corpus/pt/seguranca.md",
+  "scripts/real-tests/corpus/pt/suporte.md",
+  "scripts/real-tests/corpus/pt/remoto.md",
+  "scripts/real-tests/corpus/pt/produto.md",
+  "scripts/real-tests/corpus/pt/inventario.md",
+  "scripts/real-tests/corpus/pt/projetos.md"
+ ],
+ "questions": [
+  {
+   "id": "pd01",
+   "difficulty": "direct",
+   "question": "Em quantos períodos as férias podem ser divididas?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "três períodos"
+    ]
+   ]
+  },
+  {
+   "id": "pd02",
+   "difficulty": "direct",
+   "question": "Quanto tempo dura a licença-paternidade?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "20 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pd03",
+   "difficulty": "direct",
+   "question": "Quais despesas não são reembolsadas?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/reembolso.md"
+   ],
+   "facts": [
+    [
+     "bebidas alcoólicas"
+    ]
+   ]
+  },
+  {
+   "id": "pd04",
+   "difficulty": "direct",
+   "question": "A autenticação em dois fatores é obrigatória?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/seguranca.md"
+   ],
+   "facts": [
+    [
+     "obrigatória"
+    ]
+   ]
+  },
+  {
+   "id": "pd05",
+   "difficulty": "direct",
+   "question": "Quais são os canais de atendimento ao cliente?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "portal de chamados"
+    ]
+   ]
+  },
+  {
+   "id": "pd06",
+   "difficulty": "direct",
+   "question": "Em qual dia da semana todos trabalham de casa?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/remoto.md"
+   ],
+   "facts": [
+    [
+     "sextas"
+    ]
+   ]
+  },
+  {
+   "id": "pd07",
+   "difficulty": "direct",
+   "question": "A partir de qual plano há webhooks?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "Profissional"
+    ]
+   ]
+  },
+  {
+   "id": "pd08",
+   "difficulty": "exact",
+   "question": "Quem é responsável pelo equipamento CJ-NB-0417?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "Marina Quaresma"
+    ]
+   ]
+  },
+  {
+   "id": "pd09",
+   "difficulty": "exact",
+   "question": "Quem é responsável pelo equipamento CJ-NB-0471?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "Otávio Brandão"
+    ]
+   ]
+  },
+  {
+   "id": "pd10",
+   "difficulty": "exact",
+   "question": "Que equipamento tem o código CJ-MN-1180?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "monitor Tucano"
+    ]
+   ]
+  },
+  {
+   "id": "pd11",
+   "difficulty": "exact",
+   "question": "O que é o CJ-IM-0032?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "impressora Jatobá"
+    ]
+   ]
+  },
+  {
+   "id": "pd12",
+   "difficulty": "exact",
+   "question": "Onde está o roteador Carcará X2?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "rack B7"
+    ]
+   ]
+  },
+  {
+   "id": "pd13",
+   "difficulty": "exact",
+   "question": "Em qual rack fica o servidor Aroeira?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "rack A3"
+    ]
+   ]
+  },
+  {
+   "id": "pd14",
+   "difficulty": "exact",
+   "question": "O que significa o erro ERR-4012?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "certificado de rede vencido"
+    ]
+   ]
+  },
+  {
+   "id": "pd15",
+   "difficulty": "exact",
+   "question": "O que significa o erro ERR-4021?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "cota de disco excedida"
+    ]
+   ]
+  },
+  {
+   "id": "pd16",
+   "difficulty": "exact",
+   "question": "O que significa o erro ERR-5300?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "sincronização do calendário"
+    ]
+   ]
+  },
+  {
+   "id": "pd17",
+   "difficulty": "direct",
+   "question": "Qual formulário pede a troca de equipamento?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "FRM-TI-22"
+    ]
+   ]
+  },
+  {
+   "id": "pd18",
+   "difficulty": "direct",
+   "question": "Quem lidera o Projeto Mandacaru?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Helena Siqueira"
+    ]
+   ]
+  },
+  {
+   "id": "pd19",
+   "difficulty": "direct",
+   "question": "Quem lidera o Projeto Umbuzeiro?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Caio Ferraz"
+    ]
+   ]
+  },
+  {
+   "id": "pd20",
+   "difficulty": "exact",
+   "question": "Quem lidera o projeto PRJ-2025-003?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Lívia Marangoni"
+    ]
+   ]
+  },
+  {
+   "id": "pd21",
+   "difficulty": "exact",
+   "question": "Do que trata o projeto PRJ-2024-018?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "migração do faturamento"
+    ]
+   ]
+  },
+  {
+   "id": "pd22",
+   "difficulty": "exact",
+   "question": "Do que trata o projeto PRJ-2024-081?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "aplicativo de campo"
+    ]
+   ]
+  },
+  {
+   "id": "pd23",
+   "difficulty": "exact",
+   "question": "Com quem é o contrato CT-7731?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Pedra Lisa Energia"
+    ]
+   ]
+  },
+  {
+   "id": "pd24",
+   "difficulty": "exact",
+   "question": "Com quem é o contrato CT-7713?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Vento Norte Telecom"
+    ]
+   ]
+  },
+  {
+   "id": "pd25",
+   "difficulty": "direct",
+   "question": "Como se chama o banco de dados de produção?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "araca_prod"
+    ]
+   ]
+  },
+  {
+   "id": "pd26",
+   "difficulty": "direct",
+   "question": "Qual é o endereço do ambiente de homologação?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "hml.araca.exemplo.invalid"
+    ]
+   ]
+  },
+  {
+   "id": "pd27",
+   "difficulty": "direct",
+   "question": "Qual comitê aprova mudanças grandes de escopo?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "comitê Sapucaia"
+    ]
+   ]
+  },
+  {
+   "id": "pn01",
+   "difficulty": "numeric",
+   "question": "Qual a antecedência mínima para pedir férias?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "45 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pn02",
+   "difficulty": "numeric",
+   "question": "Qual é o limite da diária de hotel?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/reembolso.md"
+   ],
+   "facts": [
+    [
+     "R$ 420"
+    ]
+   ]
+  },
+  {
+   "id": "pn03",
+   "difficulty": "numeric",
+   "question": "Quanto a empresa paga por quilômetro rodado?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/reembolso.md"
+   ],
+   "facts": [
+    [
+     "1,35"
+    ]
+   ]
+  },
+  {
+   "id": "pn04",
+   "difficulty": "numeric",
+   "question": "Quantos caracteres a senha precisa ter?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/seguranca.md"
+   ],
+   "facts": [
+    [
+     "14 caracteres"
+    ]
+   ]
+  },
+  {
+   "id": "pn05",
+   "difficulty": "numeric",
+   "question": "Em quanto tempo é respondido um chamado de prioridade 1?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "15 minutos"
+    ]
+   ]
+  },
+  {
+   "id": "pn06",
+   "difficulty": "numeric",
+   "question": "Qual o valor do auxílio mensal para quem fica em casa?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/remoto.md"
+   ],
+   "facts": [
+    [
+     "R$ 150"
+    ]
+   ]
+  },
+  {
+   "id": "pn07",
+   "difficulty": "numeric",
+   "question": "Quanto custa o plano Profissional?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "R$ 149"
+    ]
+   ]
+  },
+  {
+   "id": "pn08",
+   "difficulty": "numeric",
+   "question": "Qual é o limite de requisições por minuto?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "600"
+    ]
+   ]
+  },
+  {
+   "id": "pn09",
+   "difficulty": "exact",
+   "question": "Quanta memória tem o CJ-NB-0417?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "32 GB"
+    ]
+   ]
+  },
+  {
+   "id": "pn10",
+   "difficulty": "exact",
+   "question": "Quanta memória tem o CJ-NB-0471?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "64 GB"
+    ]
+   ]
+  },
+  {
+   "id": "pn11",
+   "difficulty": "numeric",
+   "question": "Quantos discos tem o servidor Aroeira?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "24 discos"
+    ]
+   ]
+  },
+  {
+   "id": "pn12",
+   "difficulty": "numeric",
+   "question": "Quantas pessoas cabem na sala Ipê?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "12 pessoas"
+    ]
+   ]
+  },
+  {
+   "id": "pn13",
+   "difficulty": "numeric",
+   "question": "Quantas pessoas cabem na sala Jacarandá?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "30 pessoas"
+    ]
+   ]
+  },
+  {
+   "id": "pn14",
+   "difficulty": "numeric",
+   "question": "Quantas pessoas cabem na sala Buriti?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "6 pessoas"
+    ]
+   ]
+  },
+  {
+   "id": "pn15",
+   "difficulty": "numeric",
+   "question": "Quanto tempo dura a garantia dos notebooks?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "36 meses"
+    ]
+   ]
+  },
+  {
+   "id": "pn16",
+   "difficulty": "numeric",
+   "question": "De quanto em quanto tempo os notebooks são trocados?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "48 meses"
+    ]
+   ]
+  },
+  {
+   "id": "pn17",
+   "difficulty": "numeric",
+   "question": "Qual é o orçamento do Projeto Mandacaru?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "380.000"
+    ]
+   ]
+  },
+  {
+   "id": "pn18",
+   "difficulty": "numeric",
+   "question": "Qual é o orçamento do Projeto Umbuzeiro?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "215.000"
+    ]
+   ]
+  },
+  {
+   "id": "pn19",
+   "difficulty": "numeric",
+   "question": "Qual é o orçamento do Projeto Xique-Xique?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "97.500"
+    ]
+   ]
+  },
+  {
+   "id": "pn20",
+   "difficulty": "exact",
+   "question": "Quando vence o contrato CT-7731?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "12 de março"
+    ]
+   ]
+  },
+  {
+   "id": "pn21",
+   "difficulty": "exact",
+   "question": "Quando vence o contrato CT-7713?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "21 de agosto"
+    ]
+   ]
+  },
+  {
+   "id": "pn22",
+   "difficulty": "exact",
+   "question": "Qual é a multa por rescindir o CT-7713?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "8%"
+    ]
+   ]
+  },
+  {
+   "id": "pn23",
+   "difficulty": "numeric",
+   "question": "Qual porta o ambiente de homologação usa?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "8443"
+    ]
+   ]
+  },
+  {
+   "id": "pn24",
+   "difficulty": "numeric",
+   "question": "Por quantos dias a produção guarda a auditoria?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "400 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pn25",
+   "difficulty": "numeric",
+   "question": "A que horas é a reunião de projetos?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "14h30"
+    ]
+   ]
+  },
+  {
+   "id": "pn26",
+   "difficulty": "numeric",
+   "question": "Acima de que valor uma mudança de escopo precisa de aprovação?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "25.000"
+    ]
+   ]
+  },
+  {
+   "id": "pn27",
+   "difficulty": "numeric",
+   "question": "Qual disponibilidade mensal mínima evita crédito ao cliente?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "99,5%"
+    ]
+   ]
+  },
+  {
+   "id": "pn28",
+   "difficulty": "numeric",
+   "question": "Quanto armazenamento tem o plano Essencial?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "10 GB"
+    ]
+   ]
+  },
+  {
+   "id": "pp01",
+   "difficulty": "paraphrase",
+   "question": "Dá para vender parte do meu descanso anual?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "abono pecuniário",
+     "um terço"
+    ]
+   ]
+  },
+  {
+   "id": "pp02",
+   "difficulty": "paraphrase",
+   "question": "Meu computador de trabalho foi furtado. Até quando preciso avisar?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/seguranca.md"
+   ],
+   "facts": [
+    [
+     "2 horas"
+    ]
+   ]
+  },
+  {
+   "id": "pp03",
+   "difficulty": "paraphrase",
+   "question": "Recebi um e-mail que parece golpe. Para onde mando?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/seguranca.md"
+   ],
+   "facts": [
+    [
+     "alerta@exemplo.invalid"
+    ]
+   ]
+  },
+  {
+   "id": "pp04",
+   "difficulty": "paraphrase",
+   "question": "O que o cliente ganha se o serviço ficar muito tempo fora do ar?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "crédito de 10%"
+    ]
+   ]
+  },
+  {
+   "id": "pp05",
+   "difficulty": "paraphrase",
+   "question": "Posso passar um tempo trabalhando em outro país?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/remoto.md"
+   ],
+   "facts": [
+    [
+     "60 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pp06",
+   "difficulty": "paraphrase",
+   "question": "Se eu desistir da assinatura, perco minhas informações na hora?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "45 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pp07",
+   "difficulty": "paraphrase",
+   "question": "Dá para experimentar o sistema sem pagar?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "21 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pp08",
+   "difficulty": "paraphrase",
+   "question": "Quem precisa autorizar uma compra muito cara?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/reembolso.md"
+   ],
+   "facts": [
+    [
+     "diretoria financeira"
+    ]
+   ]
+  },
+  {
+   "id": "pp09",
+   "difficulty": "paraphrase",
+   "question": "Apareceu aviso de que o disco encheu. Qual é o código?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "ERR-4021"
+    ]
+   ]
+  },
+  {
+   "id": "pp10",
+   "difficulty": "paraphrase",
+   "question": "Minha agenda parou de atualizar. Que erro é esse?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "ERR-5300"
+    ]
+   ]
+  },
+  {
+   "id": "pp11",
+   "difficulty": "paraphrase",
+   "question": "Preciso de um lugar para reunir umas trinta pessoas.",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "Jacarandá"
+    ]
+   ]
+  },
+  {
+   "id": "pp12",
+   "difficulty": "paraphrase",
+   "question": "Onde vejo o conserto coberto para a tela do computador de mesa por dois anos?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "24 meses"
+    ]
+   ]
+  },
+  {
+   "id": "pp13",
+   "difficulty": "paraphrase",
+   "question": "Quem está cuidando da mudança no sistema de cobrança?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Helena Siqueira"
+    ]
+   ]
+  },
+  {
+   "id": "pp14",
+   "difficulty": "paraphrase",
+   "question": "Qual iniciativa vai criar o app para as equipes na rua?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Umbuzeiro"
+    ]
+   ]
+  },
+  {
+   "id": "pp15",
+   "difficulty": "paraphrase",
+   "question": "Quando a conta da internet e telefonia deixa de valer?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "21 de agosto"
+    ]
+   ]
+  },
+  {
+   "id": "pp16",
+   "difficulty": "paraphrase",
+   "question": "Até que dia do mês preciso mandar o resumo dos projetos?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "dia 5"
+    ]
+   ]
+  },
+  {
+   "id": "pp17",
+   "difficulty": "paraphrase",
+   "question": "Se eu reclamar e sumir, por quanto tempo ainda consigo retomar o atendimento?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "15 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pp18",
+   "difficulty": "paraphrase",
+   "question": "Preciso cadastrar cartão para experimentar?",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "não pede cartão"
+    ]
+   ]
+  },
+  {
+   "id": "pa01",
+   "difficulty": "accent-plural",
+   "question": "qual o prazo das ferias remuneradas por casamento",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "3 dias úteis"
+    ]
+   ]
+  },
+  {
+   "id": "pa02",
+   "difficulty": "accent-plural",
+   "question": "multa de transito e reembolsada",
+   "sources": [
+    "scripts/real-tests/corpus/pt/reembolso.md"
+   ],
+   "facts": [
+    [
+     "multas de trânsito"
+    ]
+   ]
+  },
+  {
+   "id": "pa03",
+   "difficulty": "accent-plural",
+   "question": "copia de seguranca por quanto tempo fica guardada",
+   "sources": [
+    "scripts/real-tests/corpus/pt/seguranca.md"
+   ],
+   "facts": [
+    [
+     "90 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pa04",
+   "difficulty": "accent-plural",
+   "question": "horario do suporte no sabado",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "9h às 13h"
+    ]
+   ]
+  },
+  {
+   "id": "pa05",
+   "difficulty": "accent-plural",
+   "question": "cadeiras e mesas quando entro na empresa",
+   "sources": [
+    "scripts/real-tests/corpus/pt/remoto.md"
+   ],
+   "facts": [
+    [
+     "R$ 1.200"
+    ]
+   ]
+  },
+  {
+   "id": "pa06",
+   "difficulty": "accent-plural",
+   "question": "integracao por webhook",
+   "sources": [
+    "scripts/real-tests/corpus/pt/produto.md"
+   ],
+   "facts": [
+    [
+     "webhooks"
+    ]
+   ]
+  },
+  {
+   "id": "pa07",
+   "difficulty": "accent-plural",
+   "question": "licenca maternidade quantos dias",
+   "sources": [
+    "scripts/real-tests/corpus/pt/ferias.md"
+   ],
+   "facts": [
+    [
+     "180 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pa08",
+   "difficulty": "accent-plural",
+   "question": "chamados sem retorno sao encerrados quando",
+   "sources": [
+    "scripts/real-tests/corpus/pt/suporte.md"
+   ],
+   "facts": [
+    [
+     "7 dias"
+    ]
+   ]
+  },
+  {
+   "id": "pa09",
+   "difficulty": "accent-plural",
+   "question": "impressora do terceiro andar qual codigo",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "CJ-IM-0032"
+    ]
+   ]
+  },
+  {
+   "id": "pa10",
+   "difficulty": "accent-plural",
+   "question": "garantias dos monitor quantos meses",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "24 meses"
+    ]
+   ]
+  },
+  {
+   "id": "pa11",
+   "difficulty": "accent-plural",
+   "question": "sala no quarto andar capacidades",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "Buriti"
+    ]
+   ]
+  },
+  {
+   "id": "pa12",
+   "difficulty": "accent-plural",
+   "question": "orcamentos do xique xique",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "97.500"
+    ]
+   ]
+  },
+  {
+   "id": "pa13",
+   "difficulty": "accent-plural",
+   "question": "multas de rescisao antecipada contrato",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "8%"
+    ]
+   ]
+  },
+  {
+   "id": "pa14",
+   "difficulty": "accent-plural",
+   "question": "reunioes de projeto que dia",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "terças"
+    ]
+   ]
+  },
+  {
+   "id": "pa15",
+   "difficulty": "accent-plural",
+   "question": "ambientes de homologacao portas",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "8443"
+    ]
+   ]
+  },
+  {
+   "id": "pe01",
+   "difficulty": "exact",
+   "question": "CJ-RT-0009",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "Carcará"
+    ]
+   ]
+  },
+  {
+   "id": "pe02",
+   "difficulty": "exact",
+   "question": "ERR-4021",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "cota de disco excedida"
+    ]
+   ]
+  },
+  {
+   "id": "pe03",
+   "difficulty": "exact",
+   "question": "PRJ-2024-081",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Umbuzeiro"
+    ]
+   ]
+  },
+  {
+   "id": "pe04",
+   "difficulty": "exact",
+   "question": "CT-7713",
+   "sources": [
+    "scripts/real-tests/corpus/pt/projetos.md"
+   ],
+   "facts": [
+    [
+     "Vento Norte Telecom"
+    ]
+   ]
+  },
+  {
+   "id": "pe05",
+   "difficulty": "exact",
+   "question": "FRM-TI-22",
+   "sources": [
+    "scripts/real-tests/corpus/pt/inventario.md"
+   ],
+   "facts": [
+    [
+     "troca"
+    ]
+   ]
+  },
+  {
+   "id": "pg01",
+   "difficulty": "negative",
+   "question": "Qual é o valor do vale-transporte?",
+   "absent": [
+    "vale-transporte"
+   ]
+  },
+  {
+   "id": "pg02",
+   "difficulty": "negative",
+   "question": "A empresa oferece plano de saúde para dependentes?",
+   "absent": [
+    "plano de saúde"
+   ]
+  },
+  {
+   "id": "pg03",
+   "difficulty": "negative",
+   "question": "Como funciona a participação nos lucros?",
+   "absent": [
+    "participação nos lucros"
+   ]
+  },
+  {
+   "id": "pg04",
+   "difficulty": "negative",
+   "question": "Existe aplicativo para Apple Watch?",
+   "absent": [
+    "apple watch"
+   ]
+  },
+  {
+   "id": "pg05",
+   "difficulty": "negative",
+   "question": "Qual é o auxílio para creche?",
+   "absent": [
+    "creche"
+   ]
+  },
+  {
+   "id": "pg06",
+   "difficulty": "negative",
+   "question": "Quem é responsável pelo equipamento CJ-NB-9999?",
+   "absent": [
+    "CJ-NB-9999"
+   ]
+  },
+  {
+   "id": "pg07",
+   "difficulty": "negative",
+   "question": "O que significa o erro ERR-7000?",
+   "absent": [
+    "ERR-7000"
+   ]
+  },
+  {
+   "id": "pg08",
+   "difficulty": "negative",
+   "question": "Qual é o orçamento do Projeto Juazeiro?",
+   "absent": [
+    "Juazeiro"
+   ]
+  },
+  {
+   "id": "pg09",
+   "difficulty": "negative",
+   "question": "Quando vence o contrato CT-9900?",
+   "absent": [
+    "CT-9900"
+   ]
+  },
+  {
+   "id": "pg10",
+   "difficulty": "negative",
+   "question": "Quantas pessoas cabem na sala Cedro?",
+   "absent": [
+    "sala Cedro"
+   ]
+  },
+  {
+   "id": "pg11",
+   "difficulty": "negative",
+   "question": "Há estacionamento para bicicletas?",
+   "absent": [
+    "bicicleta"
+   ]
+  },
+  {
+   "id": "pg12",
+   "difficulty": "negative",
+   "question": "A empresa paga curso de inglês?",
+   "absent": [
+    "inglês"
+   ]
+  },
+  {
+   "id": "pg13",
+   "difficulty": "negative",
+   "question": "Qual é o valor do seguro de vida?",
+   "absent": [
+    "seguro de vida"
+   ]
+  }
+ ]
+}

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
+using Lari.AI.Core.Retrieval.Domain;
 
 namespace Lari.AI.Runtime.Agents.Application;
 
@@ -77,13 +78,13 @@ public sealed class DefaultAgentTopologyResolver(
             }
         }
 
-        var roots = available
+        var allRoots = available
             .Where(agent => !delegatedIds.Contains(agent.Id))
             .OrderBy(agent => agent.OwnerModule ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ThenBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(agent => agent.Id.Value)
-            .Take(Math.Max(0, _options.MaxAgents))
             .ToArray();
+        var roots = allRoots.Take(Math.Max(0, _options.MaxAgents)).ToArray();
 
         var summaries = new List<AgentRoutingSummary>(roots.Length);
         foreach (var agent in roots)
@@ -93,16 +94,18 @@ public sealed class DefaultAgentTopologyResolver(
                 ? Array.Empty<KnowledgeBaseSummary>()
                 : await knowledgeBases.ResolveSummariesAsync(agent, tenantId, cancellationToken);
 
+            var allCapabilities = agent.Tools
+                .Select(tool => tool.Name)
+                .Concat(agent.Tags.Where(tag => !KnowledgeScope.IsScopeTag(tag)))
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             summaries.Add(new AgentRoutingSummary(
                 agent.Id,
                 Trim(agent.Name, _options.MaxAgentDescriptionCharacters),
                 Trim(agent.Description, _options.MaxAgentDescriptionCharacters),
                 string.IsNullOrWhiteSpace(agent.OwnerModule) ? null : agent.OwnerModule,
-                agent.Tools
-                    .Select(tool => tool.Name)
-                    .Concat(agent.Tags)
-                    .Where(value => !string.IsNullOrWhiteSpace(value))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                allCapabilities
                     .Take(Math.Max(0, _options.MaxCapabilitiesPerAgent))
                     .ToArray(),
                 agentKnowledgeBases
@@ -110,7 +113,11 @@ public sealed class DefaultAgentTopologyResolver(
                     .Select(summary => new KnowledgeBaseSummary(
                         Trim(summary.Name, _options.MaxKnowledgeBaseDescriptionCharacters),
                         Trim(summary.Description, _options.MaxKnowledgeBaseDescriptionCharacters)))
-                    .ToArray()));
+                    .ToArray())
+            {
+                TotalCapabilities = allCapabilities.Length,
+                TotalKnowledgeBases = agentKnowledgeBases.Count
+            });
         }
 
         var fingerprint = string.Join(
@@ -121,7 +128,7 @@ public sealed class DefaultAgentTopologyResolver(
                 SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)))
             .ToLowerInvariant()[..12];
 
-        return new AgentTopologySnapshot(summaries, DateTimeOffset.UtcNow, version);
+        return new AgentTopologySnapshot(summaries, DateTimeOffset.UtcNow, version) { TotalFirstLevelAgents = allRoots.Length };
     }
 
     private static string Trim(string? value, int maxCharacters)

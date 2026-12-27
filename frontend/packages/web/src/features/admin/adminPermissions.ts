@@ -7,6 +7,7 @@
 
 export const PERMISSIONS = {
   runsExecute: 'lari.runs.execute',
+  runsFork: 'lari.runs.fork',
   runsReadAll: 'lari.runs.read_all',
   agentsManage: 'lari.agents.manage',
   knowledgeManage: 'lari.knowledge.manage',
@@ -20,6 +21,12 @@ export const PERMISSIONS = {
   statusView: 'lari.status.view',
   tenantsManage: 'lari.tenants.manage',
   platformView: 'lari.platform.view',
+  plansRead: 'lari.plans.read',
+  plansManage: 'lari.plans.manage',
+  plansApprove: 'lari.plans.approve',
+  plansSettings: 'lari.plans.settings',
+  channelsManage: 'lari.channels.manage',
+  channelsSimulate: 'lari.channels.simulate',
 } as const;
 
 /** Granted to people on the membership, never by a profile: an Administrator does not hold them implicitly. */
@@ -40,16 +47,30 @@ export const ADMIN_TAB_PERMISSIONS: Readonly<Record<string, readonly string[]>> 
   prompts: [PERMISSIONS.agentsManage],
   placeholders: [PERMISSIONS.agentsManage],
   secrets: [PERMISSIONS.secretsManage],
+  whatsapp: [PERMISSIONS.channelsManage],
+  telegram: [PERMISSIONS.profilesManage],
+  home: [PERMISSIONS.integrationsManage],
+  voice: [PERMISSIONS.systemConfigure],
   memory: [PERMISSIONS.knowledgeManage],
   storage: [PERMISSIONS.systemConfigure],
   analytics: [PERMISSIONS.usageRead],
   'security-audit': [PERMISSIONS.auditRead],
 };
 
+/**
+ * Tabs a permission also opens to read, with nothing to save there: what an agent points to, for who manages agents. The API
+ * accepts only the reads.
+ */
+const ADMIN_TAB_READ_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  rag: [PERMISSIONS.agentsManage],
+  memory: [PERMISSIONS.agentsManage],
+  'access-profiles': [PERMISSIONS.agentsManage],
+};
+
 /** The order in which the shell lands on the first screen a person may open. */
 export const ADMIN_TAB_LANDING_ORDER: readonly string[] = [
   'settings', 'users', 'access-profiles', 'agents', 'budgets', 'pricing', 'rag', 'integrations', 'skills', 'prompts',
-  'placeholders', 'secrets', 'memory', 'storage', 'analytics', 'security-audit', 'tenants',
+  'placeholders', 'secrets', 'whatsapp', 'telegram', 'home', 'voice', 'memory', 'storage', 'analytics', 'security-audit', 'tenants',
 ];
 
 const normalize = (value: string) => value.trim().toLowerCase();
@@ -76,7 +97,9 @@ export function canOpenAdminTab(
   permissions: readonly string[] | undefined,
 ): boolean {
   const required = ADMIN_TAB_PERMISSIONS[tab];
-  return required !== undefined && required.some((permission) => holdsPermission(roles, permissions, permission));
+  if (required === undefined) return false;
+  return [...required, ...(ADMIN_TAB_READ_PERMISSIONS[tab] ?? [])]
+    .some((permission) => holdsPermission(roles, permissions, permission));
 }
 
 /** The first tab the person may open, or null when they may open none. */
@@ -84,5 +107,8 @@ export function firstOpenableAdminTab(
   roles: readonly string[] | undefined,
   permissions: readonly string[] | undefined,
 ): string | null {
-  return ADMIN_TAB_LANDING_ORDER.find((tab) => canOpenAdminTab(tab, roles, permissions)) ?? null;
+  // A screen the person manages comes before one they can only read.
+  return ADMIN_TAB_LANDING_ORDER.find((tab) => ADMIN_TAB_PERMISSIONS[tab].some((permission) => holdsPermission(roles, permissions, permission)))
+    ?? ADMIN_TAB_LANDING_ORDER.find((tab) => canOpenAdminTab(tab, roles, permissions))
+    ?? null;
 }

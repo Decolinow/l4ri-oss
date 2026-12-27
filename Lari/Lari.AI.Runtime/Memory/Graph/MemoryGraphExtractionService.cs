@@ -1,7 +1,9 @@
 using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Graph;
 using Lari.AI.Core.Memory.Ports;
+using Lari.AI.Runtime.Shared;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -23,7 +25,8 @@ public sealed class MemoryGraphExtractionService(
     IMemoryGraphStoreResolver stores,
     MemoryGraphOptions options,
     ILogger<MemoryGraphExtractionService>? logger = null,
-    TimeProvider? clock = null) : BackgroundService
+    TimeProvider? clock = null,
+    ITenantStore? tenants = null) : BackgroundService
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -116,6 +119,22 @@ public sealed class MemoryGraphExtractionService(
         if (memory is null)
         {
             await jobs.DeleteForMemoryAsync(job.TenantId, job.MemoryId, cancellationToken);
+            return;
+        }
+
+        // An inactive tenant makes no model call. The job keeps its attempts and runs when the tenant is active again.
+        if (await TenantActivity.IsInactiveAsync(tenants, job.TenantId, cancellationToken))
+        {
+            var held = _clock.GetUtcNow();
+            await jobs.UpdateAsync(
+                job with
+                {
+                    State = MemoryGraphJobState.Pending,
+                    LeaseUntil = null,
+                    NextAttemptAt = held + TenantActivity.DeferralDelay,
+                    UpdatedAt = held
+                },
+                cancellationToken);
             return;
         }
 

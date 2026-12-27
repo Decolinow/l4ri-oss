@@ -24,7 +24,8 @@ public sealed class WhatsAppMediaDownloader(
     WhatsAppCloudApiClient client,
     IStorageUsageResolver storageResolver,
     IOptions<WhatsAppOptions> options,
-    ILogger<WhatsAppMediaDownloader>? logger = null)
+    ILogger<WhatsAppMediaDownloader>? logger = null,
+    WhatsAppTenantSettingsService? settings = null)
 {
     private const string StorageUsage = StorageUsages.ChannelMedia;
     private const string InternalIdPrefix = "lari-media:";
@@ -54,16 +55,58 @@ public sealed class WhatsAppMediaDownloader(
             return [];
         }
 
+        var account = settings is null
+            ? null
+            : await settings.FindSavedAccountAsync(message.ChannelAccountId, cancellationToken);
+        var graph = account is null ? _client : _client.For(account);
         var resolved = new List<ChannelAttachment>(attachments.Count);
         foreach (var attachment in attachments)
         {
-            resolved.Add(await ResolveAsync(attachment, tenantId, cancellationToken));
+            resolved.Add(await ResolveAsync(graph, attachment, tenantId, cancellationToken));
         }
 
         return resolved;
     }
 
+    /// <summary>
+    /// The bytes and media type of one attachment, without storing them. Unlike <see cref="ResolveAttachmentsAsync"/>,
+    /// failures are thrown, including <see cref="WhatsAppMediaTooLargeException"/>.
+    /// </summary>
+    public async Task<(byte[] Content, string MimeType)> ReadAsync(
+        InboundChannelMessage message,
+        ChannelAttachment attachment,
+        CancellationToken cancellationToken)
+    {
+        var graph = await ClientForAsync(message.ChannelAccountId, cancellationToken);
+        var info = await graph.ResolveMediaAsync(attachment.Id, cancellationToken);
+        if (info.FileSizeBytes is { } size && size > _options.MaxMediaSizeBytes)
+        {
+            throw new WhatsAppMediaTooLargeException(_options.MaxMediaSizeBytes);
+        }
+
+        var content = await graph.DownloadMediaAsync(info.Url, _options.MaxMediaSizeBytes, cancellationToken);
+        return (content, string.IsNullOrWhiteSpace(info.MimeType) ? attachment.MimeType : info.MimeType);
+    }
+
+    /// <summary>Uploads a file as the number <paramref name="channelAccountId"/> and returns its media id.</summary>
+    public async Task<string> UploadAsync(
+        string channelAccountId,
+        byte[] content,
+        string mimeType,
+        string fileName,
+        CancellationToken cancellationToken)
+    {
+        var graph = await ClientForAsync(channelAccountId, cancellationToken);
+        return await graph.UploadMediaAsync(content, mimeType, fileName, cancellationToken);
+    }
+
+    private async Task<WhatsAppCloudApiClient> ClientForAsync(string channelAccountId, CancellationToken cancellationToken)
+        => settings is not null && await settings.FindSavedAccountAsync(channelAccountId, cancellationToken) is { } account
+            ? _client.For(account)
+            : _client;
+
     private async Task<ChannelAttachment> ResolveAsync(
+        WhatsAppCloudApiClient graph,
         ChannelAttachment attachment,
         string tenantId,
         CancellationToken cancellationToken)
@@ -75,7 +118,7 @@ public sealed class WhatsAppMediaDownloader(
 
         try
         {
-            var info = await _client.ResolveMediaAsync(attachment.Id, cancellationToken);
+            var info = await graph.ResolveMediaAsync(attachment.Id, cancellationToken);
             if (info.FileSizeBytes is { } fileSize && fileSize > _options.MaxMediaSizeBytes)
             {
                 return attachment;
@@ -83,7 +126,7 @@ public sealed class WhatsAppMediaDownloader(
 
             // the reported file_size can understate or be absent, so the limit is
             // enforced on the declared Content-Length and on the streamed bytes by the client.
-            var content = await _client.DownloadMediaAsync(info.Url, _options.MaxMediaSizeBytes, cancellationToken);
+            var content = await graph.DownloadMediaAsync(info.Url, _options.MaxMediaSizeBytes, cancellationToken);
 
             var storage = await _storageResolver.ResolveAsync(StorageUsage, tenantId, cancellationToken);
             var mediaGuid = Guid.NewGuid().ToString("N");

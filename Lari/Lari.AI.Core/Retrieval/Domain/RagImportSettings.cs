@@ -18,7 +18,7 @@ public sealed record RagImportSettings
     /// </summary>
     public IReadOnlyList<string> AllowedExtensions { get; init; } = DefaultAllowedExtensions;
 
-    /// <summary>The extensions accepted by default: .txt, .md, .csv, .json, .html, .pdf, .docx and .xlsx.</summary>
+    /// <summary>The extensions accepted by default: .txt, .md, .csv, .json, .html, .pdf, .docx, .xlsx, .xls, .pptx, .png, .jpg and .jpeg.</summary>
     public static IReadOnlyList<string> DefaultAllowedExtensions { get; } =
     [
         ".txt",
@@ -28,7 +28,12 @@ public sealed record RagImportSettings
         ".html",
         ".pdf",
         ".docx",
-        ".xlsx"
+        ".xlsx",
+        ".xls",
+        ".pptx",
+        ".png",
+        ".jpg",
+        ".jpeg"
     ];
 
     /// <summary>The default settings of a tenant.</summary>

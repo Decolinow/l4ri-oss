@@ -54,7 +54,7 @@ public static class TestLayout
 
 public sealed class InMemoryObjectStorage(string providerName) : IObjectStorage
 {
-    private readonly Dictionary<string, StoredObject> _objects = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, StoredObject> _objects = new(StringComparer.Ordinal);
 
     public string ProviderName { get; } = providerName;
 
@@ -68,7 +68,7 @@ public sealed class InMemoryObjectStorage(string providerName) : IObjectStorage
         => Task.FromResult(_objects.TryGetValue(key, out var obj) ? obj : null);
 
     public Task<bool> DeleteAsync(string key, CancellationToken cancellationToken = default)
-        => Task.FromResult(_objects.Remove(key));
+        => Task.FromResult(_objects.TryRemove(key, out _));
 
     public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
         => Task.FromResult(_objects.ContainsKey(key));

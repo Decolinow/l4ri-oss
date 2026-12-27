@@ -6,7 +6,7 @@ using Lari.AI.Core.Modules.Ports;
 namespace Lari.AI.Runtime.Agents.Application;
 
 /// <summary>An agent registry decorator that takes the module enablement of the tenant into account.</summary>
-public sealed class ModuleGatedAgentRegistry : IMutableAgentRegistry
+public sealed class ModuleGatedAgentRegistry : IMutableAgentRegistry, IAgentVersionHistory
 {
     private readonly IMutableAgentRegistry _inner;
     private readonly IModuleEnablementStore _enablementStore;
@@ -69,6 +69,13 @@ public sealed class ModuleGatedAgentRegistry : IMutableAgentRegistry
         string tenantId,
         CancellationToken cancellationToken = default)
         => _inner.ListAsync(tenantId, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AgentDefinition>> ListVersionsAsync(
+        AgentId agentId, string tenantId, CancellationToken cancellationToken = default)
+        => _inner is IAgentVersionHistory history
+            ? history.ListVersionsAsync(agentId, tenantId, cancellationToken)
+            : ValueTask.FromResult<IReadOnlyList<AgentDefinition>>([]);
 
     /// <inheritdoc />
     public ValueTask<bool> DeleteAsync(

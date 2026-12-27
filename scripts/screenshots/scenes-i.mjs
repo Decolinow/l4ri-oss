@@ -10,7 +10,9 @@ import { shot, maskNamesIn } from './lib.mjs';
 export const GRAFANA = (process.env.GRAFANA_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
 const GRAFANA_USER = process.env.GRAFANA_ADMIN_USER || 'admin';
 /** One range for every dashboard so that the images can be compared. */
-export const RANGE = { from: 'now-30m', to: 'now' };
+export const RANGE = { from: process.env.GRAFANA_FROM || 'now-30m', to: process.env.GRAFANA_TO || 'now' };
+/** The uid prefix of the dashboards: a shared Grafana that keeps them in a folder of their own can give them another one. */
+const PREFIX = process.env.GRAFANA_DASHBOARD_PREFIX || 'lari-';
 const TRACE_RANGE = { from: 'now-3h', to: 'now' };
 
 let secret;
@@ -79,14 +81,17 @@ const DASHBOARDS = [
 
 const BASE_AGENTS = ['DefaultAgent', 'lari-demo-triage', 'lari-demo-docs-assistant', 'lari-demo-ops-assistant', 'lari-demo-analyst', 'lari-demo-extractor', 'lari-demo-minimal'];
 
+/** GRAFANA_AGENTS (comma separated) chooses other agents on a stack that does not hold the base data. */
+const AGENTS = process.env.GRAFANA_AGENTS ? process.env.GRAFANA_AGENTS.split(',') : BASE_AGENTS;
+
 export const scenes = {};
 for (const [slug, uid] of DASHBOARDS) {
   scenes[slug] = async ({ browser }) => {
     const p = await grafanaPage(browser);
     // kiosk: no menu, no search bar, no user avatar; a fixed range; the dashboard variables keep their defaults
     // the Agent variable of the agents dashboard lists the agents the real tests created for a few minutes (`lari-demo-tmp-*`): the picture chooses the agents of the base data
-    const agents = uid === 'lari-agents' ? BASE_AGENTS.map((a) => '&var-agent=' + a).join('') : '';
-    await p.goto(`${GRAFANA}/d/${uid}?orgId=1&from=${RANGE.from}&to=${RANGE.to}${agents}&kiosk`, { waitUntil: 'domcontentloaded' });
+    const agents = uid === 'lari-agents' ? AGENTS.map((a) => '&var-agent=' + encodeURIComponent(a)).join('') : '';
+    await p.goto(`${GRAFANA}/d/${uid.replace('lari-', PREFIX)}?orgId=1&from=${RANGE.from}&to=${RANGE.to}${agents}&kiosk`, { waitUntil: 'domcontentloaded' });
     await panelsSettled(p, 2500);
     await growToContent(p, { max: uid === 'lari-infra' ? 6500 : 4800 });
     await shot(p, slug); await p.context().close();
@@ -96,7 +101,7 @@ for (const [slug, uid] of DASHBOARDS) {
 /** The RAG dashboard with the row "Memory retrieval" opened (the rows of a dashboard start collapsed). */
 scenes['grafana-rag-memory'] = async ({ browser }) => {
   const p = await grafanaPage(browser);
-  await p.goto(`${GRAFANA}/d/lari-rag?orgId=1&from=${RANGE.from}&to=${RANGE.to}&kiosk`, { waitUntil: 'domcontentloaded' });
+  await p.goto(`${GRAFANA}/d/${PREFIX}rag?orgId=1&from=${RANGE.from}&to=${RANGE.to}&kiosk`, { waitUntil: 'domcontentloaded' });
   await panelsSettled(p, 2500);
   await p.getByText('Memory retrieval', { exact: true }).first().click(); await p.waitForTimeout(800);
   await growToContent(p, { max: 4800 });

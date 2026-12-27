@@ -37,6 +37,11 @@ public sealed record LariCoreMemoryRetrievalOptions
     /// </summary>
     public string? DefaultEmbeddingModule { get; init; }
     /// <summary>
+    /// How long the embedding of a search query is reused for the same tenant, module and model
+    /// (<c>Rag:QueryEmbeddingCacheSeconds</c>). Default 5 minutes; zero turns the cache off.
+    /// </summary>
+    public TimeSpan QueryEmbeddingCacheLifetime { get; init; } = TimeSpan.FromMinutes(5);
+    /// <summary>
     /// Dimensions of the document embedding vectors (<c>Rag:EmbeddingDimensions</c>). Default 1536.
     /// </summary>
     public int EmbeddingDimensions { get; init; } = 1536;
@@ -73,6 +78,7 @@ public sealed record LariCoreMemoryRetrievalOptions
             EnableHyDE = configuration.GetValue("Rag:HyDE:Enabled", false),
             AllowProcessLocalKeywordIndex = configuration.GetValue("Rag:Keyword:AllowProcessLocalIndex", false),
             DefaultEmbeddingModule = configuration["Rag:DefaultEmbeddingModule"],
+            QueryEmbeddingCacheLifetime = TimeSpan.FromSeconds(configuration.GetValue("Rag:QueryEmbeddingCacheSeconds", 300)),
             EmbeddingDimensions = embeddingDimensions,
             MemoryEmbeddingDimensions = configuration.GetValue(
                 "Memory:EmbeddingDimensions",

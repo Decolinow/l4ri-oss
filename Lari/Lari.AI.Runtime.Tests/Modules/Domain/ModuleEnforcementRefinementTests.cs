@@ -7,6 +7,8 @@ using Lari.AI.Runtime.Modules.Application;
 using Lari.AI.Runtime.Modules.Infrastructure.InMemory;
 using Lari.AI.Runtime.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Infrastructure.InMemory;
+using Lari.AI.VectorStorage.InMemory.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Lari.AI.Runtime.Tests.Modules.Domain;
@@ -475,6 +477,59 @@ public class DefaultActiveVectorStoreProviderTests
         var result = await provider.GetActiveVectorStoreAsync("t1", "retrieval", TestContext.Current.CancellationToken);
 
         Assert.Equal("qdrant", result);
+    }
+}
+
+/// <summary>Which vector store serves a tenant that has both the process-local store and a persistent one enabled.</summary>
+public class PersistentVectorStorePreferenceTests
+{
+    private const string Tenant = "t1";
+
+    [Fact]
+    public async Task APersistentStoreWinsOverAProcessLocalOneRegisteredFirst()
+        => Assert.Equal("qdrant", await ResolveAsync(["in-memory-vector", "qdrant"]));
+
+    [Fact]
+    public async Task TheProcessLocalStoreServesATenantWithNoPersistentOneEnabled()
+        => Assert.Equal("in-memory-vector", await ResolveAsync(["in-memory-vector"]));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnExplicitChoiceOfTheTenantStillWins(bool binding)
+        => Assert.Equal("in-memory-vector", await ResolveAsync(
+            ["in-memory-vector", "qdrant"], binding ? "in-memory-vector" : null, binding ? null : "in-memory-vector"));
+
+    private static async Task<string?> ResolveAsync(string[] enabled, string? bound = null, string? stored = null)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var services = new ServiceCollection().AddLariInMemoryVectorStore();
+        using var provider = services.BuildServiceProvider();
+        var moduleRegistry = new InMemoryModuleRegistry(
+            [.. provider.GetServices<ModuleDescriptor>(), new ModuleDescriptor("qdrant", ModuleCategory.VectorStorage, "Qdrant")]);
+        var enablement = new InMemoryModuleEnablementStore();
+        foreach (var name in enabled)
+        {
+            await enablement.UpsertAsync(
+                new ModuleEnablementRecord(Tenant, name, true, DateTimeOffset.UtcNow, "test"), cancellationToken);
+        }
+
+        var bindings = new InMemoryCapabilityBackendBindingStore();
+        if (bound is not null)
+        {
+            await bindings.UpsertAsync(Tenant, ModuleCategory.VectorStorage, "retrieval", bound, cancellationToken);
+        }
+
+        var config = new InMemoryModuleConfigStore();
+        if (stored is not null)
+        {
+            await config.UpsertAsync(new ModuleConfigValue(
+                Tenant, "_system", "active_vector_store", stored,
+                IsSecret: false, UpdatedAt: DateTimeOffset.UtcNow, UpdatedBy: "test"), cancellationToken);
+        }
+
+        return await new DefaultActiveVectorStoreProvider(moduleRegistry, enablement, config, bindings)
+            .GetActiveVectorStoreAsync(Tenant, "retrieval", cancellationToken);
     }
 }
 

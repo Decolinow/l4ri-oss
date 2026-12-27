@@ -86,13 +86,52 @@ public sealed class AutomaticDefaultAgentProviderRuntimeTests
         Assert.True(string.IsNullOrEmpty(provider.Name));
     }
 
+    [Fact]
+    public async Task AModuleAgentWithNoProviderCalledDirectly_RunsOnThePinnedDefaultAgentPair()
+    {
+        var resolver = new FixedResolver(new("openrouter", "OpenRouter", "m", []));
+
+        var (_, provider, run) = await RunAsync(
+            ModuleAgent(), resolver, also: DefaultAgentDefinitionFactory.Create(DefaultAgentOptions.CreateCore("anthropic", "claude-x")));
+
+        Assert.Equal(0, resolver.Calls);
+        Assert.Equal("anthropic", provider.Name);
+        Assert.Equal("anthropic", run!.ResolvedChatClientName);
+        Assert.Equal("claude-x", run.ResolvedModelId);
+    }
+
+    [Fact]
+    public async Task AModuleAgentWithNoProviderCalledDirectly_RunsOnTheResolvedProviderWhenTheDefaultAgentPinsNone()
+    {
+        var resolver = new FixedResolver(new("openrouter", "OpenRouter", "m", []));
+
+        var (_, provider, run) = await RunAsync(ModuleAgent(), resolver, also: DefaultAgentDefinitionFactory.Create());
+
+        Assert.Equal("openrouter", provider.Name);
+        Assert.Equal("m", run!.ResolvedModelId);
+    }
+
+    [Fact]
+    public async Task AModuleAgentWithNoUsableProvider_IsLeftAsItIs()
+    {
+        var (events, provider, _) = await RunAsync(ModuleAgent(), new FixedResolver(null));
+
+        Assert.True(string.IsNullOrEmpty(provider.Name));
+        Assert.DoesNotContain(events, evt => evt.Message.StartsWith("No model provider is configured", StringComparison.Ordinal));
+    }
+
+    private static AgentDefinition ModuleAgent()
+        => AgentDefinitions.CreateDefault("Stage", "Desc") with { Kind = AgentKind.Module, OwnerModule = "stages" };
+
     private static async Task<(List<AgentRunEvent> Events, RecordingProvider Provider, AgentRun? Run)> RunAsync(
         AgentDefinition agent,
         IDefaultAgentProviderResolver? resolver,
-        Func<AgentRunRequest, AgentRunRequest>? configure = null)
+        Func<AgentRunRequest, AgentRunRequest>? configure = null,
+        AgentDefinition? also = null)
     {
         var registry = new InMemoryAgentRegistry();
         registry.Register(agent);
+        if (also is not null) registry.Register(also);
         var provider = new RecordingProvider();
         var runStore = new Lari.AI.Runtime.Runs.Infrastructure.InMemory.InMemoryRunStore();
         var runtime = new InMemoryAgentRuntime(

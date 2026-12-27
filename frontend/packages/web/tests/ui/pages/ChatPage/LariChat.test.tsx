@@ -153,7 +153,7 @@ test('renders normalized streaming text, message time and user initials', async 
   const response = await screen.findByText('Hello! How can I assist you today?');
   expect(response.textContent).toBe('Hello! How can I assist you today?');
 
-  const activitySummary = screen.getByText('Using get current datetime');
+  const activitySummary = screen.getByText('Used get current datetime');
   expect(activitySummary).toBeInTheDocument();
   expect(screen.queryByText('get_current_datetime')).not.toBeInTheDocument();
   expect(
@@ -178,8 +178,9 @@ test('renders normalized streaming text, message time and user initials', async 
       .toMatch(/^\d{2}:\d{2}$/);
   });
 
-  // The mount reads the sessions, the agents and the message limits; the finished run refreshes the sessions.
-  await waitFor(() => expect(chatMocks.apiFetch).toHaveBeenCalledTimes(4));
+  // The mount reads the sessions, the agents, the message limits, the voice settings and the
+  // spend status; the finished run refreshes the sessions.
+  await waitFor(() => expect(chatMocks.apiFetch).toHaveBeenCalledTimes(6));
   fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
     target: { value: 'What about before that?' },
   });
@@ -264,7 +265,7 @@ test('restores the session agent when opening a saved conversation', async () =>
   });
 
   render(<LariChat />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Support chat' }));
+  fireEvent.click(await screen.findByRole('link', { name: /^Support chat/ }));
 
   await waitFor(() => {
     const selector = screen.getByRole('combobox', { name: 'Choose agent' });
@@ -337,8 +338,8 @@ test('keeps the latest session history when sessions are switched quickly', asyn
   });
 
   render(<LariChat />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Old chat' }));
-  fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+  fireEvent.click(await screen.findByRole('link', { name: /^Old chat/ }));
+  fireEvent.click(screen.getByRole('link', { name: /^New chat/ }));
 
   resolveSecond?.({ ok: true, json: async () => [{
     id: 'new-message', role: 'assistant', content: 'New session content', createdAt: '2026-01-02T00:00:00Z',
@@ -377,7 +378,7 @@ test('shows persisted history when the optional event timeline cannot be loaded'
   });
 
   render(<LariChat />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Conversation with events unavailable' }));
+  fireEvent.click(await screen.findByRole('link', { name: /^Conversation with events unavailable/ }));
 
   expect(await screen.findByText('The persisted answer is still visible.')).toBeInTheDocument();
   expect(screen.queryByText('Could not load this conversation. Please try again.')).not.toBeInTheDocument();
@@ -403,6 +404,41 @@ test('opens the conversation of a deep link (initialSessionId) once the chat mou
 
   expect(await screen.findByText('The linked answer.')).toBeInTheDocument();
   expect(requested.filter((path) => path === '/api/lari/Sessions/session-7/history')).toHaveLength(1);
+});
+
+test.each([['length', true], ['stop', false]])('an answer that ended with %s shows the incomplete notice: %s', async (finishReason, shown) => {
+  chatMocks.startRun.mockImplementationOnce(async (_request, onEvent) => {
+    const event = { timestamp: '2026-07-27T14:05:00Z', runId: 'run-1', tenantId: 'default' };
+    onEvent({ ...event, type: AgentRunEventType.OutputDeltaProduced, message: 'Half an ans', data: 'Half an ans', sequence: 1 });
+    onEvent({ ...event, type: AgentRunEventType.RunCompleted, message: 'Run completed', finishReason, sequence: 2 });
+    return { runId: 'run-1' };
+  });
+
+  render(<LariChat />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Write a long text' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+  expect(await screen.findByText('Half an ans')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(/This answer is incomplete/) !== null).toBe(shown));
+});
+
+test('an answer built on a cut off delegation says it may be incomplete', async () => {
+  chatMocks.startRun.mockImplementationOnce(async (_request, onEvent) => {
+    const event = { timestamp: '2026-07-27T14:05:00Z', runId: 'run-1', tenantId: 'default' };
+    onEvent({
+      ...event, type: AgentRunEventType.DelegationCompleted, message: 'Delegation completed', sequence: 1,
+      data: { toolCallId: 'call-1', toolName: 'delegate_to_x', childRunId: 'run-2', status: 'Completed', cutOff: true },
+    });
+    onEvent({ ...event, type: AgentRunEventType.OutputDeltaProduced, message: 'Summary', data: 'Summary', sequence: 2 });
+    onEvent({ ...event, type: AgentRunEventType.RunCompleted, message: 'Run completed', finishReason: 'stop', sequence: 3 });
+    return { runId: 'run-1' };
+  });
+
+  render(<LariChat />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Ask the specialist' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+  expect(await screen.findByText(/an agent it delegated to reached its length limit/)).toBeInTheDocument();
 });
 
 test('restores a failed draft and exposes a retry action', async () => {
@@ -516,10 +552,11 @@ test('shows a view-trace entry on a settled assistant run and opens the trace', 
 
   const onOpenRun = vi.fn();
   render(<LariChat onOpenRun={onOpenRun} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Old chat' }));
+  fireEvent.click(await screen.findByRole('link', { name: /^Old chat/ }));
   await screen.findByText('Settled answer');
 
-  fireEvent.click(screen.getByRole('button', { name: 'View trace' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /View trace/ }));
   expect(onOpenRun).toHaveBeenCalledWith('run-1');
 });
 
@@ -547,7 +584,7 @@ test('hides the view-trace entry while that run is still in progress', async () 
   });
 
   const view = render(<LariChat onOpenRun={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Old chat' }));
+  fireEvent.click(await screen.findByRole('link', { name: /^Old chat/ }));
   await screen.findByText('In-flight answer');
 
   // Loading a saved session is intentionally blocked while a run is active;
@@ -556,7 +593,7 @@ test('hides the view-trace entry while that run is still in progress', async () 
   chatMocks.isRunning = true;
   view.rerender(<LariChat onOpenRun={vi.fn()} />);
 
-  expect(screen.queryByRole('button', { name: 'View trace' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
 });
 
 test('deletes a conversation only after the confirmation is accepted', async () => {
@@ -588,8 +625,11 @@ test('deletes a conversation only after the confirmation is accepted', async () 
   // this test). Matches how the app is actually wrapped in index.tsx.
   render(<LariThemeProvider><LariChat /></LariThemeProvider>);
 
-  const deleteButton = await screen.findByRole('button', { name: 'Delete Old chat' });
-  fireEvent.click(deleteButton);
+  const openDelete = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Old chat' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Delete/ }));
+  };
+  await openDelete();
 
   // antd's Modal.confirm doesn't unmount a dismissed dialog immediately (it
   // just becomes display:none), so scope by role (which excludes
@@ -603,11 +643,26 @@ test('deletes a conversation only after the confirmation is accepted', async () 
   expect(screen.getByText('Old chat')).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-  fireEvent.click(deleteButton);
+  await openDelete();
   confirmDialog = await screen.findByRole('dialog');
   fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }));
 
   await waitFor(() => expect(screen.queryByText('Old chat')).not.toBeInTheDocument());
+});
+
+test('lists conversations as real links under a day heading, with the agent and time under the title', async () => {
+  chatMocks.apiFetch.mockImplementation(async (path: string) => {
+    if (path === '/api/lari/Sessions') {
+      return { ok: true, json: async () => [{ id: 's-1', title: 'Refund policy', createdAt: '2026-01-01T09:00:00Z', agentName: 'Support Bot' }] } as Response;
+    }
+    return { ok: true, json: async () => [] } as Response;
+  });
+  render(<LariThemeProvider><LariChat /></LariThemeProvider>);
+
+  const link = await screen.findByRole('link', { name: /Refund policy/ });
+  expect(link).toHaveAttribute('href', '/chat/s-1');
+  expect(link).toHaveTextContent('Support Bot');
+  expect(screen.getByRole('region', { name: 'January 2026' })).toBeInTheDocument();
 });
 
 test('shows no counter for an ordinary message and no 32,000-character limit anywhere', async () => {
@@ -832,6 +887,24 @@ test('a file dropped on the composer is attached like a chosen one', async () =>
   expect(chatMocks.apiFetch).toHaveBeenCalledWith('/api/FileUpload/parse', expect.objectContaining({ method: 'POST' }));
 });
 
+test('the composer has an attach button and uploads an invoice chosen with it', async () => {
+  chatMocks.apiFetch.mockImplementation(async (path: string) => {
+    if (path === '/api/FileUpload/parse') {
+      return { ok: true, status: 200, json: async () => ({ fileName: 'invoice.pdf', fileId: 'f1', content: 'x' }) } as Response;
+    }
+    return { ok: true, json: async () => [] } as Response;
+  });
+  render(<LariChat />);
+  expect(await screen.findByRole('button', { name: 'Attach files' })).toBeEnabled();
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(picker.accept).toContain('application/pdf');
+
+  fireEvent.change(picker, { target: { files: [new File(['%PDF-1.7'], 'invoice.pdf', { type: 'application/pdf' })] } });
+
+  expect(await screen.findByText('invoice.pdf')).toBeInTheDocument();
+  expect(chatMocks.apiFetch).toHaveBeenCalledWith('/api/FileUpload/parse', expect.objectContaining({ method: 'POST' }));
+});
+
 test('shows message times in the tenant time zone', async () => {
   render(<LariLocaleProvider locale="en-US" timeZone="Asia/Tokyo"><LariChat /></LariLocaleProvider>);
   fireEvent.change(await screen.findByRole('textbox', { name: 'Message' }), { target: { value: 'Hi' } });
@@ -957,4 +1030,86 @@ test('expanding a 5,000,000-character message of this tab keeps the page bounded
   expect(message).toHaveTextContent('Showing the first 200,000 of');
   expect((message.textContent ?? '').length).toBeLessThan(205_000);
   expect(within(message).getByRole('button', { name: 'Download full text' })).toBeInTheDocument();
+});
+
+const waitingEvent = (sequence: number, type: AgentRunEventType, data?: unknown) => ({
+  type,
+  message: '',
+  data,
+  timestamp: '2026-07-27T14:05:00Z',
+  sequence,
+  runId: 'run-1',
+  tenantId: 'default',
+});
+
+const activityGroupTag = () => document.querySelector('.action-group .ant-collapse-header .lari-status-tag');
+
+test.each([
+  [
+    'an answer',
+    'Waiting for your answer',
+    [
+      waitingEvent(2, AgentRunEventType.UserQuestionAsked, {
+        toolCallId: 'ask-1',
+        questions: [{ header: 'Format', question: 'Which format?', options: [{ label: '16:9' }, { label: '9:16' }] }],
+      }),
+    ],
+  ],
+  [
+    'an approval',
+    'Needs approval',
+    [waitingEvent(2, AgentRunEventType.ApprovalRequested, { toolCallId: 'write-1', toolName: 'write_file', arguments: {} })],
+  ],
+])('the agent activity of a run that waits for %s never reads complete', async (_what, label, events) => {
+  chatMocks.startRun.mockImplementation(async (_request, onEvent) => {
+    chatMocks.isRunning = true;
+    onEvent(waitingEvent(1, AgentRunEventType.RunStarted));
+    events.forEach(onEvent);
+    return { runId: 'run-1', sessionId: '019fa153-33ce-7f3e-8990-ee92c4f17c1f' };
+  });
+  render(<LariChat />);
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Go' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+  await waitFor(() => expect(activityGroupTag()).toHaveTextContent(label));
+});
+
+// A stream that broke after some text was shown: the host saved the text and the run says it can continue.
+test('offers Continue on an interrupted answer and sends a continuation turn', async () => {
+  chatMocks.startRun.mockImplementationOnce(async (_request, onEvent) => {
+    onEvent({
+      type: AgentRunEventType.RunStarted,
+      message: 'Run started',
+      timestamp: '2026-07-27T14:05:00Z',
+      sequence: 1,
+      runId: 'run-1',
+      tenantId: 'default',
+    });
+    onEvent({
+      type: AgentRunEventType.RunFailed,
+      message: 'The model connection dropped.',
+      timestamp: '2026-07-27T14:05:01Z',
+      sequence: 2,
+      runId: 'run-1',
+      tenantId: 'default',
+      data: { reason: 'stream_interrupted', partialOutput: true, canContinue: true },
+    });
+    return { runId: 'run-1', sessionId: 'session-1' };
+  });
+
+  render(<LariChat />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Write a long story' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+  const failure = await screen.findByRole('alert');
+  expect(within(failure).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  fireEvent.click(within(failure).getByRole('button', { name: 'Continue' }));
+
+  await waitFor(() => expect(chatMocks.startRun).toHaveBeenCalledTimes(2));
+  expect(chatMocks.startRun.mock.calls[1][0]).toEqual(
+    expect.objectContaining({ input: 'Continue your previous answer from where it stopped.' })
+  );
+  // The question stays: the failed turn is continued, not replaced.
+  expect(screen.getAllByText('Write a long story')).toHaveLength(1);
 });

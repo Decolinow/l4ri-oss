@@ -57,6 +57,47 @@ public sealed class CoreApiHostTests : IClassFixture<CoreApiFactory>
     }
 
     [Fact]
+    public async Task AnonymousStatus_SaysOnlyThatTheHostIsUp()
+    {
+        using var response = await _client.GetAsync("/api/lari/status", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var payload = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var property = Assert.Single(payload.RootElement.EnumerateObject());
+        Assert.Equal("status", property.Name);
+        Assert.Equal("up", property.Value.GetString());
+    }
+
+    [Fact]
+    public async Task SignedInStatus_ReturnsTheReport()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+
+        using var response = await tenant.Client.GetAsync("/api/lari/status", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var payload = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.True(payload.RootElement.TryGetProperty("version", out _));
+        Assert.True(payload.RootElement.TryGetProperty("modules", out _));
+    }
+
+    [Fact]
+    public async Task StatusWithAnInvalidToken_IsAnsweredAsAnonymous()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/lari/status");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "not-a-token");
+
+        using var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("modules", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CorsExposesCorrelationHeadersToTheConfiguredFrontend()
     {
         const string origin = "https://frontend.example.test";
@@ -78,6 +119,61 @@ public sealed class CoreApiHostTests : IClassFixture<CoreApiFactory>
         var exposedHeaders = response.Headers.GetValues("Access-Control-Expose-Headers").Single();
         Assert.Contains("X-Correlation-Id", exposedHeaders, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("X-Trace-Id", exposedHeaders, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task NoContentSecurityPolicyIsSentUnlessItIsConfigured()
+    {
+        await using var factory = new CoreApiFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/auth/status", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains("Content-Security-Policy"));
+    }
+
+    [Fact]
+    public async Task TheConfiguredContentSecurityPolicyIsSentOnResponses()
+    {
+        const string policy = "default-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+        await using var factory = new CoreApiFactory
+        {
+            Settings = new Dictionary<string, string?>
+            {
+                ["SecurityHeaders:ContentSecurityPolicy"] = policy
+            }
+        };
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/auth/status", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(policy, response.Headers.GetValues("Content-Security-Policy").Single());
+    }
+
+    [Fact]
+    public async Task CorsExposesThePagingHeadersToTheConfiguredFrontend()
+    {
+        const string origin = "https://frontend.example.test";
+        await using var factory = new CoreApiFactory
+        {
+            Settings = new Dictionary<string, string?>
+            {
+                ["Frontend:BaseUrl"] = origin
+            }
+        };
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/status");
+        request.Headers.Add("Origin", origin);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        var exposedHeaders = response.Headers.GetValues("Access-Control-Expose-Headers").Single();
+        foreach (var header in new[] { "X-Lari-Has-More", "X-Lari-Next-Offset", "X-Lari-Next-Cursor", "X-Lari-Next-Before", "X-Lari-Truncated" })
+        {
+            Assert.Contains(header, exposedHeaders, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Theory]
@@ -194,7 +290,7 @@ public sealed class CoreApiHostTests : IClassFixture<CoreApiFactory>
         var feature = new ControllerFeature();
         manager.PopulateFeature(feature);
 
-        Assert.Equal(40, feature.Controllers.Count);
+        Assert.Equal(75, feature.Controllers.Count);
         foreach (var controller in feature.Controllers)
         {
             _factory.Services.GetRequiredService(controller.AsType());
@@ -326,6 +422,8 @@ public sealed class CoreApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("LARI_ENCRYPTION_KEY", "test-key-with-more-than-thirty-two-characters");
         builder.UseSetting("Agent:WorkingDirectory", Path.Combine(Path.GetTempPath(), "l4ri-core-api-tests"));
         builder.UseSetting("Frontend:BaseUrl", string.Empty);
+        // The journeys sign people up; a host that wants that says so (a new install is closed).
+        builder.UseSetting("Authentication:SelfRegistrationByDefault", "true");
 
         foreach (var setting in Settings)
         {

@@ -1,8 +1,9 @@
 import { Button, Dropdown, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
-import { MoreOutlined } from '@ant-design/icons';
-import { ReactNode, useId, useMemo } from 'react';
+import { LoadingOutlined, MoreOutlined } from '@ant-design/icons';
+import { ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { useLariConfirm } from '../hooks/useLariConfirm';
+import { t } from '../../i18n';
 
 export interface LariRowActionConfirm {
   title: string;
@@ -17,7 +18,10 @@ export interface LariRowAction {
   label: string;
   /** Icon shown on the inline button. Without it the inline button shows the label as text. */
   icon?: ReactNode;
-  onClick: () => void;
+  /** When it returns a promise, the action shows a spinner and ignores further activations until the promise settles. */
+  onClick: () => void | PromiseLike<unknown>;
+  /** Shows the spinner for work the caller tracks itself. */
+  pending?: boolean;
   /** Destructive action: styled danger and always inside the "More actions" menu, last and separated from the others. */
   danger?: boolean;
   /**
@@ -37,6 +41,17 @@ export interface LariRowAction {
   disabledReason?: string;
   /** Keeps this action inline when the list overflows. Defaults to the first non-destructive action. */
   primary?: boolean;
+  /**
+   * Marks the action of an item that waits for a decision (an approval, a review). The primary action of such an item
+   * renders as one filled button so the person sees what to do; the other actions stay links or ghost buttons.
+   * An informational row leaves this off and keeps the quiet link style.
+   */
+  needsDecision?: boolean;
+  /**
+   * Overrides how the inline button looks. `filled` is a solid button, `link` the quiet text link or ghost icon button.
+   * Without it, the primary action of an item that `needsDecision` is filled and every other action is a link.
+   */
+  variant?: 'filled' | 'link';
 }
 
 export interface LariRowActionsProps {
@@ -54,6 +69,12 @@ export interface LariRowActionsProps {
 }
 
 const DEFAULT_MAX = 2;
+
+/** Filled only for the primary action of an item awaiting a decision, unless the host sets `variant`. */
+export function isFilledRowAction(action: LariRowAction): boolean {
+  if (action.variant) return action.variant === 'filled';
+  return Boolean(action.needsDecision && action.primary && !action.danger);
+}
 
 function splitActions(actions: LariRowAction[], max: number) {
   // A destructive action never stands next to the others (it is always in the menu), unless it is one half of a decision.
@@ -79,37 +100,56 @@ export function LariRowActions({ actions, rowLabel, max = DEFAULT_MAX }: LariRow
   const { confirm } = useLariConfirm();
   const baseId = useId();
   const name = rowLabel?.trim();
+  // The ref blocks a second activation before the state update is rendered.
+  const runningRef = useRef(new Set<string>());
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const { inline, overflow } = useMemo(() => splitActions(actions, Math.max(1, max)), [actions, max]);
 
   if (actions.length === 0) return null;
 
   const fullName = (action: LariRowAction) => (name ? `${action.label} ${name}` : action.label);
 
+  const isPending = (action: LariRowAction) => Boolean(action.pending) || running.has(action.key);
+
   const run = async (action: LariRowAction) => {
-    if (action.disabled) return;
+    if (action.disabled || action.pending || runningRef.current.has(action.key)) return;
     if (action.confirm) {
       const accepted = await confirm(action.confirm.description, {
         title: action.confirm.title,
         confirmLabel: action.confirm.okText,
         danger: action.danger ?? true,
       });
-      if (!accepted) return;
+      if (!accepted || runningRef.current.has(action.key)) return;
     }
-    action.onClick();
+    const result = action.onClick();
+    if (typeof result?.then !== 'function') return;
+    runningRef.current.add(action.key);
+    setRunning(new Set(runningRef.current));
+    try {
+      await result;
+    } finally {
+      runningRef.current.delete(action.key);
+      setRunning(new Set(runningRef.current));
+    }
   };
 
   const renderInline = (action: LariRowAction, index: number) => {
     const accessibleName = fullName(action);
     const reasonId = action.disabled && action.disabledReason ? `${baseId}-${index}-reason` : undefined;
+    const pending = isPending(action);
+    const filled = isFilledRowAction(action);
     const button = (
       <Button
-        type={action.icon ? 'text' : 'link'}
+        type={filled ? 'primary' : action.icon ? 'text' : 'link'}
         size="small"
         danger={action.danger}
         icon={action.icon}
+        loading={pending}
+        aria-busy={pending ? true : undefined}
         className={[
           'lari-row-actions__button',
-          action.showLabel ? 'lari-row-actions__button--labelled' : '',
+          action.showLabel || (filled && !action.icon) ? 'lari-row-actions__button--labelled' : '',
+          filled ? 'lari-row-actions__button--filled' : '',
           action.disabled ? 'lari-row-actions__button--disabled' : '',
         ].filter(Boolean).join(' ')}
         aria-label={accessibleName}
@@ -126,11 +166,11 @@ export function LariRowActions({ actions, rowLabel, max = DEFAULT_MAX }: LariRow
     );
     // Enabled actions carry the full name as a native tooltip (title); a disabled action with a
     // reason gets a themed tooltip that explains why instead, announced through aria-describedby.
-    if (!reasonId) return button;
+    // The tooltip wrapper is always there so that becoming disabled does not remount a focused button.
     return (
       <>
-        <Tooltip title={action.disabledReason}>{button}</Tooltip>
-        <span id={reasonId} className="sr-only">{action.disabledReason}</span>
+        <Tooltip title={reasonId ? action.disabledReason : undefined} trigger={['hover', 'focus']}>{button}</Tooltip>
+        {reasonId ? <span id={reasonId} className="sr-only">{action.disabledReason}</span> : null}
       </>
     );
   };
@@ -141,19 +181,27 @@ export function LariRowActions({ actions, rowLabel, max = DEFAULT_MAX }: LariRow
     if (action.danger && index > 0 && !overflow[index - 1].danger) {
       items.push({ type: 'divider', key: `divider-${action.key}` });
     }
-    const label: ReactNode = action.disabled && action.disabledReason
-      ? <Tooltip title={action.disabledReason}><span>{action.label}</span></Tooltip>
-      : action.label;
+    const reasonId = action.disabled && action.disabledReason ? `${baseId}-menu-${index}-reason` : undefined;
+    const pending = isPending(action);
+    // A disabled menu item takes neither hover help nor keyboard focus everywhere, so its reason is printed under the label.
+    const label: ReactNode = reasonId ? (
+      <span>
+        {action.label}
+        <span id={reasonId} className="lari-row-actions__reason" aria-hidden="true">{action.disabledReason}</span>
+      </span>
+    ) : action.label;
     items.push({
       key: action.key,
       label,
-      icon: action.icon,
+      icon: pending ? <LoadingOutlined aria-hidden /> : action.icon,
       danger: action.danger,
-      disabled: action.disabled,
+      disabled: action.disabled || pending,
+      ...(reasonId ? { 'aria-describedby': reasonId } : {}),
     });
   });
 
-  const moreLabel = name ? `More actions for ${name}` : 'More actions';
+  const moreLabel = name ? t('More actions for {name}', { name }) : t('More actions');
+  const overflowPending = overflow.some(isPending);
   const firstDangerInline = inline.findIndex((action) => action.danger);
 
   return (
@@ -184,7 +232,8 @@ export function LariRowActions({ actions, rowLabel, max = DEFAULT_MAX }: LariRow
           <Button
             type="text"
             size="small"
-            icon={<MoreOutlined />}
+            icon={overflowPending ? <LoadingOutlined aria-hidden /> : <MoreOutlined aria-hidden />}
+            aria-busy={overflowPending ? true : undefined}
             className="lari-row-actions__button"
             aria-label={moreLabel}
             aria-haspopup="menu"

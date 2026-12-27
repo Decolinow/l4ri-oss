@@ -234,4 +234,35 @@ public sealed class BedrockPricingProviderTests
         Assert.DoesNotContain("anthropic.claude-opus-4-1-20250805-v1:0", commercial.Keys);
         Assert.DoesNotContain("global.anthropic.claude-opus-4-1-20250805-v1:0", commercial.Keys);
     }
+
+    [Fact]
+    public async Task AnOfficialPriceListOverTheDownloadLimitIsNotParsed()
+    {
+        // A price the bundled seeds do not have, so it can only come from the download.
+        var list = OfficialPriceListFixture.Replace("0.000035", "0.000099", StringComparison.Ordinal);
+
+        async Task<decimal> InputPriceAsync(long limit)
+        {
+            using var http = new HttpClient(new FixedBodyHandler(list));
+            var provider = new BedrockPricingProvider(
+                http,
+                "eu-central-1",
+                _ => Task.FromResult<IReadOnlyList<BedrockPricingModelInfo>>(
+                    [new BedrockPricingModelInfo("amazon.nova-micro-v1:0", "Nova Micro", true, false)]))
+            { MaxDownloadBytes = limit };
+            var prices = await provider.GetAllPricingAsync(TestContext.Current.CancellationToken);
+            return prices.FirstOrDefault(price => price.ModelName == "amazon.nova-micro-v1:0")?.PricePer1MInput ?? 0m;
+        }
+
+        list = list.Replace("\"regionCode\": \"us-east-1\"", "\"regionCode\": \"eu-central-1\"", StringComparison.Ordinal);
+
+        Assert.Equal(0.099m, await InputPriceAsync(1_000_000));
+        Assert.NotEqual(0.099m, await InputPriceAsync(200));
+    }
+
+    private sealed class FixedBodyHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
 }

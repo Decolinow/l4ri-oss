@@ -10,7 +10,7 @@ await p.getByLabel('Display name').fill(DEMO.displayName);
 await p.getByLabel('Email').fill(DEMO.email);
 // The picture shows a fixed placeholder, so the length of the real password is not visible; the real one is typed after it.
 await p.getByLabel('Password').fill(SHOWN_PASSWORD);
-await p.waitForTimeout(300);
+await p.waitForTimeout(1800); // the password hint animates in
 await shot(p, 'access-first-access');
 await p.getByLabel('Password').fill(PASSWORD);
 await p.getByRole('button', { name: /Create administrator account/ }).click();

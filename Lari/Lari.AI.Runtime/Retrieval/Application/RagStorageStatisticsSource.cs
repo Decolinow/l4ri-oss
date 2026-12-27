@@ -46,7 +46,7 @@ public sealed class RagStorageStatisticsSource(IVectorStoreResolver vectorStores
         var severity = StatusSeverity.Ok;
         foreach (var collection in collections.Take(MaxCollections))
         {
-            var documents = await catalog.ListDocumentsAsync(collection.Id, context.TenantId, cancellationToken);
+            var documents = await catalog.ListDocumentSummariesAsync(collection.Id, context.TenantId, cancellationToken);
             var chunks = documents.Sum(document => (long)document.ChunkIds.Count);
             var info = await store.GetCollectionInfoAsync(collection.VectorStoreName, cancellationToken);
 

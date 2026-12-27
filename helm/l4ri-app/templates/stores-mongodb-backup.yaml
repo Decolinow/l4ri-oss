@@ -49,6 +49,7 @@ spec:
             app.kubernetes.io/component: mongodb-backup
         spec:
           restartPolicy: OnFailure
+          automountServiceAccountToken: false
           {{- with .Values.imagePullSecrets }}
           imagePullSecrets:
             {{- toYaml . | nindent 12 }}

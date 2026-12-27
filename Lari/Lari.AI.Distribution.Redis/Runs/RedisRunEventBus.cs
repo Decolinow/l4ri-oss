@@ -31,15 +31,19 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
     private const string FeedKeyPrefix = "lari:run:events:feed:";
     private const string RunNotifyPrefix = "lari:run:notify:";
     private const string FeedNotifyPrefix = "lari:run:notify:feed:";
+    private const string DropMarkerKeyPrefix = "lari:run:dropped:";
     private const int FeedBatchSize = 50;
     private const int TrimEveryAcknowledged = 200;
     private static readonly TimeSpan FallbackPoll = TimeSpan.FromSeconds(1);
 
-    // KEYS[1] fence key, KEYS[2] run stream, KEYS[3] feed partition stream.
+    // KEYS[1] fence key, KEYS[2] run stream, KEYS[3] feed partition stream, KEYS[4] drop marker of the run (a hash).
     // ARGV: 1 token (0 = unfenced), 2 event type, 3 sequence, 4 event json, 5 run stream max length, 6 feed hard max length,
     // 7 fence retention in seconds, 8 run stream expiry in milliseconds, 9 write the run stream (1) or shed it (0), 10 run id,
     // 11 feed partition. Returns 0 when the token is lower than the stored one (nothing is written), 1 when the event was
     // appended, 2 when it was appended to a feed partition that was already at its hard cap (older entries were trimmed).
+    // The drop marker tells live-tail readers that the stream no longer holds everything: field trimId is the stream id of the
+    // oldest entry left after a trim and trimSeq the highest sequence that went with the trimmed entries; field shedSeq is the highest
+    // sequence of an event that was not written to the stream at all. It expires with the run stream.
     internal const string PublishScript = """
         local token = tonumber(ARGV[1])
         if token > 0 then
@@ -50,15 +54,40 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
             redis.call('set', KEYS[1], ARGV[1], 'EX', ARGV[7])
         end
         local atCap = 0
-        if redis.call('xlen', KEYS[3]) >= tonumber(ARGV[6]) then
-            atCap = 1
+        if ARGV[12] == '1' then
+            if redis.call('xlen', KEYS[3]) >= tonumber(ARGV[6]) then
+                atCap = 1
+            end
+            redis.call('xadd', KEYS[3], 'MAXLEN', '~', ARGV[6], '*', 'type', ARGV[2], 'seq', ARGV[3], 'json', ARGV[4])
+            redis.call('publish', 'lari:run:notify:feed:' .. ARGV[11], ARGV[3])
         end
-        redis.call('xadd', KEYS[3], 'MAXLEN', '~', ARGV[6], '*', 'type', ARGV[2], 'seq', ARGV[3], 'json', ARGV[4])
-        redis.call('publish', 'lari:run:notify:feed:' .. ARGV[11], ARGV[3])
         if ARGV[9] == '1' then
+            local oldest = nil
+            if redis.call('xlen', KEYS[2]) >= tonumber(ARGV[5]) then
+                oldest = redis.call('xrange', KEYS[2], '-', '+', 'COUNT', 1)[1]
+            end
             redis.call('xadd', KEYS[2], 'MAXLEN', '~', ARGV[5], '*', 'type', ARGV[2], 'seq', ARGV[3], 'json', ARGV[4])
             redis.call('pexpire', KEYS[2], ARGV[8])
             redis.call('publish', 'lari:run:notify:' .. ARGV[10], ARGV[3])
+            if oldest then
+                local head = redis.call('xrange', KEYS[2], '-', '+', 'COUNT', 1)[1]
+                if head[1] ~= oldest[1] then
+                    local headSeq = 0
+                    for i = 1, #head[2], 2 do
+                        if head[2][i] == 'seq' then
+                            headSeq = tonumber(head[2][i + 1])
+                        end
+                    end
+                    redis.call('hset', KEYS[4], 'trimId', head[1], 'trimSeq', math.max(headSeq - 1, 0))
+                    redis.call('pexpire', KEYS[4], ARGV[8])
+                end
+            end
+        else
+            local shed = tonumber(redis.call('hget', KEYS[4], 'shedSeq') or '0')
+            if tonumber(ARGV[3]) > shed then
+                redis.call('hset', KEYS[4], 'shedSeq', ARGV[3])
+            end
+            redis.call('pexpire', KEYS[4], ARGV[8])
         end
         if atCap == 1 then
             return 2
@@ -101,6 +130,9 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
 
     /// <summary>The key of the live-tail stream of <paramref name="runId"/>.</summary>
     internal static string RunStreamKey(AgentRunId runId) => $"{RunStreamKeyPrefix}{runId}";
+
+    /// <summary>The key of the hash that records what the live-tail stream of <paramref name="runId"/> lost (see <see cref="PublishScript"/>).</summary>
+    internal static string DropMarkerKey(AgentRunId runId) => $"{DropMarkerKeyPrefix}{runId}";
 
     /// <summary>The key of feed partition <paramref name="partition"/>.</summary>
     internal static string FeedKey(int partition) => $"{FeedKeyPrefix}{partition}";
@@ -157,7 +189,8 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
                 [
                     (RedisKey)$"{FenceKeyPrefix}{runEvent.RunId}",
                     (RedisKey)RunStreamKey(runEvent.RunId),
-                    (RedisKey)FeedKey(partition)
+                    (RedisKey)FeedKey(partition),
+                    (RedisKey)DropMarkerKey(runEvent.RunId)
                 ],
                 [
                     (RedisValue)fencingToken,
@@ -170,7 +203,8 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
                     (RedisValue)(long)runExpiry.TotalMilliseconds,
                     (RedisValue)(shed ? 0 : 1),
                     (RedisValue)runEvent.RunId.ToString(),
-                    (RedisValue)partition
+                    (RedisValue)partition,
+                    (RedisValue)(_options.FeedEnabled ? 1 : 0)
                 ]).ConfigureAwait(false);
         }
         catch (RedisServerException exception) when (exception.Message.Contains("OOM", StringComparison.Ordinal))
@@ -234,6 +268,7 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
     {
         if (runId.Value == Guid.Empty)
         {
+            EnsureFeedEnabled();
             await foreach (var runEvent in SubscribeAllRunsAsync(cancellationToken).ConfigureAwait(false))
             {
                 yield return runEvent;
@@ -246,6 +281,7 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
         var streamKey = RunStreamKey(runId);
         var lastId = "0-0";
         var minimumSequence = afterSequence ?? 0;
+        var signalledThrough = minimumSequence;
         var seenEventIds = new HashSet<Guid>();
 
         // If this run already reached a terminal event at or before `afterSequence` (a caller resuming from exactly the run's
@@ -277,9 +313,29 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
                 continue;
             }
 
+            // What the live tail lost is told to the subscriber before it reads on, so that it reloads from the durable history
+            // instead of working out a gap from the sequence numbers.
+            var reloadThrough = await MissingThroughAsync(db, runId, lastId, signalledThrough).ConfigureAwait(false);
+            if (reloadThrough > signalledThrough)
+            {
+                signalledThrough = reloadThrough;
+                yield return new AgentRunEvent(
+                    AgentRunEventType.HistoryReloadRequired,
+                    "The live stream of the run lost events; reload them from the event store.",
+                    DateTimeOffset.UtcNow)
+                { RunId = runId, Sequence = reloadThrough };
+            }
+
             foreach (var entry in entries)
             {
-                lastId = entry.Id;
+                lastId = entry.Id.ToString();
+                if (IsAtOrBefore(entry, minimumSequence))
+                {
+                    // A reconnect reads the stream from its start: the entries the caller already has are skipped on the stored
+                    // sequence, without parsing their JSON.
+                    continue;
+                }
+
                 var @event = Deserialize(entry);
                 if (@event is not null && @event.Sequence > minimumSequence && seenEventIds.Add(@event.EventId))
                 {
@@ -291,6 +347,59 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
                 }
             }
         }
+    }
+
+    // The highest sequence that may be missing from what a reader of the run stream, positioned after stream id `readUpTo`, still
+    // has to see, or 0 when nothing is missing. A trim loses the entries before the oldest one left (when the reader has not
+    // passed them); a shed event is never written, so any shed sequence above what was already signalled counts.
+    private async Task<long> MissingThroughAsync(IDatabase db, AgentRunId runId, string readUpTo, long signalledThrough)
+    {
+        var marker = await db.HashGetAllAsync(DropMarkerKey(runId)).ConfigureAwait(false);
+        if (marker.Length == 0)
+        {
+            return 0;
+        }
+
+        var through = 0L;
+        string? trimId = null;
+        var trimSeq = 0L;
+        foreach (var field in marker)
+        {
+            switch (field.Name.ToString())
+            {
+                case "trimId":
+                    trimId = field.Value.ToString();
+                    break;
+                case "trimSeq":
+                    trimSeq = (long)field.Value;
+                    break;
+                case "shedSeq":
+                    through = Math.Max(through, (long)field.Value);
+                    break;
+            }
+        }
+
+        if (trimId is not null && trimSeq > signalledThrough && StreamIdIsBefore(readUpTo, trimId))
+        {
+            through = Math.Max(through, trimSeq);
+        }
+
+        return through > signalledThrough ? through : 0;
+    }
+
+    // Stream ids are "milliseconds-counter"; "0-0" is the position before the first entry.
+    private static bool StreamIdIsBefore(string left, string right)
+    {
+        static (long Milliseconds, long Counter) Parse(string id)
+        {
+            var dash = id.IndexOf('-', StringComparison.Ordinal);
+            return dash < 0
+                ? (long.Parse(id, System.Globalization.CultureInfo.InvariantCulture), 0)
+                : (long.Parse(id.AsSpan(0, dash), System.Globalization.CultureInfo.InvariantCulture),
+                    long.Parse(id.AsSpan(dash + 1), System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return Parse(left).CompareTo(Parse(right)) < 0;
     }
 
     // The all-runs view of a bus: every partition of the feed read from its start, without a group. A consumer that must not miss
@@ -333,6 +442,7 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(partition, PartitionCount);
         ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
+        EnsureFeedEnabled();
 
         var db = _redis.GetDatabase();
         var key = (RedisKey)FeedKey(partition);
@@ -340,9 +450,26 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
         await EnsureGroupAsync(db, key, group).ConfigureAwait(false);
 
         await using var waiter = await RedisRunNotifyWaiter.CreateAsync(_redis, $"{FeedNotifyPrefix}{partition}").ConfigureAwait(false);
+        // The deliveries may be acknowledged from another thread than the one reading the feed (a consumer that routes in batches).
+        var acknowledgedGate = new object();
         RedisValue lastAcknowledged = RedisValue.Null;
         var acknowledgedSinceTrim = 0;
         var claimCursor = (RedisValue)"0-0";
+
+        // The last acknowledged id when at least `minimum` entries (and one at least) were acknowledged since the last trim, which restarts the count.
+        RedisValue? TakeAcknowledged(int minimum)
+        {
+            lock (acknowledgedGate)
+            {
+                if (acknowledgedSinceTrim == 0 || acknowledgedSinceTrim < minimum)
+                {
+                    return null;
+                }
+
+                acknowledgedSinceTrim = 0;
+                return lastAcknowledged;
+            }
+        }
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -362,10 +489,9 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
 
             if (batch.Length == 0)
             {
-                if (acknowledgedSinceTrim > 0)
+                if (TakeAcknowledged(0) is { } idle)
                 {
-                    await TrimAcknowledgedAsync(db, key, group, lastAcknowledged).ConfigureAwait(false);
-                    acknowledgedSinceTrim = 0;
+                    await TrimAcknowledgedAsync(db, key, group, idle).ConfigureAwait(false);
                 }
 
                 await waiter.WaitAsync(FallbackPoll, cancellationToken).ConfigureAwait(false);
@@ -386,14 +512,16 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
                 yield return new RunEventDelivery(@event, async () =>
                 {
                     await db.StreamAcknowledgeAsync(key, group, entryId).ConfigureAwait(false);
-                    lastAcknowledged = entryId;
-                    acknowledgedSinceTrim++;
+                    lock (acknowledgedGate)
+                    {
+                        lastAcknowledged = entryId;
+                        acknowledgedSinceTrim++;
+                    }
                 });
 
-                if (acknowledgedSinceTrim >= TrimEveryAcknowledged)
+                if (TakeAcknowledged(TrimEveryAcknowledged) is { } trimAfter)
                 {
-                    await TrimAcknowledgedAsync(db, key, group, lastAcknowledged).ConfigureAwait(false);
-                    acknowledgedSinceTrim = 0;
+                    await TrimAcknowledgedAsync(db, key, group, trimAfter).ConfigureAwait(false);
                 }
             }
         }
@@ -402,7 +530,7 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
     // Removes acknowledged entries once the partition is longer than the soft cap: everything older than the first entry that is
     // still pending (or, with nothing pending, than the last one acknowledged). Entries not yet acknowledged are never removed here;
     // the hard cap of the publish script is the only thing that can drop them.
-    private async Task TrimAcknowledgedAsync(IDatabase db, RedisKey key, string group, RedisValue lastAcknowledged)
+    internal async Task TrimAcknowledgedAsync(IDatabase db, RedisKey key, string group, RedisValue lastAcknowledged)
     {
         if (lastAcknowledged.IsNull || await db.StreamLengthAsync(key).ConfigureAwait(false) <= _options.AllRunsStreamMaxLength)
         {
@@ -416,6 +544,18 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
         await db.StreamTrimByMinIdAsync(key, boundary, useApproximateMaxLength: true).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    bool IRunEventFeed.IsAvailable => _options.FeedEnabled;
+
+    private void EnsureFeedEnabled()
+    {
+        if (!_options.FeedEnabled)
+        {
+            throw new InvalidOperationException(
+                $"The run event feed is turned off ({RedisEventBusOptions.SectionName}:{nameof(RedisEventBusOptions.FeedEnabled)} is false), so it cannot be read.");
+        }
+    }
+
     private static async Task EnsureGroupAsync(IDatabase db, RedisKey key, string group)
     {
         try
@@ -426,6 +566,18 @@ public sealed class RedisRunEventBus : IRunEventBus, IRunEventFeed
         {
             // Another replica created it first.
         }
+    }
+
+    /// <summary>True when the entry carries a sequence number at or before <paramref name="sequence"/>; false when it has none.</summary>
+    private static bool IsAtOrBefore(StreamEntry entry, long sequence)
+    {
+        if (sequence <= 0)
+        {
+            return false;
+        }
+
+        var value = entry.Values.FirstOrDefault(v => v.Name == "seq").Value;
+        return !value.IsNull && value.TryParse(out long stored) && stored <= sequence;
     }
 
     private static AgentRunEvent? Deserialize(StreamEntry entry)

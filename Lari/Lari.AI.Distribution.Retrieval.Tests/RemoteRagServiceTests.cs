@@ -1,4 +1,7 @@
+using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Retrieval.Domain;
+using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Distribution.Application;
 using Lari.AI.Distribution.Domain;
 using Lari.AI.Distribution.Infrastructure.InMemory;
@@ -83,6 +86,48 @@ public sealed class RemoteRagServiceTests
     }
 
     [Fact]
+    public async Task IngestAsync_ThroughTheFactory_CarriesTheModuleAndModelOfTheCollection()
+    {
+        var (_, _, catalog, bindingStore, client) = CreateHarness();
+        Lari.AI.Core.Retrieval.Ports.IRagServiceFactory factory =
+            new RemoteRagServiceFactory(bindingStore, catalog, new TenantClaimSigner(), client);
+        var service = await factory.CreateAsync(
+            null!, TenantId, "openai", Lari.AI.Core.Billing.Domain.EmbeddingUsagePurposes.Rag, "text-embedding-3-large",
+            TestContext.Current.CancellationToken);
+
+        await service.IngestAsync("coll", [new RagDocument("d", "c")], TestContext.Current.CancellationToken);
+
+        var payload = System.Text.Encoding.UTF8.GetString(client.Requests.Single().Payload.Span);
+        Assert.Contains("openai", payload);
+        Assert.Contains("text-embedding-3-large", payload);
+    }
+
+    [Fact]
+    public async Task RemoteCalls_RecordTheWorkersEmbeddingUsageOnTheControlPlane_AlsoWhenTheWorkerFails()
+    {
+        var collector = new RetrievalUsageCollector();
+        var embedder = new EmbeddingRagService(collector);
+        var handler = new RetrievalInvocationHandler(embedder, null!, new FakeCollectionResolver(), collector);
+        var (_, _, catalog, bindingStore, _) = CreateHarness();
+        var tracker = new FakeUsageTracker();
+        var service = new RemoteRagService(
+            TenantId, bindingStore, catalog, new TenantClaimSigner(), new LoopbackModuleInvocationClient(handler), tracker);
+        var ct = TestContext.Current.CancellationToken;
+
+        await service.IngestAsync("coll", [new RagDocument("d", "c")], ct);
+        await service.SearchAsync("coll", "q", 5, ct);
+        embedder.Fail = true;
+        await Assert.ThrowsAsync<DistributionException>(() => service.IngestAsync("coll", [new RagDocument("d", "c")], ct));
+
+        Assert.Equal(
+            [EmbeddingUsagePurpose.RagIngest, EmbeddingUsagePurpose.RagSearch, EmbeddingUsagePurpose.RagIngest],
+            tracker.Calls.Select(call => call.Purpose));
+        Assert.All(tracker.Calls, call => Assert.Equal(
+            (TenantId, 7, "openai", "large", "coll"),
+            (call.TenantId, call.Tokens, call.Module!, call.Model!, call.Collection!)));
+    }
+
+    [Fact]
     public async Task IngestAsync_IsDispatchedAsANonIdempotentWrite()
     {
         // Ingest mutates the worker's collection: a transport retry after the
@@ -115,7 +160,8 @@ public sealed class RemoteRagServiceTests
         var catalog = new InMemoryDistributionTargetCatalog(); // no targets registered
         var bindingStore = new InMemoryDistributionTenantBindingStore();
         var ragService = new FakeRagService();
-        var handler = new RetrievalInvocationHandler(ragService);
+        var handler = new RetrievalInvocationHandler(
+            new FakeRagServiceFactory(ragService), null!, new FakeCollectionResolver(), new RetrievalUsageCollector());
         var client = new LoopbackModuleInvocationClient(handler);
         var service = new RemoteRagService(TenantId, bindingStore, catalog, new TenantClaimSigner(), client);
 
@@ -148,10 +194,47 @@ public sealed class RemoteRagServiceTests
             DistributionAuthMode.ServiceToken, ServiceToken, IsDefault: true, TimeSpan.FromSeconds(30)));
         var bindingStore = new InMemoryDistributionTenantBindingStore();
         var ragService = new FakeRagService();
-        var handler = new RetrievalInvocationHandler(ragService);
+        var handler = new RetrievalInvocationHandler(
+            new FakeRagServiceFactory(ragService), null!, new FakeCollectionResolver(), new RetrievalUsageCollector());
         var client = new LoopbackModuleInvocationClient(handler);
         var service = new RemoteRagService(TenantId, bindingStore, catalog, new TenantClaimSigner(), client);
 
         return (service, ragService, catalog, bindingStore, client);
+    }
+
+    // A factory and service in one: every call reports one embedding call to the worker's collector, then may fail.
+    private sealed class EmbeddingRagService(IEmbeddingUsageTracker tracker) : IRagServiceFactory, IRagService
+    {
+        public bool Fail { get; set; }
+
+        public IRagService Create(IVectorStore vectorStore) => this;
+
+        public ValueTask<IRagService> CreateAsync(
+            IVectorStore vectorStore, string? tenantId, string? embeddingModuleName = null, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IRagService>(this);
+
+        public Task IngestAsync(string collectionName, IEnumerable<RagDocument> documents, CancellationToken cancellationToken = default)
+            => EmbedAsync();
+
+        public async Task<IReadOnlyList<RagQueryResult>> SearchAsync(
+            string collectionName, string query, int limit, CancellationToken cancellationToken)
+        {
+            await EmbedAsync();
+            return [];
+        }
+
+        public Task<IReadOnlyList<RagQueryResult>> SearchAsync(
+            string collectionName, string query, IDictionary<string, object> filter, int limit, CancellationToken cancellationToken)
+            => SearchAsync(collectionName, query, limit, cancellationToken);
+
+        private async Task EmbedAsync()
+        {
+            await Task.Yield();
+            await tracker.TrackAsync(EmbeddingUsagePurpose.RagIngest, TenantId, 7, "openai", "large");
+            if (Fail)
+            {
+                throw new InvalidOperationException("the store is down");
+            }
+        }
     }
 }

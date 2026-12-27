@@ -26,6 +26,41 @@ public class DefaultDocumentContentExtractorErrorTests
     }
 
     [Theory]
+    [InlineData("locked.docx")]
+    [InlineData("locked.xlsx")]
+    [InlineData("locked.pptx")]
+    public async Task ExtractAsync_WhenTheOfficeFileIsACompoundFile_SaysItNeedsAPassword(string fileName)
+    {
+        using var stream = new MemoryStream([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0]);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => CreateExtractor().ExtractAsync(
+            stream, fileName, null, TestContext.Current.CancellationToken));
+
+        Assert.Contains("password", exception.Message);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WhenThePdfNeedsAPassword_SaysSo()
+    {
+        // A standard security handler (RC4, 40 bit) whose user password is not the empty one.
+        var zeros = new string('0', 64);
+        var bytes = System.Text.Encoding.ASCII.GetBytes($"""
+            %PDF-1.4
+            1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+            2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj
+            3 0 obj << /Filter /Standard /V 1 /R 2 /O <{zeros}> /U <{zeros}> /P -4 >> endobj
+            trailer << /Size 4 /Root 1 0 R /Encrypt 3 0 R /ID [<00112233445566778899aabbccddeeff><00112233445566778899aabbccddeeff>] >>
+            %%EOF
+            """);
+        using var stream = new MemoryStream(bytes);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => CreateExtractor().ExtractAsync(
+            stream, "locked.pdf", null, TestContext.Current.CancellationToken));
+
+        Assert.Contains("password", exception.Message);
+    }
+
+    [Theory]
     [InlineData("empty.docx")]
     [InlineData("empty.xlsx")]
     public async Task ExtractAsync_WhenTheFileIsEmpty_ThrowsInvalidDataException(string fileName)

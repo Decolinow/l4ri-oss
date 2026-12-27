@@ -1,0 +1,280 @@
+/* Shared utility classes replacing static JSX style objects. */
+/* !important: a utility replaces an inline style, so it beats antd and component rules. It applies to every .lari-u-* rule. */
+.lari-u-cursor-pointer { cursor: pointer !important; }
+.lari-u-display-block { display: block !important; }
+.lari-u-display-flex { display: flex !important; }
+.lari-u-flex-0-0-auto { flex: 0 0 auto !important; }
+.lari-u-flex-1 { flex: 1 !important; }
+.lari-u-flex-wrap-wrap { flex-wrap: wrap !important; }
+.lari-u-font-family-inherit { font-family: inherit !important; }
+.lari-u-font-size-13px { font-size: var(--lari-font-2) !important; }
+.lari-u-font-size-14px { font-size: var(--lari-font-3) !important; }
+.lari-u-font-size-15px { font-size: 15px !important; }
+.lari-u-font-size-16px { font-size: var(--lari-font-4) !important; }
+.lari-u-font-size-17px { font-size: 17px !important; }
+.lari-u-font-size-18px { font-size: var(--lari-font-5) !important; }
+.lari-u-font-size-28px { font-size: var(--lari-font-7) !important; }
+.lari-u-font-size-inherit { font-size: inherit !important; }
+.lari-u-font-variant-numeric-tabular-nums { font-variant-numeric: tabular-nums !important; }
+.lari-u-gap-16px { gap: 16px !important; }
+.lari-u-justify-content-space-between { justify-content: space-between !important; }
+.lari-u-margin-0 { margin: 0 !important; }
+.lari-u-padding-0 { padding: 0 !important; }
+.lari-u-list-reset { list-style: none; padding: 0; }
+.lari-u-fieldset-reset { border: 0; padding: 0; }
+.lari-u-pre-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lari-u-margin-12px-0-0 { margin: 12px 0 0 !important; }
+.lari-u-margin-8px-0-0 { margin: 8px 0 0 !important; }
+.lari-u-margin-bottom-0 { margin-bottom: 0 !important; }
+.lari-u-margin-bottom-16px { margin-bottom: 16px !important; }
+.lari-u-margin-inline-start-8px { margin-inline-start: 8px !important; }
+.lari-u-margin-left-0 { margin-left: 0 !important; }
+.lari-u-margin-right-0 { margin-right: 0 !important; }
+.lari-u-margin-right-8px { margin-right: 8px !important; }
+.lari-u-margin-top-16px { margin-top: 16px !important; }
+.lari-u-margin-top-8px { margin-top: 8px !important; }
+.lari-u-max-height-320px { max-height: 320px !important; }
+.lari-u-max-width-100-percent { max-width: 100% !important; }
+.lari-u-max-width-320px { max-width: 320px !important; }
+.lari-u-max-width-420px { max-width: 420px !important; }
+.lari-u-min-height-100vh { min-height: 100vh !important; }
+.lari-u-min-width-0 { min-width: 0 !important; }
+.lari-u-overflow-auto { overflow: auto !important; }
+.lari-u-overflow-wrap-anywhere { overflow-wrap: anywhere !important; }
+.lari-u-padding-24px { padding: 24px !important; }
+.lari-u-padding-24px-12px { padding: 24px 12px !important; }
+.lari-u-padding-4px-8px-12px { padding: 4px 8px 12px !important; }
+.lari-u-padding-6px-0 { padding: 6px 0 !important; }
+.lari-u-padding-left-20px { padding-left: 20px !important; }
+.lari-u-text-align-start { text-align: start !important; }
+.lari-u-white-space-pre-wrap { white-space: pre-wrap !important; }
+
+/* A link in the report or in what a task delivered is a 44 px target on a phone. Padding on an inline box moves no line. */
+.lari-u-width-100-percent { width: 100% !important; }
+.lari-u-min-width-160px { min-width: 160px; }
+.lari-u-min-width-240px { min-width: 240px; }
+.lari-u-max-width-100-percent { max-width: 100% !important; }
+
+/* UX audit 2026-11-25 ------------------------------------------------------------------------- */
+
+/* Grid tracks default to min-content, so one wide table or long line stretched the whole page on a phone. */
+.integration-shell,
+.rag-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Success green on the pale badge was 2.85:1. */
+/* Tablet and phone: tabs and the overflow trigger of a tab strip were 22 px tall; 44 px for touch. */
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-dt-group__toggle,
+  .ant-tabs-tab,
+  .ant-tabs-nav-more {
+    min-height: var(--lari-touch-target, 44px);
+  }
+}
+
+/* Keyboard users jump past the navigation; the link is visible only while it has focus. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 8px 14px;
+  color: var(--white);
+  background: var(--brand-700);
+  border-radius: 8px;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.frontend-app-shell__content:focus {
+  outline: none;
+}
+
+/* The hero's text block is a flex child; without this the collection id (nowrap) widened it past the viewport. */
+.rag-hero > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Approvals inbox: background actions */
+.approvals-action-id { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
+.approvals-action-id code { user-select: all; }
+.approvals-row-id { display: block; }
+
+/* Run history: filter bar, chips and rows */
+.lari-audit-identifier-cell {
+  white-space: nowrap;
+}
+
+.run-history-nowrap {
+  white-space: nowrap;
+}
+
+.run-history-ellipsis {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-history-muted {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.85));
+  font-style: italic;
+}
+
+.run-history-sort {
+  min-width: 11rem;
+}
+
+.run-history-inline-link {
+  height: auto;
+  padding: 0;
+}
+
+.run-history-row--muted .lari-dt-title__text {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.85));
+  font-style: italic;
+}
+
+.run-history-filters .lari-form-grid {
+  align-items: start;
+}
+
+/* System status: compact screens ------------------------------------------------------------------------------- */
+.usage-metrics.lari-status-grid,
+.usage-metrics.lari-status-counts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.usage-metrics.lari-status-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+.usage-metrics.lari-status-counts {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+}
+
+.usage-metrics.lari-status-grid .usage-metrics__tile,
+.usage-metrics.lari-status-counts .usage-metrics__tile {
+  min-width: 0;
+}
+
+/* The service picker of Storage and health: scrolls sideways on a narrow screen instead of wrapping into rows. */
+.lari-storage-services {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.lari-storage-scope-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The tenant part and the install-wide part of a service sit side by side when there is room, one under the other when there is not. */
+.lari-storage-scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.lari-storage-scopes > * {
+  min-width: 0;
+}
+
+/* Preferences screen: stacked cards of one readable width. */
+.preferences-page {
+  display: flex;
+  max-width: 760px;
+  flex-direction: column;
+  gap: var(--lari-page-gap);
+}
+
+.preferences-page__form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.preferences-page__notice {
+  margin-bottom: 12px;
+}
+
+.preferences-page__storage {
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+}
+
+.preferences-page .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.preferences-page .ant-select {
+  max-width: 360px;
+}
+
+.whatsapp-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.whatsapp-link p {
+  margin: 0;
+}
+
+.whatsapp-link .ant-btn:not(.ant-btn-link) {
+  min-height: 44px;
+}
+
+.whatsapp-link__code {
+  font-family: var(--font-mono, monospace);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  user-select: all;
+}
+
+.whatsapp-link__notices {
+  align-self: stretch;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.whatsapp-link__choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+  min-height: 44px;
+}
+
+.whatsapp-link__hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A phone opens the link itself; the QR code is for a computer screen. */
+@media (max-width: 767px) {
+  .whatsapp-link__qr {
+    display: none;
+  }
+}
+

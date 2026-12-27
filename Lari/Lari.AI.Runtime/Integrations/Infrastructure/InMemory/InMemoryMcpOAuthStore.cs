@@ -12,6 +12,24 @@ public sealed class InMemoryMcpOAuthStore : IMcpOAuthStore
     private readonly ConcurrentDictionary<(string Tenant, Guid Server, string Subject), McpOAuthConnection> _connections = [];
     private readonly ConcurrentDictionary<(string Tenant, string StateHash), McpOAuthAttempt> _attempts = [];
 
+    private readonly Dictionary<(string Tenant, Guid Server), DateTimeOffset> _registrations = [];
+
+    /// <inheritdoc />
+    public ValueTask<bool> TryClaimRegistrationAsync(
+        string tenantId, Guid serverId, DateTimeOffset now, TimeSpan spacing, CancellationToken cancellationToken = default)
+    {
+        lock (_registrations)
+        {
+            if (_registrations.TryGetValue((tenantId, serverId), out var until) && until > now)
+            {
+                return ValueTask.FromResult(false);
+            }
+
+            _registrations[(tenantId, serverId)] = now + spacing;
+            return ValueTask.FromResult(true);
+        }
+    }
+
     /// <inheritdoc />
     public ValueTask<McpOAuthConnection?> GetConnectionAsync(string tenantId, Guid serverId, string subject, CancellationToken cancellationToken = default)
         => ValueTask.FromResult(_connections.TryGetValue((tenantId, serverId, subject), out var connection) ? connection : null);
@@ -57,7 +75,8 @@ public sealed class InMemoryMcpOAuthStore : IMcpOAuthStore
     public ValueTask SaveAttemptAsync(McpOAuthAttempt attempt, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(attempt);
-        foreach (var pair in _attempts.Where(pair => pair.Key.Tenant == attempt.TenantId && pair.Value.ServerId == attempt.ServerId).ToArray())
+        foreach (var pair in _attempts.Where(pair => pair.Key.Tenant == attempt.TenantId && pair.Value.ServerId == attempt.ServerId
+            && pair.Value.Subject == attempt.Subject).ToArray())
         {
             _attempts.TryRemove(pair.Key, out _);
         }
@@ -73,6 +92,14 @@ public sealed class InMemoryMcpOAuthStore : IMcpOAuthStore
     /// <inheritdoc />
     public ValueTask<int> DeleteExpiredAttemptsAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        lock (_registrations)
+        {
+            foreach (var key in _registrations.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
+            {
+                _registrations.Remove(key);
+            }
+        }
+
         var removed = 0;
         foreach (var pair in _attempts.Where(pair => pair.Value.ExpiresAt <= now).ToArray())
         {

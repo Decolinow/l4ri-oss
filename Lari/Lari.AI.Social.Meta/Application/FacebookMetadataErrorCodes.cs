@@ -3,7 +3,7 @@ namespace Lari.AI.Social.Meta.Application;
 /// <summary>The stable error codes of <see cref="FacebookMetadataValidator"/>, used as the <c>ErrorCode</c> of a failed publish.</summary>
 public static class FacebookMetadataErrorCodes
 {
-    /// <summary>Error code: <c>facebook.format</c> is not <c>text</c>, <c>photo</c>, <c>link</c> or <c>reel</c>.</summary>
+    /// <summary>Error code: <c>facebook.format</c> is not <c>text</c>, <c>photo</c>, <c>link</c>, <c>reel</c> or <c>video</c>.</summary>
     public const string InvalidFacebookFormat = "invalid_facebook_format";
 
     /// <summary>Error code: <c>facebook.publish_mode</c> is not <c>published</c> or <c>unpublished</c>.</summary>

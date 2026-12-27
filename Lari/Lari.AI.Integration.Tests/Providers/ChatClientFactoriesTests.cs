@@ -54,7 +54,7 @@ public sealed class ChatClientFactoriesTests
     [Fact]
     public void BedrockChatClientFactory_CreateClient_UsesDefaultsWhenKeysMissing()
     {
-        var factory = new BedrockChatClientFactory();
+        var factory = new BedrockChatClientFactory(Options.Create(new BedrockHostPolicy { AllowHostCredentials = true }));
         var config = new Dictionary<string, string>();
 
         var client = factory.CreateClient("amazon", config);
@@ -101,8 +101,8 @@ public sealed class ChatClientFactoriesTests
     [Fact]
     public void BedrockChatClientFactory_CreateClient_AcceptsAnAwsEndpointAndAnOperatorListedHost()
     {
-        var aws = new BedrockChatClientFactory();
-        var gateway = new BedrockChatClientFactory(Options.Create(new BedrockHostPolicy { AllowedEndpointHosts = ["gateway.example.com"] }));
+        var aws = new BedrockChatClientFactory(Options.Create(new BedrockHostPolicy { AllowHostCredentials = true }));
+        var gateway = new BedrockChatClientFactory(Options.Create(new BedrockHostPolicy { AllowHostCredentials = true, AllowedEndpointHosts = ["gateway.example.com"] }));
 
         Assert.IsType<BedrockChatClient>(aws.CreateClient(
             "amazon", new Dictionary<string, string> { ["EndpointOverride"] = "https://bedrock-runtime.us-east-1.amazonaws.com" }));

@@ -51,6 +51,22 @@ public sealed class AgentSkillIndexPlaceholderProviderTests
     }
 
     [Fact]
+    public async Task ResolveAsync_LeavesOutAPreActivatedSkill_BecauseItIsAlreadyInThePrompt()
+    {
+        var other = ReconcileSkill with { Key = "finance.report", Description = "Use when a report is asked for." };
+        var agent = AgentDefinitions.CreateDefault(
+            "finance-agent",
+            "Handles finance requests.",
+            skillBindings: [new AgentSkillBinding("finance.reconcile") { PreActivated = true }, new AgentSkillBinding("finance.report")]);
+        var provider = new AgentSkillIndexPlaceholderProvider(
+            new InMemoryAgentRegistry([agent]), new InMemorySkillCatalog([ReconcileSkill, other]));
+
+        var result = await Substitute(provider, agent);
+
+        Assert.Equal("- finance.report: Use when a report is asked for.", result);
+    }
+
+    [Fact]
     public async Task ResolveAsync_SkipsDisabledBindingsAndDisabledSkills()
     {
         var disabledSkill = ReconcileSkill with { Key = "finance.disabled-skill", IsEnabled = false };

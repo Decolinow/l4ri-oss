@@ -397,7 +397,7 @@ public sealed class DefaultAgentRoutingTests
         var catalog = new InMemoryRagCatalogStore();
         await catalog.UpsertCollectionAsync(collection, TestContext.Current.CancellationToken);
 
-        var defaultAgent = DefaultAgentDefinitionFactory.Create();
+        var defaultAgent = DefaultAgentDefinitionFactory.Create() with { KnowledgeBases = [collection.VectorStoreName] };
         var registry = new InMemoryAgentRegistry([defaultAgent]);
         var toolRegistry = new Mock<IToolRegistry>();
         toolRegistry

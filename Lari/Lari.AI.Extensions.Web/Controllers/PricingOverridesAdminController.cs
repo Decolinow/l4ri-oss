@@ -24,16 +24,20 @@ public sealed class PricingOverridesAdminController : ControllerBase
 {
     private readonly IEmbeddingPricingOverrideStore? _overrides;
     private readonly ISecurityAuditStore? _audit;
+    private readonly IPricingOverrideCache? _cache;
 
     /// <summary>Builds the controller.</summary>
     /// <param name="overrides">Host-wide override store; when <c>null</c> every action answers 503.</param>
     /// <param name="audit">Optional security audit store; without it changes are not audited.</param>
+    /// <param name="cache">Optional price-override cache; when set it is invalidated after a change.</param>
     public PricingOverridesAdminController(
         IEmbeddingPricingOverrideStore? overrides = null,
-        ISecurityAuditStore? audit = null)
+        ISecurityAuditStore? audit = null,
+        IPricingOverrideCache? cache = null)
     {
         _overrides = overrides;
         _audit = audit;
+        _cache = cache;
     }
 
     /// <summary><c>GET api/admin/pricing/overrides</c>: every price override of the host, of any kind. Requires <c>lari.billing.manage</c>.</summary>
@@ -76,6 +80,7 @@ public sealed class PricingOverridesAdminController : ControllerBase
 
         var created = PricingOverrideValidator.ToOverride(Guid.CreateVersion7(), request, UserName(), DateTimeOffset.UtcNow);
         await _overrides.UpsertAsync(created, cancellationToken);
+        _cache?.Invalidate();
         await AuditAsync(SecurityAuditAction.PricingOverrideSet, "Set", created, cancellationToken);
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
     }
@@ -101,6 +106,7 @@ public sealed class PricingOverridesAdminController : ControllerBase
 
         var updated = PricingOverrideValidator.ToOverride(id, request, UserName(), DateTimeOffset.UtcNow);
         await _overrides.UpsertAsync(updated, cancellationToken);
+        _cache?.Invalidate();
         await AuditAsync(SecurityAuditAction.PricingOverrideSet, "Updated", updated, cancellationToken);
         return Ok(updated);
     }
@@ -113,6 +119,7 @@ public sealed class PricingOverridesAdminController : ControllerBase
         if (_overrides is null) return StoreUnavailable();
         var existing = await _overrides.GetAsync(id, cancellationToken);
         if (existing is null || !await _overrides.DeleteAsync(id, cancellationToken)) return NotFound();
+        _cache?.Invalidate();
         await AuditAsync(SecurityAuditAction.PricingOverrideRemoved, "Reverted to the table price:", existing, cancellationToken);
         return NoContent();
     }

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { LariFormField } from '../../design-system/components/LariForm';
 import { LariMultiSelect } from '../../design-system/components/LariMultiSelect';
 import { AgentNameList } from './AgentNameList';
+import { t } from '../../i18n';
 
 /**
  * A searchable multi-select with a regular field label (the shared choice group draws a bold one), so every group of
@@ -37,7 +38,7 @@ export function AgentChoiceField({
   const selectedValues = values.filter((value) => selected.some((item) => item.toLowerCase() === value.toLowerCase()));
   const fieldHint = showCount ? (
     <>
-      <strong className="agent-choice__count">{selectedValues.length} of {values.length} selected.</strong>
+      <strong className="agent-choice__count">{t('{selected} of {total} selected.', { selected: selectedValues.length, total: values.length })}</strong>
       {hint ? <> {hint}</> : null}
     </>
   ) : hint;
@@ -46,7 +47,7 @@ export function AgentChoiceField({
       <LariFormField label={label} hint={fieldHint}>
         <LariMultiSelect
           aria-label={ariaLabel}
-          placeholder={placeholder ?? `Select ${ariaLabel.toLowerCase()}`}
+          placeholder={placeholder ?? t('Select {name}', { name: ariaLabel.toLowerCase() })}
           options={values.map((value) => ({
             value,
             label: labels?.[value] || value,
@@ -65,7 +66,7 @@ export function AgentChoiceField({
       </LariFormField>
       {reviewSelected && selectedValues.length > 0 && (
         <div className="agent-choice__selected">
-          <AgentNameList items={selectedValues} noun={`selected ${ariaLabel.toLowerCase()}`} />
+          <AgentNameList items={selectedValues} noun={t('selected {name}', { name: ariaLabel.toLowerCase() })} />
         </div>
       )}
     </>

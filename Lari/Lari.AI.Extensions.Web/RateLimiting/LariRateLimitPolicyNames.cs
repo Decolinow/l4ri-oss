@@ -12,6 +12,8 @@ public static class LariRateLimitPolicyNames
     public const string RunsPolicy = "lari-runs";
     /// <summary><c>lari-fileupload</c>: file and RAG document uploads; partitioned by tenant and user, sliding one-minute window, fixed limit of 10 (not configurable).</summary>
     public const string FileUploadPolicy = "lari-fileupload";
+    /// <summary><c>lari-media-upload</c>: chat image uploads (<c>POST api/lari/media/uploads</c>); partitioned by tenant and user, sliding one-minute window, fixed limit of 10 (not configurable).</summary>
+    public const string MediaUploadPolicy = "lari-media-upload";
     /// <summary><c>lari-rag-description</c>: RAG description generation; partitioned by tenant and user, sliding one-minute window, fixed limit of 5 (not configurable).</summary>
     public const string RagDescriptionPolicy = "lari-rag-description";
     /// <summary><c>lari-memory-graph</c>: memory-graph reads; partitioned by tenant and user, sliding one-minute window, limit <see cref="LariRateLimitingOptions.MemoryGraphPermitPerMinute"/>.</summary>

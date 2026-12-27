@@ -22,7 +22,7 @@ public static class BuiltInAccessProfiles
     public static AccessProfile Administrator { get; } = Create(
         AdministratorId,
         LariRoles.Administrator,
-        "Every tenant-level permission. Cannot be edited; clone it to make a custom profile.",
+        "Every permission of the organization. Cannot be edited; clone it to make a custom profile.",
         LariPermissionCatalog.TenantLevelIds);
 
     /// <summary>The Developer profile: run agents and tools and write and manage files.</summary>

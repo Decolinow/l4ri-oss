@@ -53,13 +53,14 @@ public sealed class MongoRunSearchTests
             SessionId = "s",
             Provider = "openrouter",
             Model = "m",
+            BrandId = "b",
             IncludeChildren = false
         })).ToJson();
 
         foreach (var expected in new[]
                  {
                      "TenantId", "UserId", "AgentId", "AgentName", "State", "$in", "CreatedAt", "$gte", "$lt", "InputPreview",
-                     "SessionId", "ResolvedChatClientName", "ResolvedModelId", "ParentRunId"
+                     "SessionId", "ResolvedChatClientName", "ResolvedModelId", "BrandId", "ParentRunId"
                  })
         {
             Assert.Contains(expected, json);

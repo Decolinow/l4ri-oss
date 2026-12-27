@@ -41,6 +41,16 @@ public sealed class MongoOptionalCoreStoreExtensionsTests
         AssertStoreRegistration<IStoragePreferenceStore, MongoStoragePreferenceStore>(services);
     }
 
+    [Fact]
+    public void RegistersUserMediaRecordStoreAndMigration()
+    {
+        var services = new ServiceCollection();
+
+        services.AddLariMongoUserMediaRecordStore();
+
+        AssertStoreRegistration<Lari.AI.Core.UserMedia.Ports.IUserMediaRecordStore, Lari.AI.Persistence.MongoDB.UserMedia.MongoUserMediaRecordStore>(services);
+    }
+
     private static void AssertStoreRegistration<TService, TImplementation>(IServiceCollection services)
         where TService : class
         where TImplementation : class, TService, IMongoCollectionMigration

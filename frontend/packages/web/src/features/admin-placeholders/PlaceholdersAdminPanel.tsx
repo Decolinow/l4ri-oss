@@ -10,12 +10,10 @@ import { useApiRequest } from '../../hooks/useApiRequest';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
 import { useLariConfirm } from '../../design-system/hooks';
 import { LariDataTable as EntityTable } from '../../design-system/components/LariDataTable';
-import { LariClampedText } from '../../design-system/components/LariClampedText';
 import {
   LariAdminCard as AdminCard,
   LariEmptyState as EmptyState,
   LariFormSelect as FormSelect,
-  LariLoading as LoadingState,
   LariModal as Modal,
 } from '../../design-system/components';
 import {
@@ -24,15 +22,28 @@ import {
   AdminReadOnlyPlaceholder,
   PlaceholderSourceKind,
 } from '../../types';
-import { Button, Input, Select } from 'antd';
+import { Button, Input, Select, Typography } from 'antd';
 import type { AdminTool } from '../../types';
 import { jsonObjectError } from '../../utils/jsonText';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { humanize } from '../../utils/labels';
 import { LoadingOutlined as Loader2, SaveOutlined as Save, DeleteOutlined as Trash2 } from '@ant-design/icons';
 import { lariIcons } from '../../design-system/icons/lariIcons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { msg, t } from '../../i18n';
 
 const Braces = lariIcons.code;
+
+/** The placeholder kinds in words; an unknown one is humanized. */
+const SOURCE_LABELS: Record<string, string> = {
+  Fixed: msg('Fixed'),
+  EnvironmentVariable: msg('Environment variable'),
+  ToolResult: msg('Tool result'),
+  System: msg('System'),
+  Module: msg('Module'),
+  Runtime: msg('Runtime'),
+};
+const sourceLabel = (source: string) => (SOURCE_LABELS[source] ? t(SOURCE_LABELS[source]) : humanize(source));
 
 const emptyDraft = {
   name: '',
@@ -132,80 +143,80 @@ export default function PlaceholdersAdminPanel({
       await load();
       beginEdit(saved);
       closeEditor();
-      onNotice(`Placeholder \${{${saved.name}}} saved.`);
+      onNotice(t('Placeholder {token} saved.', { token: `\${{${saved.name}}}` }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save placeholder.');
+      onError(error instanceof Error ? error.message : t('Failed to save placeholder.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const remove = async (placeholder: AdminPlaceholder) => {
-    if (!(await confirm(`Delete the placeholder \${{${placeholder.name}}}?`))) return;
+    if (!(await confirm(t('Delete the placeholder {token}?', { token: `\${{${placeholder.name}}}` })))) return;
     setIsSaving(true);
     try {
       const response = await apiFetch(
         `/api/admin/placeholders/${encodeURIComponent(placeholder.name)}`,
         { method: 'DELETE' }
       );
-      if (!response.ok) throw new Error('Could not delete the placeholder.');
+      if (!response.ok) throw new Error(t('Could not delete the placeholder.'));
       await load();
       setEditing(null);
       closeEditor();
-      onNotice('Placeholder deleted.');
+      onNotice(t('Placeholder deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete placeholder.');
+      onError(error instanceof Error ? error.message : t('Failed to delete placeholder.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   if (isLoading) {
-    return <LoadingState className="integration-loading" label="Loading placeholders" />;
+    return <LariPageSkeleton label={t('Loading placeholders')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Placeholders" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Placeholders')} onRetry={loadFailure.retry} />;
   }
 
   const availablePlaceholders = [...systemPlaceholders, ...runtimePlaceholders];
-  const toolArgumentsError = draft.source === 'ToolResult' ? jsonObjectError(draft.toolArguments, 'Arguments') : null;
+  const toolArgumentsError = draft.source === 'ToolResult' ? jsonObjectError(draft.toolArguments, t('Arguments')) : null;
 
   return (
     <>
       <div className="integration-shell">
         <AdminCard
           className="placeholders-card"
-          eyebrow="Runtime catalog"
-          title={`Available placeholders (${availablePlaceholders.length})`}
-          description="These placeholders are supplied by the platform or enabled modules. They are available for prompt composition and are intentionally read-only."
+          eyebrow={t('Runtime catalog')}
+          title={t('Available placeholders ({count})', { count: availablePlaceholders.length })}
+          description={t('These placeholders are supplied by the platform or enabled modules. They are available for prompt composition and are intentionally read-only.')}
         >
           <EntityTable
             items={availablePlaceholders}
             getKey={(placeholder) => `${placeholder.source}:${placeholder.name}`}
-            searchPlaceholder="Search available placeholders…"
-            getSearchText={(placeholder) => `${placeholder.name} ${placeholder.ownerModule} ${placeholder.description}`}
-            emptyState={<EmptyState>No built-in placeholders are currently available.</EmptyState>}
+            searchPlaceholder={t('Search available placeholders…')}
+            getSearchText={(placeholder) => `${placeholder.name} ${placeholder.ownerModule} ${placeholder.description} ${t(placeholder.description ?? '')}`}
+            emptyState={<EmptyState>{t('No built-in placeholders are currently available.')}</EmptyState>}
             columns={[
               {
-                header: 'Placeholder',
+                header: t('Placeholder'),
                 render: (placeholder) => (
                   <code className="placeholder-token">{`\${{${placeholder.name}}}`}</code>
                 ),
               },
               {
-                header: 'Type',
+                header: t('Type'),
                 render: (placeholder) => (
-                  <LariStatusTag status={placeholder.source} toneMap={{ System: 'info' }} />
+                  <LariStatusTag status={placeholder.source} labels={{ [placeholder.source]: sourceLabel(placeholder.source) }} toneMap={{ System: 'info' }} />
                 ),
               },
               {
-                header: 'Module',
-                render: (placeholder) => placeholder.ownerModule,
+                header: t('Module'),
+                render: (placeholder) => t(placeholder.ownerModule ?? ''),
               },
               {
-                header: 'Description',
-                render: (placeholder) => <LariClampedText text={placeholder.description} lines={2} maxWidth={360} />,
+                header: t('Description'),
+                render: (placeholder) => <Typography.Text>{t(placeholder.description ?? '')}</Typography.Text>,
               },
             ]}
           />
@@ -213,12 +224,12 @@ export default function PlaceholdersAdminPanel({
 
         <AdminCard
           className="placeholders-card"
-          eyebrow="Tenant configuration"
-          title="Custom placeholders"
-          description="Tenant-specific placeholders can be created and edited here."
+          eyebrow={t('Organization configuration')}
+          title={t('Custom placeholders')}
+          description={t('Organization-specific placeholders can be created and edited here.')}
         >
         <EntityTable
-          newLabel="New placeholder"
+          newLabel={t('New placeholder')}
           onNew={() => beginEdit()}
           items={placeholders}
           getKey={(placeholder) => placeholder.name}
@@ -226,23 +237,23 @@ export default function PlaceholdersAdminPanel({
           onDelete={(placeholder) => remove(placeholder)}
           getRowLabel={(placeholder) => placeholder.name}
           canDelete={(placeholder) => !placeholder.isShared}
-          searchPlaceholder="Search placeholders…"
+          searchPlaceholder={t('Search placeholders…')}
           getSearchText={(placeholder) => `${placeholder.name} ${placeholder.source}`}
           emptyState={(
             <EmptyState>
-              No placeholders configured for this tenant. Built-in system and module placeholders are listed above.
+              {t('No placeholders configured for this organization. Built-in system and module placeholders are listed above.')}
             </EmptyState>
           )}
           columns={[
             {
-              header: 'Placeholder',
+              header: t('Placeholder'),
               render: (placeholder) => (
                 <code className="placeholder-token">{`\${{${placeholder.name}}}`}</code>
               ),
             },
             {
-              header: 'Source',
-              render: (placeholder) => placeholder.isShared ? 'Shared' : humanize(placeholder.source),
+              header: t('Source'),
+              render: (placeholder) => placeholder.isShared ? t('Shared') : sourceLabel(placeholder.source),
             },
           ]}
         />
@@ -252,50 +263,49 @@ export default function PlaceholdersAdminPanel({
 
       {showEditor && (
         <Modal
-          title={editing ? `\${{${editing.name}}}` : 'New placeholder'}
+          title={editing ? `\${{${editing.name}}}` : t('New placeholder')}
           subtitle={(
             <>
-              Use {
+              {t('Use {token} in the system prompt, user input, or tool results for automatic substitution.', {
                 // eslint-disable-next-line no-template-curly-in-string
-                '${{name}}'
-              } in the system prompt, user input, or tool results for automatic
-              substitution.
+                token: '${{name}}',
+              })}
             </>
           )}
-          icon={<Braces className="lari-u-font-size-18px" />}
+          icon={<Braces aria-hidden className="lari-u-font-size-18px" />}
           onClose={closeEditor}
           footer={editing?.isShared ? undefined : (
             <FormFooter
               onCancel={closeEditor}
               blockedReason={describeMissingFields([
-                !draft.name.trim() && 'Name',
-                draft.source === 'ToolResult' && !draft.toolName.trim() && 'Tool',
+                !draft.name.trim() && t('Name'),
+                draft.source === 'ToolResult' && !draft.toolName.trim() && t('Tool'),
               ])}
               danger={editing ? (
                 <Button
                   type="text"
                   danger
-                  icon={<Trash2 className="lari-u-font-size-14px" />}
+                  icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />}
                   onClick={() => remove(editing)}
-                  aria-label="Delete placeholder"
-                  title="Delete placeholder"
+                  aria-label={t('Delete placeholder')}
+                  title={t('Delete placeholder')}
                 >
-                  Delete
+                  {t('Delete')}
                 </Button>
               ) : undefined}
               start={(
                 <small>
                   {editing
                     ? `\${{${editing.name}}}`
-                    : 'The placeholder will become available after saving.'}
+                    : t('The placeholder will become available after saving.')}
                 </small>
               )}
             >
               <Button
                 type="primary"
                 icon={isSaving
-                  ? <Loader2  className="spin lari-u-font-size-16px" />
-                  : <Save className="lari-u-font-size-16px" />}
+                  ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" />
+                  : <Save aria-hidden className="lari-u-font-size-16px" />}
                 onClick={save}
                 disabled={
                   isSaving
@@ -305,29 +315,29 @@ export default function PlaceholdersAdminPanel({
                     : false)
                 }
               >
-                Save placeholder
+                {t('Save placeholder')}
               </Button>
             </FormFooter>
 )}
         >
           {editing?.isShared ? (
             <FormGrid columns={2}>
-              <FormField label="Name">
+              <FormField label={t('Name')}>
                 <Input value={editing.name} disabled />
               </FormField>
-              <FormField label="Source">
-                <Input value={humanize(editing.source)} disabled />
+              <FormField label={t('Source')}>
+                <Input value={sourceLabel(editing.source)} disabled />
               </FormField>
-              <FormField label="Description" span={2}>
-                <Input value={editing.description || '—'} disabled />
+              <FormField label={t('Description')} span={2}>
+                <Input value={t(editing.description || '—')} disabled />
               </FormField>
-              <FormField label="Default value" span={2}>
+              <FormField label={t('Default value')} span={2}>
                 <Input value={editing.defaultValue || '—'} disabled />
               </FormField>
             </FormGrid>
           ) : (
             <FormGrid columns={2}>
-              <FormField label="Name" required>
+              <FormField label={t('Name')} required>
                 <Input
                   value={draft.name}
                   disabled={!isCreating}
@@ -335,34 +345,34 @@ export default function PlaceholdersAdminPanel({
                   placeholder="orgName"
                 />
               </FormField>
-              <FormField label="Source">
+              <FormField label={t('Source')}>
                 <FormSelect
-                  aria-label="Source"
+                  aria-label={t('Source')}
                   value={draft.source}
                   onChange={(event) => setDraft({
                     ...draft,
                     source: event.target.value as PlaceholderSourceKind,
                   })}
                 >
-                  <option value="Fixed">Fixed text</option>
-                  <option value="EnvironmentVariable">Environment variable</option>
-                  <option value="ToolResult">Tool result</option>
+                  <option value="Fixed">{t('Fixed text')}</option>
+                  <option value="EnvironmentVariable">{t('Environment variable')}</option>
+                  <option value="ToolResult">{t('Tool result')}</option>
                 </FormSelect>
               </FormField>
-              <FormField label="Description" span={2}>
+              <FormField label={t('Description')} span={2}>
                 <Input
                   value={draft.description}
                   onChange={(event) => setDraft({
                     ...draft,
                     description: event.target.value,
                   })}
-                  placeholder="What this placeholder is used for"
+                  placeholder={t('What this placeholder is used for')}
                 />
               </FormField>
 
               {draft.source !== 'ToolResult' ? (
                 <FormField
-                  label={draft.source === 'Fixed' ? 'Fixed value' : 'Environment variable name'}
+                  label={draft.source === 'Fixed' ? t('Fixed value') : t('Environment variable name')}
                   span={2}
                 >
                   <Input
@@ -376,14 +386,14 @@ export default function PlaceholdersAdminPanel({
                 </FormField>
               ) : (
                 <>
-                  <FormField label="Tool" span={2} required>
+                  <FormField label={t('Tool')} span={2} required>
                     {toolNames && toolNames.length > 0 ? (
                       <Select
-                        aria-label="Tool"
+                        aria-label={t('Tool')}
                         showSearch
                         virtual={false}
                         className="lari-u-width-100-percent"
-                        placeholder="Select a tool"
+                        placeholder={t('Select a tool')}
                         value={draft.toolName || undefined}
                         options={(draft.toolName && !toolNames.includes(draft.toolName)
                           ? [draft.toolName, ...toolNames]
@@ -401,7 +411,7 @@ export default function PlaceholdersAdminPanel({
                       />
                     )}
                   </FormField>
-                  <FormField label="Arguments (JSON)" span={2} hint="A JSON object with the tool arguments." error={toolArgumentsError ?? undefined}>
+                  <FormField label={t('Arguments (JSON)')} span={2} hint={t('A JSON object with the tool arguments.')} error={toolArgumentsError ?? undefined}>
                     <Input.TextArea
                       value={draft.toolArguments}
                       onChange={(event) => setDraft({
@@ -415,14 +425,14 @@ export default function PlaceholdersAdminPanel({
                 </>
               )}
 
-              <FormField label="Default value (fallback)" span={2}>
+              <FormField label={t('Default value (fallback)')} span={2}>
                 <Input
                   value={draft.defaultValue}
                   onChange={(event) => setDraft({
                     ...draft,
                     defaultValue: event.target.value,
                   })}
-                  placeholder="Used when resolution fails"
+                  placeholder={t('Used when resolution fails')}
                 />
               </FormField>
             </FormGrid>

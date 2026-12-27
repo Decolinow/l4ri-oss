@@ -179,7 +179,7 @@ public sealed class PostgresMemoryEmbeddingStateStore : PostgresStoreBase, IMemo
         await using var command = new NpgsqlCommand(
             $"""
             SELECT {ReadColumns} FROM lari_memory_embedding_states
-            WHERE jsonb_typeof(data->'PendingPurges') = 'array' AND jsonb_array_length(data->'PendingPurges') > 0
+            WHERE CASE WHEN jsonb_typeof(data->'PendingPurges') = 'array' THEN jsonb_array_length(data->'PendingPurges') ELSE 0 END > 0
             ORDER BY tenant_id
             """,
             connection);

@@ -24,6 +24,7 @@ public sealed record ToolDescriptor(
     public ToolExecutionMode ExecutionMode { get; init; } = ToolExecutionMode.Inline;
     public bool IsIdempotent { get; init; }
     public bool IsRetrySafe => IsIdempotent || Risk == ToolRisk.ReadOnly;
+    public bool IsPolling { get; init; }
     public bool IsParallelSafe { get; init; } = true;
     public TimeSpan? Timeout { get; init; }
     public IReadOnlyList<string> RequiredRoles { get; init; } = Array.Empty<string>();
@@ -48,8 +49,10 @@ Per-tool policy, all `null` (unlimited, or the runtime default) unless the tool 
 
 - `Timeout` shortens the runtime's `MaxIndividualToolDuration` for this tool; it never lengthens it.
 - `MaxConcurrency` and `MaxCallsPerMinute` limit calls per tool and per tenant. A call over a limit is refused at once with
-  the retryable code `rate_limited` and does not use up the run's tool-call budget. The limiter is per process: with several
-  nodes the effective limit is the configured one multiplied by the node count; there is no distributed limiter.
+  the retryable code `rate_limited` and does not use up the run's tool-call budget. Without Redis the limiter is per
+  process (`InMemoryToolCallLimiter`): with several nodes the effective limit is the configured one multiplied by the node
+  count. A host with Redis (`AddLariRedisDistribution`, or `AddLariRedisToolCallLimiter` alone) counts across every replica
+  (`RedisToolCallLimiter`); while Redis does not answer, each replica counts for itself again.
 - `MaxOutputLines` raises or lowers the 200 lines kept inline; `MaxOutputCharacters` can only lower the run's character
   budget, never raise it, because that budget protects the model's context window.
 
@@ -167,9 +170,13 @@ For managed tools the value is trimmed, a blank value means none (`null`), and i
 request is `400`; MCP tool placeholders are not checked, because their parameters come from the server's schema. There is
 no default text: an unset label falls back to the generic one.
 
-`LariToolAttribute` (in `Lari.AI.Core.Tools.Ports`, `IToolRegistry.cs`) also sets `ExecutionMode` and `Idempotent`, as well as `Annotation`, `MaxConcurrency`,
+`LariToolAttribute` (in `Lari.AI.Core.Tools.Ports`, `IToolRegistry.cs`) also sets `ExecutionMode`, `Idempotent` and `Polling`, as well as `Annotation`, `MaxConcurrency`,
 `MaxCallsPerMinute`, `MaxOutputLines` and `MaxOutputCharacters` (`0` means not set). Discovery is opt-in: only a public method
-carrying `[LariTool]` or `[ToolName]` becomes a tool; see [DI registration and tool discovery](../runtime/di-and-tool-discovery.md#tool-discovery).
+carrying `[LariTool]` or `[ToolName]` becomes a tool.
+
+**Polling tools.** The loop ends a run on the third identical call (same tool, same arguments, compared without regard to key order) in a row, with the stop reason `repeated_tool_call`; the second one runs with a note telling the model to try another approach. A tool the model is meant to call again and again while it waits for something to change (a job status, a queue length) declares `[LariTool(Polling = true)]` (`ToolDescriptor.IsPolling`): its calls are always run, never counted toward that stop, and they break the series of the call before them. The iteration and tool-call limits still apply, so a model that polls forever still ends. The mark is explicit per tool; a tool from a stored definition or an MCP server is not a polling tool.
+
+Discovery: see [DI registration and tool discovery](../runtime/di-and-tool-discovery.md#tool-discovery).
 
 `ToolInvocationContext` and `CancellationToken` parameters are injected by the runtime and omitted from model-visible schemas.
 

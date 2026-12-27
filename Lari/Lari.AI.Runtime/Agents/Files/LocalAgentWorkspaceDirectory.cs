@@ -53,6 +53,10 @@ public sealed class LocalAgentWorkspaceDirectory : IAgentWorkspaceDirectory
         return path;
     }
 
+    /// <inheritdoc />
+    public string? GetTenantDirectory(string tenantId)
+        => Path.Combine(RootDirectory, "tenants", HashSegment(tenantId, "default-tenant"));
+
     internal static string HashSegment(string? value, string fallback)
     {
         var input = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();

@@ -6,7 +6,8 @@ import { LariFormField, LariFormGrid, LariFormInput } from '../../design-system/
 import { LariMultiSelect } from '../../design-system/components/LariMultiSelect';
 import { LariSettingToggle } from '../../design-system/components/LariSettingToggle';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
-import { LARI_ANTD_LOCALE } from '../../design-system/theme/antdLocale';
+import { antdLocaleFor } from '../../design-system/theme/antdLocale';
+import { getLanguage } from '../../app/preferences/userPreferences';
 import {
   RUN_PERIOD_LABELS,
   RUN_STATES,
@@ -15,6 +16,7 @@ import {
   type RunHistoryFilters,
   type RunPeriod,
 } from './runHistoryQuery';
+import { t } from '../../i18n';
 
 /** A choice of the Agent or User select. `deleted` ones are muted and carry "(deleted)". */
 export interface RunFilterChoice {
@@ -65,9 +67,9 @@ export interface RunHistoryFilterBarProps {
 function choiceOptions(choices: RunFilterChoice[]) {
   return choices.map((choice) => ({
     value: choice.value,
-    searchText: `${choice.label} ${choice.deleted ? 'deleted' : ''}`.toLowerCase(),
+    searchText: `${choice.label} ${choice.deleted ? t('deleted') : ''}`.toLowerCase(),
     label: choice.deleted
-      ? <span className="run-history-muted">{choice.label} (deleted)</span>
+      ? <span className="run-history-muted">{t('{name} (deleted)', { name: choice.label })}</span>
       : choice.label,
   }));
 }
@@ -114,14 +116,14 @@ export function RunHistoryFilterBar({
   const searchField = (
     <LariFormField
       key="search"
-      label="Search"
+      label={t('Search')}
       className="run-history-filter-row__search"
-      hint={searchTextTooShort ? 'Type at least 2 characters.' : undefined}
+      hint={searchTextTooShort ? t('Type at least 2 characters.') : undefined}
     >
       <LariFormInput
         type="search"
-        aria-label="Search runs"
-        placeholder="Search the first words of the message"
+        aria-label={t('Search runs')}
+        placeholder={t('Search the first words of the message')}
         value={searchDraft}
         maxLength={100}
         allowClear
@@ -131,14 +133,14 @@ export function RunHistoryFilterBar({
   );
 
   const agentField = (
-    <LariFormField key="agent" label="Agent">
+    <LariFormField key="agent" label={t('Agent')}>
       <Select
-        aria-label="Agent"
+        aria-label={t('Agent')}
         className="lari-form-control lari-form-control--full-width"
         showSearch
         allowClear
         virtual={false}
-        placeholder="All agents"
+        placeholder={t('All agents')}
         value={selectedAgent}
         options={agentOptions}
         filterOption={(input, option) => filterBySearchText(input, option as { searchText?: string })}
@@ -149,15 +151,15 @@ export function RunHistoryFilterBar({
   );
 
   const stateField = (
-    <LariFormField key="state" label="State">
+    <LariFormField key="state" label={t('State')}>
       <LariMultiSelect
-        aria-label="State"
-        placeholder="Any state"
+        aria-label={t('State')}
+        placeholder={t('Any state')}
         value={filters.states}
         onChange={(states) => onChange({ states })}
         options={RUN_STATES.map((state) => ({
           value: state,
-          searchText: `${state} ${RUN_STATE_LABELS[state] ?? ''}`,
+          searchText: `${state} ${t(RUN_STATE_LABELS[state] ?? state)}`,
           label: <LariStatusTag status={state} labels={RUN_STATE_LABELS} toneMap={RUN_STATE_TONES} />,
         }))}
       />
@@ -165,26 +167,26 @@ export function RunHistoryFilterBar({
   );
 
   const periodField = (
-    <LariFormField key="period" label="Period">
+    <LariFormField key="period" label={t('Period')}>
       <Select
-        aria-label="Period"
+        aria-label={t('Period')}
         className="lari-form-control lari-form-control--full-width"
         allowClear
-        placeholder="Any time"
+        placeholder={t('Any time')}
         value={filters.period || undefined}
         options={(Object.keys(RUN_PERIOD_LABELS) as Exclude<RunPeriod, ''>[])
-          .map((period) => ({ value: period, label: RUN_PERIOD_LABELS[period] }))}
+          .map((period) => ({ value: period, label: t(RUN_PERIOD_LABELS[period]) }))}
         onChange={(next) => setPeriod((next as RunPeriod | undefined) ?? '')}
       />
     </LariFormField>
   );
 
   const rangeField = filters.period === 'custom' ? (
-    <LariFormField key="range" label="Custom range" className="run-history-filter-row__range">
+    <LariFormField key="range" label={t('Custom range')} className="run-history-filter-row__range">
       <DatePicker.RangePicker
-        aria-label="Custom range"
+        aria-label={t('Custom range')}
         className="lari-form-control--full-width"
-        locale={LARI_ANTD_LOCALE.DatePicker}
+        locale={antdLocaleFor(getLanguage()).DatePicker}
         allowClear
         value={[filters.from ? dayjs(filters.from) : null, filters.to ? dayjs(filters.to) : null]}
         onChange={(range) => onChange({
@@ -196,14 +198,14 @@ export function RunHistoryFilterBar({
   ) : null;
 
   const userField = users ? (
-    <LariFormField key="user" label="User">
+    <LariFormField key="user" label={t('User')}>
       <Select
-        aria-label="User"
+        aria-label={t('User')}
         className="lari-form-control lari-form-control--full-width"
         showSearch
         allowClear
         virtual={false}
-        placeholder="All users"
+        placeholder={t('All users')}
         value={filters.userId || undefined}
         options={choiceOptions(users)}
         filterOption={(input, option) => filterBySearchText(input, option as { searchText?: string })}
@@ -214,14 +216,14 @@ export function RunHistoryFilterBar({
   ) : null;
 
   const modelField = (
-    <LariFormField key="model" label="Provider and model">
+    <LariFormField key="model" label={t('Provider and model')}>
       <Select
-        aria-label="Provider and model"
+        aria-label={t('Provider and model')}
         className="lari-form-control lari-form-control--full-width"
         showSearch
         allowClear
         virtual={false}
-        placeholder="Any model"
+        placeholder={t('Any model')}
         value={modelFilterValue(filters) || undefined}
         options={modelOptions}
         filterOption={(input, option) => filterBySearchText(input, option as { searchText?: string })}
@@ -237,8 +239,8 @@ export function RunHistoryFilterBar({
   // The switch is named by its own text: no field label above it repeats the name.
   const delegatedToggle = (
     <LariSettingToggle
-      title="Hide delegated runs"
-      description="Show only the runs people started, not the ones an agent handed to another agent."
+      title={t('Hide delegated runs')}
+      description={t('Show only the runs people started, not the ones an agent handed to another agent.')}
       checked={filters.hideDelegated}
       onChange={(hideDelegated) => onChange({ hideDelegated })}
     />
@@ -248,7 +250,7 @@ export function RunHistoryFilterBar({
     <form
       className="run-history-filters"
       role="search"
-      aria-label="Run filters"
+      aria-label={t('Run filters')}
       onSubmit={(event) => { event.preventDefault(); onSearchCommit(); }}
     >
       {stacked ? (
@@ -275,18 +277,18 @@ export function RunHistoryFilterBar({
             <div className="run-history-filter-row__more">
               <Badge count={moreOpen ? 0 : moreActiveCount} size="small">
                 <Button
-                  icon={<FilterOutlined />}
+                  icon={<FilterOutlined aria-hidden />}
                   aria-expanded={moreOpen}
                   aria-controls={RUN_MORE_FILTERS_ID}
                   onClick={() => onMoreOpenChange?.(!moreOpen)}
                 >
-                  More filters
+                  {t('More filters')}
                 </Button>
               </Badge>
             </div>
           </LariFormGrid>
           {moreOpen ? (
-            <div id={RUN_MORE_FILTERS_ID} role="group" aria-label="More filters" className="run-history-more">
+            <div id={RUN_MORE_FILTERS_ID} role="group" aria-label={t('More filters')} className="run-history-more">
               <LariFormGrid columns="auto">
                 {userField}
                 {modelField}

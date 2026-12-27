@@ -52,6 +52,22 @@ public sealed class WhatsAppInboxWorkerTests
     }
 
     [Fact]
+    public async Task ProcessInboxAsync_SuspendedTenant_RunsNoAgentAndSendsNothing()
+    {
+        var observer = new RecordingActivityObserver();
+        var harness = Create(activityObserver: observer, tenants: new StatusTenantStore(Lari.AI.Core.Identity.Domain.TenantStatus.Suspended));
+        await SeedAsync(harness.Inbox, Payload("1234", "15551234567", "wamid.stopped", "Hello", 1720000000));
+
+        var processed = await harness.Worker.ProcessInboxAsync(10, CancellationToken.None);
+
+        Assert.Equal(1, processed);
+        Assert.Null(harness.Agent.LastRequest);
+        Assert.Empty(harness.Outbox.All);
+        Assert.Empty(observer.Observations);
+        Assert.Empty(await harness.Inbox.GetUnprocessedAsync(10, 3, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ProcessInboxAsync_EmitsInboundActivityObservation()
     {
         var observer = new RecordingActivityObserver();
@@ -194,7 +210,7 @@ public sealed class WhatsAppInboxWorkerTests
     }
 
     [Fact]
-    public async Task ProcessInboxAsync_RouterNotConfigured_MarksPayloadFailed()
+    public async Task ProcessInboxAsync_RouterNotConfigured_TellsTheSenderInsteadOfStayingSilent()
     {
         var harness = Create(routerAgentId: null);
         await SeedAsync(harness.Inbox, Payload("1234", "15551234567", "wamid.HBgN", "Hello", 1720000000));
@@ -202,8 +218,9 @@ public sealed class WhatsAppInboxWorkerTests
         var processed = await harness.Worker.ProcessInboxAsync(10, CancellationToken.None);
 
         Assert.Equal(1, processed);
-        Assert.Empty(harness.Outbox.All);
-        Assert.Single(await harness.Inbox.GetUnprocessedAsync(10, 3, CancellationToken.None));
+        Assert.Null(harness.Agent.LastRequest);
+        Assert.Equal(harness.Options.AgentFailureMessage, Assert.Single(harness.Outbox.All).Message.Text);
+        Assert.Empty(await harness.Inbox.GetUnprocessedAsync(10, 3, CancellationToken.None));
     }
 
     [Fact]
@@ -366,7 +383,8 @@ public sealed class WhatsAppInboxWorkerTests
 
         Assert.Equal(2, processed);
         Assert.NotNull(harness.Agent.LastRequest);
-        Assert.Equal("Olá", harness.Agent.LastRequest!.Input);
+        // The title of the tapped button is what the person answered, so the agent reads it with the text.
+        Assert.Equal("Olá\nSim", harness.Agent.LastRequest!.Input);
         Assert.Single(harness.Outbox.All);
     }
 
@@ -375,7 +393,7 @@ public sealed class WhatsAppInboxWorkerTests
     {
         var handler = new StubHttpMessageHandler(async request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9", StringComparison.Ordinal))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9", StringComparison.Ordinal))
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -405,7 +423,7 @@ public sealed class WhatsAppInboxWorkerTests
         Assert.Equal(1, processed);
         Assert.Empty(await harness.Inbox.GetUnprocessedAsync(10, 3, CancellationToken.None));
         Assert.Null(harness.Agent.LastRequest);
-        Assert.Empty(harness.Outbox.All);
+        Assert.Equal("Recebi o arquivo. Escreva o que você quer que eu faça com ele.", Assert.Single(harness.Outbox.All).Message.Text);
 
         var stored = Assert.Single(harness.MediaStorage.All);
         Assert.Equal("image/jpeg", stored.ContentType);
@@ -413,11 +431,34 @@ public sealed class WhatsAppInboxWorkerTests
     }
 
     [Fact]
+    public async Task ProcessInboxAsync_DelegatedAndRepeatedText_IsAnsweredOnce()
+    {
+        const string refusal = "Nao posso publicar por aqui. Publique pela tela de publicacoes do console.";
+        var harness = Create((_, __) => Refused());
+        await SeedAsync(harness.Inbox, Payload("1234", "15551234567", "wamid.pub", "Publique", 1720000000));
+
+        await harness.Worker.ProcessInboxAsync(10, CancellationToken.None);
+
+        Assert.Equal(refusal, Assert.Single(harness.Outbox.All).Message.Text);
+
+        static async IAsyncEnumerable<AgentRunEvent> Refused()
+        {
+            await Task.Yield();
+            yield return new AgentRunEvent(AgentRunEventType.OutputDeltaProduced, refusal, Now)
+            {
+                SourceRunId = new AgentRunId(Guid.CreateVersion7())
+            };
+            yield return new AgentRunEvent(AgentRunEventType.OutputDeltaProduced, $"{refusal}\n\n{refusal}", Now);
+            yield return new AgentRunEvent(AgentRunEventType.RunCompleted, "done", Now);
+        }
+    }
+
+    [Fact]
     public async Task ProcessInboxAsync_TextWithImage_AgentInputReferencesStoredMedia()
     {
         var handler = new StubHttpMessageHandler(async request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9", StringComparison.Ordinal))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9", StringComparison.Ordinal))
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -660,6 +701,42 @@ public sealed class WhatsAppInboxWorkerTests
         Assert.Equal(harness.Options.ApprovalRequiredMessage, entry.Message.Text);
     }
 
+    [Fact]
+    public async Task ProcessInboxAsync_RefusedCallFollowedByAnApprovalRequest_AsksForApproval()
+    {
+        var harness = Create(run: (_, __) => Refused(AgentRunEventType.ApprovalRequested));
+        await SeedAsync(harness.Inbox, Payload("1234", "15551234567", "wamid.denied-approve", "Hello", 1720000000));
+
+        await harness.Worker.ProcessInboxAsync(10, CancellationToken.None);
+
+        Assert.Equal(harness.Options.ApprovalRequiredMessage, Assert.Single(harness.Outbox.All).Message.Text);
+    }
+
+    [Theory]
+    [InlineData("Done another way.")]
+    [InlineData(null)]
+    public async Task ProcessInboxAsync_RefusedCall_FailsOnlyWhenNothingWasAnswered(string? answer)
+    {
+        var harness = Create(run: (_, __) => Refused(AgentRunEventType.RunCompleted, answer));
+        await SeedAsync(harness.Inbox, Payload("1234", "15551234567", "wamid.denied", "Hello", 1720000000));
+
+        await harness.Worker.ProcessInboxAsync(10, CancellationToken.None);
+
+        Assert.Equal(answer ?? harness.Options.AgentFailureMessage, Assert.Single(harness.Outbox.All).Message.Text);
+    }
+
+    private static async IAsyncEnumerable<AgentRunEvent> Refused(AgentRunEventType then, string? answer = null)
+    {
+        await Task.Yield();
+        yield return new AgentRunEvent(AgentRunEventType.ToolAuthorizationDenied, "Refused.", Now);
+        if (answer is not null)
+        {
+            yield return new AgentRunEvent(AgentRunEventType.OutputDeltaProduced, answer, Now);
+        }
+
+        yield return new AgentRunEvent(then, "next", Now);
+    }
+
     private static async IAsyncEnumerable<AgentRunEvent> SlowRun(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
@@ -671,15 +748,17 @@ public sealed class WhatsAppInboxWorkerTests
         Func<AgentRunRequest, CancellationToken, IAsyncEnumerable<AgentRunEvent>>? run = null,
         HttpMessageHandler? mediaHandler = null,
         IChannelInboundNormalizer? normalizer = null,
-        IChannelActivityObserver? activityObserver = null)
-        => Create(RouterAgentId, run, mediaHandler, normalizer, activityObserver);
+        IChannelActivityObserver? activityObserver = null,
+        Lari.AI.Core.Identity.Ports.ITenantStore? tenants = null)
+        => Create(RouterAgentId, run, mediaHandler, normalizer, activityObserver, tenants);
 
     private static Harness Create(
         Guid? routerAgentId,
         Func<AgentRunRequest, CancellationToken, IAsyncEnumerable<AgentRunEvent>>? run = null,
         HttpMessageHandler? mediaHandler = null,
         IChannelInboundNormalizer? normalizer = null,
-        IChannelActivityObserver? activityObserver = null)
+        IChannelActivityObserver? activityObserver = null,
+        Lari.AI.Core.Identity.Ports.ITenantStore? tenants = null)
     {
         var options = TestFixtures.Options(routerAgentId);
         var clock = new MutableTimeProvider(Now);
@@ -709,7 +788,8 @@ public sealed class WhatsAppInboxWorkerTests
             mediaDownloader,
             TestFixtures.OptionsWrapper(options),
             clock,
-            activityObserver is null ? null : new[] { activityObserver });
+            activityObserver is null ? null : new[] { activityObserver },
+            tenants);
 
         return new Harness(worker, inbox, outbox, handoff, agent, clock, options, mediaStorage);
     }

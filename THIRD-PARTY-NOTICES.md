@@ -2,7 +2,7 @@
 
 Lari.AI is distributed under the GNU Affero General Public License, version 3 or later (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). It builds on the third-party software listed here, which stays under its own license. This file names the main components that the repository's artifacts (the NuGet packages, the `@lari/web` npm package, the reference web host and the container and chart assets) ship or reference, with the version pinned in this repository and the license that the package declares. It does not reproduce the license texts of permissive components; follow the links, or the `license` metadata of each package, for the full terms. The one exception is the font license in [Fonts](#fonts), because that license requires its text to accompany the font files.
 
-This list was derived from `Directory.Packages.props`, the project files, and the `package-lock.json` files of the frontend at version `0.1.0-beta-02`. It is a good-faith inventory, not legal advice, and is not a substitute for the notices shipped inside each package. Packages used only to build or test (test frameworks, Testcontainers, BenchmarkDotNet, bundlers, linters) are not listed because they are not part of the artifacts. When a dependency changes, update this file in the same change.
+This list was derived from `Directory.Packages.props`, the project files, and the `package-lock.json` files of the frontend at version `0.1.0-beta-03`. It is a good-faith inventory, not legal advice, and is not a substitute for the notices shipped inside each package. Packages used only to build or test (test frameworks, Testcontainers, BenchmarkDotNet, bundlers, linters) are not listed because they are not part of the artifacts. When a dependency changes, update this file in the same change.
 
 ## .NET packages
 
@@ -22,11 +22,14 @@ Direct package references of the library, host and sample projects (the central 
 | [Grpc.AspNetCore](https://www.nuget.org/packages/Grpc.AspNetCore), Grpc.Net.Client, Grpc.Tools | 2.83.0 | Apache-2.0 |
 | [Microsoft.Extensions.AI](https://www.nuget.org/packages/Microsoft.Extensions.AI) and Microsoft.Extensions.AI.Abstractions | 10.9.0 | MIT |
 | [Microsoft.Extensions.\*](https://www.nuget.org/profiles/dotnetframework) (Configuration.Abstractions, Configuration.Binder, DependencyInjection, DependencyInjection.Abstractions, Hosting.Abstractions, Http, Logging.Abstractions, Options) | 10.0.11 | MIT |
+| [Microsoft.ML.OnnxRuntime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime) | 1.29.0 | MIT |
+| [Microsoft.ML.Tokenizers](https://www.nuget.org/packages/Microsoft.ML.Tokenizers) | 2.0.0 | MIT |
 | [MongoDB.Driver](https://www.nuget.org/packages/MongoDB.Driver) | 3.11.0 | Apache-2.0 |
 | [Neo4j.Driver](https://www.nuget.org/packages/Neo4j.Driver) | 6.3.0 | Apache-2.0 |
 | [Npgsql](https://www.nuget.org/packages/Npgsql) | 10.0.3 | PostgreSQL License |
 | [OpenTelemetry](https://www.nuget.org/packages/OpenTelemetry) (also .Api, .Extensions.Hosting, .Exporter.OpenTelemetryProtocol, .Instrumentation.AspNetCore, .Instrumentation.Http, .Instrumentation.Runtime) | 1.18.0 | Apache-2.0 |
 | [OpenTelemetry.Exporter.Prometheus.AspNetCore](https://www.nuget.org/packages/OpenTelemetry.Exporter.Prometheus.AspNetCore) | 1.18.0-beta.1 | Apache-2.0 (reference host only, not packed) |
+| [Magick.NET-Q8-AnyCPU](https://www.nuget.org/packages/Magick.NET-Q8-AnyCPU) (.NET wrapper with the native ImageMagick libraries) | 15.1.0 | Apache-2.0 |
 | [Parquet.Net](https://www.nuget.org/packages/Parquet.Net) | 6.1.0 | MIT |
 | [PdfPig](https://www.nuget.org/packages/PdfPig) | 0.1.16 | Apache-2.0 |
 | [Polly.Core](https://www.nuget.org/packages/Polly.Core) | 8.7.0 | BSD-3-Clause |
@@ -51,7 +54,7 @@ Direct runtime dependencies of `frontend/packages/web` and `frontend/apps/oss-we
 | [@ant-design/plots](https://www.npmjs.com/package/@ant-design/plots) (with the AntV G2 family) | 2.6.8 | MIT |
 | [@microsoft/signalr](https://www.npmjs.com/package/@microsoft/signalr) | 10.0.11 | MIT |
 | [dayjs](https://www.npmjs.com/package/dayjs) | 1.11.23 | MIT |
-| [dompurify](https://www.npmjs.com/package/dompurify) | 3.4.17 | MPL-2.0 OR Apache-2.0 (this project uses it under Apache-2.0) |
+| [dompurify](https://www.npmjs.com/package/dompurify) | 3.5.2 | MPL-2.0 OR Apache-2.0 (this project uses it under Apache-2.0) |
 | [lucide-react](https://www.npmjs.com/package/lucide-react) | 1.69.0 | ISC |
 | [marked](https://www.npmjs.com/package/marked) | 18.1.3 | MIT |
 | [@fontsource-variable/inter](https://www.npmjs.com/package/@fontsource-variable/inter) | 5.3.0 | SIL Open Font License 1.1 (see [Fonts](#fonts)) |
@@ -157,7 +160,7 @@ SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Container images that the deployment assets reference
 
-The Compose files and the Helm charts name these images. They are pulled by the operator when installing; they are not part of the Lari.AI source packages and the repository does not redistribute them. Each stays under its own license, and the operator who runs or redistributes an image is responsible for complying with it. The versions below are the defaults at `0.1.0-beta-02`; the charts let you replace every image.
+The Compose files and the Helm charts name these images. They are pulled by the operator when installing; they are not part of the Lari.AI source packages and the repository does not redistribute them. Each stays under its own license, and the operator who runs or redistributes an image is responsible for complying with it. The versions below are the defaults at `0.1.0-beta-03`; the charts let you replace every image.
 
 | Component | Default image | License of the upstream project |
 | --- | --- | --- |

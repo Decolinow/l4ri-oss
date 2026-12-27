@@ -1,12 +1,18 @@
 import React, { useMemo } from 'react';
+import { t, tn } from '../../i18n';
 import { Button } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
-import { useFormatters } from '../../hooks/useFormatters';
-import { GraphExplorer, type GraphNodeDetailContext } from '../graph-explorer';
+import { useAdminFormatters } from '../../hooks/useFormatters';
+import { GraphExplorer, type GraphKindDefinitions, type GraphNodeDetailContext } from '../graph-explorer';
 import type { RagDocumentGraph } from '../../types';
 import { RAG_GRAPH_EDGE_KINDS, RAG_GRAPH_KINDS, buildRagGraphModel, type RagEdgeMeta, type RagNodeMeta } from './ragGraphModel';
 
-const RAG_LABELS = { propWeight: 'Mentions', nodeCount: (count: number, formatted: string) => `${formatted} ${count === 1 ? 'node' : 'nodes'} (the document and its entities)` };
+const nodeCount = (count: number, formatted: string) =>
+  tn(count, '{count} node (the document and its entities)', '{count} nodes (the document and its entities)', { count: formatted });
+
+/** The kind names of the graph in the user's language. */
+const translateKinds = (kinds: GraphKindDefinitions): GraphKindDefinitions =>
+  Object.fromEntries(Object.entries(kinds).map(([kind, definition]) => [kind, { ...definition, label: definition.label && t(definition.label) }]));
 
 /**
  * The picture of the Graph tab: the shared graph explorer fed with one document and the entities extracted from it. This file is the
@@ -21,7 +27,7 @@ export function RagGraphExplorer({
   /** Opens an entity in the graph explorer; without it the detail panel has no such button. */
   onOpenGraphEntity?: (entityId: string) => void;
 }) {
-  const { formatNumber } = useFormatters();
+  const { formatNumber } = useAdminFormatters();
   const model = useMemo(() => buildRagGraphModel(view), [view]);
 
   const renderNodeDetail = ({ node }: GraphNodeDetailContext<RagNodeMeta, RagEdgeMeta>) => {
@@ -29,20 +35,20 @@ export function RagGraphExplorer({
     if (meta?.type === 'document') {
       return {
         properties: [
-          { label: 'Status', value: <LariStatusTag status={meta.document.status} /> },
-          { label: 'Chunks', value: formatNumber(meta.document.chunkCount) },
-          { label: 'Entities', value: formatNumber(meta.entityCount) },
+          { label: t('Status'), value: <LariStatusTag status={meta.document.status} /> },
+          { label: t('Chunks'), value: formatNumber(meta.document.chunkCount) },
+          { label: t('Entities'), value: formatNumber(meta.entityCount) },
         ],
       };
     }
     if (meta?.type === 'entity') {
       return {
         properties: [
-          { label: 'Normalized name', value: meta.entity.normalizedName },
+          { label: t('Normalized name'), value: meta.entity.normalizedName },
         ],
         actions: onOpenGraphEntity ? (
-          <Button size="small" type="primary" onClick={() => onOpenGraphEntity(meta.entity.id)} aria-label={`Open ${node.label} in the graph explorer`}>
-            Open in the graph explorer
+          <Button size="small" type="primary" onClick={() => onOpenGraphEntity(meta.entity.id)} aria-label={t('Open {name} in the graph explorer', { name: node.label })}>
+            {t('Open in the graph explorer')}
           </Button>
         ) : undefined,
       };
@@ -53,12 +59,12 @@ export function RagGraphExplorer({
   return (
     <GraphExplorer<RagNodeMeta, RagEdgeMeta>
       model={model}
-      kinds={RAG_GRAPH_KINDS}
-      edgeKinds={RAG_GRAPH_EDGE_KINDS}
-      ariaLabel={`${view.document.title} and its entities`}
+      kinds={translateKinds(RAG_GRAPH_KINDS)}
+      edgeKinds={translateKinds(RAG_GRAPH_EDGE_KINDS)}
+      ariaLabel={t('{title} and its entities', { title: view.document.title })}
       formatCount={formatNumber}
       renderNodeDetail={renderNodeDetail}
-      labels={RAG_LABELS}
+      labels={{ propWeight: t('Mentions'), nodeCount }}
     />
   );
 }

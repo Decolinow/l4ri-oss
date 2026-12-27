@@ -286,7 +286,7 @@ internal sealed class WhatsAppFakeApi
             return HttpResponses.Json(HttpStatusCode.OK, $$$"""{"messaging_product":"whatsapp","contacts":[{"input":"{{{to}}}","wa_id":"{{{to}}}"}],"messages":[{"id":"wamid.DRYRUN{{{n:D6}}}"}]}""");
         }
 
-        if (request.Method == HttpMethod.Get && path.Contains("/media/", StringComparison.Ordinal))
+        if (request.Method == HttpMethod.Get && request.RequestUri!.Query.Contains("phone_number_id=", StringComparison.Ordinal))
         {
             return HttpResponses.Json(HttpStatusCode.OK, $$$"""{"url":"https://{{{MediaHost}}}/dl/dry-media","mime_type":"image/jpeg","file_size":10,"id":"dry-media-id-0001"}""");
         }

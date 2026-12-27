@@ -1,0 +1,208 @@
+/*
+ * Agent topology: the tree row is a flex row whose text column must be allowed to shrink, otherwise
+ * a long description (the default agent has one) widens the row and the page scrolls sideways.
+ */
+.agent-hierarchy-tree {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.agent-hierarchy-tree .ant-tree-treenode {
+  max-width: 100%;
+}
+
+.agent-hierarchy-tree .ant-tree-node-content-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-hierarchy-tree .ant-tree-list:focus-visible .ant-tree-treenode-active .ant-tree-node-content-wrapper {
+  outline: 2px solid var(--ant-color-primary, var(--brand-500));
+  outline-offset: -2px;
+}
+
+.agent-hierarchy-node {
+  min-width: 0;
+  padding-block: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-hierarchy-node--marker {
+  font-style: italic;
+}
+
+.agent-hierarchy-node--disabled .agent-glyph {
+  color: var(--ant-color-text-tertiary);
+}
+
+/* glyph | name and second line | tags; below 640px the tags move under the name (see the media query at the end). */
+.agent-hierarchy-node__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "glyph text tags";
+  align-items: center;
+  gap: var(--lari-space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.agent-hierarchy-node__row > .agent-glyph {
+  grid-area: glyph;
+}
+
+.agent-hierarchy-node__text {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.agent-hierarchy-node__tags {
+  grid-area: tags;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lari-space-1);
+}
+
+.agent-hierarchy-node__tags .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-hierarchy-node__sub {
+  display: flex;
+  gap: var(--lari-space-2);
+  max-width: 100%;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+}
+
+.agent-hierarchy-node__meta {
+  flex: none;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.agent-hierarchy-node__sub .agent-hierarchy-node__line {
+  font-size: inherit;
+}
+
+/* The description is read whole; the tree grows with the page. */
+.agent-hierarchy-node__sub .agent-hierarchy-node__description {
+  white-space: normal;
+}
+
+.agent-hierarchy-node__line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-hierarchy-node__role {
+  flex: none;
+  margin-inline-end: 0;
+}
+
+/* One tint per role, from antd tokens, so the legend and the nodes read the same. */
+.agent-hierarchy-role--RootOrchestrator {
+  background: var(--ant-color-primary-bg);
+  border-color: var(--ant-color-primary-border);
+  color: var(--ant-color-primary-text);
+}
+
+.agent-hierarchy-role--FirstLevel {
+  background: var(--ant-color-info-bg);
+  border-color: var(--ant-color-info-border);
+  color: var(--ant-color-info-text);
+}
+
+.agent-hierarchy-role--Intermediate {
+  background: var(--ant-color-success-bg);
+  border-color: var(--ant-color-success-border);
+  color: var(--ant-color-success-text);
+}
+
+.agent-hierarchy-role--DelegationOnly {
+  background: var(--ant-color-fill-quaternary);
+  border-color: var(--ant-color-border-secondary);
+  color: var(--ant-color-text-secondary);
+}
+
+@media (max-width: 639px) {
+  .agent-hierarchy-node__row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "glyph text"
+      ". tags";
+    align-items: start;
+  }
+
+  .agent-hierarchy-node__tags {
+    justify-content: flex-start;
+  }
+
+  /* The name may take two lines; the description is dropped (it stays in the agent's editor). */
+  .agent-hierarchy-node__name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-hierarchy-node__description {
+    display: none;
+  }
+}
+
+.rag-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rag-search {
+  padding: 14px;
+}
+
+.rag-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.rag-results article {
+  min-width: 0;
+  padding: 12px;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: var(--lari-radius-md);
+}
+
+.rag-results article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rag-results strong {
+  overflow: hidden;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rag-results .rag-results__rank {
+  flex: 0 0 auto;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+}
+

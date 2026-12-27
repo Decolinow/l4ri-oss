@@ -40,7 +40,7 @@ describe('SystemStatusPanel persistence and module states', () => {
     vi.restoreAllMocks();
   });
 
-  function mockFetch(persistence: HostPersistence | null) {
+  function mockFetch(persistence: HostPersistence | null, vectorStore: unknown = { active: null, candidates: [] }) {
     return vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/auth/status')) {
@@ -57,7 +57,7 @@ describe('SystemStatusPanel persistence and module states', () => {
       if (url.endsWith('/api/admin/integrations/api-tools')) return jsonResponse([]);
       if (url.endsWith('/api/admin/integrations/mcp-servers')) return jsonResponse([]);
       if (url.endsWith('/api/admin/placeholders')) return jsonResponse([]);
-      if (url.endsWith('/api/admin/modules/active-vector-store')) return jsonResponse({ active: null, candidates: [] });
+      if (url.endsWith('/api/admin/modules/active-vector-store')) return jsonResponse(vectorStore);
       if (url.endsWith('/api/admin/modules/persistence')) {
         return persistence ? jsonResponse(persistence) : jsonResponse({ message: 'not found' }, false);
       }
@@ -65,8 +65,8 @@ describe('SystemStatusPanel persistence and module states', () => {
     });
   }
 
-  function renderPanel(modules: ModuleStatus[], persistence: HostPersistence | null) {
-    global.fetch = mockFetch(persistence) as unknown as typeof fetch;
+  function renderPanel(modules: ModuleStatus[], persistence: HostPersistence | null, vectorStore?: unknown) {
+    global.fetch = mockFetch(persistence, vectorStore) as unknown as typeof fetch;
     return render(
       <AuthProvider>
         <SystemStatusPanel view="modules"
@@ -86,9 +86,9 @@ describe('SystemStatusPanel persistence and module states', () => {
     renderPanel([moduleStatus({})], { backend: 'memory', displayName: 'In memory', isDurable: false, configurationKey: null, storeType: null });
 
     expect(await screen.findByText('Persistence: In memory (default)')).toBeInTheDocument();
-    expect(screen.getByText(/lost when the host restarts/i)).toBeInTheDocument();
+    expect(screen.getByText(/lost when the server restarts/i)).toBeInTheDocument();
     expect(screen.getByText('ConnectionStrings__Mongo', { selector: 'code' }).closest('details')).not.toBeNull();
-    expect(screen.getByText(/Ask the host operator to connect a database/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask the server operator to connect a database/)).toBeInTheDocument();
     expect(screen.queryByText(/Redis/)).not.toBeInTheDocument();
     // No persistence module row, so nothing can claim a store is required.
     expect(screen.queryByText(/Required/)).not.toBeInTheDocument();
@@ -104,18 +104,39 @@ describe('SystemStatusPanel persistence and module states', () => {
       const { unmount } = renderPanel([moduleStatus({})], persistence);
       expect(await screen.findByText(title)).toBeInTheDocument();
       if (persistence.backend === 'mongodb') {
-        expect(screen.getByText(/Configured by the host\. It holds users/)).toBeInTheDocument();
+        expect(screen.getByText(/Configured by the server\. It holds users/)).toBeInTheDocument();
         // The key is machine text: it sits under "Technical details", not in the sentence.
         expect(screen.getByText('ConnectionStrings:Mongo', { selector: 'code' }).closest('details')).not.toBeNull();
         expect(screen.getByText(/agents, chat sessions and run history across restarts/)).toBeInTheDocument();
         expect(screen.queryByText(/Redis/)).not.toBeInTheDocument();
-        expect(screen.queryByText(/lost when the host restarts/i)).not.toBeInTheDocument();
+        expect(screen.queryByText(/lost when the server restarts/i)).not.toBeInTheDocument();
       }
       if (persistence.backend === 'custom') {
         expect(screen.getByText(/Acme\.Stores\.UserStore/)).toBeInTheDocument();
       }
       unmount();
     }
+  });
+
+  it('warns that the vector store retrieval uses is missing its settings', async () => {
+    renderPanel([moduleStatus({})], null, {
+      active: 'qdrant',
+      candidates: [],
+      resolved: { name: 'qdrant', displayName: 'Qdrant', state: 'not_configured', missingParameters: ['Endpoint'] },
+    });
+
+    expect(await screen.findByText('Vector store: Qdrant is not configured')).toBeInTheDocument();
+    expect(screen.getByText(/fill in: Endpoint\./)).toBeInTheDocument();
+  });
+
+  it('names the vector store in use', async () => {
+    renderPanel([moduleStatus({})], null, {
+      active: null,
+      candidates: [],
+      resolved: { name: null, displayName: null, state: 'host_default', missingParameters: [] },
+    });
+
+    expect(await screen.findByText('Vector store in use: the server default')).toBeInTheDocument();
   });
 
   it('omits the summary when the API predates the persistence endpoint', async () => {
@@ -145,8 +166,8 @@ describe('SystemStatusPanel persistence and module states', () => {
     renderPanel([mongoCore, moduleStatus({})], mongoPersistence);
 
     expect(await screen.findByText('Persistence: MongoDB')).toBeInTheDocument();
-    expect(screen.getByText('Host-configured')).toBeInTheDocument();
-    expect(screen.getByText(/Configured by the host\. It stores this host's state/)).toBeInTheDocument();
+    expect(screen.getByText('Server-configured')).toBeInTheDocument();
+    expect(screen.getByText(/Configured by the server\. It stores this server's state/)).toBeInTheDocument();
     expect(screen.queryByText(/Redis/)).not.toBeInTheDocument();
     expect(screen.queryByText(/In memory/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Required for the system to operate/)).not.toBeInTheDocument();
@@ -164,7 +185,7 @@ describe('SystemStatusPanel persistence and module states', () => {
     });
 
     expect(await screen.findByText('Persistence: PostgreSQL')).toBeInTheDocument();
-    expect(screen.getByText(/Durable: yes\. Still in memory, lost on restart: RAG catalog, Integration catalogs\./)).toBeInTheDocument();
+    expect(screen.getByText(/Kept after a restart, except these, which are lost: RAG catalog, Integration catalogs\./)).toBeInTheDocument();
   });
 
   it('shows Redis as an enabled ordinary module labelled locks and cache, and the summary says MongoDB', async () => {
@@ -176,8 +197,8 @@ describe('SystemStatusPanel persistence and module states', () => {
     expect(await screen.findByText('Persistence: MongoDB')).toBeInTheDocument();
     expect(screen.getByText('Redis (locks and cache)')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: /Enable Redis \(locks and cache\)/i })).toBeChecked();
-    expect(screen.queryByText(/lost when the host restarts/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Durable: yes\./)).toBeInTheDocument();
+    expect(screen.queryByText(/lost when the server restarts/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Kept after a restart\./)).toBeInTheDocument();
   });
 
   it('shows Redis next to MongoDB as an ordinary optional module, not as the persistence', async () => {
@@ -187,8 +208,8 @@ describe('SystemStatusPanel persistence and module states', () => {
     );
 
     expect(await screen.findByText('Persistence: MongoDB')).toBeInTheDocument();
-    // One Host-configured badge (MongoDB); Redis is a normal switchable module.
-    expect(screen.getAllByText('Host-configured')).toHaveLength(1);
+    // One Server-configured badge (MongoDB); Redis is a normal switchable module.
+    expect(screen.getAllByText('Server-configured')).toHaveLength(1);
     expect(screen.getByRole('switch', { name: /Enable Redis/i })).toBeInTheDocument();
     expect(screen.queryByText(/Persistence: Redis/)).not.toBeInTheDocument();
   });
@@ -196,8 +217,8 @@ describe('SystemStatusPanel persistence and module states', () => {
   it('shows a host-configured core module as such, never as required by the system', async () => {
     renderPanel([mongoCore], mongoPersistence);
 
-    expect(await screen.findByText('Host-configured')).toBeInTheDocument();
-    expect(screen.getByText(/Configured by the host\. It stores this host's state \(users, module settings, secrets and more\), so it cannot be turned off here; remove it from the host configuration to run without it\./)).toBeInTheDocument();
+    expect(await screen.findByText('Server-configured')).toBeInTheDocument();
+    expect(screen.getByText(/Configured by the server\. It stores this server's state \(users, module settings, secrets and more\), so it cannot be turned off here; remove it from the server configuration to run without it\./)).toBeInTheDocument();
     expect(screen.queryByText(/Required for the system to operate/)).not.toBeInTheDocument();
     expect(screen.queryByText('Always enabled')).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: /Enable MongoDB/i })).not.toBeInTheDocument();
@@ -207,7 +228,7 @@ describe('SystemStatusPanel persistence and module states', () => {
     renderPanel([moduleStatus({ name: 'distribution-control-plane', displayName: 'Distribution Control Plane', category: 'Distribution', isCore: true, isEnabled: true })], null);
 
     expect(await screen.findByText('Required by the framework — cannot be disabled.')).toBeInTheDocument();
-    expect(screen.queryByText('Host-configured')).not.toBeInTheDocument();
+    expect(screen.queryByText('Server-configured')).not.toBeInTheDocument();
   });
 
   it('flags a module with a required parameter that has no value as needing configuration', async () => {

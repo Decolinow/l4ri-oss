@@ -1,3 +1,4 @@
+import { msg, t } from '../../i18n';
 import type { GraphKindDefinitions, GraphModel } from '../graph-explorer';
 import type { RagDocumentGraph, RagGraphEntity } from '../../types';
 import type { GraphEntityDetail, GraphEntitySummary } from './graphLayout';
@@ -18,10 +19,10 @@ export interface RagEdgeMeta {
 export const RAG_SHARED_KIND = 'shared';
 
 /** The document is drawn as a grey square so the entity colours stay free; the kinds of the entities are assigned by the explorer. */
-export const RAG_GRAPH_KINDS: GraphKindDefinitions = { [RAG_DOCUMENT_KIND]: { label: 'Document', slot: 7, shape: 'square' } };
+export const RAG_GRAPH_KINDS: GraphKindDefinitions = { [RAG_DOCUMENT_KIND]: { label: msg('Document'), slot: 7, shape: 'square' } };
 export const RAG_GRAPH_EDGE_KINDS: GraphKindDefinitions = {
-  [RAG_MENTIONS_KIND]: { label: 'Mentions', slot: 0 },
-  [RAG_SHARED_KIND]: { label: 'Mentioned in the same chunks', slot: 1 },
+  [RAG_MENTIONS_KIND]: { label: msg('Mentions'), slot: 0 },
+  [RAG_SHARED_KIND]: { label: msg('Mentioned in the same chunks'), slot: 1 },
 };
 
 /**
@@ -54,7 +55,7 @@ export function buildRagGraphModel(view: RagDocumentGraph): GraphModel<RagNodeMe
       source: view.document.id,
       target: entity.id,
       kind: RAG_MENTIONS_KIND,
-      label: 'mentions',
+      label: t('mentions'),
       weight: entity.mentions,
       meta: { mentions: entity.mentions },
     })),
@@ -85,7 +86,7 @@ export function buildRagEntityModel(detail: GraphEntityDetail): GraphModel<RagNo
       source: detail.entity.id,
       target: neighbor.entity.id,
       kind: RAG_SHARED_KIND,
-      label: 'shares chunks with',
+      label: t('shares chunks with'),
       weight: neighbor.sharedChunks,
       directed: false,
       meta: { mentions: neighbor.sharedChunks },

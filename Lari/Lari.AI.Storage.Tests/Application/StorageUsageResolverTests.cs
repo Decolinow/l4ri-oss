@@ -428,7 +428,7 @@ public sealed class StorageUsageResolverTests
     public void Catalog_HasStableUniqueNamesAndCompleteDescriptions()
     {
         Assert.Equal(
-            ["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "social-media", "tool-output", "usage-export"],
+            ["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "rag-sources", "social-media", "tool-output", "usage-export", "user-media"],
             StorageUsages.Known.Select(usage => usage.Usage));
         Assert.Equal(StorageUsages.Known.Count, StorageUsages.Known.Select(usage => usage.Usage).Distinct().Count());
         Assert.All(StorageUsages.Known, usage =>
@@ -439,7 +439,7 @@ public sealed class StorageUsageResolverTests
             Assert.False(string.IsNullOrWhiteSpace(usage.Default));
             Assert.Equal(usage.Configurable, string.IsNullOrWhiteSpace(usage.Reason));
         });
-        Assert.Equal(["channel-media", "channel-store", "generated-media", "social-media", "usage-export"], StorageUsages.Configurable.Select(usage => usage.Usage));
+        Assert.Equal(["channel-media", "channel-store", "generated-media", "rag-sources", "social-media", "usage-export", "user-media"], StorageUsages.Configurable.Select(usage => usage.Usage));
     }
 
     public static TheoryData<string> ConfigurableUsages => new(StorageUsages.Configurable.Select(usage => usage.Usage));

@@ -2,6 +2,7 @@ using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Persistence.MongoDB.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Lari.AI.Persistence.MongoDB.Rag;
 
@@ -14,7 +15,8 @@ public static class LariMongoRagExtensions
 {
     /// <summary>
     /// Registers <see cref="IRagCatalogStore"/> and the durable cleanup-task store
-    /// <see cref="IRagCleanupStore"/> (collection <c>rag_cleanup_tasks</c>) backed by MongoDB. Requires
+    /// <see cref="IRagCleanupStore"/> (collection <c>rag_cleanup_tasks</c>) and <see cref="IRagSourceSettingsStore"/>
+    /// (collections <c>rag_source_settings</c> and <c>rag_reference_only_documents</c>) backed by MongoDB. Requires
     /// <c>IMongoDatabase</c> to already be registered — call
     /// <c>AddLariMongoPersistence</c> (<c>Lari.AI.Persistence.MongoDB</c>)
     /// first.
@@ -23,6 +25,9 @@ public static class LariMongoRagExtensions
     {
         services.AddMongoStore<IRagCatalogStore, MongoRagCatalogStore>();
         services.AddMongoStore<IRagCleanupStore, MongoRagCleanupStore>();
+        // Read by _id only, so there is no index migration to register.
+        services.RemoveAll<IRagSourceSettingsStore>();
+        services.AddSingleton<IRagSourceSettingsStore, MongoRagSourceSettingsStore>();
 
         // Declares the same indexes MongoRagCatalogStore creates via
         // IMongoCollectionMigration (run once, blocking, at host startup by
@@ -51,6 +56,12 @@ public static class LariMongoRagExtensions
                             [new ModuleIndexField("TenantId"), new ModuleIndexField("CollectionId")]),
                         new ModuleIndexRequirement(
                             [new ModuleIndexField("TenantId"), new ModuleIndexField("Status"), new ModuleIndexField("UpdatedAt")])
+                    ]),
+                new ModuleCollectionRequirement(
+                    "rag_document_contents",
+                    [
+                        new ModuleIndexRequirement(
+                            [new ModuleIndexField("TenantId"), new ModuleIndexField("CollectionId")])
                     ]),
                 new ModuleCollectionRequirement(
                     "rag_cleanup_tasks",

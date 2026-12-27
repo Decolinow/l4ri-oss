@@ -28,7 +28,7 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure.Blob;
 /// Postgres store instead).
 /// </remarks>
 public sealed class BlobChannelOutboxStore(WhatsAppBlobStorageAccessor storageAccessor)
-    : IChannelOutboxStore
+    : IChannelOutboxStore, IWhatsAppContentStore
 {
     private const string KeyPrefix = "whatsapp/outbox/";
 
@@ -130,10 +130,55 @@ public sealed class BlobChannelOutboxStore(WhatsAppBlobStorageAccessor storageAc
     }
 
     /// <inheritdoc/>
+    public async Task<IReadOnlyList<WhatsAppStoredMessage>> ListBySubjectAsync(
+        IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+    {
+        var storage = await _storageAccessor.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        return (await LoadAllAsync(storage, cancellationToken).ConfigureAwait(false))
+            .Where(entry => Belongs(entry, addresses)).Select(Stored).ToArray();
+    }
+
+    /// <inheritdoc/>
+    public Task<int> EraseSubjectAsync(IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+        => DeleteWhereAsync(entry => Belongs(entry, addresses), cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+        => DeleteWhereAsync(entry => entry.CreatedAt < cutoff, cancellationToken);
+
+    private async Task<int> DeleteWhereAsync(Func<ChannelOutboxEntry, bool> predicate, CancellationToken cancellationToken)
+    {
+        var storage = await _storageAccessor.ResolveAsync(cancellationToken).ConfigureAwait(false);
+
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var targets = (await LoadAllAsync(storage, cancellationToken).ConfigureAwait(false)).Where(predicate).ToArray();
+            foreach (var entry in targets)
+            {
+                await storage.DeleteAsync(BlobKey(entry.Id), cancellationToken).ConfigureAwait(false);
+            }
+
+            return targets.Length;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private static bool Belongs(ChannelOutboxEntry entry, IReadOnlyCollection<WhatsAppSubjectAddress> addresses)
+        => addresses.Contains(new WhatsAppSubjectAddress(entry.TenantId, entry.ChannelAccountId, entry.RecipientId.TrimStart('+')));
+
+    private static WhatsAppStoredMessage Stored(ChannelOutboxEntry entry)
+        => new("outbound", entry.CreatedAt, entry.ChannelAccountId, entry.RecipientId, JsonSerializer.Serialize(entry.Message));
+
+    /// <inheritdoc/>
     public Task MarkSendingAsync(Guid id, CancellationToken cancellationToken)
         => UpdateAsync(id, entry => entry with
         {
             Status = OutboxEntryStatus.Sending,
+            HoldReason = null,
             Attempts = entry.Attempts + 1,
         }, cancellationToken);
 
@@ -191,11 +236,12 @@ public sealed class BlobChannelOutboxStore(WhatsAppBlobStorageAccessor storageAc
         }, cancellationToken);
 
     /// <inheritdoc/>
-    public Task HoldAsync(Guid id, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken)
+    public Task HoldAsync(Guid id, DateTimeOffset nextAttemptAt, string? reason, CancellationToken cancellationToken)
         => UpdateAsync(id, entry => entry with
         {
             Status = OutboxEntryStatus.Pending,
             NextAttemptAt = nextAttemptAt,
+            HoldReason = reason,
         }, cancellationToken);
 
     /// <inheritdoc/>
@@ -221,6 +267,7 @@ public sealed class BlobChannelOutboxStore(WhatsAppBlobStorageAccessor storageAc
                 var updated = entry with
                 {
                     WindowExpiresAt = windowExpiresAt,
+                    HoldReason = null,
                     NextAttemptAt = entry.Status == OutboxEntryStatus.Pending ? null : entry.NextAttemptAt,
                 };
                 await SaveAsync(storage, entry.Id, updated, cancellationToken).ConfigureAwait(false);

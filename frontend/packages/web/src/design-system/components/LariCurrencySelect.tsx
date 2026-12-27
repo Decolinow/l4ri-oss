@@ -1,4 +1,5 @@
 import { Select } from 'antd';
+import { t } from '../../i18n';
 
 /** ISO 4217 codes offered for tenant presentation, budgets and price overrides. */
 export const LARI_CURRENCY_CODES = ['USD', 'EUR', 'GBP', 'BRL', 'CAD', 'AUD', 'CHF', 'JPY', 'MXN', 'INR', 'CNY'];
@@ -22,8 +23,8 @@ export function LariCurrencySelect({
   onChange,
   disabled,
   allowClear,
-  placeholder = 'Select a currency',
-  'aria-label': ariaLabel = 'Currency',
+  placeholder = t('Select a currency'),
+  'aria-label': ariaLabel = t('Currency'),
   id,
 }: LariCurrencySelectProps) {
   const codes = value && !LARI_CURRENCY_CODES.includes(value) ? [value, ...LARI_CURRENCY_CODES] : LARI_CURRENCY_CODES;

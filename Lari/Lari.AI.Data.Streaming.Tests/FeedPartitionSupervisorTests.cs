@@ -168,6 +168,71 @@ public sealed class FeedPartitionSupervisorTests
         public ValueTask<long> GetLastSequenceAsync(AgentRunId runId, CancellationToken cancellationToken = default) => ValueTask.FromResult(0L);
     }
 
+    private sealed class BatchRecordingRouter : ILariEventRouter
+    {
+        private readonly object _gate = new();
+        private readonly List<List<Guid>> _batches = [];
+
+        public IReadOnlyList<List<Guid>> Batches
+        {
+            get { lock (_gate) { return [.. _batches]; } }
+        }
+
+        public ValueTask RouteEventAsync(AgentRunEvent @event, CancellationToken ct = default)
+        {
+            lock (_gate) { _batches.Add([@event.EventId]); }
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask RouteEventsAsync(IReadOnlyList<AgentRunEvent> events, CancellationToken ct = default)
+        {
+            lock (_gate) { _batches.Add([.. events.Select(e => e.EventId)]); }
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task EventsThatAreWaitingTogether_AreRoutedAsBatchesInOrderAndAcknowledgedOnce()
+    {
+        var feed = new FakeFeed();
+        var router = new BatchRecordingRouter();
+        var events = Enumerable.Range(1, 250).Select(i => Event(i)).ToList();
+        foreach (var e in events) feed.Add(e);
+        using var cts = new CancellationTokenSource();
+        var run = new FeedPartitionSupervisor(feed, router, locks: null, 0, "a", null, TimeSpan.FromSeconds(30), Quick).RunAsync(cts.Token);
+
+        await WaitUntilAsync(() => feed.AcknowledgedCount >= events.Count);
+        await cts.CancelAsync();
+        await run;
+
+        var batches = router.Batches;
+        Assert.Equal(events.Select(e => e.EventId), batches.SelectMany(b => b));
+        Assert.All(batches, batch => Assert.True(batch.Count <= FeedPartitionSupervisor.MaxBatchSize));
+        Assert.True(batches.Count < events.Count, $"{batches.Count} routing calls for {events.Count} events");
+        Assert.Equal(events.Count, feed.AcknowledgedCount);
+    }
+
+    [Fact]
+    public async Task ABatchThatFails_IsRoutedAgainOneByOneSoOnlyTheFailingEventStaysUnacknowledged()
+    {
+        var feed = new FakeFeed();
+        var router = new RecordingRouter();
+        var events = Enumerable.Range(1, 5).Select(i => Event(i)).ToList();
+        router.FailFor = events[2].EventId;
+        foreach (var e in events) feed.Add(e);
+        using var cts = new CancellationTokenSource();
+        var run = new FeedPartitionSupervisor(feed, router, locks: null, 0, "a", null, TimeSpan.FromSeconds(30), Quick).RunAsync(cts.Token);
+
+        await WaitUntilAsync(() => feed.AcknowledgedCount >= 4);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var acknowledged = feed.AcknowledgedIds.ToList();
+        await cts.CancelAsync();
+        await run;
+
+        Assert.DoesNotContain(events[2].EventId, acknowledged);
+        Assert.Equal(4, acknowledged.Distinct().Count());
+    }
+
     private sealed class RecordingRouter : ILariEventRouter
     {
         private readonly object _gate = new();
@@ -208,7 +273,7 @@ public sealed class FeedPartitionSupervisorTests
         private readonly object _gate = new();
         private readonly List<AgentRunEvent> _events = [];
         private readonly HashSet<int> _acknowledged = [];
-        private readonly HashSet<int> _pending = [];
+        private readonly Dictionary<int, long> _pending = [];
         private int _next;
 
         public int PartitionCount => 1;
@@ -243,11 +308,13 @@ public sealed class FeedPartitionSupervisorTests
                     if (_next < _events.Count)
                     {
                         index = _next++;
-                        _pending.Add(index.Value);
+                        _pending[index.Value] = Environment.TickCount64;
                     }
-                    else if (_pending.Count > 0)
+                    else if (_pending.Where(p => Environment.TickCount64 - p.Value >= 50).Select(p => (int?)p.Key).Min() is { } idle)
                     {
-                        index = _pending.Min();
+                        // The claim idle time of the real feed: a delivery nobody acknowledged comes back after it.
+                        index = idle;
+                        _pending[idle] = Environment.TickCount64;
                     }
                 }
 
@@ -270,7 +337,6 @@ public sealed class FeedPartitionSupervisorTests
                 });
 
                 // A failed delivery is redelivered only after a pause (the claim idle time of the real feed).
-                await Task.Delay(50, cancellationToken);
             }
         }
     }

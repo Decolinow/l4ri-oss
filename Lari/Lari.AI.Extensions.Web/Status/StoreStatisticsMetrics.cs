@@ -1,17 +1,22 @@
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Lari.AI.Extensions.Web.Status;
 
 /// <summary>
 /// The gauges <c>lari.store.size_bytes{store}</c> and <c>lari.store.objects{store, kind}</c>. They read the install-wide figures the
-/// Storage view of the administration already collected and cached (<see cref="StorageStatusService.PeekHostSources"/>): a scrape never
-/// triggers a collection, so the load on the stores does not depend on the scrape interval, and a store that was never collected (or whose
-/// source failed) reports nothing. The label values come from a fixed table: <c>store</c> is one of mongodb, postgresql, qdrant, neo4j and
+/// Storage view of the administration collects and caches (<see cref="StorageStatusService.PeekHostSources"/>). The running host collects
+/// them itself, 30 seconds after it starts and then every <c>System:Status:StorageCacheSeconds</c>; a scrape never triggers a collection,
+/// so the load on the stores does not depend on the scrape interval, and a store that was not collected (or whose source failed) reports
+/// nothing. The label values come from a fixed table: <c>store</c> is one of mongodb, postgresql, qdrant, neo4j and
 /// <c>kind</c> one of documents, points, nodes, relationships.
 /// </summary>
-public sealed class StoreStatisticsMetrics : IHostedService, IDisposable
+public sealed class StoreStatisticsMetrics : BackgroundService
 {
+    // Long enough for the host and its stores to be up.
+    private static readonly TimeSpan FirstCollectionDelay = TimeSpan.FromSeconds(30);
+
     /// <summary>(source key, metric key) to the series that figure feeds.</summary>
     private static readonly (string Source, string Metric, string Store, string? Kind)[] Map =
     [
@@ -25,12 +30,15 @@ public sealed class StoreStatisticsMetrics : IHostedService, IDisposable
 
     private readonly StorageStatusService _storage;
     private readonly Meter? _ownedMeter;
+    private readonly ILogger<StoreStatisticsMetrics>? _logger;
 
     /// <param name="storage">The storage status service whose host store statistics the gauges read.</param>
     /// <param name="meter">Defaults to a meter named like the runtime meter, which the host's OpenTelemetry pipeline already subscribes to.</param>
-    public StoreStatisticsMetrics(StorageStatusService storage, Meter? meter = null)
+    /// <param name="logger">Receives a collection that failed; optional.</param>
+    public StoreStatisticsMetrics(StorageStatusService storage, Meter? meter = null, ILogger<StoreStatisticsMetrics>? logger = null)
     {
         _storage = storage;
+        _logger = logger;
         var target = meter ?? (_ownedMeter = new Meter("Lari.AI.Runtime"));
         target.CreateObservableGauge(
             "lari.store.size_bytes",
@@ -66,12 +74,36 @@ public sealed class StoreStatisticsMetrics : IHostedService, IDisposable
         return measurements;
     }
 
-    /// <summary>Does nothing: the gauges are created in the constructor, so they exist before the first scrape.</summary>
-    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    /// <summary>Collects the host figures periodically until the host stops. The gauges themselves exist from the constructor on.</summary>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(FirstCollectionDelay, _storage.Clock, stoppingToken).ConfigureAwait(false);
+            while (true)
+            {
+                try
+                {
+                    await _storage.CollectHostSourcesAsync(stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    _logger?.LogWarning(exception, "The store statistics for the metrics could not be collected; the next attempt is in {Period}.", _storage.HostCachePeriod);
+                }
 
-    /// <summary>Does nothing.</summary>
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+                await Task.Delay(_storage.HostCachePeriod, _storage.Clock, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The host is stopping.
+        }
+    }
 
-    /// <summary>Disposes the meter this instance created; a meter passed to the constructor is left to its owner.</summary>
-    public void Dispose() => _ownedMeter?.Dispose();
+    /// <summary>Stops the collection and disposes the meter this instance created; a meter passed to the constructor is left to its owner.</summary>
+    public override void Dispose()
+    {
+        base.Dispose();
+        _ownedMeter?.Dispose();
+    }
 }

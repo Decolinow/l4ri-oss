@@ -30,6 +30,8 @@
     <PackageReference Include="Lari.AI.Analytics.Parquet" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Storage.Local\Lari.AI.Storage.Local.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Storage.Local" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Imaging.Magick\Lari.AI.Imaging.Magick.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Imaging.Magick" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.VectorStorage.InMemory\Lari.AI.VectorStorage.InMemory.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.VectorStorage.InMemory" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Graph.Neo4j\Lari.AI.Graph.Neo4j.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />

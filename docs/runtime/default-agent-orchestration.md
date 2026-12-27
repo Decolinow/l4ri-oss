@@ -59,6 +59,8 @@ A `delegate_to_*` call passes its `task` argument to the child run as the child'
 
 A host or product that needs another input shape for some targets implements `IDelegationInputFormatter` (`Lari.AI.Core.Agents.Ports`) and registers it as a singleton; the runtime needs no fork and no change. With none registered the behavior above is unchanged (`IdentityDelegationInputFormatter` documents it). The runtime calls the formatter once per delegation, after the depth and cycle checks and before the child run is created, with a `DelegationInputRequest`:
 
+Whatever the formatter returns, the run history preview of the child (`AgentRun.InputPreview`, the list row and the text filter) is taken from the task as the delegating model wrote it (`AgentRunRequest.InputPreviewSource`), so a wrapper added by the formatter never shows in the history. The child's stored `Input` is the formatted text.
+
 | Member | Content |
 | --- | --- |
 | `TenantId`, `ParentRunId`, `RootRunId`, `ParentAgentId` | Ids of the delegating run and agent. |
@@ -111,10 +113,13 @@ user. The same resolved catalog must drive routing placeholders and
 `delegate_to_*` tools so the prompt never advertises a different set of agents
 from the runtime.
 
-The default bounds are 32 agents, 6 knowledge bases per agent, 6 capabilities
-per agent, 240 characters for an agent description, 160 characters for a
-knowledge-base description, and 6,000 characters for the rendered routing
-context. The topology is recomputed for each run; placeholder values are cached
+The default bounds are 100 agents, 20 knowledge bases per agent, 20 capabilities
+per agent, 600 characters for an agent description, 400 characters for a
+knowledge-base description, and 24,000 characters for the rendered routing
+context (`AgentRoutingContextOptions`). The context never drops anything
+silently: it says "N more agents are not listed here", marks a capability or
+knowledge-base list with "(+N more)", and ends a context that is over the size
+limit at a whole line with a count of the lines left out. The topology is recomputed for each run; placeholder values are cached
 inside that run's resolution context.
 
 The provider offers these built-in names: `defaultAgent.routingContext`,
@@ -126,13 +131,27 @@ tenant's persisted DefaultAgent context settings.
 
 ## Knowledge-base enforcement
 
-For ordinary agents, a collection is usable only when its ID, name, or vector
+For every agent, the built-in orchestrator included, a collection is usable only when its ID, name, or vector
 store name appears in `AgentDefinition.KnowledgeBases`, the collection is
 enabled, and it belongs to the current tenant. The RAG search and document
 search tools resolve the run and its agent before access; missing wiring or an
-unresolvable run fails closed. The built-in orchestrator has a separate rule:
-it may use enabled collections in the current tenant when the host authorizes
-the retrieval tool. Tenant scoping and tool authorization still apply.
+unresolvable run fails closed. Tenant scoping and tool authorization still
+apply.
+
+The built-in orchestrator is registered with no collections, so it searches none
+until an administrator assigns some. Assign them as for any other agent, in the
+agent editor (Knowledge and memory) or with `knowledgeBases` of
+[`PUT /api/admin/agents/{agentId}`](../api/index.md#admin--system-settings-and-users-apiadmin).
+Because the definition is the host's, the edit is stored as the tenant's
+[override](../core/agents-and-runs.md#host-defined-agents-and-tenant-overrides):
+it is kept across restarts and repeated registration, applies to that tenant
+only, and "Reset to default" removes it. A migration of the registered
+definition keeps any collections stored on it. With collections assigned, the
+agent is offered `search_knowledge_base` and `search_document` like any other,
+and `defaultAgent.ragCollections` lists only those. The collections of the
+agents it delegates to stay theirs: a delegated run searches what the
+specialist lists. `search_knowledge_base` called without a collection answers
+with the collections the agent may search, or says there is none.
 
 ## Tests
 

@@ -242,3 +242,9 @@
     border-radius: 0;
   }
 }
+
+/* A profile name breaks between words only, never inside one. */
+.access-profile-name {
+  word-break: keep-all;
+  overflow-wrap: normal;
+}

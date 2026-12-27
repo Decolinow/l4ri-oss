@@ -1,0 +1,99 @@
+/* ---- Approvals ------------------------------------------------------------------------------------------------ */
+
+/* The filters share one row and wrap to the next when it is full: each control keeps a width that fits its placeholder
+   ("Start date", "End date", "Any background status"), so nothing is squeezed to "Star…" at 1440 px. On a phone each takes the row. */
+.approvals-filters.ant-space {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-3);
+}
+
+.approvals-filters.ant-space > .ant-space-item {
+  flex: 1 1 200px;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+.approvals-filters.ant-space > .ant-space-item:has(.ant-picker-range) {
+  flex: 2 1 300px;
+  min-width: 300px;
+}
+
+.approvals-filters .ant-select,
+.approvals-filters .ant-picker,
+.approvals-filters .ant-input-search {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .approvals-filters.ant-space > .ant-space-item,
+  .approvals-filters.ant-space > .ant-space-item:has(.ant-picker-range) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+/* The decision bar of the call in focus (j and k, or a tap on its row). It is the way to decide on a phone, where the row actions
+   scroll away: it sticks to the bottom of the screen. From a tablet width up the row buttons are there, so the bar is not drawn. */
+.approvals-decision-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .approvals-decision-bar {
+    position: sticky;
+    bottom: var(--lari-bottom-bar-height, 0px);
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--lari-space-3);
+    padding: var(--lari-space-3);
+    background: var(--ant-color-bg-container, #fff);
+    border-top: 1px solid var(--ant-color-border-secondary, rgba(5, 5, 5, 0.06));
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .approvals-decision-bar__text {
+    flex: 1 1 200px;
+  }
+
+  .approvals-decision-bar .ant-btn {
+    min-height: 40px;
+    min-width: 88px;
+  }
+}
+
+/* The long explanation above the table is closed by default and never wider than a comfortable line. */
+.approvals-how-it-works {
+  max-width: var(--lari-measure);
+}
+
+/* A long tool name is cut with an ellipsis (the tooltip has the full name) instead of being clipped. */
+.approvals-tool-name.ant-typography {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* An action id never breaks in the middle of a token. */
+.approvals-action-id {
+  flex-wrap: nowrap;
+}
+
+.approvals-action-id code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approvals-drawer-footer {
+  width: 100%;
+}
+

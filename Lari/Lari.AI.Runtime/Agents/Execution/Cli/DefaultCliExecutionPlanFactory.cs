@@ -1,6 +1,7 @@
 using Lari.AI.Core.Agents.Ports;
 using System.Text.Json;
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Shared.Errors;
 
 namespace Lari.AI.Runtime.Agents.Execution.Cli;
@@ -95,12 +96,19 @@ public sealed class DefaultCliExecutionPlanFactory(CliAgentOptions options, ICli
         {
             var environment = BaseEnvironment(home, temp);
             var systemPrompt = context.Agent.SystemPrompt ?? string.Empty;
+            // The workspace operations need the user's tool permission; without them attached files could not be read.
+            var workspaceAllowed = profile.Workspace.Enabled
+                && await CliWorkspaceToolGateway.IsAllowedAsync(context.ToolGateway, cancellationToken);
+            if (profile.Workspace.Enabled && !workspaceAllowed && profile.Attachments.Enabled && context.Request.AttachmentFileIds.Count > 0)
+                throw new LariException(LariErrorCategory.PolicyDenied,
+                    $"Attached files on this agent are read with the workspace tools, which need the {LariPermissions.ToolsExecute} permission.");
             // Attachments are validated and copied before anything starts, so a refused file fails the attempt cleanly.
             var staged = await CliAttachmentStager.StageAsync(
                 files, profile.Attachments, workspace, context.Request.AttachmentFileIds,
                 context.Request.TenantId, context.Request.UserId, context.Request.SessionId, cancellationToken);
             systemPrompt += CliAttachmentStager.Describe(staged);
-            if (profile.Artifacts.Enabled && profile.Workspace.Enabled)
+            if (profile.Artifacts.Enabled && workspaceAllowed
+                && await CliWorkspaceToolGateway.CanWriteAsync(context.ToolGateway, cancellationToken))
                 systemPrompt += "\n\n## Files to hand back\nWrite any file the user should receive (text only) under artifacts/ with workspace_write_file. "
                     + "Only the files written there when you finish are kept; use plain file names.\n";
             context.Usage?.SetStagedAttachments(staged.Select(file =>
@@ -142,7 +150,7 @@ public sealed class DefaultCliExecutionPlanFactory(CliAgentOptions options, ICli
                         context.Request.TenantId, context.Request.UserId, context.Request.SessionId ?? string.Empty,
                         profile.Id + "\n" + selection.Profile.Revision, context.Usage, context.RunId.Value, profile.Artifacts.Enabled)
                     : context.ToolGateway,
-                TimeSpan.FromSeconds(options.TimeoutSeconds), cancellationToken);
+                TimeSpan.FromSeconds(options.TimeoutSeconds), logger, context.RunId.ToString(), cancellationToken);
             if (bridge is not null) environment[BridgeTokenVariable] = bridge.Token;
             var endpoint = bridge?.Endpoint.ToString();
 
@@ -482,6 +490,8 @@ public sealed class DefaultCliExecutionPlanFactory(CliAgentOptions options, ICli
         environment["DISABLE_TELEMETRY"] = "1";
         environment["DISABLE_ERROR_REPORTING"] = "1";
         environment["DO_NOT_TRACK"] = "1";
+        // The CLI's own memory writes files in its home and tells the model to use editors that are denied here; durable memory is the host's.
+        environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1";
         return environment;
     }
 

@@ -55,5 +55,11 @@ public enum EmbeddingUsagePurpose
     MemoryGraphExtraction,
 
     /// <summary>A model call that checks the extracted relations of a memory against its text (the verification pass).</summary>
-    MemoryGraphVerification
+    MemoryGraphVerification,
+
+    /// <summary>A model call that describes an image: the automatic description of an attached image and the <c>analyze_image</c> tool.</summary>
+    ImageAnalysis,
+
+    /// <summary>A guardrail check that calls a model: the decision model or the judge.</summary>
+    Guardrail
 }

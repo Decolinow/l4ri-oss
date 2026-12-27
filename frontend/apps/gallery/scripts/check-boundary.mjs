@@ -20,6 +20,7 @@ const internalAllowed = [
   '@lari-internal/app/frontend/FrontendApplicationLayout',
   '@lari-internal/app/frontend/frontendHostContext',
   '@lari-internal/app/frontend/frontendModuleRegistry',
+  '@lari-internal/features/chat/ToolCallView',
   '@lari-internal/pages/ChatPage/LariChat',
   '@lari-internal/design-system/theme',
   '@lari-internal/design-system/tokens/tokens',

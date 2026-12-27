@@ -165,6 +165,8 @@ function buildEntry(model, asOf) {
   }
   entry.sourceUrl = docsUrl;
   if (notes.length > 0) entry.notes = notes.join('; ');
+  // An unknown price says when it was found unknown.
+  if (entry.status === 'unverified') entry.asOf = asOf;
   return entry;
 }
 

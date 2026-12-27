@@ -21,23 +21,23 @@ import { describeHostValue } from '../../../../dist/features/admin-agents/agentO
 vi.setConfig({ testTimeout: 90000 });
 configure({ asyncUtilTimeout: 10000 });
 
-const names = (count: number) => Array.from({ length: count }, (_, index) => `lari-demo-tmp-target-agent-${index + 1}`);
+const names = (count: number) => Array.from({ length: count }, (_, index) => `lari-sample-target-agent-${index + 1}`);
 
 const hostModel = (targets: string[], parents: string[] = []) => ({
   origin: 'host' as const,
-  heading: 'Defined by the host',
+  heading: 'Defined by the server',
   customized: true,
   roleLabel: 'Root orchestrator',
   routeText: parents.length ? `delegated by ${parents.length} agents` : 'first-level route',
   parents,
   targets,
-  help: ['The host sets this agent\u2019s defaults.', 'Reset to default erases your changes.'],
+  help: ['The server sets this agent\u2019s defaults.', 'Reset to default erases your changes.'],
 });
 
 describe('summary model', () => {
   it('words the one-line summary with a count and never the names', () => {
     expect(summaryLine(hostModel(names(60)))).toBe(
-      'Defined by the host, customized for this tenant · Root orchestrator · first-level route · can delegate to 60 agents'
+      'Defined by the server, customized for this organization · Root orchestrator · first-level route · can delegate to 60 agents'
     );
     expect(summaryLine(hostModel(names(1)))).toContain('can delegate to 1 agent');
     expect(summaryLine(hostModel([]))).toContain('delegates to no agent');
@@ -64,7 +64,7 @@ describe('summary model', () => {
       { id: 'b', name: 'Beta', parentAgentIds: ['root'], childAgentIds: [] },
     ] as never[];
     const host = buildAgentEditorSummary(agents[0], agents, true);
-    expect(host).toMatchObject({ origin: 'host', heading: 'Defined by the host', targets: ['Alpha', 'Beta'], routeText: 'first-level route' });
+    expect(host).toMatchObject({ origin: 'host', heading: 'Defined by the server', targets: ['Alpha', 'Beta'], routeText: 'first-level route' });
     const plain = buildAgentEditorSummary(agents[1], agents, false);
     expect(plain).toMatchObject({ origin: 'tenant', parents: ['DefaultAgent'], routeText: 'delegated by 1 agent' });
     const fresh = buildAgentEditorSummary(null, agents, false);
@@ -137,7 +137,7 @@ describe('AgentEditorSummary', () => {
     const { container } = render(<AgentEditorSummary model={hostModel(names(60))} />);
     const summary = container.querySelector('.agent-editor__summary') as HTMLElement;
     expect(summary.textContent).toContain('can delegate to 60 agents');
-    expect(summary.textContent).not.toContain('lari-demo-tmp-target-agent-1');
+    expect(summary.textContent).not.toContain('lari-sample-target-agent-1');
     expect(within(summary).getByRole('button', { name: /Show delegation targets/ }).textContent).toContain('60');
 
     fireEvent.click(within(summary).getByRole('button', { name: /Show delegation targets/ }));
@@ -180,7 +180,7 @@ describe('SharedAgentView', () => {
   it('lists long name sets as chips, not as one paragraph', () => {
     const targets = names(30).map((name, index) => ({ id: `t${index}`, name }));
     const agent = {
-      id: 'shared', name: 'Shared', description: 'd', systemPrompt: 'p', isShared: true, isEnabled: true, risk: 0, requiresApproval: false,
+      id: 'shared', name: 'Shared', description: 'd', systemPrompt: 'p', isShared: true, isEnabled: true, risk: 'ReadOnly', requiresApproval: false,
       toolNames: [], knowledgeBases: [], tags: [], requiredRoles: [], delegationTargetIds: targets.map((target) => target.id), parentAgentIds: [],
     };
     const { container } = render(<SharedAgentView agent={agent as never} agents={targets as never[]} />);
@@ -204,7 +204,7 @@ describe('agent editor dialog', () => {
 
   const base = {
     versionId: 'v1', systemPrompt: 'You help.', isEnabled: true, isShared: false, toolNames: [] as string[], knowledgeBases: [], tags: [],
-    delegationTargetIds: [] as string[], requiredRoles: [], requiredProfiles: [], risk: 0, requiresApproval: false,
+    delegationTargetIds: [] as string[], requiredRoles: [], requiredProfiles: [], risk: 'ReadOnly', requiresApproval: false,
   };
   const targets = names(60).map((name, index) => ({
     ...base, id: `t${index}`, name, description: 'Fake target.', chatClientName: 'openrouter', modelId: 'openai/gpt-4o-mini',
@@ -219,6 +219,12 @@ describe('agent editor dialog', () => {
     ...base, id: 'writer', name: 'Writer', description: 'Writes things', chatClientName: 'openrouter', modelId: 'openai/gpt-4o-mini',
     origin: 'tenant', kind: 'Custom', parentAgentIds: [], childAgentIds: [],
   };
+
+  // The list is sorted by name, so among sixty agents Writer is past the first page: search for it.
+  async function openWriter() {
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search agents…' }), { target: { value: 'Writer' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Writer' }));
+  }
 
   function renderTab(agents: unknown[]) {
     global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -255,16 +261,16 @@ describe('agent editor dialog', () => {
     const dialog = await screen.findByRole('dialog');
 
     const summary = dialog.querySelector('.agent-editor__summary') as HTMLElement;
-    expect(summary.textContent).toContain('Defined by the host');
+    expect(summary.textContent).toContain('Defined by the server');
     expect(summary.textContent).toContain('can delegate to 60 agents');
     // None of the sixty names is printed until the disclosure opens.
-    expect(summary.textContent).not.toContain('lari-demo-tmp-target-agent-1');
+    expect(summary.textContent).not.toContain('lari-sample-target-agent-1');
     expect(summary.textContent!.length).toBeLessThan(260);
 
-    // The name is read-only and says why: lock and "from host", not only a grey box.
+    // The name is read-only and says why: lock and "from server", not only a grey box.
     const name = within(dialog).getByLabelText('Name') as HTMLInputElement;
     expect(name.disabled).toBe(true);
-    expect(within(dialog).getByText('from host')).toBeInTheDocument();
+    expect(within(dialog).getByText('from server')).toBeInTheDocument();
     expect(dialog.querySelector('.agent-editor__field--host .anticon-lock')).not.toBeNull();
 
     // The delegation field counts its selection and lists it as chips under the control.
@@ -274,7 +280,7 @@ describe('agent editor dialog', () => {
 
   it('keeps the footer outside the scrolling body, with the sections as groups and a section navigation', async () => {
     renderTab([root, writer, ...targets]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Writer' }));
+    await openWriter();
     const dialog = await screen.findByRole('dialog');
 
     const body = dialog.querySelector('.ant-modal-body') as HTMLElement;
@@ -299,7 +305,7 @@ describe('agent editor dialog', () => {
 
   it('shows the unsaved-changes mark and asks before discarding, but closes a pristine form at once', async () => {
     renderTab([root, writer, ...targets]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Writer' }));
+    await openWriter();
     let dialog = await screen.findByRole('dialog');
     expect(dialog.querySelector('.agent-editor__dirty')).toBeNull();
 
@@ -308,7 +314,7 @@ describe('agent editor dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit agent' })).toBeNull());
     expect(document.querySelector('.ant-modal-confirm')).toBeNull();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Writer' }));
+    await openWriter();
     dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'Writes many things' } });
     expect(await within(dialog).findByText('Unsaved changes')).toBeInTheDocument();

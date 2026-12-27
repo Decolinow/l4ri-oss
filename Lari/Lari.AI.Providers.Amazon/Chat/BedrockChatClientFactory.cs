@@ -49,6 +49,7 @@ public sealed class BedrockChatClientFactory(IOptions<BedrockHostPolicy>? hostPo
                 options.EndpointOverride, (hostPolicy?.Value ?? new BedrockHostPolicy()).AllowedEndpointHosts, "Bedrock");
         }
 
+        (hostPolicy?.Value ?? new BedrockHostPolicy()).RequireCredentials(options);
         return new BedrockChatClient(options);
     }
 }

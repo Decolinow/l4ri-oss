@@ -27,10 +27,13 @@ const errors = [];
 // Allowlist of the feature directories that belong to the open package. A new feature directory must be added here
 // deliberately; anything else under src/features is treated as foreign code.
 const allowedFeatureDirs = new Set([
+  'account-security',
   'admin',
   'admin-access-profiles',
   'admin-agents',
   'admin-budgets',
+  'alexa',
+  'home',
   'admin-context',
   'admin-integrations',
   'admin-memory-policy',
@@ -44,17 +47,23 @@ const allowedFeatureDirs = new Set([
   'admin-skills',
   'admin-status',
   'admin-storage',
+  'admin-telegram',
   'admin-tenants',
   'admin-usage-analytics',
   'admin-users',
+  'admin-voice',
+  'admin-whatsapp',
   'approvals',
   'graph-explorer',
   'chat',
   'preferences',
+  'spend',
+  'plans',
+  'tool-arguments',
   'trace',
 ]);
 // Allowlist of the permission identifier domains used by the open package (`lari.<domain>.<action>`).
-const allowedPermissionDomains = new Set(['agents', 'audit', 'billing', 'chat', 'integrations', 'knowledge', 'memories', 'platform', 'profiles', 'runs', 'secrets', 'status', 'system', 'tenants', 'tools', 'usage']);
+const allowedPermissionDomains = new Set(['agents', 'anthropic', 'audit', 'billing', 'channels', 'chat', 'integrations', 'knowledge', 'media', 'memories', 'plans', 'platform', 'profiles', 'runs', 'secrets', 'status', 'system', 'tenants', 'tools', 'usage', 'voice']);
 const permissionIdentifierPattern = /\blari\.([a-z][a-z0-9-]*)\.[a-z][a-z0-9.]*/gi;
 
 function findUnknownPermissionDomain(text) {

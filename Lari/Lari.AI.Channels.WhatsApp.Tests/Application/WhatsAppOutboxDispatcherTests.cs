@@ -6,7 +6,9 @@ using Lari.AI.Channels.WhatsApp.Configuration;
 using Lari.AI.Channels.WhatsApp.Contracts;
 using Lari.AI.Channels.WhatsApp.Domain;
 using Lari.AI.Channels.WhatsApp.Infrastructure;
+using Lari.AI.Channels.WhatsApp.Tests.Application.Fakes;
 using Lari.AI.Channels.WhatsApp.Tests.Infrastructure;
+using Lari.AI.Core.Identity.Domain;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -203,6 +205,34 @@ public sealed class WhatsAppOutboxDispatcherTests
         var entry = await store.GetByIdAsync(id, CancellationToken.None);
         Assert.Equal(OutboxEntryStatus.Pending, entry!.Status);
         Assert.Equal(Now.AddMinutes(15), entry.NextAttemptAt);
+    }
+
+    [Theory]
+    [InlineData(TenantStatus.Suspended)]
+    [InlineData(TenantStatus.Deleted)]
+    public async Task DispatchDueAsync_InactiveTenant_HoldsWithoutSending(TenantStatus status)
+    {
+        var store = new InMemoryChannelOutboxStore();
+        var sender = new FakeSender(_ => Task.FromResult(OutboundSendResult.Success("wamid.out")));
+        var tenants = new StatusTenantStore(status);
+        var clock = new MutableTimeProvider(Now);
+        var options = Options();
+        var dispatcher = new WhatsAppOutboxDispatcher(
+            store, sender, new ServiceWindowOutboxDeliveryPolicy(), Microsoft.Extensions.Options.Options.Create(options), clock, tenants: tenants);
+        var id = await store.EnqueueAsync(TestFixtures.Envelope(), Now, CancellationToken.None);
+
+        await dispatcher.DispatchDueAsync(10, CancellationToken.None);
+
+        Assert.Empty(sender.Sent);
+        var entry = await store.GetByIdAsync(id, CancellationToken.None);
+        Assert.Equal((OutboxEntryStatus.Pending, 0), (entry!.Status, entry.Attempts));
+        Assert.Equal(Now.AddMinutes(15), entry.NextAttemptAt);
+
+        tenants.Status = TenantStatus.Active;
+        clock.Advance(TimeSpan.FromMinutes(15));
+        await dispatcher.DispatchDueAsync(10, CancellationToken.None);
+
+        Assert.Single(sender.Sent);
     }
 
     [Fact]

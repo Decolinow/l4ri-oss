@@ -65,6 +65,29 @@ public sealed class ModuleAgentCustomizationServiceTests
         Assert.True(service.IsCustomized(currentParent, reset));
     }
 
+    private sealed class LookupHandler : IModuleActivationHandler
+    {
+        public string ModuleName => "lookup";
+        public Task OnEnabledAsync(string tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public async ValueTask<IReadOnlyList<AgentDefinition>> GetDefaultAgentsAsync(string tenantId, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            return [AgentDefinitions.CreateDefault("Looked up", "Model from the tenant's provider")];
+        }
+    }
+
+    [Fact]
+    public async Task TheDefaultsOfAHandlerThatLooksThemUpArriveWithThoseOfTheOthers()
+    {
+        var service = new ModuleAgentCustomizationService([new TestModuleHandler(), new LookupHandler()]);
+
+        var defaults = await service.GetDefaultsAsync("tenant-a", TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, defaults.Count);
+        Assert.Contains(defaults, agent => agent.Name == "Looked up");
+    }
+
     [Fact]
     public void DefaultsAreOnlyAvailableForModuleAgentsOwnedByARegisteredHandler()
     {

@@ -69,6 +69,13 @@ public sealed class ModuleGatedRagCatalogStore : IRagCatalogStore
         => _inner.ListDocumentsAsync(collectionId, tenantId, cancellationToken);
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<RagDocumentRecord>> ListDocumentSummariesAsync(
+        Guid collectionId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+        => _inner.ListDocumentSummariesAsync(collectionId, tenantId, cancellationToken);
+
+    /// <inheritdoc />
     public async ValueTask UpsertDocumentAsync(
         RagDocumentRecord document,
         CancellationToken cancellationToken = default)

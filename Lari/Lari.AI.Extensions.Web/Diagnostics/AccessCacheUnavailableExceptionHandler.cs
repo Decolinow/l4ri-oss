@@ -32,6 +32,7 @@ public sealed class AccessCacheUnavailableExceptionHandler : IExceptionHandler
             Extensions = { ["code"] = "access_cache_unavailable" }
         };
         httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        Lari.AI.Extensions.Web.Localization.PortugueseErrorCatalog.LocalizeFor(httpContext, problem);
         await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
         return true;
     }

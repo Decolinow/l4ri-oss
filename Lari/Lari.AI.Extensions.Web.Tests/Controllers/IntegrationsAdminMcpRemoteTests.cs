@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -47,7 +48,7 @@ public sealed class IntegrationsAdminMcpRemoteTests
         var factory = new McpRemoteClientFactory(
             new McpRemoteOptions { AllowedHosts = allowHost ? ["mcp.example.com"] : [] }, secrets);
         var management = new DefaultIntegrationManagementService(catalog, secrets: secrets, mcpRemote: factory);
-        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, new HttpClient()))
+        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient())))
         {
             ControllerContext = new ControllerContext
             {

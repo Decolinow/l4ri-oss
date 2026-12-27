@@ -137,4 +137,5 @@ internal sealed record ZAIUsage(
     [property: JsonPropertyName("completion_tokens_details")] ZAIUsageDetails? CompletionDetails = null);
 
 internal sealed record ZAIUsageDetails(
-    [property: JsonPropertyName("cached_tokens")] int? CachedTokens = null);
+    [property: JsonPropertyName("cached_tokens")] int? CachedTokens = null,
+    [property: JsonPropertyName("reasoning_tokens")] int? ReasoningTokens = null);

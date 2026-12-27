@@ -250,6 +250,26 @@ public sealed class OpenRouterChatClientTests
     }
 
     [Fact]
+    public async Task GetResponseAsync_WhenTheErrorMessageIsHuge_TheExceptionTextIsBounded()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(
+            JsonResponse(
+                HttpStatusCode.BadRequest,
+                "{\"error\":{\"message\":\"" + new string('x', 200_000) + "\"}}")));
+        using var httpClient = new HttpClient(handler);
+        using var client = new OpenRouterChatClient(
+            new OpenRouterOptions { ApiKey = "test-key", Model = "openrouter/free" },
+            httpClient);
+
+        var exception = await Assert.ThrowsAsync<LariException>(() =>
+            client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Oi")],
+                cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.True(exception.Message.Length < 2_500, $"Message length was {exception.Message.Length}.");
+    }
+
+    [Fact]
     public async Task GetStreamingResponseAsync_ParsesMultiChunkSseResponse()
     {
         const string sse =
@@ -589,6 +609,44 @@ public sealed class OpenRouterChatClientTests
     }
 
     [Fact]
+    public async Task GetResponseAsync_MapsCacheWriteAndReasoningTokensIntoUsage()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(
+            JsonResponse(
+                HttpStatusCode.OK,
+                """
+                {
+                  "id": "response-1",
+                  "model": "openrouter/free",
+                  "choices": [ { "index": 0, "message": { "role": "assistant", "content": "Oi" }, "finish_reason": "stop" } ],
+                  "usage": {
+                    "prompt_tokens": 1200,
+                    "completion_tokens": 80,
+                    "total_tokens": 1280,
+                    "prompt_tokens_details": { "cached_tokens": 700, "cache_write_tokens": 300 },
+                    "completion_tokens_details": { "reasoning_tokens": 30 },
+                    "cost": 0.000123456
+                  }
+                }
+                """)));
+        using var httpClient = new HttpClient(handler);
+        using var client = new OpenRouterChatClient(
+            new OpenRouterOptions { ApiKey = "test-key", Model = "openrouter/free" },
+            httpClient);
+
+        var response = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Oi")],
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(200, response.Usage?.InputTokenCount);
+        Assert.Equal(700, response.Usage?.CachedInputTokenCount);
+        Assert.Equal(300, response.Usage?.AdditionalCounts?["cache_write_input_tokens"]);
+        Assert.Equal(80, response.Usage?.OutputTokenCount);
+        Assert.Equal(30, response.Usage?.ReasoningTokenCount);
+        Assert.Equal(123456, response.Usage?.AdditionalCounts?["reported_cost_usd_nanos"]);
+    }
+
+    [Fact]
     public async Task GetStreamingResponseAsync_WhenProviderSendsMidStreamErrorObject_ThrowsTypedError()
     {
         const string sse =
@@ -735,6 +793,63 @@ public sealed class OpenRouterChatClientTests
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
+
+    [Theory]
+    [InlineData(400, """{"error":{"code":400,"message":"This endpoint's maximum context length is 131072 tokens. However, you requested about 140000 tokens. Please reduce the length of either one."}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(400, """{"error":{"code":400,"message":"Provider returned error","metadata":{"error_type":"context_length_exceeded"}}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(400, """{"error":{"code":400,"message":"Provider returned error","metadata":{"raw":"{\"error\":{\"code\":\"context_length_exceeded\"}}","provider_name":"OpenAI"}}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(413, """{"error":{"code":413,"message":"Payload too large"}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(400, """{"error":{"code":400,"message":"Token limit exceeded for this key","metadata":{"error_type":"token_limit_exceeded"}}}""", LariErrorCategory.InvalidRequest)]
+    [InlineData(400, """{"error":{"code":400,"message":"max_tokens exceeds the token limit of the model","metadata":{"error_type":"max_tokens_exceeded"}}}""", LariErrorCategory.InvalidRequest)]
+    [InlineData(429, """{"error":{"code":429,"message":"Rate limit exceeded","metadata":{"error_type":"rate_limit_exceeded"}}}""", LariErrorCategory.RateLimited)]
+    public async Task GetStreamingResponseAsync_ClassifiesContextOverflowAnswers(int status, string body, LariErrorCategory expected)
+    {
+        // Retry-After zero keeps the 429 case from waiting between its attempts.
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = JsonResponse((HttpStatusCode)status, body);
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
+            return Task.FromResult(response);
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://openrouter.test/api/v1/") };
+        using var client = new OpenRouterChatClient(
+            new OpenRouterOptions { ApiKey = "test-key", Model = "openrouter/free" },
+            httpClient);
+
+        var error = await Assert.ThrowsAsync<LariException>(async () =>
+        {
+            await foreach (var _ in client.GetStreamingResponseAsync(
+                [new ChatMessage(ChatRole.User, "Oi")], cancellationToken: TestContext.Current.CancellationToken))
+            {
+            }
+        });
+
+        Assert.Equal(expected, error.Category);
+    }
+
+    [Fact]
+    public async Task GetStreamingResponseAsync_AMidStreamContextOverflowIsAContextLimitFailure()
+    {
+        const string sse =
+            "data: {\"id\":\"gen-1\",\"model\":\"openrouter/free\",\"error\":{\"code\":400,\"message\":\"Provider returned error\",\"metadata\":{\"error_type\":\"context_length_exceeded\"}},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"finish_reason\":\"error\"}]}\n\n" +
+            "data: [DONE]\n\n";
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") }));
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://openrouter.test/api/v1/") };
+        using var client = new OpenRouterChatClient(
+            new OpenRouterOptions { ApiKey = "test-key", Model = "openrouter/free" },
+            httpClient);
+
+        var error = await Assert.ThrowsAsync<LariException>(async () =>
+        {
+            await foreach (var _ in client.GetStreamingResponseAsync(
+                [new ChatMessage(ChatRole.User, "Oi")], cancellationToken: TestContext.Current.CancellationToken))
+            {
+            }
+        });
+
+        Assert.Equal(LariErrorCategory.ContextLimitExceeded, error.Category);
+    }
 
     private sealed class StubHttpMessageHandler(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> responseFactory)

@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Runtime.Tests.Tools.Pipeline;
@@ -34,7 +35,7 @@ public sealed class BuiltInToolFailureTests : IDisposable
     {
         var registry = new InMemoryToolRegistry();
         await registry.RegisterAsync(new FileSystemTools(_root), cancellationToken: Ct);
-        await registry.RegisterAsync(new NetworkTools(new HttpClient()), cancellationToken: Ct);
+        await registry.RegisterAsync(new NetworkTools(OutboundHttpClients.FromUnguarded(new HttpClient())), cancellationToken: Ct);
         var pipeline = TestToolPipelines.Create(new DefaultToolInvoker(registry), registry);
         var request = new ToolCallRequest(
             new ToolInvocationContext("call-1", toolName, arguments, AgentRunId.Create(), "tenant-a"),

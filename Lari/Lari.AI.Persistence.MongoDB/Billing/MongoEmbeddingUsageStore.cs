@@ -70,6 +70,12 @@ public sealed class MongoEmbeddingUsageStore : IEmbeddingUsageStore, IMongoColle
         int limit = 5000,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
         var filter = Builders<EmbeddingUsageRecord>.Filter.Eq(r => r.TenantId, tenantId);
         if (userId is not null)
         {
@@ -95,6 +101,30 @@ public sealed class MongoEmbeddingUsageStore : IEmbeddingUsageStore, IMongoColle
             .SortBy(r => r.Timestamp)
             .Limit(limit)
             .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Rows of the tenant whose <c>BrandId</c> equals <paramref name="brandId"/> exactly (a stored id is compared as written; rows written before the field existed have none and never match), oldest first.</remarks>
+    public async ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? until = null,
+        int limit = 5000,
+        CancellationToken cancellationToken = default)
+    {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        var filters = Builders<EmbeddingUsageRecord>.Filter;
+        var filter = filters.Eq(r => r.TenantId, tenantId) & filters.Eq(r => r.BrandId, brandId);
+        if (since is not null) filter &= filters.Gte(r => r.Timestamp, since.Value);
+        if (until is not null) filter &= filters.Lte(r => r.Timestamp, until.Value);
+        return await _records.Find(filter).SortBy(r => r.Timestamp).Limit(limit).ToListAsync(cancellationToken);
     }
 
     /// <summary>The filter of <see cref="SumCostByRunAsync"/>: the tenant's priced rows of the listed runs.</summary>
@@ -218,15 +248,96 @@ public sealed class MongoEmbeddingUsageStore : IEmbeddingUsageStore, IMongoColle
     }
 
     /// <inheritdoc/>
+    /// <remarks>Grouped in the database over the half-open window; the result is never truncated, so <paramref name="maxRows"/> is not applied.</remarks>
+    public async ValueTask<UsageReconciliationAggregate> AggregateForReconciliationAsync(
+        string tenantId,
+        DateTimeOffset since,
+        DateTimeOffset untilExclusive,
+        long maxRows = 5_000_000,
+        CancellationToken cancellationToken = default)
+    {
+        var groups = await RunAsync(BuildWindowFilter(tenantId, since, untilExclusive), [ReconciliationGroup()], cancellationToken);
+        var rows = groups.Select(group =>
+        {
+            var key = group["_id"].AsBsonDocument;
+            return new UsageReconciliationRow(
+                MongoUsagePipelines.ReadText(key, "Run"),
+                (EmbeddingUsagePurpose)key["Purpose"].ToInt32(),
+                MongoUsagePipelines.ReadText(key, "Currency"),
+                MongoUsagePipelines.ReadDecimal(group, "Cost"),
+                MongoUsagePipelines.ReadLong(group, "Calls"),
+                MongoUsagePipelines.ReadLong(group, "UnpricedCalls"));
+        });
+        return new UsageReconciliationAggregate(UsageReconciliationFold.Ordered(rows), Truncated: false);
+    }
+
+    /// <summary>The group of <see cref="AggregateForReconciliationAsync"/>; the rules are those of <see cref="UsageReconciliationFold"/>.</summary>
+    private static BsonDocument ReconciliationGroup()
+    {
+        static BsonDocument BlankOr(BsonValue value, BsonValue whenBlank)
+            => new("$let", new BsonDocument
+            {
+                { "vars", new BsonDocument("v", value) },
+                { "in", new BsonDocument("$cond", new BsonArray { new BsonDocument("$eq", new BsonArray { "$$v", string.Empty }), whenBlank, "$$v" }) }
+            });
+
+        return new BsonDocument("$group", new BsonDocument
+        {
+            {
+                "_id", new BsonDocument
+                {
+                    { "Run", BlankOr(MongoUsagePipelines.Normalize("RootRunId"), MongoUsagePipelines.Normalize("RunId")) },
+                    { "Purpose", "$Purpose" },
+                    { "Currency", BlankOr(MongoUsagePipelines.Normalize("Currency"), UsageRollupRow.DefaultCurrency) }
+                }
+            },
+            { "Cost", new BsonDocument("$sum", "$Cost") },
+            { "Calls", new BsonDocument("$sum", 1) },
+            {
+                "UnpricedCalls", new BsonDocument("$sum", new BsonDocument("$cond", new BsonArray
+                {
+                    new BsonDocument("$eq", new BsonArray { new BsonDocument("$ifNull", new BsonArray { "$Cost", BsonNull.Value }), BsonNull.Value }),
+                    1,
+                    0
+                }))
+            }
+        });
+    }
+
+    /// <inheritdoc/>
     /// <remarks>Totals per user, agent and currency over the window, excluding rows whose purpose is <c>GenerationUnpriced</c>.</remarks>
-    public async ValueTask<IReadOnlyList<UsageLedgerTotal>> SumAsync(
+    public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumAsync(
         string tenantId,
         DateTimeOffset? since = null,
         DateTimeOffset? untilExclusive = null,
         CancellationToken cancellationToken = default)
+        => SumMatchingAsync(BuildSumFilter(tenantId, since, untilExclusive), cancellationToken);
+
+    /// <inheritdoc/>
+    /// <remarks>The <see cref="SumAsync"/> group over the rows whose <c>BrandId</c> equals <paramref name="brandId"/> exactly (compared as written, like <see cref="ListByBrandAsync"/>).</remarks>
+    public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? untilExclusive = null,
+        CancellationToken cancellationToken = default)
     {
-        var filter = BuildWindowFilter(tenantId, since, untilExclusive)
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        return SumMatchingAsync(BrandSumFilter(tenantId, brandId, since, untilExclusive), cancellationToken);
+    }
+
+    /// <summary>The filter of <see cref="SumByBrandAsync"/>: the rows of <see cref="SumAsync"/> that carry the brand.</summary>
+    internal static FilterDefinition<EmbeddingUsageRecord> BrandSumFilter(
+        string tenantId, string brandId, DateTimeOffset? since, DateTimeOffset? untilExclusive)
+        => BuildSumFilter(tenantId, since, untilExclusive) & Builders<EmbeddingUsageRecord>.Filter.Eq(r => r.BrandId, brandId);
+
+    private static FilterDefinition<EmbeddingUsageRecord> BuildSumFilter(string tenantId, DateTimeOffset? since, DateTimeOffset? untilExclusive)
+        => BuildWindowFilter(tenantId, since, untilExclusive)
             & Builders<EmbeddingUsageRecord>.Filter.Ne(r => r.Purpose, EmbeddingUsagePurpose.GenerationUnpriced);
+
+    private async ValueTask<IReadOnlyList<UsageLedgerTotal>> SumMatchingAsync(
+        FilterDefinition<EmbeddingUsageRecord> filter, CancellationToken cancellationToken)
+    {
         var groups = await RunAsync(filter, [MongoUsagePipelines.SumGroup()], cancellationToken);
         return groups
             .Select(group =>
@@ -239,7 +350,9 @@ public sealed class MongoEmbeddingUsageStore : IEmbeddingUsageStore, IMongoColle
                     agent.Length == 0 ? null : agent,
                     MongoUsagePipelines.ReadText(key, "Currency"),
                     MongoUsagePipelines.ReadLong(group, "Tokens"),
-                    MongoUsagePipelines.ReadDecimal(group, "Cost"));
+                    MongoUsagePipelines.ReadDecimal(group, "Cost"),
+                    MongoUsagePipelines.ReadLong(group, "CacheReadTokens"),
+                    MongoUsagePipelines.ReadLong(group, "CacheWriteTokens"));
             })
             .ToArray();
     }
@@ -308,6 +421,16 @@ public sealed class MongoEmbeddingUsageStore : IEmbeddingUsageStore, IMongoColle
             .Project(r => r.Id)
             .Limit(limit)
             .ToListAsync(cancellationToken);
+        return await DeleteByIdsAsync(tenantId, ids, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc/>
+    /// <remarks>One delete of the tenant's rows with these ids; an empty list sends nothing.</remarks>
+    public async ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
         if (ids.Count == 0) return 0;
         var result = await _records.DeleteManyAsync(
             Builders<EmbeddingUsageRecord>.Filter.Eq(r => r.TenantId, tenantId) & Builders<EmbeddingUsageRecord>.Filter.In(r => r.Id, ids),

@@ -40,6 +40,28 @@ public sealed class RedisRunEventBusTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublishScript_WritesTheFeedOnlyWhenItIsEnabled(bool feedEnabled)
+    {
+        RequireEventBus();
+        var eventBus = new RedisRunEventBus(_redis!, Microsoft.Extensions.Options.Options.Create(new RedisEventBusOptions { FeedEnabled = feedEnabled }));
+        var ct = TestContext.Current.CancellationToken;
+        var runId = NewRunId();
+
+        await eventBus.PublishAsync(Event(runId, AgentRunEventType.RunStarted, 1), ct);
+        await eventBus.PublishAsync(Event(runId, AgentRunEventType.RunCompleted, 2), ct);
+
+        var db = _redis!.GetDatabase();
+        var feed = await db.StreamRangeAsync(
+            $"lari:run:events:feed:{RedisRunEventBus.PartitionOf(runId, eventBus.PartitionCount)}");
+        var inFeed = feed.Count(entry => ((string)entry["json"]!).Contains(runId.Value.ToString(), StringComparison.Ordinal));
+        Assert.Equal(feedEnabled ? 2 : 0, inFeed);
+        // The live tail has both events either way.
+        Assert.Equal(2, await db.StreamLengthAsync($"lari:run:events:{runId}"));
+    }
+
     [Fact]
     public async Task PublishAsync_ThenSubscribeAsync_ReplaysPublishedEventsInOrder()
     {

@@ -1,19 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t, tn } from '../../i18n';
 import { Alert, Button, Card, Col, Descriptions, Flex, Row, Select, Tooltip, Typography } from 'antd';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { LariLoader } from '../../design-system/components/LariLoader';
 import { LariErrorState } from '../../design-system/components/LariErrorState';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
-import { LariTable } from '../../design-system/components/LariTable';
+import { LariDataTable } from '../../design-system/components/LariDataTable';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { GraphEmptyState } from './GraphEmptyState';
 import { RagGraphExplorer } from './RagGraphExplorer';
 import type { RagCollection, RagCollectionGraph, RagDocumentGraph, RagGraphChunkItem } from '../../types';
 import { RAG_GRAPH_DOCUMENT_PAGE_SIZE, RagGraphDocumentList } from './RagGraphDocumentList';
 import { RagChunkDrawer } from './RagChunkDrawer';
 import { RagGraphLoading } from './RagGraphLoading';
+import { stripFixtureMarkers } from './ragDisplay';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
 
 const CHUNK_PAGE_SIZE = 50;
 
@@ -48,7 +51,7 @@ export default function RagGraphTab({
   onError: (message: string | null) => void;
 }) {
   const requestJson = useApiRequest();
-  const { formatNumber } = useFormatters();
+  const { formatNumber } = useAdminFormatters();
 
   const [collections, setCollections] = useState<RagCollection[] | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
@@ -104,7 +107,7 @@ export default function RagGraphTab({
       .catch((error) => {
         if (ticket !== collectionTicket.current) return;
         if ((error as { status?: number } | null)?.status === 404) setCollectionMissing(true);
-        else onError(error instanceof Error ? error.message : 'Could not load the collection graph.');
+        else onError(error instanceof Error ? error.message : t('Could not load the collection graph.'));
       })
       .finally(() => {
         if (ticket === collectionTicket.current) setIsLoadingCollection(false);
@@ -125,7 +128,7 @@ export default function RagGraphTab({
     } catch (error) {
       if (ticket !== documentTicket.current) return;
       if ((error as { status?: number } | null)?.status === 404) setDocumentMissing(true);
-      else onError(error instanceof Error ? error.message : 'Could not load the document graph.');
+      else onError(error instanceof Error ? error.message : t('Could not load the document graph.'));
     } finally {
       if (ticket === documentTicket.current) {
         setIsLoadingDocument(false);
@@ -147,10 +150,10 @@ export default function RagGraphTab({
 
   const select = (next: Partial<RagGraphSelection>) => onSelectionChange({ collectionId, documentId: selection.documentId, chunkIndex: selection.chunkIndex, ...next });
 
-  if (failure) return <LariErrorState error={failure} subject="RAG graph" retry={() => void loadCollections()} />;
-  if (collections === null) return <LariLoader variant="page" label="Loading collections" />;
+  if (failure) return <LariErrorState error={failure} subject={t('RAG graph')} retry={() => void loadCollections()} />;
+  if (collections === null) return <LariLoader variant="page" label={t('Loading collections')} />;
   if (collections.length === 0) {
-    return <LariEmptyState description="There are no collections yet. Create one on the Collections tab to inspect its chunks and graph here." />;
+    return <LariEmptyState description={t('There are no collections yet. Create one on the Collections tab to inspect its chunks and graph here.')} />;
   }
 
   const summary = collectionView?.summary ?? null;
@@ -162,25 +165,29 @@ export default function RagGraphTab({
         <Select
           value={collectionId}
           onChange={(value) => { setDocumentOffset(0); onSelectionChange({ collectionId: value, documentId: '', chunkIndex: null }); }}
-          options={collections.map((collection) => ({ value: collection.id, label: collection.name }))}
-          aria-label="Collection"
+          options={collections.map((collection) => ({ value: collection.id, label: stripFixtureMarkers(collection.name) }))}
+          aria-label={t('Collection')}
           className="lari-u-min-width-240px"
         />
         {collectionView ? (
           <Typography.Text type="secondary" className="rag-graph-summary">
-            <KnowledgeIcon /> {formatNumber(collectionView.documents.total)} documents
-            {summary ? `, ${formatNumber(summary.chunks)} chunks, ${formatNumber(summary.entities)} entities and ${formatNumber(summary.relationships)} relationships in the graph` : ''}
+            <KnowledgeIcon aria-hidden /> {tn(collectionView.documents.total, '{count} document', '{count} documents', { count: formatNumber(collectionView.documents.total) })}
+            {summary ? t(', {chunks}, {entities} and {relationships} in the graph', {
+              chunks: tn(summary.chunks, '{count} chunk', '{count} chunks', { count: formatNumber(summary.chunks) }),
+              entities: tn(summary.entities, '{count} entity', '{count} entities', { count: formatNumber(summary.entities) }),
+              relationships: tn(summary.relationships, '{count} relationship', '{count} relationships', { count: formatNumber(summary.relationships) }),
+            }) : ''}
           </Typography.Text>
         ) : null}
       </Flex>
 
-      {collectionMissing ? <Alert type="warning" showIcon title="This collection does not exist." /> : null}
+      {collectionMissing ? <Alert type="warning" showIcon title={t('This collection does not exist.')} /> : null}
       {collectionView && !collectionView.graphAvailable ? (
         <Alert
           type="info"
           showIcon
-          title="No graph store is active for this tenant."
-          description="The chunks below come from the vector store; entities and related chunks need a graph storage module."
+          title={t('No graph store is active for this organization.')}
+          description={t('The chunks below come from the vector store; entities and related chunks need a graph storage module.')}
         />
       ) : null}
       {collectionView?.graphAvailable && summary && summary.entities === 0 ? (
@@ -189,9 +196,9 @@ export default function RagGraphTab({
 
       {collectionView ? (
         <Row gutter={[24, 24]}>
-          <Col xs={24} lg={9}>
+          <Col xs={24} xxl={9}>
             <Flex vertical gap="small">
-              <Typography.Title level={5} className="lari-u-margin-0">Documents</Typography.Title>
+              <LariSectionTitle className="lari-u-margin-0">{t('Documents')}</LariSectionTitle>
               <RagGraphDocumentList
                 page={collectionView.documents}
                 graphAvailable={collectionView.graphAvailable}
@@ -203,58 +210,53 @@ export default function RagGraphTab({
             </Flex>
           </Col>
 
-          <Col xs={24} lg={15}>
+          <Col xs={24} xxl={15}>
             {isLoadingDocument ? (
-              <LariLoader variant="page" label="Loading document" />
+              <LariLoader variant="page" label={t('Loading document')} />
             ) : documentMissing ? (
-              <Alert type="warning" showIcon title="This document does not exist." />
+              <Alert type="warning" showIcon title={t('This document does not exist.')} />
             ) : !documentView ? (
-              <LariEmptyState description="Select a document to see its chunks and the entities extracted from it." />
+              <LariEmptyState description={t('Select a document to see its chunks and the entities extracted from it.')} />
             ) : (
-              <Card title={documentView.document.title} extra={<LariStatusTag status={documentView.document.status} />}>
+              <Card title={stripFixtureMarkers(documentView.document.title)} extra={<LariStatusTag status={documentView.document.status} />}>
                 <Flex vertical gap="large">
                   <Descriptions size="small" column={2}>
-                    <Descriptions.Item label="Chunks">{formatNumber(documentView.document.chunkCount)}</Descriptions.Item>
-                    <Descriptions.Item label="Entities">{formatNumber(documentView.entities.length)}</Descriptions.Item>
+                    <Descriptions.Item label={t('Chunks')}>{formatNumber(documentView.document.chunkCount)}</Descriptions.Item>
+                    <Descriptions.Item label={t('Entities')}>{formatNumber(documentView.entities.length)}</Descriptions.Item>
                   </Descriptions>
                   {!documentView.document.indexed ? (
-                    <Alert type="warning" showIcon title="Not indexed" description="The catalog holds no vector chunk ids for this document: its ingestion has not finished or failed." />
+                    <Alert type="warning" showIcon title={t('Not indexed')} description={t('The catalog holds no vector chunk ids for this document: its ingestion has not finished or failed.')} />
                   ) : null}
                   {documentView.document.indexed && documentView.graphAvailable && !documentView.graphIndexed ? (
-                    <Alert type="info" showIcon title="No graph entries for this document" description="The chunks are searchable, but the graph holds nothing for them. Rebuild the graph from the Collections tab." />
+                    <Alert type="info" showIcon title={t('No graph entries for this document')} description={t('The chunks are searchable, but the graph holds nothing for them. Rebuild the graph from the Collections tab.')} />
                   ) : null}
 
                   {documentView.entities.length > 0 ? <RagGraphExplorer view={documentView} onOpenGraphEntity={onOpenGraphEntity} /> : null}
 
-                  <Typography.Title level={5} className="lari-u-margin-0">Chunks</Typography.Title>
-                  <LariTable<RagGraphChunkItem>
-                    size="small"
-                    rowKey="index"
-                    dataSource={documentView.chunks.items}
-                    pagination={false}
-                    locale={{ emptyText: documentView.document.indexed ? 'No chunks.' : 'Not indexed' }}
-                    onRow={(row) => ({
-                      onClick: () => select({ chunkIndex: row.index }),
-                      className: 'lari-data-table__row--selectable',
-                      tabIndex: 0,
-                      onKeyDown: (event) => {
-                        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                          event.preventDefault();
-                          select({ chunkIndex: row.index });
-                        }
-                      },
-                    })}
+                  <LariSectionTitle className="lari-u-margin-0">{t('Chunks')}</LariSectionTitle>
+                  <LariDataTable<RagGraphChunkItem>
+                    layout="table"
+                    aria-label={t('Chunks')}
+                    items={documentView.chunks.items}
+                    getKey={(row) => String(row.index)}
+                    itemNoun={t('chunks')}
+                    itemNounSingular={t('chunk')}
+                    // The chunks come in pages of their own ("Load more chunks"): the list shows every chunk loaded so far.
+                    pageSize={Math.max(1, documentView.chunks.items.length)}
+                    onSelect={(row) => select({ chunkIndex: row.index })}
+                    getRowLabel={(row) => t('chunk {index}', { index: row.index })}
+                    emptyState={<LariEmptyState>{documentView.document.indexed ? t('No chunks.') : t('Not indexed')}</LariEmptyState>}
                     columns={[
-                      { title: '#', dataIndex: 'index', width: 60 },
-                      { title: 'Section', dataIndex: 'sectionPath', width: 180, ellipsis: true, render: (value?: string | null) => value || '—' },
                       {
-                        title: 'Excerpt',
-                        dataIndex: 'excerpt',
-                        render: (value: string, row) => (row.found
-                          ? <Tooltip title={value}><span className="lari-cell-excerpt">{value}</span></Tooltip>
-                          : <LariStatusTag status="Not found in the vector store" tone="warning" />),
+                        header: t('Excerpt'),
+                        key: 'excerpt',
+                        render: (row) => (row.found
+                          ? <Tooltip title={row.excerpt}><span className="lari-cell-excerpt">{row.excerpt}</span></Tooltip>
+                          : <LariStatusTag status="Not found in the vector store" labels={{ 'Not found in the vector store': t('Not found in the vector store') }} tone="warning" />),
                       },
-                      { title: 'Entities', dataIndex: 'entityCount', width: 90, align: 'right' },
+                      { header: '#', key: 'index', kind: 'number', render: (row) => row.index },
+                      { header: t('Section'), key: 'sectionPath', render: (row) => row.sectionPath || '—' },
+                      { header: t('Entities'), key: 'entityCount', kind: 'number', render: (row) => row.entityCount },
                     ]}
                   />
                   {documentView.chunks.total > loadedChunks ? (
@@ -262,7 +264,7 @@ export default function RagGraphTab({
                       onClick={() => void loadDocument(documentView.document.id, loadedChunks, true)}
                       loading={isLoadingChunks}
                     >
-                      Load more chunks ({loadedChunks} of {documentView.chunks.total})
+                      {t('Load more chunks ({loaded} of {total})', { loaded: loadedChunks, total: documentView.chunks.total })}
                     </Button>
                   ) : null}
                 </Flex>
@@ -270,7 +272,7 @@ export default function RagGraphTab({
             )}
           </Col>
         </Row>
-      ) : isLoadingCollection ? <RagGraphLoading label="Loading collection" /> : null}
+      ) : isLoadingCollection ? <RagGraphLoading label={t('Loading collection')} /> : null}
 
       {selection.documentId && selection.chunkIndex !== null ? (
         <RagChunkDrawer

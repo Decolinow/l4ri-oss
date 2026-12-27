@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Lari.AI.Channels.WhatsApp.Contracts;
 using Lari.AI.Channels.WhatsApp.Infrastructure;
+using Lari.AI.Core.ChannelSettings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -121,6 +122,39 @@ public sealed class WhatsAppWebhookEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(payload, Assert.Single(Inbox.All).Payload);
+    }
+
+    [Fact]
+    public async Task Receive_NumbersOfTwoTenantsInOnePayload_IsUnauthorized()
+    {
+        var store = _host.Services.GetRequiredService<IWhatsAppSettingsStore>();
+        await store.TrySaveAsync(
+            new WhatsAppTenantSettings { TenantId = "other", PhoneNumberId = "555", Mode = WhatsAppMode.Meta },
+            TestContext.Current.CancellationToken);
+        var payload = Encoding.UTF8.GetBytes(
+            """{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1234"}}},{"value":{"metadata":{"phone_number_id":"555"}}}]}]}""");
+
+        var response = await _client.PostAsync(
+            "/webhooks/whatsapp", SignedContent(payload), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(Inbox.All);
+    }
+
+    [Fact]
+    public async Task Receive_ForANumberTurnedOff_IsAcknowledgedAndNotKept()
+    {
+        var store = _host.Services.GetRequiredService<IWhatsAppSettingsStore>();
+        await store.TrySaveAsync(
+            new WhatsAppTenantSettings { TenantId = "default", PhoneNumberId = "1234", Mode = WhatsAppMode.Off },
+            TestContext.Current.CancellationToken);
+        var payload = Encoding.UTF8.GetBytes("""{"entry":[{"changes":[{"value":{"metadata":{"phone_number_id":"1234"}}}]}]}""");
+
+        var response = await _client.PostAsync(
+            "/webhooks/whatsapp", SignedContent(payload), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(Inbox.All);
     }
 
     [Fact]

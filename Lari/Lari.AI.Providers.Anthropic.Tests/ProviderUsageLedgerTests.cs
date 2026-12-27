@@ -95,14 +95,75 @@ public sealed class ProviderUsageLedgerTests
         Assert.Equal(higherTier, input + cacheRead + cacheWrite > 100_000);
     }
 
+    [Fact]
+    public async Task AnAdvisorIsBilledAtItsOwnPrice()
+    {
+        var stream = """
+            data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[],"stop_reason":null,"usage":{"input_tokens":100,"output_tokens":1}}}
+
+            data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}
+
+            data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":50,"iterations":[{"type":"advisor_message","model":"claude-opus-5-5","input_tokens":1000,"output_tokens":2000}]}}
+
+            data: {"type":"message_stop"}
+
+
+            """;
+
+        var (events, ledger, _, _) = await RunAsync(stream, "claude-sonnet-5-5", "claude-opus-5-5");
+
+        var records = await ledger.ListAsync("tenant-1", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(2, records.Count);
+        var call = Assert.Single(records, r => r.Model == "claude-sonnet-5-5");
+        var consulted = Assert.Single(records, r => r.Model == "claude-opus-5-5");
+        var advisor = 1000m / Million * 4m + 2000m / Million * 20m;
+        var own = 100m / Million * 2m + 50m / Million * 10m;
+        Assert.Equal((100, 50, own), (call.InputTokens, call.OutputTokens, call.Cost));
+        // A row of its own: token budgets count it and repricing prices it from its own model and tokens.
+        Assert.Equal((1000, 2000, 3000, advisor), (consulted.InputTokens, consulted.OutputTokens, consulted.Tokens, consulted.Cost));
+        Assert.Contains($"Est. Cost: {own + advisor:F6} USD", events.Single(e => e.Type == AgentRunEventType.UsageRecorded).Message);
+    }
+
+    [Fact]
+    public async Task NoAdvisorIsOfferedWhenTheCostCeilingCannotPayOne()
+    {
+        var budget = new RootRunBudget();
+        // Under the ceiling of 5 USD, but less than one consultation (2048 output tokens at 20 USD per million) from it.
+        budget.AddCost(4.99m);
+        var requests = new List<string>();
+
+        await RunAsync("stream.cache-usage.sse", "claude-sonnet-5-5", "claude-opus-5-5", budget, requests);
+
+        Assert.DoesNotContain("advisor_20260301", requests[0]);
+    }
+
+    [Fact]
+    public async Task ATightTokenBudgetShrinksTheAdvisorInsteadOfRefusingTheCall()
+    {
+        var budgetStore = new InMemoryBudgetStore();
+        // Room for the call and one consultation, far from the ten a run may ask for.
+        await budgetStore.UpsertAsync(new LariBudget(Guid.CreateVersion7(), "tenant-1",
+            LimitType: BudgetLimitType.Tokens, Limit: 5_000, Period: BudgetPeriod.Monthly), TestContext.Current.CancellationToken);
+        var requests = new List<string>();
+
+        var (events, _, _, _) = await RunAsync("stream.cache-usage.sse", "claude-sonnet-5-5", "claude-opus-5-5", requests: requests,
+            budgetService: new BudgetService(budgetStore, new InMemoryEmbeddingUsageStore()));
+
+        Assert.DoesNotContain(events, e => e.Type == AgentRunEventType.BudgetExceeded);
+        Assert.Matches("\"max_uses\":1[,}]", requests[0]);
+    }
+
     private static async Task<(List<AgentRunEvent> Events, InMemoryEmbeddingUsageStore Ledger, InMemoryChatStore Sessions, Guid SessionId)>
-        RunAsync(string streamOrFixture, string? model = null)
+        RunAsync(
+            string streamOrFixture, string? model = null, string? advisor = null, RootRunBudget? budget = null, List<string>? requests = null,
+            BudgetService? budgetService = null)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var body = streamOrFixture.EndsWith(".sse", StringComparison.Ordinal) ? FixtureFile.ReadText(streamOrFixture) : streamOrFixture;
-        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        var handler = new FakeHttpMessageHandler(request =>
         {
-            Content = new StringContent(body, Encoding.UTF8, "text/event-stream")
+            requests?.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "text/event-stream") };
         });
         using var client = new AnthropicChatClient(
             new AnthropicOptions { ApiKey = "key", Model = model ?? "claude-opus-5-5", MaxRetries = 0 }, new HttpClient(handler));
@@ -110,7 +171,7 @@ public sealed class ProviderUsageLedgerTests
         var sessions = new InMemoryChatStore();
         var ledger = new InMemoryEmbeddingUsageStore();
         var registry = new InMemoryAgentRegistry();
-        var agent = AgentDefinitions.CreateDefault("TestAgent", "Desc", "System Prompt");
+        var agent = AgentDefinitions.CreateDefault("TestAgent", "Desc", "System Prompt") with { MaxOutputTokens = 1_000 };
         registry.Register(agent);
         var sessionId = Guid.NewGuid();
         await sessions.UpsertAsync(new ChatSession(sessionId, "tenant-1", DateTimeOffset.UtcNow), cancellationToken: cancellationToken);
@@ -121,10 +182,11 @@ public sealed class ProviderUsageLedgerTests
             sessionStore: sessions,
             pricingService: pricing,
             costCalculator: new DefaultCostCalculator(),
-            ledgerWriter: UsageLedgerWriter.Over(ledger));
+            ledgerWriter: UsageLedgerWriter.Over(ledger),
+            budgetService: budgetService);
 
         var events = await runtime.RunAsync(
-                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", UserId = "user-1", SessionId = sessionId.ToString() },
+                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", UserId = "user-1", SessionId = sessionId.ToString(), AdvisorModel = advisor, RootBudget = budget },
                 cancellationToken: cancellationToken)
             .ToListAsync(cancellationToken: cancellationToken);
         return (events, ledger, sessions, sessionId);

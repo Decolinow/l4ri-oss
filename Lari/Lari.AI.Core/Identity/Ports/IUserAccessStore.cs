@@ -56,4 +56,14 @@ public interface IUserAccessStore
         bool isActive,
         DateTimeOffset updatedAt,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the account of one user in one tenant; returns false when it does not exist. A store that does not implement it throws
+    /// <see cref="NotSupportedException"/>, and users of that host cannot be deleted.
+    /// </summary>
+    ValueTask<bool> DeleteAsync(
+        string tenantId,
+        string userId,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This user store does not delete accounts.");
 }

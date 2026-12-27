@@ -89,6 +89,51 @@ public sealed class HydeQueryExpanderTests
         Assert.Equal("Query", results[0]);
     }
 
+    [Fact]
+    public async Task ExpandAsync_DoesNotSearchTheLeadInSentenceOfTheModel()
+    {
+        var chatClient = new FakeChatClient(
+            "Here are three hypothetical answers to the question:\n" +
+            "Answer 1: Plans start at ten dollars a month.\n" +
+            "Answer 2: The price depends on the number of seats.\n" +
+            "Answer 3: Annual billing is discounted.");
+        var expander = new HydeQueryExpander(chatClient);
+
+        var results = await expander.ExpandAsync("What is the pricing?", count: 3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(4, results.Count);
+        Assert.DoesNotContain(results, line => line.StartsWith("Here are", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Plans start at ten dollars a month.", results[1]);
+    }
+
+    [Fact]
+    public async Task ExpandAsync_JoinsTheLinesThatContinueALabelledAnswer()
+    {
+        var chatClient = new FakeChatClient(
+            "Answer 1: The refund window is thirty days\nfrom the date of purchase.\n" +
+            "Answer 2: Refunds are issued to the original payment method.");
+        var expander = new HydeQueryExpander(chatClient);
+
+        var results = await expander.ExpandAsync("Refund policy?", count: 3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, results.Count);
+        Assert.Equal("The refund window is thirty days from the date of purchase.", results[1]);
+    }
+
+    [Fact]
+    public async Task ExpandAsync_UnlabelledReplyStillDropsALeadInEndingWithAColon()
+    {
+        var chatClient = new FakeChatClient(
+            "Sure, here are some plausible passages:\n" +
+            "The warranty covers manufacturing defects for two years.");
+        var expander = new HydeQueryExpander(chatClient);
+
+        var results = await expander.ExpandAsync("Warranty?", count: 3, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, results.Count);
+        Assert.StartsWith("The warranty", results[1]);
+    }
+
     private sealed class FakeChatClient : IChatClient
     {
         private readonly string _response;

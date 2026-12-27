@@ -13,6 +13,7 @@
 - A reply that comes due outside the 24-hour service window is held; an approved template is sent.
 - A handoff command (`atendente`) stops the agent for that conversation, a person answers through `IChannelOutboundSender`, and the sample's hand-back word (`bot`) restores the agent.
 - A failing run and a run over the time limit send the configured fallback messages.
+- With `Modules:whatsapp:UserQuestionsEnabled`, the agent asks with `ask_user_question`: the options arrive numbered, each preview as a fixed-width block, and the number the customer writes resumes the same run. Asking needs `lari.tools.execute` for the contact's number ([user questions](../runtime/user-questions.md#on-whatsapp)); the sample gives it to the customer of this step, and a contact without it gets the failure message instead.
 - Privacy: the test searches every captured log line for message text, the synthetic phone numbers and the three secrets.
 
 ## Architecture

@@ -40,8 +40,9 @@ These names are resolved from the run context automatically and cannot be overri
 | `agentId` | Agent definition ID | `019fa...` |
 | `agentName` | Agent definition name | `assistant` |
 | `approvalGranted` | `true` when the current tool call was approved by a person, otherwise `false` | `true` |
-| `date` | Current UTC date | `2026-07-27` |
-| `time` | Current UTC time | `17:30:00` |
+| `date` | Current date in the tenant's time zone (UTC when the tenant has none) | `2026-07-27` |
+| `time` | Current time of day in the tenant's time zone; it changes every second, so a system prompt that uses it never matches the prompt cache | `17:30:00` |
+| `timeHour` | Current hour in the tenant's time zone, as `HH:00`; it changes once an hour, so a system prompt that uses it keeps its prompt cache for that long | `17:00` |
 | `utcNow` | Current UTC timestamp | `2026-07-27T17:30:00Z` |
 
 Reserved names are listed by `PlaceholderValidation.ReservedSystemNames` and exposed via `GET /api/admin/placeholders/reserved-names`.
@@ -53,6 +54,8 @@ reserved, saving a configured placeholder with this name (any casing) is rejecte
 name before this check existed are not migrated and stay unused, because system names resolve first. The managed
 integration validation reads the same `ReservedSystemNames` set, so the catalog, the reserved names, the runtime
 resolver and the integration validation cannot drift apart (a test enforces it).
+
+**Time and the prompt cache.** `time` and `utcNow` change on every call, so a system prompt that uses them is never read from the provider's prompt cache. Prefer `date` or `timeHour`, or leave the prompt without a time and set the agent's **time context** (`AgentDefinition.TimeContext`: `None`, the default, `Date` or `DateTime`; `timeContext` in the agent API). The runtime then adds a system-supplied context message with the date (and time) of the tenant's time zone before the user message of each turn, stores it with the turn so later requests resend the same bytes, and hides it from the conversation the person sees. Compaction drops it like a recalled-memory block.
 
 ## Trust boundary
 
@@ -86,7 +89,7 @@ Returns the configured `Value` directly. Useful for static configuration like co
 
 ### EnvironmentVariable
 
-Reads from the host environment using `Value` as the variable name. Falls back to `DefaultValue` if the variable is not set.
+Reads from the host environment using `Value` as the variable name. Falls back to `DefaultValue` if the variable is not set, and also when its name suggests a secret (it contains `KEY`, `SECRET`, `PASSWORD`, `PWD`, `TOKEN`, `CREDENTIAL`, `CONNECTIONSTRING`, `CONN_STRING`, `CERT`, `PRIVATE` or `AUTH`): placeholders are written by tenant administrators and the environment belongs to the host.
 
 ```json
 {
@@ -138,7 +141,7 @@ Operator-authored templates may use `${{secret:key}}` to read and decrypt a
 tenant secret, and `${{module:module-id.parameter-name}}` to read tenant module
 configuration. Secret expansion requires both an `ISecretStore` and an
 `ISecretEncryptionService`; a missing secret or decryption failure leaves the
-placeholder unresolved. A missing or empty module setting also remains literal.
+placeholder unresolved. A missing or empty module setting also remains literal, and so does a module parameter marked secret (an API key): no placeholder reads it.
 These namespaces are resolved by the runtime and are not editable
 `PlaceholderDefinition` sources.
 

@@ -111,4 +111,8 @@ public sealed class ModuleDescriptorMetadataTests
         Assert.True(retries.AgentOverridable);
         Assert.True(retries.AgentOverrideCeiling);
     }
+
+    [Fact]
+    public void TheSharedProfileIsSetByHostConfigurationOnly()
+        => Assert.True(Descriptor("amazon").Parameters.Single(parameter => parameter.Name == "ProfileName").IsReadOnly);
 }

@@ -99,3 +99,44 @@ public sealed class SkillValidationTests
         Assert.Null(exception);
     }
 }
+
+public sealed class SkillValidationLimitsTests
+{
+    private static SkillDefinition Valid() => new()
+    {
+        TenantId = string.Empty,
+        Key = "finance.reconcile",
+        Description = "Use when the user asks to reconcile a bank statement.",
+        Instructions = "1. Ask for the period.",
+    };
+
+    [Fact]
+    public void ASkillAtEveryLimit_IsAccepted()
+    {
+        var skill = Valid() with
+        {
+            Key = new string('a', SkillValidation.MaxKeyCharacters),
+            DisplayName = new string('d', SkillValidation.MaxDisplayNameCharacters),
+            Tags = Enumerable.Range(0, SkillValidation.MaxTags).Select(i => new string('t', SkillValidation.MaxTagCharacters - 3) + i.ToString("000", System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
+            AllowedTools = Enumerable.Range(0, SkillValidation.MaxAllowedTools).Select(i => "tool" + i).ToArray(),
+        };
+
+        Assert.Null(Record.Exception(() => SkillValidation.EnsureValid(skill)));
+    }
+
+    public static TheoryData<SkillDefinition> TooMuch() => new()
+    {
+        Valid() with { Key = new string('a', SkillValidation.MaxKeyCharacters + 1) },
+        Valid() with { DisplayName = new string('d', SkillValidation.MaxDisplayNameCharacters + 1) },
+        Valid() with { Tags = Enumerable.Range(0, SkillValidation.MaxTags + 1).Select(i => "t" + i).ToArray() },
+        Valid() with { Tags = [new string('t', SkillValidation.MaxTagCharacters + 1)] },
+        Valid() with { Tags = ["ok", " "] },
+        Valid() with { AllowedTools = Enumerable.Range(0, SkillValidation.MaxAllowedTools + 1).Select(i => "tool" + i).ToArray() },
+        Valid() with { AllowedTools = [new string('x', SkillValidation.MaxAllowedToolCharacters + 1)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(TooMuch))]
+    public void ASkillOverALimit_IsRefused(SkillDefinition skill)
+        => Assert.Throws<ArgumentException>(() => SkillValidation.EnsureValid(skill));
+}

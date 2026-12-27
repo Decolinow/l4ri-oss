@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using Lari.AI.Extensions.Web.OAuthServer;
 
 namespace Lari.AI.Api.Controllers;
 
@@ -341,7 +342,7 @@ public sealed class TenantAdminController : ControllerBase
                 cancellationToken);
             if (existing.Status != updated.Status)
             {
-                await _access.InvalidateAsync(updated.Id, AccessInvalidationReasons.Tenant, cancellationToken);
+                await _access.InvalidateAsync(updated.Id, AccessInvalidationReasons.Tenant, CancellationToken.None);
             }
 
             if (existing.Status != updated.Status
@@ -400,10 +401,10 @@ public sealed class TenantAdminController : ControllerBase
             if (_mcpOAuth is not null)
             {
                 // Revokes (best effort) and deletes the OAuth tokens of the tenant's MCP servers.
-                await _mcpOAuth.CleanupTenantAsync(NormalizeTenant(tenantId), User.FindFirstValue(ClaimTypes.NameIdentifier), cancellationToken);
+                await _mcpOAuth.CleanupTenantAsync(NormalizeTenant(tenantId), User.FindFirstValue(ClaimTypes.NameIdentifier), CancellationToken.None);
             }
 
-            await _access.InvalidateAsync(NormalizeTenant(tenantId), AccessInvalidationReasons.Tenant, cancellationToken);
+            await _access.InvalidateAsync(NormalizeTenant(tenantId), AccessInvalidationReasons.Tenant, CancellationToken.None);
             await AuditAsync(
                 NormalizeTenant(tenantId),
                 SecurityAuditAction.TenantDeleted,
@@ -598,6 +599,13 @@ public sealed class TenantAdminController : ControllerBase
         if (!change.Succeeded)
         {
             return AccessResponses.ToActionResult(change.Failure!);
+        }
+
+        // A deactivated user's linked devices end for good: activating the user again does not bring them back.
+        if (!request.IsActive.Value && HttpContext.RequestServices?.GetService<OAuthServerService>() is { } linking)
+        {
+            await linking.RevokeUserDevicesAsync(
+                targetTenantId, change.Value!.Account.Profile.UserId, "The user was deactivated.", CancellationToken.None);
         }
 
         await AuditAsync(

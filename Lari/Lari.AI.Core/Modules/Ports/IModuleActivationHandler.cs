@@ -34,6 +34,19 @@ public interface IModuleActivationHandler
         => Array.Empty<AgentDefinition>();
 
     /// <summary>
+    /// The same as <see cref="GetDefaultAgents"/> for a module whose defaults need a lookup, such as the model of the tenant's
+    /// provider. The host calls this one; the default returns <see cref="GetDefaultAgents"/>.
+    /// </summary>
+    ValueTask<IReadOnlyList<AgentDefinition>> GetDefaultAgentsAsync(string tenantId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(GetDefaultAgents(tenantId));
+
+    /// <summary>
+    /// Called after a parameter of <see cref="ModuleName"/> (a key, an address, a model) is saved while the module is enabled for
+    /// the tenant: <see cref="OnEnabledAsync"/> does not run again then. Must be idempotent. The default does nothing.
+    /// </summary>
+    Task OnConfigurationChangedAsync(string tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
     /// Called after a tenant's enablement for <see cref="ModuleName"/>
     /// transitions from enabled to disabled. Most modules leave tenant data
     /// in place on disable (a soft toggle) — the default no-op reflects

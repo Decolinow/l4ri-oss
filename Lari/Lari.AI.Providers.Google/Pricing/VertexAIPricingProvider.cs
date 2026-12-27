@@ -132,10 +132,13 @@ public sealed class VertexAIPricingProvider : IPricingProvider, IPricingCatalogS
         var newYearRateApplies = date >= new DateOnly(2027, 1, 1);
         var decemberRateApplies = date >= new DateOnly(2026, 12, 1);
 
+        var gemini4CacheWriteApplies = date >= new DateOnly(2027, 1, 12);
+        decimal? CacheWrite(decimal value) => gemini4CacheWriteApplies ? Regional(value) : null;
+
         var pricing = new List<ModelPricing>
         {
-            new("gemini-4-neon", Regional(3m), Regional(15m), Regional(0.15m)),
-            new("gemini-4-hydrogen", Regional(1.50m), Regional(7.50m), Regional(0.075m)),
+            new("gemini-4-neon", Regional(3m), Regional(15m), Regional(0.15m), CacheWrite(3.75m)),
+            new("gemini-4-hydrogen", Regional(1.50m), Regional(7.50m), Regional(0.075m), CacheWrite(1.875m)),
             new("gemini-4-carbon", Regional(decemberRateApplies ? 4m : 2m), Regional(decemberRateApplies ? 20m : 10m), Regional(decemberRateApplies ? 0.20m : 0.10m)),
             new("gemini-4-argon", Regional(decemberRateApplies ? 4m : 2m), Regional(decemberRateApplies ? 20m : 10m), Regional(decemberRateApplies ? 0.20m : 0.10m)),
             new("gemini-3.8-flash-cyber", Regional(1.50m), Regional(7.50m), Regional(0.15m)),

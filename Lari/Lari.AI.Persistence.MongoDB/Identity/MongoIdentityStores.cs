@@ -143,6 +143,15 @@ public sealed class MongoUserAccessStore : IUserAccessStore, IMongoCollectionMig
             cancellationToken: cancellationToken);
         return result.MatchedCount > 0;
     }
+
+    /// <inheritdoc/>
+    public async ValueTask<bool> DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        var result = await _accounts.DeleteOneAsync(
+            account => account.Profile.TenantId == tenantId && account.Profile.UserId == userId,
+            cancellationToken);
+        return result.DeletedCount > 0;
+    }
 }
 
 /// <summary>MongoDB-backed <see cref="ISystemSettingsStore"/> over <c>system_settings</c>: one document per tenant.</summary>
@@ -310,6 +319,20 @@ public sealed class MongoAuthenticationSessionStore : IAuthenticationSessionStor
     }
 
     /// <inheritdoc/>
+    /// <remarks>Updates the expiry only of a session that is still there and unexpired; never inserts.</remarks>
+    public async ValueTask TouchAsync(
+        string tokenHash,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken = default)
+    {
+        await _sessions.UpdateOneAsync(
+            current => current.TokenHash == tokenHash && current.ExpiresAtUtc > DateTime.UtcNow,
+            Builders<MongoAuthenticationSession>.Update
+                .Set(current => current.ExpiresAtUtc, expiresAt.UtcDateTime),
+            cancellationToken: cancellationToken);
+    }
+
+    /// <inheritdoc/>
     /// <remarks>Returns <see langword="null"/> for an unknown or expired session (compared with <see cref="DateTime.UtcNow"/>).</remarks>
     public async ValueTask<AuthenticationSession?> GetAsync(
         string tokenHash,
@@ -320,6 +343,37 @@ public sealed class MongoAuthenticationSessionStore : IAuthenticationSessionStor
                 && current.ExpiresAtUtc > DateTime.UtcNow)
             .FirstOrDefaultAsync(cancellationToken);
         return session?.ToDomain();
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<AuthenticationSession>?> ListForUserTenantAsync(
+        string userId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var sessions = await _sessions.Find(current =>
+                current.UserId == userId
+                && current.TenantId == tenantId
+                && current.ExpiresAtUtc > DateTime.UtcNow)
+            .ToListAsync(cancellationToken);
+        return [.. sessions.Select(session => session.ToDomain())];
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DescribeAsync(
+        string tokenHash,
+        string? userAgent,
+        string? network,
+        DateTimeOffset seenAt,
+        CancellationToken cancellationToken = default)
+    {
+        await _sessions.UpdateOneAsync(
+            current => current.TokenHash == tokenHash,
+            Builders<MongoAuthenticationSession>.Update
+                .Set(current => current.UserAgent, userAgent)
+                .Set(current => current.Network, network)
+                .Set(current => current.LastSeenAtUtc, seenAt.UtcDateTime),
+            cancellationToken: cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -351,13 +405,25 @@ public sealed class MongoAuthenticationSessionStore : IAuthenticationSessionStor
         DateTime CreatedAtUtc,
         DateTime ExpiresAtUtc)
     {
+        // Not constructor parameters, so a session written before they existed still reads.
+        public string? UserAgent { get; init; }
+
+        public string? Network { get; init; }
+
+        public DateTime? LastSeenAtUtc { get; init; }
+
         public static MongoAuthenticationSession FromDomain(AuthenticationSession session)
             => new(
                 session.TokenHash,
                 session.UserId,
                 session.TenantId,
                 session.CreatedAt.UtcDateTime,
-                session.ExpiresAt.UtcDateTime);
+                session.ExpiresAt.UtcDateTime)
+            {
+                UserAgent = session.UserAgent,
+                Network = session.Network,
+                LastSeenAtUtc = session.LastSeenAt?.UtcDateTime
+            };
 
         public AuthenticationSession ToDomain()
             => new(
@@ -365,6 +431,11 @@ public sealed class MongoAuthenticationSessionStore : IAuthenticationSessionStor
                 UserId,
                 TenantId,
                 new DateTimeOffset(DateTime.SpecifyKind(CreatedAtUtc, DateTimeKind.Utc)),
-                new DateTimeOffset(DateTime.SpecifyKind(ExpiresAtUtc, DateTimeKind.Utc)));
+                new DateTimeOffset(DateTime.SpecifyKind(ExpiresAtUtc, DateTimeKind.Utc)))
+            {
+                UserAgent = UserAgent,
+                Network = Network,
+                LastSeenAt = LastSeenAtUtc is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null
+            };
     }
 }

@@ -88,6 +88,20 @@ public sealed class PostgresMemoryRankingPolicyStore : PostgresStoreBase, IMemor
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task DeleteAsync(string tenantId, AgentId agentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_memory_ranking_policies WHERE tenant_id = $1 AND agent_key = $2",
+            connection)
+        {
+            Parameters = { new() { Value = NormalizeTenant(tenantId) }, new() { Value = AgentKey(agentId) } }
+        };
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static async Task<MemoryRankingPolicy?> ReadAsync(
         NpgsqlConnection connection,
         string tenantKey,

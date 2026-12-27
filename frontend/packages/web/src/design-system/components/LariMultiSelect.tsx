@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Select } from 'antd';
 import type { DefaultOptionType } from 'antd/es/select';
+import { t } from '../../i18n';
 
 export interface LariMultiSelectOption {
   value: string;
@@ -38,8 +39,8 @@ export function LariMultiSelect({
   options,
   value,
   onChange,
-  placeholder = 'Select options',
-  emptyLabel = 'No options found',
+  placeholder = t('Select options'),
+  emptyLabel = t('No options found'),
   allowCustomValues = false,
   disabled = false,
   className,

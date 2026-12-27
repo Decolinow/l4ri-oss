@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Lari.AI.Core.Generation.Domain;
+using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.ElevenLabs.Configuration;
+using Lari.AI.Providers.ElevenLabs.Exceptions;
 using Lari.AI.Providers.ElevenLabs.Http;
 
 namespace Lari.AI.Providers.ElevenLabs.Speech;
@@ -77,8 +79,10 @@ public sealed class ElevenLabsSpeechSynthesisClient(ElevenLabsOptions options, H
             body["language_code"] = request.LanguageCode.Trim();
         }
 
+        var zeroRetention = request.ZeroRetention ?? options.ZeroRetention;
         var uri = new Uri(
-            $"{options.BaseUrl.TrimEnd('/')}/v1/text-to-speech/{Uri.EscapeDataString(voiceId)}?output_format={Uri.EscapeDataString(outputFormat)}");
+            $"{options.BaseUrl.TrimEnd('/')}/v1/text-to-speech/{Uri.EscapeDataString(voiceId)}?output_format={Uri.EscapeDataString(outputFormat)}"
+            + (zeroRetention ? "&enable_logging=false" : string.Empty));
         HttpRequestMessage Build()
         {
             var message = new HttpRequestMessage(HttpMethod.Post, uri) { Content = JsonContent.Create(body) };
@@ -87,7 +91,7 @@ public sealed class ElevenLabsSpeechSynthesisClient(ElevenLabsOptions options, H
             return message;
         }
 
-        return await sender.SendAsync(
+        var call = sender.SendAsync(
             Build,
             async (response, token) =>
             {
@@ -100,17 +104,34 @@ public sealed class ElevenLabsSpeechSynthesisClient(ElevenLabsOptions options, H
                 }
 
                 var requestId = response.Headers.TryGetValues("request-id", out var ids) ? ids.FirstOrDefault() : null;
+                var contentType = ResolveContentType(response, outputFormat);
                 return new SpeechSynthesisResult(
                     StorageKey: string.Empty,
-                    ContentType: ResolveContentType(response, outputFormat),
+                    ContentType: contentType,
                     ProviderName: ProviderName,
                     ModelId: modelId,
                     Content: audio,
                     ProviderRequestId: requestId,
+                    DurationSeconds: AudioDuration.TryReadSeconds(
+                        audio, PcmRate(outputFormat) is { } rate ? $"audio/L16;rate={rate}" : contentType),
                     Usage: ReadCharacterCost(response));
             },
             $"Voice '{voiceId}'",
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken);
+        try
+        {
+            return await call.ConfigureAwait(false);
+        }
+        catch (ElevenLabsException exception) when (zeroRetention
+            && exception.Category is ElevenLabsErrorCategory.InvalidRequest or ElevenLabsErrorCategory.Unauthorized)
+        {
+            throw new ElevenLabsException(
+                "ElevenLabs refused a zero-retention request and it was not repeated. Zero retention needs an account that "
+                    + $"allows it (enterprise); turn ZeroRetention off to speak with logging. {exception.Message}",
+                exception.Category,
+                exception.StatusCode,
+                innerException: exception);
+        }
     }
 
     private static GenerationUsage? ReadCharacterCost(HttpResponseMessage response)
@@ -118,6 +139,13 @@ public sealed class ElevenLabsSpeechSynthesisClient(ElevenLabsOptions options, H
             && long.TryParse(values.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cost)
             && cost >= 0
                 ? new GenerationUsage(Characters: cost)
+                : null;
+
+    // An output format such as pcm_24000 is raw 16-bit mono PCM at the rate in its name.
+    private static int? PcmRate(string outputFormat)
+        => outputFormat.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(outputFormat.AsSpan(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rate)
+                ? rate
                 : null;
 
     private static string ResolveContentType(HttpResponseMessage response, string outputFormat)

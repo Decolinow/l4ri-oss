@@ -9,6 +9,12 @@ import {
   type LariNavigationSection,
   type FrontendNavigationGroup,
   type LariFrontendModule,
+  type LariFrontendRoute,
+  type LariChatMessageAction,
+  type LariKnowledgeScopeSource,
+  type LariSpendNotice,
+  type LariBackgroundWatcher,
+  type LariSpendTab,
   type LariNavigationItem,
   type RegisteredNavigationGroup,
   type RegisteredNavigationItem,
@@ -95,6 +101,35 @@ export class FrontendModuleRegistry {
       .sort((left, right) => left.order - right.order || left.label.localeCompare(right.label));
   }
 
+  /** The message actions of the modules active for this person, in display order. */
+  getChatMessageActions(context: FrontendContext): LariChatMessageAction[] {
+    return this.getActiveModules(context)
+      .flatMap((module) => module.chatMessageActions ?? [])
+      .sort((left, right) => (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id));
+  }
+
+  /** The spending-limit notices of the modules active for this person, in module order. */
+  getSpendNotices(context: FrontendContext): LariSpendNotice[] {
+    return this.getActiveModules(context).flatMap((module) => module.spendNotices ?? []);
+  }
+
+  /** The watchers of the modules active for this person, in module order. */
+  getBackgroundWatchers(context: FrontendContext): LariBackgroundWatcher[] {
+    return this.getActiveModules(context).flatMap((module) => module.backgroundWatchers ?? []);
+  }
+
+  /** The Spend page tabs of the modules active for this person that the person may open. */
+  getSpendTabs(context: FrontendContext): LariSpendTab[] {
+    return this.getActiveModules(context)
+      .flatMap((module) => module.spendTabs ?? [])
+      .filter((tab) => isVisible(tab, context));
+  }
+
+  /** The knowledge scope choice of the first active module that has one. */
+  getKnowledgeScopeSource(context: FrontendContext): LariKnowledgeScopeSource | undefined {
+    return this.getActiveModules(context).find((module) => module.knowledgeScopes)?.knowledgeScopes;
+  }
+
   getRoutes(context: FrontendContext): RegisteredRoute[] {
     return this.getActiveModules(context)
       .flatMap((module) => module.routes
@@ -111,10 +146,72 @@ export class FrontendModuleRegistry {
     return null;
   }
 
+  /**
+   * The installed module that owns `path` when the only thing hiding it is that its backend module is switched off for this
+   * tenant (the path is "not found" for that reason alone), so the not-found screen can say so. Undefined when no installed route
+   * matches, and also when the route is hidden for any other reason (a missing permission, a feature gate): the person is not told a
+   * module is off when they only lack access.
+   */
+  findDisabledModule(path: string, context: FrontendContext): { moduleId: string; label: string; description?: string } | undefined {
+    for (const module of this.registeredModules) {
+      for (const route of module.routes) {
+        if (!matchPath(route.path, path)) continue;
+        const hiddenByBackendModule = !isVisible(module, context) || !isVisible(route, context);
+        const hiddenOnlyByBackendModule = isVisible(withoutBackendModule(module), context) && isVisible(withoutBackendModule(route), context);
+        if (hiddenByBackendModule && hiddenOnlyByBackendModule) return { moduleId: module.id, label: module.label, description: module.description };
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The installed route at `path` that exists and is switched on for this workspace, but is hidden from this person: they lack a permission
+   * it requires, or its `visibleWhen` refuses their context. The not-found screen then says the page is not available for their role
+   * instead of "Page not found", which reads as a broken link. `missingPermissions` lists the permissions the route asks for and the
+   * person lacks (empty when a `visibleWhen` gate hides it). Undefined when no route matches, and when the workspace has the module off
+   * (`findDisabledModule` covers that).
+   */
+  findRestrictedRoute(path: string, context: FrontendContext): { moduleId: string; label: string; missingPermissions: string[]; needsAdministrator: boolean } | undefined {
+    for (const module of this.registeredModules) {
+      for (const route of module.routes) {
+        if (!matchPath(route.path, path)) continue;
+        const backendOn = isVisible({ requiredBackendModule: module.requiredBackendModule }, context)
+          && isVisible({ requiredBackendModule: route.requiredBackendModule }, context);
+        if (!backendOn) continue;
+        if (isVisible(module, context) && isVisible(route, context)) continue;
+        const missingPermissions = [...(module.requiredPermissions ?? []), ...(route.requiredPermissions ?? [])]
+          .filter((permission) => !contextHasPermission(context, permission));
+        const asAdministrator = { ...context, roles: [...context.roles, 'Administrator'] };
+        const needsAdministrator = missingPermissions.length === 0 && isVisible(module, asAdministrator) && isVisible(route, asAdministrator);
+        return { moduleId: module.id, label: route.title ?? this.menuLabelOf(module, route) ?? module.label, missingPermissions, needsAdministrator };
+      }
+    }
+    return undefined;
+  }
+
+  /** The menu label of the route, or of the entry that stands for it, so a refused page is named as the menu names it. */
+  private menuLabelOf(module: LariFrontendModule, route: LariFrontendRoute): string | undefined {
+    const own = module.navigation.find((item) => item.routeId === route.id);
+    return (own ?? module.navigation.find((item) => item.routeId === route.navigationRouteId))?.label;
+  }
+
   /** The navigation route id that represents the route at `path` (its own id unless it declares a parent). */
   resolveNavigationRouteId(path: string, context: FrontendContext): string | undefined {
     const route = this.resolveRoute(path, context)?.route;
-    return route ? (route.navigationRouteId ?? route.id) : undefined;
+    return route ? this.navigationRouteOf(route, context) : undefined;
+  }
+
+  /**
+   * The route whose navigation entry represents `route`: its declared parent, or the first fallback that has a visible entry when the
+   * parent's entry is hidden for this person (so the menu and the trail keep their place instead of losing it).
+   */
+  private navigationRouteOf(route: LariFrontendRoute, context: FrontendContext): string {
+    const primary = route.navigationRouteId ?? route.id;
+    const fallbacks = route.navigationFallbackRouteIds;
+    if (!fallbacks || fallbacks.length === 0) return primary;
+    const shown = new Set(this.getNavigation(context).flatMap((group) => group.items.map((item) => item.routeId)));
+    if (shown.has(primary)) return primary;
+    return fallbacks.find((id) => shown.has(id)) ?? primary;
   }
 
   /**
@@ -125,12 +222,14 @@ export class FrontendModuleRegistry {
   getNavigationTrail(path: string, context: FrontendContext): LariNavigationTrailItem[] {
     const resolved = this.resolveRoute(path, context);
     if (!resolved) return [];
-    const navigationRouteId = resolved.route.navigationRouteId ?? resolved.route.id;
+    const navigationRouteId = this.navigationRouteOf(resolved.route, context);
     for (const group of this.getNavigation(context)) {
       const item = group.items.find((candidate) => candidate.routeId === navigationRouteId);
       if (!item) continue;
-      const trail: LariNavigationTrailItem[] = [group.path ? { label: group.label, path: group.path } : { label: group.label }];
-      if (item.section) {
+      // The trail names only what the menu shows: a group or section that collapsed to its one entry is not a step.
+      const groupShown = !(group.leafWhenSingle && group.items.length === 1);
+      const trail: LariNavigationTrailItem[] = groupShown ? [group.path ? { label: group.label, path: group.path } : { label: group.label }] : [];
+      if (groupShown && item.section && group.items.filter((other) => other.section === item.section).length > 1) {
         const section = group.sections.find((candidate) => candidate.id === item.section);
         const sectionLabel = section?.label ?? humanize(item.section);
         // A section named like its group or its item would repeat the same word ("Campaigns / Campaigns").
@@ -147,6 +246,10 @@ export class FrontendModuleRegistry {
     return [];
   }
 
+  private hasChatMessageAction(id: string): boolean {
+    return this.registeredModules.some((module) => (module.chatMessageActions ?? []).some((action) => action.id === id));
+  }
+
   private validate(module: LariFrontendModule): string[] {
     const errors: string[] = [];
     const moduleId = module.id?.trim();
@@ -156,6 +259,16 @@ export class FrontendModuleRegistry {
     if (!module.label?.trim()) errors.push('Module label is required.');
     if (moduleId && this.modules.has(moduleId)) {
       errors.push(`Module '${moduleId}' is already registered.`);
+    }
+
+    const actionIds = new Set<string>();
+    for (const action of module.chatMessageActions ?? []) {
+      if (!action.id?.trim()) errors.push(`Module '${moduleId}' has a chat message action without an id.`);
+      if (typeof action.render !== 'function') errors.push(`Chat message action '${action.id}' must have a render function.`);
+      if (actionIds.has(action.id) || this.hasChatMessageAction(action.id)) {
+        errors.push(`Chat message action '${action.id}' is already registered.`);
+      }
+      actionIds.add(action.id);
     }
 
     const groupIds = new Set<string>();
@@ -343,6 +456,15 @@ function isVisible(
   return requirements.visibleWhen?.(context) ?? true;
 }
 
+/** The same requirements without the backend-module one (a copy; the module or route is not touched). */
+function withoutBackendModule(requirements: {
+  requiredPermissions?: readonly string[];
+  requiredBackendModule?: string;
+  visibleWhen?: (context: FrontendContext) => boolean;
+}) {
+  return { requiredPermissions: requirements.requiredPermissions, visibleWhen: requirements.visibleWhen };
+}
+
 function compareNavigationItems(left: LariNavigationItem, right: LariNavigationItem): number {
   return (left.order ?? 0) - (right.order ?? 0) || left.label.localeCompare(right.label);
 }
@@ -356,7 +478,8 @@ function mergeGroupDefinitions(
   [...(current.sections ?? []), ...(next.sections ?? [])].forEach((section) => {
     if (!sections.has(section.id)) sections.set(section.id, section);
   });
-  return { ...current, sections: Array.from(sections.values()) };
+  const leafWhenSingle = current.leafWhenSingle || next.leafWhenSingle;
+  return { ...current, leafWhenSingle, sections: Array.from(sections.values()) };
 }
 
 function sortNavigationSections(sections: readonly LariNavigationSection[]): LariNavigationSection[] {

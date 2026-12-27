@@ -53,12 +53,14 @@ public sealed class CliApprovalPauseTests : IDisposable
     {
         public string ExecutionKind => AgentExecutionKinds.Codex;
         public List<string> Prompts { get; } = [];
+        public List<string> SystemPrompts { get; } = [];
         public List<int> HistoryCounts { get; } = [];
 
         public async IAsyncEnumerable<string> ExecuteAsync(AgentExecutionContext context,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             Prompts.Add(context.Request.Input);
+            SystemPrompts.Add(context.Agent.SystemPrompt);
             HistoryCounts.Add(context.History.Count);
             context.Usage!.Report(new TokenUsage(10, 5));
             if (context.Request.Input.Contains("rejected", StringComparison.Ordinal) && !repeatAfterRejection)
@@ -67,7 +69,7 @@ public sealed class CliApprovalPauseTests : IDisposable
                 yield break;
             }
 
-            var gateway = new CliWorkspaceToolGateway(null, workspace, new CliWorkspaceOptions { Enabled = true }, approvals,
+            var gateway = new CliWorkspaceToolGateway(new CliAllowedWorkspaceGateway(), workspace, new CliWorkspaceOptions { Enabled = true }, approvals,
                 Tenant, User, context.Request.SessionId ?? string.Empty, "p\n1", context.Usage, context.RunId.Value);
             var path = changePathEveryAttempt ? $"notes-{Prompts.Count}.txt" : "notes.txt";
             var outcome = await gateway.CallAsync("workspace_write_file",
@@ -154,6 +156,28 @@ public sealed class CliApprovalPauseTests : IDisposable
         Assert.Equal(AgentRunState.Completed, (await RunAsync(runId))!.State);
         // The partial output of the paused attempt is part of the conversation the next attempt sees.
         Assert.True(backend.HistoryCounts[1] > backend.HistoryCounts[0]);
+    }
+
+    [Fact]
+    public async Task ADraftUnderTestIsStillTheDraftAfterAnApproval()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var runId = Guid.CreateVersion7();
+        var drafts = new AgentDraftStore();
+        var draft = _agent with { VersionId = AgentDraftVersions.Create(), SystemPrompt = "Draft rules." };
+        drafts.Add(Tenant, User, draft);
+        var backend = new ApprovalCliBackend(_workspace, _approvals);
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: new AgentOverlayRegistry(_registry, new InMemoryAgentOverrideStore(), drafts),
+            sessionStore: _chat, messageStore: _chat, runStore: _runs, ledgerWriter: UsageLedgerWriter.Over(_ledger),
+            executionBackends: [backend], cliApprovalStore: _approvals, maxCliApprovalPauses: 5);
+        var request = (await RequestAsync(runId)) with { VersionId = draft.VersionId };
+        var callId = PendingCallId(await runtime.RunAsync(request, token).ToListAsync(token));
+
+        await runtime.ApproveToolAsync(new AgentRunId(runId), Tenant, callId, "admin", token);
+        await runtime.ResumeAsync(new AgentRunId(runId), Tenant, token).ToListAsync(token);
+
+        Assert.Equal(["Draft rules.", "Draft rules."], backend.SystemPrompts);
     }
 
     [Fact]

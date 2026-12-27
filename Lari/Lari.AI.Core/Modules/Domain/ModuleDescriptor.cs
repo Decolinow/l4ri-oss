@@ -231,6 +231,16 @@ public sealed record ModuleDescriptor(
     /// <see langword="false"/> so every existing descriptor is unaffected.
     /// </summary>
     public bool SupportsRemotePlacement { get; init; }
+
+    /// <summary>
+    /// True for a storage module that keeps its data in the memory of one process, lost on restart and not shared between
+    /// replicas. When a tenant has no explicit choice, an enabled module without this flag is preferred over one with it.
+    /// Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool IsProcessLocal { get; init; }
+
+    /// <summary>True for a provider of images, video or speech only: it cannot be the model an agent talks with.</summary>
+    public bool IsMediaOnly { get; init; }
 }
 
 /// <summary>
@@ -310,6 +320,13 @@ public sealed record ModuleParameterDefinition(
     /// falls back to a free-text field with the description as hint.
     /// </summary>
     public string? OptionsSource { get; init; }
+
+    /// <summary>
+    /// The price-catalog kind of model (<c>chat</c>, <c>embedding</c>, <c>image</c>, <c>speech</c>, <c>video</c> and so on) that the
+    /// model list of a <see cref="ModuleParameterOptionsSources.ModelCatalog"/> parameter should show, so a media model field lists
+    /// image, speech or video models and not the module's chat models. Empty means the module's default list.
+    /// </summary>
+    public string? ModelKind { get; init; }
 
     /// <summary>
     /// True when a value outside <see cref="AllowedValues"/> or the options source is still legitimate (a gateway, or a model

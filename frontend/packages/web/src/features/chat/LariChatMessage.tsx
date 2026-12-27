@@ -1,4 +1,5 @@
 import React, { ReactNode } from 'react';
+import { t } from '../../i18n';
 
 /** Shared message frame for the chat timeline.
  * The body stays composable so streaming content, tools, delegations and RAG
@@ -16,7 +17,7 @@ export function LariChatMessage({
   return (
     <article
       className={`message message--${role}`}
-      aria-label={role === 'user' ? 'Your message' : role === 'assistant' ? 'Agent response' : 'System message'}
+      aria-label={role === 'user' ? t('Your message') : role === 'assistant' ? t('Agent response') : t('System message')}
     >
       <div className="message__avatar" aria-hidden="true">
         {avatar}

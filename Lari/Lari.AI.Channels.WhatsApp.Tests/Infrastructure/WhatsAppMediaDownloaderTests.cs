@@ -71,7 +71,7 @@ public sealed class WhatsAppMediaDownloaderTests
         var storage = new InMemoryObjectStorage();
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":1234,"id":"media-9"}"""));
@@ -104,7 +104,7 @@ public sealed class WhatsAppMediaDownloaderTests
         var storage = new InMemoryObjectStorage();
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":200000000,"id":"media-9"}"""));
@@ -135,7 +135,7 @@ public sealed class WhatsAppMediaDownloaderTests
         };
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":4,"id":"media-9"}"""));
@@ -174,7 +174,7 @@ public sealed class WhatsAppMediaDownloaderTests
         };
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","id":"media-9"}"""));
@@ -203,7 +203,7 @@ public sealed class WhatsAppMediaDownloaderTests
         var logger = new CapturingLogger();
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":1234,"id":"media-9"}"""));
@@ -241,7 +241,7 @@ public sealed class WhatsAppMediaDownloaderTests
     {
         var downloader = CreateDownloader(new StubHttpMessageHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/media/media-9"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/media-9"))
             {
                 return Task.FromResult(Json(
                     """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":1234,"id":"media-9"}"""));

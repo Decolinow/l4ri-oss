@@ -3,6 +3,7 @@ using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
+using Lari.AI.Runtime.Runs.Application;
 
 namespace Lari.AI.Api.Security;
 
@@ -18,7 +19,7 @@ public static class ToolApprovalAudit
     /// <see cref="SecurityAuditAction.ToolApprovalRejected"/> entry. A null
     /// <paramref name="audit"/> store is a no-op, matching the optional audit dependency.
     /// </summary>
-    public static async Task RecordAsync(
+    public static Task RecordAsync(
         ISecurityAuditStore? audit,
         SecurityAuditAction action,
         string? tenantId,
@@ -29,32 +30,7 @@ public static class ToolApprovalAudit
         string? reason = null,
         string? toolName = null,
         ToolRisk? risk = null)
-    {
-        if (action is not (SecurityAuditAction.ToolApprovalGranted or SecurityAuditAction.ToolApprovalRejected))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(action),
-                action,
-                "Only tool approval decisions are recorded by ToolApprovalAudit.");
-        }
-
-        if (audit is null)
-        {
-            return;
-        }
-
-        var verb = action == SecurityAuditAction.ToolApprovalGranted ? "approved" : "rejected";
-        await audit.RecordAsync(
-            new SecurityAuditEntry(
-                Guid.CreateVersion7(),
-                tenantId ?? string.Empty,
-                userId,
-                toolCallId,
-                action,
-                $"Run {runId:N}: tool call {SafeId(toolCallId)} {verb}.{ToolSuffix(toolName, risk)}{ReasonSuffix(reason)}",
-                DateTimeOffset.UtcNow),
-            cancellationToken);
-    }
+        => ToolDecisionAudit.RecordAsync(audit, action, tenantId, userId, runId, toolCallId, cancellationToken, reason, toolName, risk);
 
     /// <summary>The tool and the risk of the call a decision is about.</summary>
     public sealed record CallFacts(string? ToolName, ToolRisk? Risk);
@@ -69,95 +45,38 @@ public static class ToolApprovalAudit
         string toolCallId,
         CancellationToken cancellationToken)
     {
-        var checkpoint = run?.ToolCallCheckpoint;
-        var toolName = checkpoint?.Calls
-            .FirstOrDefault(call => string.Equals(call.CallId, toolCallId, StringComparison.Ordinal))?.ToolName;
-        if (run is null || checkpoint is null || string.IsNullOrEmpty(toolName))
-        {
-            return new CallFacts(null, null);
-        }
-
-        return new CallFacts(
-            toolName,
-            await RiskOfAsync(toolRegistry, toolName, checkpoint.CliApprovalId is not null, run.TenantId, cancellationToken));
+        var (toolName, risk) = await ToolDecisionAudit.DescribeCallAsync(toolRegistry, run, toolCallId, cancellationToken);
+        return new CallFacts(toolName, risk);
     }
 
     /// <summary>The live risk of a tool; an operation an external CLI agent asked to run has none registered, so it is judged by its kind.</summary>
-    public static async ValueTask<ToolRisk?> RiskOfAsync(
+    public static ValueTask<ToolRisk?> RiskOfAsync(
         IToolRegistry? toolRegistry,
         string toolName,
         bool isCli,
         string tenantId,
         CancellationToken cancellationToken)
-    {
-        if (isCli)
-        {
-            return toolName.EndsWith("run_command", StringComparison.Ordinal) ? ToolRisk.Destructive : ToolRisk.Write;
-        }
+        => ToolDecisionAudit.RiskOfAsync(toolRegistry, toolName, isCli, tenantId, cancellationToken);
 
-        if (toolRegistry is null || string.IsNullOrEmpty(toolName))
-        {
-            return null;
-        }
-
-        return (await toolRegistry.GetDescriptorAsync(toolName, tenantId, cancellationToken))?.Risk;
-    }
-
-    private const string ToolMarker = " Tool: ";
-    private const string RiskMarker = " Risk: ";
-    private const string UnknownRisk = "Unknown";
+    private const string ToolMarker = ToolDecisionAudit.ToolMarker;
+    private const string RiskMarker = ToolDecisionAudit.RiskMarker;
+    private const string ReasonMarker = ToolDecisionAudit.ReasonMarker;
 
     /// <summary>
-    /// <c> Tool: name Risk: Write.</c> The name goes through <see cref="SafeId"/> (it has no whitespace, so the markers cannot be forged);
-    /// an unknown risk is written as <c>Unknown</c>. Nothing is written when the tool is not known.
+    /// The channel a decision arrived through, as the entry records it (for example <c>whatsapp</c>); null for one taken on a screen.
+    /// Read only from the part before the reason, which is free text.
     /// </summary>
-    private static string ToolSuffix(string? toolName, ToolRisk? risk)
+    public static string? ChannelOf(string? detail)
     {
-        var name = SafeId(toolName);
-        return name.Length == 0 ? string.Empty : $"{ToolMarker}{name}{RiskMarker}{risk?.ToString() ?? UnknownRisk}.";
-    }
-
-    private const string ReasonMarker = " Reason: ";
-    private const int MaxReasonLength = 500;
-    private const int MaxToolCallIdLength = 128;
-
-    /// <summary>
-    /// The tool call id comes from the model, so it goes into the detail only after control characters are dropped, whitespace (which
-    /// the reason marker needs) is replaced and the length is capped. A forged id can then never contain the marker that
-    /// <see cref="TryParseDetail(string?, out Guid, out string?)"/> reads the reason after, nor spread over several lines.
-    /// </summary>
-    internal static string SafeId(string? toolCallId)
-    {
-        if (string.IsNullOrEmpty(toolCallId))
-        {
-            return string.Empty;
-        }
-
-        var builder = new System.Text.StringBuilder(Math.Min(toolCallId.Length, MaxToolCallIdLength));
-        foreach (var character in toolCallId)
-        {
-            if (builder.Length >= MaxToolCallIdLength)
-            {
-                break;
-            }
-
-            if (char.IsControl(character))
-            {
-                continue;
-            }
-
-            builder.Append(char.IsWhiteSpace(character) ? '_' : character);
-        }
-
-        return builder.ToString();
-    }
-
-    private static string ReasonSuffix(string? reason)
-    {
-        var text = reason?.Trim();
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        text = text.ReplaceLineEndings(" ");
-        return ReasonMarker + (text.Length <= MaxReasonLength ? text : text[..MaxReasonLength]);
+        if (detail is null) return null;
+        var reason = detail.IndexOf(ReasonMarker, StringComparison.Ordinal);
+        var head = reason >= 0 ? detail[..reason] : detail;
+        const string prefix = ToolDecisionAudit.ViaMarker + "channel:";
+        var start = head.IndexOf(prefix, StringComparison.Ordinal);
+        if (start < 0) return null;
+        var rest = head[(start + prefix.Length)..];
+        var end = rest.IndexOf(' ', StringComparison.Ordinal);
+        return end < 0 ? rest : rest[..end];
     }
 
     /// <summary>
@@ -185,6 +104,8 @@ public static class ToolApprovalAudit
         if (marker >= 0) reason = detail[(marker + ReasonMarker.Length)..];
 
         var head = marker >= 0 ? detail[..marker] : detail;
+        var via = head.IndexOf(ToolDecisionAudit.ViaMarker, colon, StringComparison.Ordinal);
+        if (via >= 0) head = head[..via];
         var toolStart = head.IndexOf(ToolMarker, colon, StringComparison.Ordinal);
         if (toolStart >= 0)
         {

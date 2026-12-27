@@ -1,0 +1,127 @@
+/* ------------------------------------------------------------------------------------------------
+   Metric grid (LariMetricGrid): a row of KPI cards in equal widths and one height. The breakpoints follow the container.
+   ------------------------------------------------------------------------------------------------ */
+
+.lari-metric-grid {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.lari-metric-grid__cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--lari-space-4);
+}
+
+/* Three or fewer cards share the row; two by two when four do not fit on one line; one per line on a phone. */
+.lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+@container (max-width: 859px) {
+  .lari-metric-grid__cells,
+  .lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 479px) {
+  .lari-metric-grid__cells,
+  .lari-metric-grid__cells:has(> :nth-child(-n + 3):last-child) {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lari-metric-grid__cells > .ant-card {
+  height: 100%;
+}
+
+.lari-metric-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  height: 100%;
+}
+
+.lari-metric-card .ant-statistic-title {
+  margin-block-end: 0;
+  font-size: var(--lari-font-2);
+}
+
+.lari-metric-card .ant-statistic-content-value {
+  overflow-wrap: anywhere;
+}
+
+.lari-metric-card__detail {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-2);
+  line-height: 1.4;
+}
+
+.lari-metric-card__detail small {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/* A row of two or three panels (cards) that share the row and stretch to one height; a panel never gets narrower than 320 px. */
+.lari-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--lari-space-4);
+  align-items: stretch;
+  min-width: 0;
+}
+
+.lari-card-grid > .ant-card {
+  height: 100%;
+}
+
+/* The body of a page under its header: its blocks (a metric row, a panel, a list) are one rhythm apart, never touching. */
+.lari-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+  min-width: 0;
+}
+
+/* A row of labelled filters (LariFilterRow, LariFilterField): labels over the controls, one line, the row actions at the end. */
+.lari-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--lari-space-2) var(--lari-space-4);
+  min-width: 0;
+}
+
+.lari-filter-row__fields,
+.lari-filter-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--lari-space-2) var(--lari-space-3);
+  min-width: 0;
+}
+
+.lari-filter-row__actions {
+  margin-inline-start: auto;
+}
+
+.lari-filter-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.lari-filter-field__label {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-2);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+

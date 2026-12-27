@@ -148,6 +148,32 @@ public class AgentRunHubApprovalAuditTests
     }
 
     [Fact]
+    public async Task ApproveTool_AnotherPersonsCall_WithoutThePermissionsOfTheTool_IsRefused()
+    {
+        var runStore = new InMemoryRunStore();
+        var runId = Guid.NewGuid();
+        await runStore.CreateAsync(new AgentRun(
+            new AgentRunId(runId), new AgentId(Guid.NewGuid()), new AgentVersionId(Guid.NewGuid()),
+            AgentRunState.WaitingForApproval, "input", "tenant-1", DateTimeOffset.UtcNow)
+        {
+            UserId = "user-1",
+            ToolCallCheckpoint = new ToolCallCheckpoint([new ToolCallCheckpointEntry("call-1", "publish_post", "{}")], [], WaitingForApprovalCallId: "call-1")
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        var registry = new Mock<IToolRegistry>();
+        registry.Setup(r => r.GetDescriptorAsync("publish_post", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ToolDescriptor?)new ToolDescriptor("publish_post", "desc", []) { RequiredPermissions = ["marketing.write"] });
+        var runtime = new Mock<IAgentRuntime>();
+        var hub = CreateHub(
+            runtime.Object, runStore, audit: null, "tenant-1", "user-2", toolRegistry: registry.Object,
+            permission: LariPermissions.RunsManageAll);
+
+        var refused = await Assert.ThrowsAsync<HubException>(() => hub.ApproveTool(runId.ToString("D"), "call-1"));
+
+        Assert.Contains("permissions this action needs", refused.Message);
+        Assert.Empty(runtime.Invocations);
+    }
+
+    [Fact]
     public async Task SubscribeRun_CallerDoesNotOwnTheRun_IsDenied()
     {
         var runStore = new InMemoryRunStore();
@@ -465,13 +491,16 @@ public class AgentRunHubApprovalAuditTests
         IHubCallerClients? clients = null,
         HubCallerContext? context = null,
         IToolRegistry? toolRegistry = null,
-        ApprovalDecisionNotifier? decisionNotifier = null)
+        ApprovalDecisionNotifier? decisionNotifier = null,
+        string? permission = null)
     {
         var claims = new List<Claim>
         {
             new(LariClaimTypes.TenantId, tenantId),
             new(ClaimTypes.NameIdentifier, userId)
         };
+
+        if (permission is not null) claims.Add(new Claim(LariClaimTypes.Permission, permission));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
         var callerContext = new Mock<HubCallerContext>();

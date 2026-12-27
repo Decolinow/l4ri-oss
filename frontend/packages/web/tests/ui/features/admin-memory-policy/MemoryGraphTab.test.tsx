@@ -68,6 +68,16 @@ describe('MemoryGraphTab', () => {
     expect(screen.queryByLabelText('Show the graph of a user')).not.toBeInTheDocument();
   });
 
+  test('the list view wraps its tables instead of scrolling sideways', async () => {
+    setup();
+    render(<MemoryGraphTab canReadOtherUsers={false} onNotice={() => undefined} onError={() => undefined} />);
+    await screen.findByRole('group', { name: 'Memory graph' });
+    fireEvent.click(screen.getByText('List'));
+    const header = await screen.findByRole('columnheader', { name: /Name/ });
+    expect(header.closest('.lari-memory-graph__table')).not.toBeNull();
+    expect(header.closest('table')!.getAttribute('style') ?? '').not.toContain('max-content');
+  });
+
   test('offers the user picker only with the read-all permission and tells that the view is audited', async () => {
     setup();
     render(<MemoryGraphTab canReadOtherUsers onNotice={() => undefined} onError={() => undefined} />);
@@ -110,7 +120,7 @@ describe('MemoryGraphTab', () => {
 
     const line = await screen.findByLabelText('Effective extraction settings');
     expect(line).toHaveTextContent('Extraction by anthropic · claude-small (memory policy)');
-    expect(line).toHaveTextContent('verification Relations by google (host setting)');
+    expect(line).toHaveTextContent('verification Relations by google (server setting)');
   });
 
   test('says that the memory policy of the tenant switched the extraction off', async () => {
@@ -123,7 +133,7 @@ describe('MemoryGraphTab', () => {
 
     fireEvent.click(screen.getByText('Entities and relations'));
 
-    expect((await screen.findAllByText(/switched off in the memory policy of this tenant/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/switched off in the memory policy of this organization/)).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText('Effective extraction settings')).not.toBeInTheDocument();
   });
 
@@ -154,8 +164,8 @@ describe('emptyEntitiesReason', () => {
   });
 
   test('tells the host switch from the memory policy of the tenant', () => {
-    expect(emptyEntitiesReason({ ...base, extractionEnabled: false, hostEnabled: false }, null)).toMatch(/off on the host/);
-    expect(emptyEntitiesReason({ ...base, extractionEnabled: false, hostEnabled: true, policySwitch: 'off' }, null)).toMatch(/memory policy of this tenant/);
+    expect(emptyEntitiesReason({ ...base, extractionEnabled: false, hostEnabled: false }, null)).toMatch(/off on the server/);
+    expect(emptyEntitiesReason({ ...base, extractionEnabled: false, hostEnabled: true, policySwitch: 'off' }, null)).toMatch(/memory policy of this organization/);
   });
 });
 

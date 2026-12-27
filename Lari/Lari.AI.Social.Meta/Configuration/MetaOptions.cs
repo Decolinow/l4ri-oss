@@ -75,6 +75,21 @@ public sealed class MetaOptions
     public int PhotoUploadTimeoutSeconds { get; set; } = 120;
 
     /// <summary>
+    /// When true and the storage can produce a public URL, a <c>video</c> post asks Facebook to fetch it (<c>file_url</c>) instead
+    /// of streaming the bytes as multipart. The default is the binary upload, like the Reel.
+    /// </summary>
+    public bool VideoUploadViaFileUrl { get; set; }
+
+    /// <summary>
+    /// Host-side safety cap on the size of a <c>video</c> uploaded as binary in one request, checked against the stored size before
+    /// the stream is opened (<c>asset_too_large</c>). A bounded default (1 GiB, the ceiling of the validator), not a confirmed Meta limit.
+    /// </summary>
+    public long MaxVideoUploadBytes { get; set; } = 1024L * 1024 * 1024;
+
+    /// <summary>Time limit of the <c>video</c> binary upload.</summary>
+    public int VideoUploadTimeoutSeconds { get; set; } = 600;
+
+    /// <summary>
     /// Hours the Reel upload session (the <c>video_id</c>) is remembered for a retry. The real lifetime of an upload
     /// session is not documented in the sources read; an expired session is reported by <c>status</c> and is
     /// then discarded.

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { declarations } from './cssRules';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 /**
  * Primary actions are 44 px tap targets on a phone. The rule is one shared block of App.css (global class selectors, so dialogs,
@@ -29,7 +30,7 @@ describe('touch targets on a phone', () => {
   });
 
   test('the rule is not scoped to a screen or to the app root, so portal content (dialogs, drawers, dropdowns) is reached', () => {
-    const css = readFileSync(path.resolve(__dirname, '../../../../src/app/App.css'), 'utf8');
+    const css = readAppStyles('src');
     expect(css).not.toMatch(/\.lari-app\s+\.ant-btn\.ant-btn-primary/);
     expect(css).not.toMatch(/\.frontend-app-shell__content\s+\.ant-btn\.ant-btn-primary/);
   });

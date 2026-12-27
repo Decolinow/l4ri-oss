@@ -27,6 +27,29 @@ public sealed class PrefixedObjectStorageTests
     }
 
     [Fact]
+    public async Task OpenReadAsync_WithARange_ReadsThatRangeUnderThePrefix()
+    {
+        var inner = new InMemoryObjectStorage("storage-local");
+        var storage = new PrefixedObjectStorage(inner, "lari/prod");
+        await storage.PutAsync(Obj("a/b.bin", 1, 2, 3, 4, 5), Ct);
+
+        await using var range = await storage.OpenReadAsync("a/b.bin", 1, 3, Ct);
+        await using var tail = await storage.OpenReadAsync("a/b.bin", 3, null, Ct);
+
+        Assert.Equal([2, 3, 4], await ReadAllAsync(range!));
+        Assert.Equal([4, 5], await ReadAllAsync(tail!));
+        Assert.Null(await storage.OpenReadAsync("a/missing.bin", 1, 3, Ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => storage.OpenReadAsync("a/b.bin", -1, null, Ct));
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy, Ct);
+        return copy.ToArray();
+    }
+
+    [Fact]
     public async Task GetAsync_ReturnsTheLogicalKey()
     {
         var inner = new InMemoryObjectStorage("storage-local");

@@ -8,8 +8,8 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// <summary>
 /// Applies the resolution chain. The first non-null
 /// binding wins: an agent-bound, resolvable <see cref="RagPolicy"/>; then a
-/// collection-level <see cref="HybridSearchConfig"/>; then the module-derived
-/// default. A bound policy id that no longer resolves (deleted policy) and a
+/// collection-level <see cref="HybridSearchConfig"/>; then the tenant default
+/// <see cref="RagPolicy"/>; then the module-derived default. A bound policy id that no longer resolves (deleted policy) and a
 /// missing collection both fall through to the next tier instead of failing.
 /// </summary>
 public sealed class DefaultRagSearchConfigResolver : IRagSearchConfigResolver
@@ -55,14 +55,31 @@ public sealed class DefaultRagSearchConfigResolver : IRagSearchConfigResolver
         {
             return new EffectiveRagSearchConfig(
                 policy.HybridSearch,
-                policy.QueryLogEnabled);
+                policy.QueryLogEnabled,
+                RagSearchConfigOrigin.Agent,
+                policy.Name);
         }
 
         if (collection?.HybridConfig is { } hybrid)
         {
             return new EffectiveRagSearchConfig(
                 hybrid,
-                collection.QueryLogEnabled);
+                collection.QueryLogEnabled,
+                RagSearchConfigOrigin.Collection);
+        }
+
+        // Two rules can carry the mark only after concurrent saves; the last one saved wins.
+        var tenantDefault = (await _policies.ListAsync(tenantId, cancellationToken))
+            .Where(policy => policy.IsTenantDefault)
+            .OrderByDescending(policy => policy.UpdatedAt)
+            .FirstOrDefault();
+        if (tenantDefault is not null)
+        {
+            return new EffectiveRagSearchConfig(
+                tenantDefault.HybridSearch,
+                tenantDefault.QueryLogEnabled,
+                RagSearchConfigOrigin.TenantDefault,
+                tenantDefault.Name);
         }
 
         var moduleDefault = await _moduleDefaults.GetDefaultAsync(

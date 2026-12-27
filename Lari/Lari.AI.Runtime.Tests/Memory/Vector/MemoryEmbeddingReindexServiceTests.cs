@@ -18,6 +18,14 @@ public sealed class MemoryEmbeddingReindexServiceTests
     {
         public List<(string UserId, int Generation)> GenerationsDeleted { get; } = [];
 
+        public List<int> TenantGenerationsDeleted { get; } = [];
+
+        public Task DeleteTenantGenerationAsync(string tenantId, int generation, CancellationToken cancellationToken = default)
+        {
+            TenantGenerationsDeleted.Add(generation);
+            return Task.CompletedTask;
+        }
+
         /// <summary>How many of the next generation drops fail (the vector store is down).</summary>
         public int FailuresLeft { get; set; }
 
@@ -279,6 +287,7 @@ public sealed class MemoryEmbeddingReindexServiceTests
         Assert.Equal(0, state.Active!.Generation);
         Assert.Empty(await rig.JobsAsync(1));
         Assert.Equal(new[] { ("user-0", 1), ("user-1", 1) }, rig.Writer.GenerationsDeleted.OrderBy(item => item.UserId).ToArray());
+        Assert.Equal([1], rig.Writer.TenantGenerationsDeleted);
     }
 
     [Fact]
@@ -643,6 +652,7 @@ public sealed class MemoryEmbeddingReindexServiceTests
         await rig.Service.RunOnceAsync(Ct);
 
         Assert.Equal(new[] { ("user-0", 1), ("user-1", 1) }, rig.Writer.GenerationsDeleted.OrderBy(item => item.UserId).ToArray());
+        Assert.Equal([1], rig.Writer.TenantGenerationsDeleted);
         Assert.Null((await rig.Harness.States.GetAsync(Tenant, Ct))!.PendingPurges);
     }
 

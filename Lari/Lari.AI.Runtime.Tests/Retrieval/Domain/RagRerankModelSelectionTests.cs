@@ -4,6 +4,7 @@ using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
+using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Runtime.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Infrastructure.InMemory;
 using Lari.AI.Runtime.Retrieval.Reranking;
@@ -152,6 +153,27 @@ public sealed class RagRerankModelSelectionTests
         await reranker!.RerankAsync("q", Candidates, Ct);
 
         Assert.Equal(1, host.Calls);
+    }
+
+    [Fact]
+    public async Task CreateRerankerAsync_WithoutModelIdAndNoHostDefault_UsesTheTenantDefaultProvider()
+    {
+        var clients = new FakeChatClientProvider();
+        clients.Clients[("tenant-a", "tenant-provider")] = new CountingChatClient("0:3,1:0");
+        var factory = new HybridRetrievalComponentFactory(clients, defaultProvider: new FixedDefaultProvider("tenant-provider"));
+
+        var reranker = await factory.CreateRerankerAsync(ChatModelConfig with { RerankModelId = null }, "tenant-a", Ct);
+
+        Assert.IsType<ChatModelReranker>(reranker);
+    }
+
+    private sealed class FixedDefaultProvider(string name) : IDefaultAgentProviderResolver
+    {
+        public ValueTask<DefaultAgentProviderResolution?> ResolveAsync(string tenantId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<DefaultAgentProviderResolution?>(new DefaultAgentProviderResolution(name, name, "model", []));
+
+        public ValueTask<IReadOnlyList<DefaultAgentProviderCandidate>> ExplainAsync(string tenantId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<IReadOnlyList<DefaultAgentProviderCandidate>>([]);
     }
 
     [Fact]

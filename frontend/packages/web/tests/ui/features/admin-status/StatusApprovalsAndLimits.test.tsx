@@ -6,6 +6,7 @@ import {
   BackupCard,
   LimitsCard,
   RetentionCard,
+  ScheduledTriggersCard,
 } from '../../../../dist/features/admin-status/ApprovalsAndLimitsCards.js';
 import { statusReport } from './statusReportFixture.js';
 
@@ -28,6 +29,19 @@ describe('Approvals, retention, limits and backup cards', () => {
     const card = screen.getByTestId('status-card-approvals');
     expect(card).toHaveAttribute('data-tone', 'success');
     expect(within(card).getByText('Nothing waiting')).toBeInTheDocument();
+  });
+
+  it('shows the last run of each scheduled job and flags a failed one', () => {
+    render(<ScheduledTriggersCard triggers={[
+      { name: 'retention', lastStartedAt: '2026-11-20T12:00:00Z', lastDurationSeconds: 3, outcome: 'Failed', error: 'store down' },
+      { name: 'sweep', lastStartedAt: '2026-11-20T12:00:00Z', lastDurationSeconds: null, outcome: 'Running', error: null },
+    ]} />);
+
+    const card = screen.getByTestId('status-card-scheduled-jobs');
+    expect(card).toHaveAttribute('data-tone', 'error');
+    expect(within(card).getByText('2 jobs')).toBeInTheDocument();
+    expect(within(card).getByText(/^retention: Failed, .*3 seconds: store down$/)).toBeInTheDocument();
+    expect(within(card).getByText(/^sweep: Running, /)).toBeInTheDocument();
   });
 
   it('lists each retention setting and says when one is off', () => {

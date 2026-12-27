@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
@@ -346,6 +347,7 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
         {
             UserId = action.UserId,
             SessionId = action.SessionId ?? string.Empty,
+            PermissionCeiling = action.PermissionCeiling,
             ApprovalGranted = action.RequiresApproval,
             ApprovedBy = action.RequiresApproval ? action.DecidedBy : null
         };
@@ -376,7 +378,7 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
                 {
                     ToolCallStatus.Denied => ToolErrorCodes.Denied,
                     ToolCallStatus.NotVisible => "tool_unavailable",
-                    ToolCallStatus.InvalidArguments => ToolErrorCodes.InvalidArguments,
+                    ToolCallStatus.InvalidArguments => prepared.ErrorCode ?? ToolErrorCodes.InvalidArguments,
                     _ => prepared.Status.ToString()
                 }).ConfigureAwait(false);
             return;
@@ -397,6 +399,8 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
             // From here the tool body may run: an exception is a failure of the call, never a reason to run it again, unless the
             // pipeline says it did not start (the step store failed before the tool).
             lease.ToolMayHaveStarted = true;
+            // The tool may tell how far it is (BackgroundActionProgress.ReportAsync): the report is stored on the action and published.
+            using var progressScope = BackgroundActionProgress.Begin((percent, message) => lease.ReportProgressAsync(percent, message));
             outcome = await _pipeline.InvokeAsync(prepared, lease.Token(stoppingToken)).ConfigureAwait(false);
         }
         catch (ToolCallNotStartedException)
@@ -582,7 +586,11 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
         var now = _clock.GetUtcNow();
         BackgroundAction next;
         var retry = descriptor is { IsRetrySafe: true } && stale.Attempts < _options.MaxAttempts;
-        if (retry)
+        if (stale.CancelRequestedAt is not null)
+        {
+            next = Cancelled(stale);
+        }
+        else if (retry)
         {
             next = stale.Requeue("Interrupted: " + why, "interrupted", now + _options.BackoffFor(stale.Attempts + 1));
         }
@@ -599,6 +607,10 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
         if (stored is not null && stored.Status == BackgroundActionStatus.Failed)
         {
             await _notifier.FailedAsync(stored, cancellationToken).ConfigureAwait(false);
+        }
+        else if (stored is not null && stored.Status == BackgroundActionStatus.Cancelled)
+        {
+            await _notifier.CancelledAsync(stored, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -643,7 +655,31 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
             return;
         }
 
-        var stored = await _store.TryUpdateAsync(transition(current), current.Version, CancellationToken.None).ConfigureAwait(false);
+        BackgroundAction? stored = null;
+        for (var attempt = 0; attempt < 3 && stored is null; attempt++)
+        {
+            var next = transition(current);
+            // A cancellation was asked for and the call did not succeed: it ends cancelled, and is never tried again.
+            if (current.CancelRequestedAt is not null && next.Status != BackgroundActionStatus.Succeeded)
+            {
+                next = Cancelled(current);
+                notify = _notifier.CancelledAsync;
+            }
+
+            stored = await _store.TryUpdateAsync(next, current.Version, CancellationToken.None).ConfigureAwait(false);
+            if (stored is null)
+            {
+                // A request to cancel can land after the last read: take it in and write the outcome on top of it.
+                var latest = await _store.GetAsync(current.TenantId, current.Id, CancellationToken.None).ConfigureAwait(false);
+                if (latest is null || !IsCancelRequestOf(latest, current))
+                {
+                    break;
+                }
+
+                current = latest;
+            }
+        }
+
         if (stored is null)
         {
             _logger?.LogWarning("Background action {ActionId} changed while it was running; its outcome was not recorded by this executor.", current.Id);
@@ -655,6 +691,19 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
             await notify(stored, CancellationToken.None).ConfigureAwait(false);
         }
     }
+
+    private BackgroundAction Cancelled(BackgroundAction running)
+        => running.Cancel(running.CancelRequestedBy, running.CancelReason, _clock.GetUtcNow(), _options.ResultRetention) with
+        {
+            Error = "Cancelled while it was running; part of its effect may already have happened."
+        };
+
+    // Whether the stored action is the claim this executor holds plus a request to cancel it.
+    private static bool IsCancelRequestOf(BackgroundAction latest, BackgroundAction held)
+        => latest.Status == BackgroundActionStatus.Running
+            && latest.FencingToken == held.FencingToken
+            && latest.CancelRequestedAt is not null
+            && held.CancelRequestedAt is null;
 
     [GeneratedRegex("saved to '([^']+)'")]
     private static partial Regex SavedTo();
@@ -676,10 +725,15 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
         private readonly BackgroundActionExecutor _owner;
         private readonly CancellationTokenSource _stop = new();
         private readonly CancellationTokenSource _lost = new();
+        private readonly CancellationTokenSource _cancelled = new();
         private readonly Task _renewal;
         private readonly object _gate = new();
+        // Both the lease renewal and a progress report write the action under its version: one write at a time, or the second would
+        // read the first as a lost lease.
+        private readonly SemaphoreSlim _writeGate = new(1, 1);
         private BackgroundAction _current;
         private bool _stopped;
+        private DateTimeOffset? _lastProgressAt;
 
         public LeaseKeeper(BackgroundActionExecutor owner, BackgroundAction claimed)
         {
@@ -700,51 +754,69 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
 
         private CancellationTokenSource? _linked;
 
-        /// <summary>A token that ends when the host stops or the lease is lost. One linked source per keeper, disposed with it.</summary>
+        /// <summary>A token that ends when the host stops, the lease is lost or the action is asked to cancel. One linked source per keeper, disposed with it.</summary>
         public CancellationToken Token(CancellationToken stoppingToken)
-            => (_linked ??= CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _lost.Token)).Token;
+            => (_linked ??= CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _lost.Token, _cancelled.Token)).Token;
 
         private async Task RenewLoopAsync()
         {
-            var interval = TimeSpan.FromTicks(Math.Max(TimeSpan.TicksPerMillisecond * 50, _owner._options.LeaseDuration.Ticks / 3));
+            var renewEvery = TimeSpan.FromTicks(Math.Max(TimeSpan.TicksPerMillisecond * 50, _owner._options.LeaseDuration.Ticks / 3));
+            // Between renewals the action is read, so a request to cancel is seen within the poll interval.
+            var tick = renewEvery < _owner._options.PollInterval ? renewEvery : _owner._options.PollInterval;
+            var renewedAt = Stopwatch.GetTimestamp();
             try
             {
                 while (!_stop.IsCancellationRequested)
                 {
-                    await Task.Delay(interval, _owner._clock, _stop.Token).ConfigureAwait(false);
-                    BackgroundAction snapshot;
-                    lock (_gate)
-                    {
-                        if (_stopped)
-                        {
-                            return;
-                        }
-
-                        snapshot = _current;
-                    }
-
+                    await Task.Delay(tick, _owner._clock, _stop.Token).ConfigureAwait(false);
+                    await _writeGate.WaitAsync(_stop.Token).ConfigureAwait(false);
                     try
                     {
-                        var renewed = await _owner._store.TryUpdateAsync(
-                            snapshot.RenewLease(_owner._clock.GetUtcNow() + _owner._options.LeaseDuration),
-                            snapshot.Version,
-                            CancellationToken.None).ConfigureAwait(false);
-                        if (renewed is null)
-                        {
-                            _lost.Cancel();
-                            return;
-                        }
-
+                        BackgroundAction snapshot;
                         lock (_gate)
                         {
-                            _current = renewed;
+                            if (_stopped)
+                            {
+                                return;
+                            }
+
+                            snapshot = _current;
+                        }
+
+                        try
+                        {
+                            if (Stopwatch.GetElapsedTime(renewedAt) >= renewEvery)
+                            {
+                                var renewed = await _owner._store.TryUpdateAsync(
+                                    snapshot.RenewLease(_owner._clock.GetUtcNow() + _owner._options.LeaseDuration),
+                                    snapshot.Version,
+                                    CancellationToken.None).ConfigureAwait(false);
+                                if (renewed is not null)
+                                {
+                                    Adopt(renewed);
+                                    renewedAt = Stopwatch.GetTimestamp();
+                                }
+                                else if (!await TryAdoptCancelRequestAsync(snapshot).ConfigureAwait(false))
+                                {
+                                    _lost.Cancel();
+                                    return;
+                                }
+                            }
+                            else if (snapshot.CancelRequestedAt is null)
+                            {
+                                await TryAdoptCancelRequestAsync(snapshot).ConfigureAwait(false);
+                            }
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            // A store hiccup is not a lost lease: the next tick tries again. If the store stays down past the lease, the
+                            // recovery sweep settles the action, and this executor's own final write is refused by the version check.
+                            _owner._logger?.LogWarning(exception, "Could not renew the lease of background action {ActionId}; will retry.", snapshot.Id);
                         }
                     }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    finally
                     {
-                        // A store hiccup is not a lost lease: the next tick tries again. If the store stays down past the lease, the
-                        // recovery sweep settles the action, and this executor's own final write is refused by the version check.
-                        _owner._logger?.LogWarning(exception, "Could not renew the lease of background action {ActionId}; will retry.", snapshot.Id);
+                        _writeGate.Release();
                     }
                 }
             }
@@ -753,12 +825,107 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
             }
         }
 
-        /// <summary>Stops the renewal and returns the action as last stored, or <c>null</c> when the lease was lost.</summary>
-        public async Task<BackgroundAction?> StopAsync()
+        private void Adopt(BackgroundAction stored)
         {
             lock (_gate)
             {
-                _stopped = true;
+                _current = stored;
+            }
+        }
+
+        // Takes in a request to cancel written by someone else, and stops the call. False when the action is not held with one.
+        private async Task<bool> TryAdoptCancelRequestAsync(BackgroundAction held)
+        {
+            var latest = await _owner._store.GetAsync(held.TenantId, held.Id, CancellationToken.None).ConfigureAwait(false);
+            if (latest is null || !IsCancelRequestOf(latest, held))
+            {
+                return false;
+            }
+
+            Adopt(latest);
+            await _cancelled.CancelAsync().ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
+        /// Stores and publishes what the running tool reported (see <see cref="BackgroundActionProgress"/>). A report closer than
+        /// <see cref="BackgroundActionOptions.ProgressMinInterval"/> to the last stored one is dropped; one that arrives once the
+        /// action is settled, or whose write fails, is dropped too. It never throws.
+        /// </summary>
+        public async ValueTask ReportProgressAsync(int? percent, string? message)
+        {
+            try
+            {
+                await _writeGate.WaitAsync(_stop.Token).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            try
+            {
+                BackgroundAction snapshot;
+                lock (_gate)
+                {
+                    if (_stopped || Lost)
+                    {
+                        return;
+                    }
+
+                    snapshot = _current;
+                }
+
+                var now = _owner._clock.GetUtcNow();
+                if (_lastProgressAt is { } last && now - last < _owner._options.ProgressMinInterval)
+                {
+                    return;
+                }
+
+                var next = snapshot.ReportProgress(percent, message is null ? null : SensitiveText.RedactSecrets(message), now);
+                var stored = await _owner._store.TryUpdateAsync(next, snapshot.Version, CancellationToken.None).ConfigureAwait(false);
+                if (stored is null)
+                {
+                    // A request to cancel wins over a progress report; any other change means the lease was lost.
+                    if (!await TryAdoptCancelRequestAsync(snapshot).ConfigureAwait(false))
+                    {
+                        _lost.Cancel();
+                    }
+
+                    return;
+                }
+
+                Adopt(stored);
+
+                _lastProgressAt = now;
+                await _owner._notifier.ProgressAsync(stored, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // Progress is a courtesy: a store hiccup must not fail the tool that reported it.
+                _owner._logger?.LogWarning(exception, "Could not store the progress of background action {ActionId}.", Current.Id);
+            }
+            finally
+            {
+                _writeGate.Release();
+            }
+        }
+
+        /// <summary>Stops the renewal and returns the action as last stored, or <c>null</c> when the lease was lost.</summary>
+        public async Task<BackgroundAction?> StopAsync()
+        {
+            // A progress write in flight finishes first, so the final write is the last one.
+            await _writeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                lock (_gate)
+                {
+                    _stopped = true;
+                }
+            }
+            finally
+            {
+                _writeGate.Release();
             }
 
             await _stop.CancelAsync().ConfigureAwait(false);
@@ -770,8 +937,10 @@ public sealed partial class BackgroundActionExecutor : BackgroundService
         {
             await StopAsync().ConfigureAwait(false);
             _linked?.Dispose();
+            _writeGate.Dispose();
             _stop.Dispose();
             _lost.Dispose();
+            _cancelled.Dispose();
         }
     }
 }

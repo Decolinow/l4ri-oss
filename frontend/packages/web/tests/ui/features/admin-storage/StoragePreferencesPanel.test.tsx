@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import StoragePreferencesPanel, { LAYOUT_COLUMN_MIN_WIDTH } from '../../../../dist/features/admin-storage/StoragePreferencesPanel.js';
 import type { ModuleStatus } from '../../../../dist/types/index.js';
@@ -136,7 +136,7 @@ describe('StoragePreferencesPanel', () => {
       </AuthProvider>
     );
 
-    expect(await screen.findByText(/configured by the operator in the host/)).toBeInTheDocument();
+    expect(await screen.findByText(/configured by the operator in the server/)).toBeInTheDocument();
     expect(screen.getByText(/Here you choose which enabled provider serves each usage/)).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe('StoragePreferencesPanel', () => {
     expect(onNotice).toHaveBeenCalledWith("Storage preference for 'custom-usage' saved.");
   });
 
-  it('offers the usages the host registers and explains the chosen one', async () => {
+  it('does not repeat the provider choice in a form when the host lists its usages', async () => {
     usagesResponse = registeredUsages;
     global.fetch = mockFetch([], () => undefined) as unknown as typeof fetch;
 
@@ -191,42 +191,8 @@ describe('StoragePreferencesPanel', () => {
       </AuthProvider>
     );
 
-    await waitFor(() => expect(screen.getByText(/No storage preferences set/)).toBeInTheDocument());
-    expect(await screen.findByText(/Choose a usage the host registers, or type another name/)).toBeInTheDocument();
-
-    fireEvent.mouseDown(screen.getByLabelText('Usage'));
-    const options = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(options).toEqual(['channel-media', 'social-media (preference set)']);
-    fireEvent.click(await screen.findByRole('option', { name: 'channel-media' }));
-
-    expect(await screen.findByText(/Media a Channels adapter reads or writes\. The host resolves it to storage-local/)).toBeInTheDocument();
-  });
-
-  it('saves a usage picked from the list', async () => {
-    usagesResponse = registeredUsages;
-    const calls: Array<{ method: string; url: string; body?: unknown }> = [];
-    global.fetch = mockFetch([], (method, url, body) => calls.push({ method, url, body })) as unknown as typeof fetch;
-
-    render(
-      <AuthProvider>
-        <StoragePreferencesPanel modules={[storageModule]} onNotice={() => undefined} onError={() => undefined} />
-      </AuthProvider>
-    );
-
-    await waitFor(() => expect(screen.getByText(/No storage preferences set/)).toBeInTheDocument());
-    await screen.findByText(/Choose a usage the host registers/);
-    fireEvent.mouseDown(screen.getByLabelText('Usage'));
-    fireEvent.click(await screen.findByRole('option', { name: 'channel-media' }));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'New storage provider' }));
-    fireEvent.click(await screen.findByText('Other Storage'));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save preference/i }));
-    });
-
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].url).toContain('/api/admin/storage/preferences/channel-media');
-    expect(calls[0].body).toMatchObject({ providerName: 'storage-other' });
+    expect(await screen.findByRole('combobox', { name: 'Provider for channel-media' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save preference/i })).toBeNull();
   });
 
   it('keeps the usage a free-text field when the host has no usage list', async () => {
@@ -257,13 +223,13 @@ describe('StoragePreferencesPanel', () => {
   it('lists every usage with its description and provider, and keeps local areas read-only', async () => {
     usagesResponse = [
       {
-        usage: 'generated-media', displayName: 'Generated media', description: 'Speech, images and video a host keeps.',
-        source: 'known', writtenBy: 'Host code', defaultBehavior: 'Host default.', configurable: true, reason: null,
+        usage: 'generated-media', displayName: 'Generated media', description: 'Speech, images and video a server keeps.',
+        source: 'known', writtenBy: 'Server code', defaultBehavior: 'Server default.', configurable: true, reason: null,
         provider: 'storage-local', hasPreference: false, deprecatedAlias: false,
       },
       {
         usage: 'social-media', displayName: 'Social media', description: 'Media that social adapters read to publish.',
-        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Host default.', configurable: true, reason: null,
+        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Server default.', configurable: true, reason: null,
         provider: 'storage-local', hasPreference: true, deprecatedAlias: false,
       },
       {
@@ -284,10 +250,17 @@ describe('StoragePreferencesPanel', () => {
       </LariThemeProvider>
     );
 
-    expect(await screen.findByText('Speech, images and video a host keeps.')).toBeInTheDocument();
+    expect(await screen.findByText('Speech, images and video a server keeps.')).toBeInTheDocument();
     expect(screen.getByText('Local, not configurable')).toBeInTheDocument();
     expect(screen.getByText('Tools read these files by path.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Provider for agent-files')).not.toBeInTheDocument();
+    // The class that writes a usage is for the operator: it sits in a closed "Technical details", not in the primary text.
+    const written = screen.getByText('Written by LocalAgentFileStore');
+    const details = written.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details as HTMLElement).getByText('Technical details')).toBeInTheDocument();
+    expect(screen.getByText('Files uploaded to an agent run.').closest('details')).toBeNull();
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Provider for generated-media' }));
     const choices = await screen.findAllByText('Other Storage');
@@ -306,7 +279,7 @@ describe('StoragePreferencesPanel', () => {
     usagesResponse = [
       {
         usage: 'social-media', displayName: 'Social media', description: 'Media that social adapters read to publish.',
-        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Host default.', configurable: true, reason: null,
+        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Server default.', configurable: true, reason: null,
         provider: 'aws-s3', hasPreference: false, deprecatedAlias: false,
         layout: { provider: 'aws-s3', basePath: 'lari/prod', tenantPrefixSetting: 'auto', tenantPrefix: true, state: 'verified', message: null },
       },
@@ -322,7 +295,7 @@ describe('StoragePreferencesPanel', () => {
     );
 
     expect(await screen.findByText('Provider layout')).toBeInTheDocument();
-    expect(screen.getByText('Base path lari/prod, one folder per tenant')).toBeInTheDocument();
+    expect(screen.getByText('Base path lari/prod, one folder per organization')).toBeInTheDocument();
     expect(screen.getByText('Provider root')).toBeInTheDocument();
     expect(screen.getByText('Verified')).toBeInTheDocument();
     expect(screen.getByText('Does not match the store')).toBeInTheDocument();
@@ -334,7 +307,7 @@ describe('StoragePreferencesPanel', () => {
     usagesResponse = [
       {
         usage: 'social-media', displayName: 'Social media', description: 'Media that social adapters read to publish.',
-        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Host default.', configurable: true, reason: null,
+        source: 'known', writtenBy: 'Publishing adapters', defaultBehavior: 'Server default.', configurable: true, reason: null,
         provider: 'aws-s3', hasPreference: false, deprecatedAlias: false,
         layout: { provider: 'aws-s3', basePath: 'lari/prod', tenantPrefixSetting: 'auto', tenantPrefix: true, state: 'verified', message: null },
       },
@@ -349,7 +322,7 @@ describe('StoragePreferencesPanel', () => {
       </LariThemeProvider>
     );
 
-    const line = await screen.findByText('Base path lari/prod, one folder per tenant');
+    const line = await screen.findByText('Base path lari/prod, one folder per organization');
     // The line sits in a bounded block (it wraps inside the column) and the column keeps its width.
     expect(line.parentElement).toHaveClass('storage-panel__cell');
     // The column budget reserves room for the Layout field before it moves to the row detail.

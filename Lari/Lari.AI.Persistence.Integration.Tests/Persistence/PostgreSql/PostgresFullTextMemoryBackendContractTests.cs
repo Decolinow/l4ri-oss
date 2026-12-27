@@ -12,6 +12,10 @@ public sealed class PostgresFullTextMemoryBackendContractTests : MemoryBackendCo
 {
     private NpgsqlDataSource? _dataSource;
 
+    protected override bool SupportsContentLookup => true;
+
+    protected override bool RefusesDuplicateContent => true;
+
     protected override async Task<IMemoryBackend?> CreateBackendAsync()
     {
         _dataSource = await IntegrationInfrastructure.TryConnectPostgresAsync();

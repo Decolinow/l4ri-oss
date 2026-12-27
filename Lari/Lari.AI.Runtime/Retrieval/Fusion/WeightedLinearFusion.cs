@@ -3,7 +3,9 @@ using Lari.AI.Core.Retrieval.Ports;
 
 namespace Lari.AI.Runtime.Retrieval.Fusion;
 
-/// <summary>Fuses the lists by the weighted sum of the scores of each source.</summary>
+/// <summary>
+/// Fuses the lists by the weighted sum of the scores of each source, each score taken relative to the best score of its source.
+/// </summary>
 public sealed class WeightedLinearFusion : IFusionStrategy
 {
     private readonly IReadOnlyDictionary<string, double> _weights;
@@ -44,13 +46,10 @@ public sealed class WeightedLinearFusion : IFusionStrategy
             // A source without a configured weight gets an equal share; with no weights at all that share is 1, not infinity.
             var weight = _weights.GetValueOrDefault(strategy, _weights.Count == 0 ? 1.0 : 1.0 / _weights.Count);
 
-            // min-max normalize each backend's raw
-            // scores to [0, 1] before weighting. Backends return incompatible
-            // scales (e.g. unbounded BM25-style keyword scores vs. [0, 1] cosine
-            // vector scores) — the previous rank-position discount here
-            // (score * (1 - i/count)) did not normalize the scale at all, so a
-            // high-magnitude backend could dominate the weighted sum regardless
-            // of its configured weight.
+            // Sources answer on incompatible scales (a keyword score is unbounded, a cosine similarity is not), so each score is
+            // divided by the best of its source. The ratios between the scores stay: two close results of a short list stay close,
+            // which subtracting the lowest score would not do. A source with no positive score has no such ratio and is spread
+            // over its range instead.
             var min = results.Min(r => r.Score);
             var max = results.Max(r => r.Score);
             var range = max - min;
@@ -64,7 +63,9 @@ public sealed class WeightedLinearFusion : IFusionStrategy
                     continue;
                 }
 
-                var normalizedScore = range > 0 ? (r.Score - min) / range : 1.0;
+                var normalizedScore = max > 0 ? Math.Clamp(r.Score / max, 0, 1)
+                    : range > 0 ? (r.Score - min) / range
+                    : 1.0;
                 var weightedScore = normalizedScore * weight;
                 scores.TryGetValue(r.Id, out var existing);
                 scores[r.Id] = existing + weightedScore;
@@ -82,6 +83,9 @@ public sealed class WeightedLinearFusion : IFusionStrategy
                 return new RankedResult(kvp.Key, content, kvp.Value, Name, metadata);
             })
             .OrderByDescending(r => r.Score)
+            // Equal scores: by text before id, because ingesting the same text again gives its chunks new ids.
+            .ThenBy(r => r.Content, StringComparer.Ordinal)
+            .ThenBy(r => r.Id, StringComparer.Ordinal)
             .Take(topK)
             .ToArray();
 

@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Lari.AI.Distribution.Redis.Monitoring;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
 namespace Lari.AI.Distribution.Redis.RateLimiting;
@@ -10,21 +11,80 @@ namespace Lari.AI.Distribution.Redis.RateLimiting;
 public readonly record struct RedisRateLimitDecision(bool Acquired, TimeSpan RetryAfter);
 
 /// <summary>
-/// Remembers that Redis just failed, so every limiter that shares it leaves Redis alone for the cooldown and an outage costs the
-/// timeout once per cooldown and not once per request or per partition. One instance per host (the limiter factory owns it); a limiter
+/// Remembers that Redis is failing, so every limiter that shares it leaves Redis alone for the cooldown and an outage costs the
+/// timeout once per cooldown and not once per request or per partition. It opens only after
+/// <see cref="FailuresBeforeOpen"/> failures in a row (a success resets the count), so one slow answer does not move every policy to
+/// the per-replica count, and it logs a warning each time it opens. One instance per host (the limiter factory owns it); a limiter
 /// created without one has its own.
 /// </summary>
-public sealed class RedisRateLimiterCircuit(TimeProvider? clock = null)
+public sealed class RedisRateLimiterCircuit
 {
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    /// <summary>The number of failures in a row that opens a circuit created without an explicit count.</summary>
+    public const int DefaultFailuresBeforeOpen = 3;
+
+    private readonly TimeProvider _clock;
+    private readonly ILogger? _logger;
     private long _openUntil;
+    private int _failures;
+
+    /// <summary>Creates a closed circuit.</summary>
+    /// <param name="clock">The clock of the cooldown; the system clock when <see langword="null"/>.</param>
+    /// <param name="failuresBeforeOpen">How many failures in a row open the circuit; at least 1.</param>
+    /// <param name="logger">Receives the warning written when the circuit opens; none when <see langword="null"/>.</param>
+    public RedisRateLimiterCircuit(TimeProvider? clock = null, int failuresBeforeOpen = DefaultFailuresBeforeOpen, ILogger? logger = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(failuresBeforeOpen, 1);
+        _clock = clock ?? TimeProvider.System;
+        FailuresBeforeOpen = failuresBeforeOpen;
+        _logger = logger;
+    }
+
+    /// <summary>How many failures in a row open the circuit.</summary>
+    public int FailuresBeforeOpen { get; }
 
     /// <summary>True while a failure is recent enough that Redis is not asked.</summary>
     public bool IsOpen => _clock.GetTimestamp() < Interlocked.Read(ref _openUntil);
 
-    /// <summary>Records a failure: Redis is not asked for <paramref name="cooldown"/>.</summary>
+    /// <summary>Opens the circuit at once: Redis is not asked for <paramref name="cooldown"/>.</summary>
     public void Trip(TimeSpan cooldown)
         => Interlocked.Exchange(ref _openUntil, _clock.GetTimestamp() + (long)(cooldown.TotalSeconds * _clock.TimestampFrequency));
+
+    /// <summary>Records an answer from Redis: the count of failures in a row starts again.</summary>
+    public void RecordSuccess()
+    {
+        if (Volatile.Read(ref _failures) != 0)
+        {
+            Interlocked.Exchange(ref _failures, 0);
+        }
+    }
+
+    /// <summary>
+    /// Records a failure. When it is the <see cref="FailuresBeforeOpen"/>th in a row the circuit opens for <paramref name="cooldown"/>
+    /// and a warning is logged.
+    /// </summary>
+    /// <returns><see langword="true"/> when this failure opened the circuit.</returns>
+    public bool RecordFailure(TimeSpan cooldown, TimeSpan timeout, Exception cause)
+    {
+        if (Interlocked.Increment(ref _failures) < FailuresBeforeOpen)
+        {
+            return false;
+        }
+
+        Interlocked.Exchange(ref _failures, 0);
+        var wasOpen = IsOpen;
+        Trip(cooldown);
+        if (!wasOpen && _logger is not null)
+        {
+            _logger.LogWarning(
+                "Redis rate limiting did not answer within {TimeoutMs} ms {Failures} times in a row ({Reason}): every policy counts locally per replica for {CooldownSeconds} s, so the limit is per replica until Redis answers again.",
+                (long)timeout.TotalMilliseconds,
+                FailuresBeforeOpen,
+                cause.GetType().Name,
+                cooldown.TotalSeconds);
+        }
+
+        return true;
+    }
 }
 
 /// <summary>
@@ -109,6 +169,8 @@ public sealed class RedisSlidingWindowRateLimiter : RateLimiter
     private readonly string _policy;
     private readonly int _permitLimit;
     private long _lastUsed;
+    private long _redisAcquired;
+    private long _redisRejected;
     private int _disposed;
 
     /// <summary>Creates a limiter over the partition <paramref name="partitionKey"/> of <paramref name="policy"/> on <paramref name="database"/>.</summary>
@@ -232,7 +294,17 @@ public sealed class RedisSlidingWindowRateLimiter : RateLimiter
         => _fallback.IdleDuration is null ? null : _clock.GetElapsedTime(Interlocked.Read(ref _lastUsed));
 
     /// <inheritdoc />
-    public override RateLimiterStatistics? GetStatistics() => _fallback.GetStatistics();
+    public override RateLimiterStatistics? GetStatistics()
+    {
+        var local = _fallback.GetStatistics();
+        return new RateLimiterStatistics
+        {
+            CurrentAvailablePermits = local?.CurrentAvailablePermits ?? 0,
+            CurrentQueuedCount = 0,
+            TotalSuccessfulLeases = (local?.TotalSuccessfulLeases ?? 0) + Interlocked.Read(ref _redisAcquired),
+            TotalFailedLeases = (local?.TotalFailedLeases ?? 0) + Interlocked.Read(ref _redisRejected)
+        };
+    }
 
     /// <inheritdoc />
     protected override RateLimitLease AttemptAcquireCore(int permitCount)
@@ -263,6 +335,16 @@ public sealed class RedisSlidingWindowRateLimiter : RateLimiter
         try
         {
             var decision = await _call(permitCount, cancellationToken).WaitAsync(Timeout, _clock, cancellationToken).ConfigureAwait(false);
+            _circuit.RecordSuccess();
+            if (decision.Acquired)
+            {
+                Interlocked.Increment(ref _redisAcquired);
+            }
+            else
+            {
+                Interlocked.Increment(ref _redisRejected);
+            }
+
             return new RedisLease(decision);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -271,7 +353,7 @@ public sealed class RedisSlidingWindowRateLimiter : RateLimiter
         }
         catch (Exception exception) when (exception is TimeoutException or RedisException or OperationCanceledException or InvalidOperationException)
         {
-            _circuit.Trip(Cooldown);
+            _circuit.RecordFailure(Cooldown, Timeout, exception);
             return Fallback(permitCount);
         }
     }

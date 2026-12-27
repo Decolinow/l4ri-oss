@@ -1,0 +1,20 @@
+{
+  "messaging_product": "whatsapp",
+  "recipient_type": "individual",
+  "to": "15550001111",
+  "context": null,
+  "type": "interactive",
+  "interactive": {
+    "type": "cta_url",
+    "body": {
+      "text": "Pedido esperando revisão."
+    },
+    "action": {
+      "name": "cta_url",
+      "parameters": {
+        "display_text": "Abrir",
+        "url": "https://example.com/review/1"
+      }
+    }
+  }
+}

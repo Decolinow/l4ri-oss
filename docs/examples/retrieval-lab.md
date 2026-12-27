@@ -60,6 +60,9 @@ dotnet run --project Lari/Lari.Samples.RetrievalLab -- --documents <folder> --qu
 | Option | Effect |
 | --- | --- |
 | `--documents <folder>` | Your documents (one file per document; a key is `title#chunk`, where the title is the file name without its extension). |
+| `--hyde` | Real mode only: every search runs with HyDE, the answers written by the chat model (one more paid call per search). Run with and without it on the same data to measure what HyDE changes. |
+| `--no-embedding-task` | Embeds documents and queries without the `EmbeddingTask` that tells a model which is which. Run with and without it in real mode, with a model that has separate roles, to measure what the query embedding changes. |
+| `--timings` | Adds a table with the p50 and p95 search latency of each configuration and how many graph searches fell back at the graph budget. Off by default, because times differ between runs. |
 | `--queries <file>` | Your queries: `[{ "id": "q1", "query": "...", "relevant": { "Title#0": 2, "Other#0": 1 } }]`, with grade 2 for an answer and 1 for related. |
 | `--entities <file>` | An entity table for the offline extractor: `[{ "name": "...", "type": "...", "aliases": [] }]`. |
 | `--json` | Prints the collected results as one JSON object. |
@@ -81,23 +84,23 @@ Indexed 40 documents, 40 chunks; 20 queries with graded relevance.
 == Step 2: Run the five configurations
 Configuration                              Recall@5  MRR    nDCG@10
 -----------------------------------------  --------  -----  -------
-vector only                                0.733     0.760  0.744
-keyword + vector (RRF)                     0.875     0.904  0.865
-keyword + vector (weighted)                0.858     0.892  0.848
-graph + vector (GraphVector)               0.833     0.788  0.780
-GraphVector, graph slower than its budget  0.733     0.760  0.744
+vector only                                0.733     0.742  0.741
+keyword + vector (RRF)                     0.842     0.931  0.874
+keyword + vector (weighted)                0.892     0.938  0.892
+graph + vector (GraphVector)               0.783     0.813  0.791
+GraphVector, graph slower than its budget  0.733     0.742  0.741
 
 == Step 3: Queries where the configurations disagree
 7 of 20 queries have a different top result in at least one configuration (top result shown).
-Query  vector                     RRF                   weighted                   GraphVector                slow graph
------  -------------------------  --------------------  -------------------------  -------------------------  -------------------------
-q01    Atlas overview             Atlas overview        Odette Vanterpool profile  Atlas overview             Atlas overview
-q02    Beacon status              Beacon overview       Beacon status              Beacon status              Beacon status
-q11    Odette Vanterpool profile  Atlas overview        Atlas overview             Odette Vanterpool profile  Odette Vanterpool profile
-q15    Caspian Ruiz profile       Caspian Ruiz profile  Isolde Brandt profile      Caspian Ruiz profile       Caspian Ruiz profile
-q16    Delta status               Delta status          Delta risks                Delta status               Delta status
-q19    Ember status               Ember overview        Ember overview             Ember status               Ember status
-q20    Caspian Ruiz profile       On-call policy        Caspian Ruiz profile       Caspian Ruiz profile       Caspian Ruiz profile
+Query  vector                     RRF                   weighted               GraphVector           slow graph
+-----  -------------------------  --------------------  ---------------------  --------------------  -------------------------
+q02    Beacon status              Beacon overview       Beacon overview        Beacon status         Beacon status
+q11    Odette Vanterpool profile  Atlas overview        Atlas overview         Atlas overview        Odette Vanterpool profile
+q15    Caspian Ruiz profile       Caspian Ruiz profile  Isolde Brandt profile  Caspian Ruiz profile  Caspian Ruiz profile
+q16    Delta status               Delta overview        Delta risks            Delta risks           Delta status
+q17    On-call policy             Beacon overview       Notifier overview      Beacon overview       On-call policy
+q19    Ember status               Ember overview        Ember overview         Ember status          Ember status
+q20    Caspian Ruiz profile       On-call policy        On-call policy         Caspian Ruiz profile  Caspian Ruiz profile
 
 == Step 4: Graph slower than its budget
 The 50 ms graph budget cut the graph search short on 20 of 20 queries; each of them continued with vector results only.
@@ -106,11 +109,11 @@ Ranking of the slow-graph run equals the vector-only ranking: yes.
 == Step 5: Policy options: reranker and relevance floor
 Configuration             Recall@5  MRR    Results/query  Empty queries
 ------------------------  --------  -----  -------------  -------------
-vector only               0.733     0.760  10.0           0
-keyword + vector (RRF)    0.875     0.904  10.0           0
-RRF + heuristic reranker  0.875     0.963  10.0           0
-vector only, floor 0.4    0.392     0.525  1.2            7
-RRF, floor 0.03           0.850     0.892  4.7            0
+vector only               0.733     0.742  10.0           0
+keyword + vector (RRF)    0.842     0.931  10.0           0
+RRF + heuristic reranker  0.833     0.956  10.0           0
+vector only, floor 0.4    0.442     0.525  1.4            7
+RRF, floor 0.03           0.825     0.925  4.7            0
 A floor only removes results (it never adds any), so recall can fall and a query can come back empty; the scale of the floor depends on the ranking (see the guide).
 
 == Step 6: What a citation can carry
@@ -120,11 +123,13 @@ These numbers come from hashed word counts, an idf keyword index and a lookup ta
 Done.
 ```
 
+The lab asks for 10 results from a collection of 40 chunks, so the default candidate pool (`max(4 x 10, 20)` = 40) reaches every chunk of every source; set `candidatePoolSize` to `maxResults` to fuse a shallower pool. One query in twenty moves Recall@5 by about 0.03 on this set, so measure with your own queries.
+
 How to read it, and what not to read into it:
 
 - **The numbers prove the harness, not the strategies.** Offline embeddings hash word counts (no meaning), the keyword index is a stable idf index, and the graph is built from a lookup table. A different synthetic set, a real embedding model and a real entity extractor give different numbers, and nothing here says which strategy is better in general.
 - **The slow-graph row equals the vector-only row by design.** The graph source is cut at 50 ms, the search continues with vector results only, and the weights renormalise so the vector scores keep full scale (top score 1.0). That is the documented fallback, shown working.
-- **Graph retrieval here is term matching.** The graph source is the library's `InMemoryGraphDocumentStore` behind `GraphRetrievalBackend`: it splits the query into words, ignores function words, and returns the chunks that hold at least one word (in their text, in the name of one of their extracted entities, or in their section path), the chunks with more matched words first. The library backend gives every match the same score, so `GraphVector` fusion sees the graph order only as a tie-break after the normalised scores. There is no multi-hop traversal in the library's graph port or in this lab, and the entities do not link aliases (a query that says "Ledger" does not find a chunk that only says "the ledger service" unless the word is in the chunk text or an entity name).
+- **Graph retrieval here is term matching.** The graph source is the library's `InMemoryGraphDocumentStore` behind `GraphRetrievalBackend`: it splits the query into words, ignores function words, and returns the chunks that hold at least one word (in their text, in the name of one of their extracted entities, or in their section path), the chunks with more matched words first. The library backend scores each match by its position in that order, so `GraphVector` fusion weighs the graph order, not the number of matched words. There is no multi-hop traversal in the library's graph port or in this lab, and the entities do not link aliases (a query that says "Ledger" does not find a chunk that only says "the ledger service" unless the word is in the chunk text or an entity name).
 - **Disagreement.** Step 3 lists the queries whose top result differs between configurations; the metrics hide that, and it is where to look when you bring your own data.
 
 ## Metrics
@@ -170,7 +175,7 @@ Cost: ingestion makes one entity-extraction model call per chunk and one embeddi
 - The library's `GraphRetrievalBackend` returns the chunk id, index and section but nothing that names the document, so a chunk only the graph found would have no title. The lab adds the title in a small decorator (`TitledGraphBackend`, from the documents it ingested) to key results as `title#chunk`; a host that shows document titles for graph-only hits has the same gap.
 - `DefaultRagManagementService` is registered without a logger, so its own warning when a graph search exceeds its budget (and its other warnings) go to a null logger and cannot be observed. The lab counts and logs the cut in its own graph wrapper instead.
 - Ties: the library's in-memory keyword backend orders equal scores by the order chunks were indexed in, and ingestion indexes them in parallel; the lab uses the sample's stable keyword index and embeddings, so two runs rank the same.
-- The lab compares first-stage retrieval, a heuristic reranker and a relevance floor. It does not configure a chat-model reranker (`RerankerKind.ChatModel` with `RerankModelId`), HyDE or query expansion, which need a chat model. The heuristic reranker keeps the same candidates and reorders them; it cannot find a chunk the first stage missed.
+- The lab compares first-stage retrieval, a heuristic reranker and a relevance floor. It does not configure a chat-model reranker (`RerankerKind.ChatModel` with `RerankModelId`) or multi-query expansion, which need a chat model; HyDE runs only with `--hyde`. The heuristic reranker keeps the same candidates and reorders them; it cannot find a chunk the first stage missed.
 
 ## Troubleshooting
 

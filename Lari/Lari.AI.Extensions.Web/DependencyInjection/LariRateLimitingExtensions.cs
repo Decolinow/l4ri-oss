@@ -97,6 +97,7 @@ public static class LariRateLimitingExtensions
     {
         ArgumentNullException.ThrowIfNull(limits);
         services.AddSingleton(limits);
+        services.AddSingleton(provider => new LariLoginIdentifierLimiter(limits, provider.GetService<ILariRateLimiterFactory>()));
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -120,6 +121,10 @@ public static class LariRateLimitingExtensions
 
             options.AddPolicy(LariRateLimitPolicyNames.FileUploadPolicy, httpContext => PartitionOf(
                 httpContext, limits, LariRateLimitPolicyNames.FileUploadPolicy,
+                TenantUserPartitionKey(httpContext), 10, SlidingSegments));
+
+            options.AddPolicy(LariRateLimitPolicyNames.MediaUploadPolicy, httpContext => PartitionOf(
+                httpContext, limits, LariRateLimitPolicyNames.MediaUploadPolicy,
                 TenantUserPartitionKey(httpContext), 10, SlidingSegments));
 
             options.AddPolicy(LariRateLimitPolicyNames.RagDescriptionPolicy, httpContext => PartitionOf(

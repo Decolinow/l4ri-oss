@@ -7,11 +7,11 @@
 ## Capabilities
 
 - **Webhook.** `MapWhatsAppWebhooks()` maps `GET` (subscription verification) and `POST` (receive) at `/webhooks/whatsapp`; an optional `pathPrefix` argument changes the path. Both are anonymous: the verify token and the HMAC signature are the credentials.
-- **Inbound normalization.** Text, audio, image, document, video, sticker, location, contacts, interactive, reaction and button messages become `InboundChannelMessage` records; delivery statuses become `ChannelStatusUpdate` records. Media up to `MaxMediaSizeBytes` is downloaded into the tenant's `channel-media` storage; larger files keep their transport `media_id` and are skipped.
+- **Inbound normalization.** Text, audio, image, document, video, sticker, location, contacts, interactive, reaction and button messages become `InboundChannelMessage` records; delivery statuses (`sent`, `delivered`, `read`, `played`, `failed`, with errors and pricing) become `ChannelStatusUpdate` records. A tapped button or list row arrives as `ReplyId` and `Text`; the business-scoped user id arrives as `SenderUserId` and identifies the sender when the phone number is missing. Media up to `MaxMediaSizeBytes` is downloaded into the tenant's `channel-media` storage; larger files keep their transport `media_id` and are skipped.
 - **Agent execution.** The worker runs `RouterAgentId` for each conversation with `AgentRunExecutionMode.Model`: text from a person is never read as a tool plan, and a run fails with `model_execution_unavailable` when no chat client resolves. A burst of messages inside `DebounceWindowSeconds` triggers one run. A run that exceeds `AgentRunTimeoutSeconds`, fails, or needs approval produces the configured fallback message.
 - **Human handoff.** A whole inbound message equal to one of `HandoffCommands` (case- and whitespace-insensitive) requests a handoff and a conversation with an active handoff does not run the agent. The default `IHumanHandoffService` is in memory.
-- **Outbound.** `WhatsAppChannelOutboundSender` (`IChannelOutboundAdapter`, channel `whatsapp`) sends interactive buttons, an approved template (`TemplateName`, language from the message or `DefaultTemplateLanguage`), the first attachment by media id (caption for image, document and video), or text (split at paragraph or word boundaries into parts of at most 4,000 characters). A message with none of these fails.
-- **Service window.** An outbox entry is delivered only while the conversation's 24-hour window is open or when it carries a template name; otherwise it is held and re-checked every `HoldRetryDelaySeconds`. Template content must be approved in Meta; the package does not manage templates.
+- **Outbound.** `WhatsAppChannelOutboundSender` (`IChannelOutboundAdapter`, channel `whatsapp`) sends interactive reply buttons, a list or a link button (checked against Meta's limits before the call), an approved template (`TemplateName`, language from the message or `DefaultTemplateLanguage`), the first attachment by media id (caption for image, document and video), or text (split at paragraph or word boundaries into parts of at most 4,000 characters). A message with none of these fails.
+- **Service window.** An outbox entry is delivered only while the conversation's 24-hour window is open or when it carries a template name; otherwise it is held and re-checked every `HoldRetryDelaySeconds`. The spend meter also holds every paid message outside the window, templates included, so only a template priced at zero goes out then. Template content must be approved in Meta; the package does not manage templates.
 - **Delivery status.** `Accepted < Sent < Delivered < Read` is monotonic; `Failed` and `DeadLetter` are terminal for a delivery report: a failure a status webhook reports for an accepted message is never sent again (the first copy may still arrive). A `Failed` entry that has a retry time is a send attempt that the dispatcher retries after its backoff. A late confirmation never downgrades an entry.
 
 ## Execution flow
@@ -57,7 +57,7 @@ Module `whatsapp` (`Modules:whatsapp:*`, fallback `WHATSAPP_*`: the environment 
 
 | Key | Default | Secret | Effect |
 | --- | --- | --- | --- |
-| `GraphApiVersion` | `v23.0` | no | Graph API version segment, `v23.0` or `23.0`. It is placed in the request path, so any other value (for example `v23.0/../x`, `v23.0?x=1`, `23` or an empty value) makes a send or a media lookup fail with `InvalidOperationException` before any request is sent; the value is not echoed. |
+| `GraphApiVersion` | `v27.0` | no | Graph API version segment, `v27.0` or `27.0`. It is placed in the request path, so any other value (for example `v23.0/../x`, `v23.0?x=1`, `23` or an empty value) makes a send or a media lookup fail with `InvalidOperationException` before any request is sent; the value is not echoed. |
 | `GraphApiBaseUrl` | `https://graph.facebook.com/` | no | Graph API base address (fallback `WHATSAPP_GRAPH_API_BASE_URL`). A proxy, regional endpoint or local fake goes here. It must pass the endpoint policy below; a trailing `/` is added when missing. |
 | `RequestTimeoutSeconds` | 15 | no | Timeout of one Graph API request (fallback `WHATSAPP_REQUEST_TIMEOUT_SECONDS`), 1 to 300 seconds; raise it for large media. A value outside the range fails start-up validation. |
 | `VerifyToken` | none (required) | yes | Echoed during webhook verification; chosen by the host. |
@@ -65,7 +65,7 @@ Module `whatsapp` (`Modules:whatsapp:*`, fallback `WHATSAPP_*`: the environment 
 | `AccessToken` | none (required) | yes | Graph API token for sends and media. |
 | `WabaId` | none | no | WhatsApp Business Account id. |
 | `PhoneNumberId` | none | no | Business phone number used for sends. |
-| `RouterAgentId` | none | no | Agent the worker runs; until it is set, messages stay in the inbox and are retried. |
+| `RouterAgentId` | none | no | Agent the worker runs. Unset: a linked sender gets the tenant's default agent (the configured one, else the built-in assistant); any other sender gets the failure message and the worker logs why. |
 | `TenantId` | `default` | no | Tenant the default in-memory conversation resolver assigns. Replace the resolver for real per-number mapping. |
 | `HandoffCommands` | `agente,atendente,falar com humano` | no | Comma-separated handoff commands. |
 | `MaxOutboxAttempts` | 5 | no | Delivery attempts before dead-lettering. |
@@ -76,9 +76,12 @@ Module `whatsapp` (`Modules:whatsapp:*`, fallback `WHATSAPP_*`: the environment 
 | `DebounceWindowSeconds` | 2 | no | Per-conversation aggregation window. |
 | `AgentRunTimeoutSeconds` | 30 | no | Ceiling for one agent run. |
 | `AgentTimeoutMessage`, `AgentFailureMessage`, `ApprovalRequiredMessage` | Portuguese fallback texts | no | Messages sent when a run times out, fails or needs approval. Change them for other languages. |
+| `UserQuestionsEnabled` | `false` | no | Lets the agent ask the contact a question with numbered options; see [Asking the user](../runtime/user-questions.md#on-whatsapp). |
+| `UserQuestionChoiceHint`, `UserQuestionMultiChoiceHint`, `UserQuestionLinesHint` | Portuguese texts | no | Closing line of a question sent to the contact. |
 | `MaxInboundPayloadBytes` | 4194304 | no | Largest webhook body; larger gets 413. |
 | `DefaultTemplateLanguage` | `pt_BR` | no | Template language when the message has none. |
 | `MaxMediaSizeBytes` | 104857600 (100 MiB) | no | Largest inbound media file downloaded. |
+| `ConsoleBaseUrl` | empty | no | Public address of the console, put before a console path that an answer links to; empty or a loopback address, the answer only names the place in the console menu. Applies to every text sent. |
 | `StoreMode` | `memory` | no | `memory` or `blob`, see below. |
 
 ### Graph API address policy
@@ -106,9 +109,11 @@ A rejected address fails start-up validation (`ValidateOnStart`) and fails creat
 - **Stores.** With `StoreMode=memory` (default) the inbox, processed-event store, outbox, conversation resolver and handoff service are process-local: use them for development and tests only. With `StoreMode=blob` the inbox, processed-event store and outbox persist as objects through `IStorageUsageResolver` (usage `channel-store`, tenant `Modules:whatsapp:TenantId`), and an hourly sweep removes read outbox entries older than 30 days. The blob mode does not make the conversation resolver or handoff service durable, and the mode is read once at registration. Before running several replicas or relying on recovery after restart, use `blob` or replace the stores, and replace the in-memory resolver and handoff service.
 - Do not log message text or media. Redaction of logs is the host's job; see [Observability](../observability/index.md#redaction).
 - **The verify token stays out of the request log.** Meta sends the verify token in the query string (`hub.verify_token`), and the ASP.NET Core request log (`Microsoft.AspNetCore.Hosting.Diagnostics`, "Request starting ...") writes the full URL at `Information`, before any middleware can change it. `AddWhatsApp` therefore sets that one category to `Warning` through the logging filter rules, for the whole host. A host that wants the request log back adds its own `AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", ...)` after `AddWhatsApp`, and then owns the risk. A host that logs through the Lari.AI redacting Serilog pipeline is covered too: the default `query-secret` rule masks `hub.verify_token` and any query key that ends in `_token`, `_signature`, `_secret` or `_password` after a separator.
-- There is no per-sender rate limit in the package; Meta's own limits and 24-hour window rules apply.
+- `WhatsAppSenderGate` limits each linked number to 20 messages a minute and 300 a day by default, changeable on the console. A number answered as public has no per-sender limit; Meta's own limits and 24-hour window rules apply.
 
 ## Limitations
+
+To try the channel without a Meta account, use the [WhatsApp simulator](whatsapp-simulator.md).
 
 The [WhatsApp support bot example](../examples/whatsapp-bot.md) runs the whole conversation (signed webhooks, debounce, outbox, window, statuses, handoff, fallbacks) offline against a loopback fake of the Graph API; it does not call Meta.
 

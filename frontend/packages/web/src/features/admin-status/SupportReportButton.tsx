@@ -3,6 +3,7 @@ import { Alert, Button, Input, Typography } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
 import { useAuth } from '../../app/AuthContext';
 import { LariModal } from '../../design-system/components/LariModal';
+import { t } from '../../i18n';
 
 const SUPPORT_REPORT_PATH = '/api/admin/system/status/support-report';
 
@@ -24,7 +25,7 @@ export function SupportReportButton() {
     try {
       const response = await apiFetch(SUPPORT_REPORT_PATH, { headers: { Accept: 'text/markdown' } });
       if (!response.ok) {
-        setError(`The report could not be built (request failed with ${response.status}).`);
+        setError(t('The report could not be built (request failed with {status}).', { status: response.status }));
         return;
       }
 
@@ -37,7 +38,7 @@ export function SupportReportButton() {
         setManualText(text);
       }
     } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : 'The report could not be built.');
+      setError(failure instanceof Error && failure.message ? failure.message : t('The report could not be built.'));
     } finally {
       setBusy(false);
     }
@@ -45,18 +46,18 @@ export function SupportReportButton() {
 
   return (
     <>
-      <Button icon={<CopyOutlined />} onClick={() => void copy()} loading={busy}>
-        {copied ? 'Copied' : 'Copy support report'}
+      <Button icon={<CopyOutlined aria-hidden />} onClick={() => void copy()} loading={busy}>
+        {copied ? t('Copied') : t('Copy support report')}
       </Button>
       {error && <Alert type="error" showIcon title={error} closable onClose={() => setError(null)} />}
       {manualText !== null && (
-        <LariModal title="Support report" wide onClose={() => setManualText(null)}>
+        <LariModal title={t('Support report')} wide onClose={() => setManualText(null)}>
           <Typography.Paragraph type="secondary">
-            Your browser did not allow copying. Select the text below and copy it. It carries no password, key or connection string.
+            {t('Your browser did not allow copying. Select the text below and copy it. It carries no password, key or connection string.')}
           </Typography.Paragraph>
           <Input.TextArea
             readOnly
-            aria-label="Copyable status text"
+            aria-label={t('Copyable status text')}
             value={manualText}
             autoSize={{ minRows: 10, maxRows: 24 }}
             onFocus={(event) => event.target.select()}

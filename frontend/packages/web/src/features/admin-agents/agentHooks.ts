@@ -1,4 +1,5 @@
 import { AdminAgentHook, AdminTool, AgentHookActionType, ToolRisk } from '../../types';
+import { msg, t } from '../../i18n';
 
 /** Limits enforced by the server; the editor checks them first so the user sees the problem inline. */
 export const MAX_HOOKS_PER_AGENT = 10;
@@ -45,14 +46,14 @@ export const HOOK_EVENT_TYPES: string[] = [
 ];
 
 export const HOOK_ACTION_LABELS: Record<AgentHookActionType, string> = {
-  ExecuteTool: 'Run a tool',
-  BashCommand: 'Host command (bash)',
-  Script: 'Host command (script)',
+  ExecuteTool: msg('Run a tool'),
+  BashCommand: msg('Server command (bash)'),
+  Script: msg('Server command (script)'),
 };
 
-export const HOOK_CONDITION_HINT =
-  "Optional. Fields: message, agent, type, tool. Operators: ==, !=, contains, startswith, endswith. " +
-  "Combine with and, or, not and parentheses, for example: tool == 'search_documents' and message contains 'error'.";
+export const HOOK_CONDITION_HINT = msg(
+  "Optional. Fields: message, agent, type, tool. Operators: ==, !=, contains, startswith, endswith. Combine with and, or, not and parentheses, for example: tool == 'search_documents' and message contains 'error'."
+);
 
 /** One row of the hook editor. `argumentsText` is the raw JSON the user typed. */
 export interface AgentHookDraft {
@@ -110,16 +111,16 @@ export function parseHookArguments(text: string): { value: Record<string, unknow
   const trimmed = text.trim();
   if (!trimmed) return { value: null };
   if (new TextEncoder().encode(trimmed).length > MAX_HOOK_ARGUMENTS_BYTES) {
-    return { value: null, error: `Arguments are larger than ${MAX_HOOK_ARGUMENTS_BYTES / 1024} KiB.` };
+    return { value: null, error: t('Arguments are larger than {max} KiB.', { max: MAX_HOOK_ARGUMENTS_BYTES / 1024 }) };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { value: null, error: 'Arguments must be valid JSON.' };
+    return { value: null, error: t('Arguments must be valid JSON.') };
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { value: null, error: 'Arguments must be a JSON object.' };
+    return { value: null, error: t('Arguments must be a JSON object.') };
   }
   return { value: parsed as Record<string, unknown> };
 }
@@ -127,24 +128,26 @@ export function parseHookArguments(text: string): { value: Record<string, unknow
 /** Checks the draft rows; the server repeats every check. Returns the first problem, or null. */
 export function validateHookDrafts(drafts: AgentHookDraft[]): string | null {
   if (drafts.length > MAX_HOOKS_PER_AGENT) {
-    return `An agent can have at most ${MAX_HOOKS_PER_AGENT} hooks.`;
+    return t('An agent can have at most {max} hooks.', { max: MAX_HOOKS_PER_AGENT });
   }
   const seen = new Set<string>();
   for (let index = 0; index < drafts.length; index += 1) {
     const draft = drafts[index];
-    const label = draft.name.trim() || `Hook ${index + 1}`;
+    const label = draft.name.trim() || t('Hook {number}', { number: index + 1 });
     const name = draft.name.trim();
-    if (!name) return `${label}: a name is required.`;
-    if (name.length > MAX_HOOK_NAME_LENGTH) return `${label}: the name is longer than ${MAX_HOOK_NAME_LENGTH} characters.`;
-    if (seen.has(name.toLowerCase())) return `${label}: names must be unique within the agent.`;
+    if (!name) return t('{label}: a name is required.', { label });
+    if (name.length > MAX_HOOK_NAME_LENGTH) return t('{label}: the name is longer than {max} characters.', { label, max: MAX_HOOK_NAME_LENGTH });
+    if (seen.has(name.toLowerCase())) return t('{label}: names must be unique within the agent.', { label });
     seen.add(name.toLowerCase());
-    if (!draft.target) return `${label}: choose a ${draft.actionType === 'ExecuteTool' ? 'tool' : 'command'}.`;
+    if (!draft.target) return draft.actionType === 'ExecuteTool'
+      ? t('{label}: choose a tool.', { label })
+      : t('{label}: choose a command.', { label });
     if (draft.condition.trim().length > MAX_HOOK_CONDITION_LENGTH) {
-      return `${label}: the condition is longer than ${MAX_HOOK_CONDITION_LENGTH} characters.`;
+      return t('{label}: the condition is longer than {max} characters.', { label, max: MAX_HOOK_CONDITION_LENGTH });
     }
     if (draft.actionType === 'ExecuteTool') {
       const parsed = parseHookArguments(draft.argumentsText);
-      if (parsed.error) return `${label}: ${parsed.error}`;
+      if (parsed.error) return t('{label}: {error}', { label, error: parsed.error });
     }
   }
   return null;

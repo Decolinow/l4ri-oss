@@ -237,7 +237,7 @@ public static class GovernedToolsApp
     }
 
     /// <summary>The token limit of the budget demonstration.</summary>
-    public const int BudgetTokens = 450;
+    public const int BudgetTokens = 500;
 
     private static bool IsBudgetRelevant(AgentRunEvent e)
         => e.Type is AgentRunEventType.BudgetAlert or AgentRunEventType.BudgetExceeded or AgentRunEventType.RunCompleted

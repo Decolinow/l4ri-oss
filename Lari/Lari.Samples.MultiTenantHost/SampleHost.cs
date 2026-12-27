@@ -1,5 +1,6 @@
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Data.Streaming;
+using Lari.AI.Runtime.DependencyInjection;
 using Lari.AI.Runtime.Hosting;
 using Lari.AI.Storage.Domain;
 using Lari.AI.Storage.Ports;
@@ -120,8 +121,13 @@ public static class MultiTenantSampleHost
         builder.Services.AddSingleton<Lari.AI.Core.Secrets.Ports.ISecretEncryptionService>(provider =>
             new Lari.AI.Runtime.Secrets.Infrastructure.AesEncryptionService(provider.GetRequiredService<IConfiguration>()));
         builder.Services.AddLariSampleHost(sample);
+        // Off until Lari:Guardrails:Mode is set; without it a configured mode would be ignored.
+        builder.Services.AddLariGuardrails(builder.Configuration);
         // The events route reads the durable history, which this registration fills from the run event bus.
         builder.Services.AddLariPersistentRunEventHistoryStreaming();
+        // Personal access tokens (api/me/tokens) and outbound webhooks (api/admin/webhooks): their controllers come with the web API.
+        builder.Services.AddLariPersonalAccessTokens();
+        builder.Services.AddLariWebhooks(builder.Configuration);
         builder.Services.AddLariStorageLocal(builder.Configuration);
 
         // Module descriptors: the scripted chat client, with one secret parameter, and a second storage provider.

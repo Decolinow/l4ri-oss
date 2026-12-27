@@ -5,6 +5,7 @@ using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Shared.Concurrency;
 using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
@@ -23,6 +24,7 @@ public sealed class AccessProfileService
 
     private static readonly JsonSerializerOptions AuditJson = new(JsonSerializerDefaults.Web);
 
+    private readonly IConfiguration? _configuration;
     private readonly IAccessProfileStore _profiles;
     private readonly ITenantMembershipStore _memberships;
     private readonly IUserAccessStore _users;
@@ -37,6 +39,8 @@ public sealed class AccessProfileService
     private readonly ILogger<AccessProfileService>? _logger;
     private readonly TimeSpan? _auditRetryDelay;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _adminGuards = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _erasures = new(StringComparer.Ordinal);
+    private static readonly TimeSpan ErasureLockExpiry = TimeSpan.FromSeconds(60);
 
     /// <summary>Creates the service. Without the optional stores it uses in-memory ones.</summary>
     public AccessProfileService(
@@ -52,8 +56,10 @@ public sealed class AccessProfileService
         IDistributedLockService? locks = null,
         TimeProvider? clock = null,
         ILogger<AccessProfileService>? logger = null,
-        TimeSpan? auditRetryDelay = null)
+        TimeSpan? auditRetryDelay = null,
+        IConfiguration? configuration = null)
     {
+        _configuration = configuration;
         _profiles = profiles ?? new InMemoryAccessProfileStore();
         _memberships = memberships ?? new InMemoryTenantMembershipStore();
         _users = users ?? new InMemoryUserAccessStore();
@@ -80,11 +86,27 @@ public sealed class AccessProfileService
         foreach (var profile in all)
         {
             views.Add(new AccessProfileView(
-                profile.BuiltIn ? profile with { TenantId = tenant } : profile,
+                profile.BuiltIn ? await WithContributedAsync(tenant, profile with { TenantId = tenant }, cancellationToken) : profile,
                 await _memberships.CountByProfileAsync(tenant, profile.Id, cancellationToken: cancellationToken)));
         }
 
         return views;
+    }
+
+    // Administrators pass the checks of tools and modules too, so the profile as shown and as cloned lists those permissions. A
+    // grant-restricted one is left out: the Administrator role alone does not hand it over.
+    private async ValueTask<AccessProfile> WithContributedAsync(string tenant, AccessProfile profile, CancellationToken cancellationToken)
+    {
+        if (profile.Id != BuiltInAccessProfiles.AdministratorId)
+        {
+            return profile;
+        }
+
+        var catalog = await _catalog.GetAsync(tenant, cancellationToken);
+        var contributed = catalog.Areas.SelectMany(area => area.Permissions)
+            .Where(entry => entry.Source != PermissionSources.Platform && !entry.RestrictedGrant)
+            .Select(entry => entry.Id);
+        return profile with { Permissions = AccessProfileRules.NormalizePermissions([.. profile.Permissions, .. contributed]) };
     }
 
     /// <summary>
@@ -97,7 +119,7 @@ public sealed class AccessProfileService
         return profile is null
             ? AccessResult<AccessProfileView>.Fail(404, "profile_not_found", "The access profile does not exist.")
             : AccessResult<AccessProfileView>.Ok(new AccessProfileView(
-                profile,
+                await WithContributedAsync(tenant, profile, cancellationToken),
                 await _memberships.CountByProfileAsync(tenant, profile.Id, cancellationToken: cancellationToken)));
     }
 
@@ -152,11 +174,21 @@ public sealed class AccessProfileService
     /// <summary>
     /// Updates a profile; the version the caller read is required. Fails with <c>builtin_read_only</c>, <c>version_conflict</c> or <c>name_taken</c> (409), <c>version_required</c> (400), <c>profile_not_found</c> (404), or <c>profile_more_powerful</c> or <c>grant_not_allowed</c> (403).
     /// </summary>
-    public async ValueTask<AccessResult<AccessProfile>> UpdateAsync(
+    public ValueTask<AccessResult<AccessProfile>> UpdateAsync(
         AccessCaller caller,
         string id,
         AccessProfileInput input,
         CancellationToken cancellationToken = default)
+        => UnderAdministratorGuardAsync(
+            Tenant(caller.TenantId),
+            () => UpdateGuardedAsync(caller, id, input, cancellationToken),
+            cancellationToken);
+
+    private async ValueTask<AccessResult<AccessProfile>> UpdateGuardedAsync(
+        AccessCaller caller,
+        string id,
+        AccessProfileInput input,
+        CancellationToken cancellationToken)
     {
         var tenant = Tenant(caller.TenantId);
         if (BuiltInAccessProfiles.IsBuiltInId(id))
@@ -204,6 +236,20 @@ public sealed class AccessProfileService
         {
             await RefuseAsync(caller, tenant, current.Id, new { permission = refused.Permission, reason = refused.Reason }, cancellationToken);
             return AccessResult<AccessProfile>.Fail(403, "grant_not_allowed", refused.Message, new { permission = refused.Permission, reason = refused.Reason });
+        }
+
+        // A grant-restricted permission can be handed out only by a holder: removing it from the profile that carries its last active
+        // holder would leave nobody who can grant it through the API.
+        foreach (var lost in removed.Where(catalog.IsRestrictedGrant))
+        {
+            if (await LosesLastRestrictedHolderAsync(tenant, lost, current.Id, null, cancellationToken))
+            {
+                return AccessResult<AccessProfile>.Fail(
+                    409,
+                    "last_restricted_holder",
+                    $"The permission '{lost}' is grant-restricted and this profile carries its last active holder: assign it to another user first.",
+                    new { permission = lost });
+            }
         }
 
         var candidate = current with
@@ -335,6 +381,7 @@ public sealed class AccessProfileService
         }
 
         var catalog = await _catalog.GetAsync(tenant, cancellationToken);
+        source = await WithContributedAsync(tenant, source, cancellationToken);
         var granted = source.Permissions.Where(permission => AccessGrantRules.MayGrantPermission(caller, permission, catalog)).ToArray();
         var dropped = source.Permissions.Except(granted, StringComparer.Ordinal).ToArray();
         AccessProfileWriteResult created;
@@ -612,6 +659,47 @@ public sealed class AccessProfileService
             new { profileId = profile.Id, permission });
 
     /// <summary>
+    /// Whether the caller may issue a password reset token for the account: whoever holds the token can sign in as that user, so the
+    /// caller must be able to grant everything the user holds (<c>profile_more_powerful</c>), and an account that also belongs to another
+    /// tenant needs <c>lari.tenants.manage</c> (<c>user_in_other_tenants</c>). Null when allowed.
+    /// </summary>
+    public async ValueTask<AccessFailure?> ValidatePasswordResetAsync(
+        AccessCaller caller,
+        string tenantId,
+        UserAccessAccount account,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(account);
+        var tenant = Tenant(tenantId);
+        var userId = account.Profile.UserId;
+        if (string.Equals(caller.UserId, userId, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var memberships = await _memberships.ListByUserAsync(userId, includeInactive: true, cancellationToken);
+        if (!caller.Holds(LariPermissions.TenantsManage)
+            && memberships.Any(membership => !string.Equals(membership.TenantId, tenant, StringComparison.OrdinalIgnoreCase)))
+        {
+            await RefuseAsync(caller, tenant, userId, new { userId, reason = "user_in_other_tenants" }, cancellationToken);
+            return new AccessFailure(403, "user_in_other_tenants", "This account also belongs to other tenants: only someone who manages tenants can reset its password.");
+        }
+
+        var target = await DescribeUserAsync(tenant, account.Profile, cancellationToken);
+        var catalog = await _catalog.GetAsync(tenant, cancellationToken);
+        var stronger = AccessGrantRules.FirstRefusal(caller, target.Permissions.Where(permission => !LariPermissionCatalog.IsHostLevel(permission)).ToArray(), catalog)?.Permission
+            ?? AccessGrantRules.FirstRefusedHostPermission(caller, target.Permissions.Where(LariPermissionCatalog.IsHostLevel));
+        if (stronger is null)
+        {
+            return null;
+        }
+
+        await RefuseAsync(caller, tenant, userId, new { userId, permission = stronger, reason = "profile_more_powerful" }, cancellationToken);
+        return new AccessFailure(403, "profile_more_powerful", $"You cannot reset the password of a user who holds the permission '{stronger}', which you do not hold.", new { permission = stronger });
+    }
+
+    /// <summary>
     /// Applies a change to a user's access under the tenant guard (one change at a time per tenant, across replicas when the host has a lock
     /// service): everything is read again inside the guard, so the checks and the write see the same state. It enforces the version the caller
     /// read (when given), the assignment rules for what is added, the self-protection rule, the rule that a caller cannot remove or deactivate
@@ -631,6 +719,19 @@ public sealed class AccessProfileService
 
         async ValueTask<AccessResult<UserAccessChangeResult>> WriteAsync()
         {
+            // An account whose data is being erased stays deactivated. The lock is how another replica's erasure is seen.
+            IDistributedLockHandle? notErasing = null;
+            if (change.IsActive)
+            {
+                var key = ErasureKey(tenant, userId);
+                if (_erasures.ContainsKey(key)
+                    || (_locks is not null && (notErasing = await _locks.AcquireLockAsync(key, TimeSpan.FromSeconds(30), cancellationToken)) is null))
+                {
+                    return AccessResult<UserAccessChangeResult>.Fail(ErasureInProgress());
+                }
+            }
+
+            await using var erasureLock = notErasing;
             var existing = await _memberships.GetAsync(userId, tenant, cancellationToken);
             if (change.ExpectedVersion is { } expected && expected != UserAccessVersion.Of(existing))
             {
@@ -695,6 +796,15 @@ public sealed class AccessProfileService
             if (losesAdministrator && !await AnotherActiveAdministratorExistsAsync(tenant, userId, cancellationToken))
             {
                 return AccessResult<UserAccessChangeResult>.Fail(409, "last_administrator", "A tenant must keep at least one active administrator.");
+            }
+
+            if (wasActive && await FirstRestrictedPermissionLostAsync(tenant, userId, currentIds, change.IsActive ? requested : [], accessCatalog, cancellationToken) is { } lastHeld)
+            {
+                return AccessResult<UserAccessChangeResult>.Fail(
+                    409,
+                    "last_restricted_holder",
+                    $"The permission '{lastHeld}' is grant-restricted and this user is its last active holder: assign it to another user first.",
+                    new { permission = lastHeld });
             }
 
             var hostPermissions = change.HostPermissions is null
@@ -765,6 +875,239 @@ public sealed class AccessProfileService
         }
     }
 
+    /// <summary>
+    /// Whether <see cref="DeleteUserAsync"/> would accept the user now; writes nothing but the entry of a refused grant. A host that
+    /// erases the user's data first asks this, so that nothing is erased for a deletion that would be refused.
+    /// </summary>
+    public async ValueTask<AccessFailure?> ValidateUserDeletionAsync(
+        AccessCaller caller,
+        string tenantId,
+        string userId,
+        CancellationToken cancellationToken = default)
+        => (await CheckUserDeletionAsync(caller, Tenant(tenantId), userId, cancellationToken)).Failure;
+
+    /// <summary>
+    /// Deletes a deactivated user from the tenant, under the same guard as an access change: the account and the membership are removed, the
+    /// security audit is kept and gets a <c>UserDeleted</c> entry with ids only. Refused for the caller's own account, an active account, a
+    /// service account, a user whose access exceeds the caller's and the last administrator. The caller revokes sessions and tokens.
+    /// </summary>
+    public async ValueTask<AccessResult<bool>> DeleteUserAsync(
+        AccessCaller caller,
+        string tenantId,
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        var tenant = Tenant(tenantId);
+        return await UnderAdministratorGuardAsync(tenant, DeleteGuardedAsync, cancellationToken);
+
+        async ValueTask<AccessResult<bool>> DeleteGuardedAsync()
+        {
+            var check = await CheckUserDeletionAsync(caller, tenant, userId, cancellationToken);
+            if (!check.Succeeded)
+            {
+                return AccessResult<bool>.Fail(check.Failure!);
+            }
+
+            var (storedId, currentIds) = check.Value!;
+            await _invalidator.InvalidateTenantAsync(tenant, AccessInvalidationReasons.Membership, cancellationToken);
+            try
+            {
+                // The account first: a store that cannot delete throws here, before anything changed.
+                await _users.DeleteAsync(tenant, storedId, cancellationToken);
+                // Once the account is gone the rest happens even if the request is abandoned.
+                await _memberships.DeleteAsync(storedId, tenant, CancellationToken.None);
+            }
+            finally
+            {
+                await _invalidator.InvalidateAfterWriteAsync(tenant, AccessInvalidationReasons.Membership, CancellationToken.None);
+            }
+
+            await AuditAsync(tenant, caller.UserId, storedId, SecurityAuditAction.UserDeleted, new { profileIds = currentIds }, CancellationToken.None);
+            return AccessResult<bool>.Ok(true);
+        }
+    }
+
+    /// <summary>
+    /// Marks the data of a deactivated user as being erased until the returned handle is disposed: meanwhile
+    /// <see cref="ApplyUserAccessChangeAsync"/> refuses to activate the account and a second erasure is refused
+    /// (<c>409 user_erasure_in_progress</c>). The deletion checks are made under the same guard, so no activation can slip between them.
+    /// </summary>
+    public async ValueTask<AccessResult<IAsyncDisposable>> BeginUserErasureAsync(
+        AccessCaller caller,
+        string tenantId,
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        var tenant = Tenant(tenantId);
+        return await UnderAdministratorGuardAsync(tenant, BeginAsync, cancellationToken);
+
+        async ValueTask<AccessResult<IAsyncDisposable>> BeginAsync()
+        {
+            var check = await CheckUserDeletionAsync(caller, tenant, userId, cancellationToken);
+            if (!check.Succeeded)
+            {
+                return AccessResult<IAsyncDisposable>.Fail(check.Failure!);
+            }
+
+            var key = ErasureKey(tenant, check.Value!.UserId);
+            if (!_erasures.TryAdd(key, 0))
+            {
+                return AccessResult<IAsyncDisposable>.Fail(ErasureInProgress());
+            }
+
+            IDistributedLockHandle? handle = null;
+            try
+            {
+                if (_locks is not null)
+                {
+                    handle = await _locks.AcquireLockAsync(key, ErasureLockExpiry, cancellationToken);
+                    if (handle is null)
+                    {
+                        _erasures.TryRemove(key, out _);
+                        return AccessResult<IAsyncDisposable>.Fail(ErasureInProgress());
+                    }
+                }
+            }
+            catch
+            {
+                _erasures.TryRemove(key, out _);
+                throw;
+            }
+
+            return AccessResult<IAsyncDisposable>.Ok(new UserErasure(this, key, handle));
+        }
+    }
+
+    private static string ErasureKey(string tenant, string userId) => $"acp-user-erasure:{tenant}:{userId.ToLowerInvariant()}";
+
+    private static AccessFailure ErasureInProgress()
+        => new(409, "user_erasure_in_progress", "The data of this user is being erased. Wait for it to finish.");
+
+    private sealed class UserErasure : IAsyncDisposable
+    {
+        private readonly AccessProfileService _service;
+        private readonly string _key;
+        private readonly IDistributedLockHandle? _handle;
+        private readonly CancellationTokenSource _stop = new();
+        private readonly Task _renewal;
+
+        public UserErasure(AccessProfileService service, string key, IDistributedLockHandle? handle)
+        {
+            _service = service;
+            _key = key;
+            _handle = handle;
+            _renewal = handle is null ? Task.CompletedTask : RenewAsync(handle);
+        }
+
+        // An erasure can outlast the lock's expiry, so the lock is renewed while it runs.
+        private async Task RenewAsync(IDistributedLockHandle handle)
+        {
+            try
+            {
+                using var timer = new PeriodicTimer(ErasureLockExpiry / 3);
+                while (await timer.WaitForNextTickAsync(_stop.Token))
+                {
+                    if (!await handle.RenewAsync(_stop.Token))
+                    {
+                        _service._logger?.LogWarning("The lock of a user data erasure was lost before the erasure finished.");
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception)
+            {
+                _service._logger?.LogWarning(exception, "The lock of a user data erasure could not be renewed.");
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            await _renewal;
+            _stop.Dispose();
+            try
+            {
+                if (_handle is not null)
+                {
+                    await _handle.DisposeAsync();
+                }
+            }
+            finally
+            {
+                _service._erasures.TryRemove(_key, out _);
+            }
+        }
+    }
+
+    /// <summary>Writes the <c>UserDataErased</c> entry of an erasure asked for together with a deletion: counts only, never content.</summary>
+    public ValueTask RecordUserDataErasedAsync(AccessCaller caller, string tenantId, string userId, object counts, CancellationToken cancellationToken = default)
+        => AuditAsync(Tenant(tenantId), caller.UserId, userId, SecurityAuditAction.UserDataErased, counts, cancellationToken);
+
+    private sealed record DeletableUser(string UserId, IReadOnlyList<string> ProfileIds);
+
+    private async ValueTask<AccessResult<DeletableUser>> CheckUserDeletionAsync(
+        AccessCaller caller,
+        string tenant,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (string.Equals(caller.UserId, userId, StringComparison.OrdinalIgnoreCase))
+        {
+            return AccessResult<DeletableUser>.Fail(400, "cannot_delete_self", "You cannot delete your own account.");
+        }
+
+        var account = await _users.GetByIdAsync(tenant, userId, cancellationToken);
+        if (account is null)
+        {
+            return AccessResult<DeletableUser>.Fail(404, "user_not_found", "The user does not exist.");
+        }
+
+        var storedId = account.Profile.UserId;
+        if (ServiceAccounts.Read(_configuration).Contains(storedId))
+        {
+            return AccessResult<DeletableUser>.Fail(409, "service_account", "A service account is defined by the host and cannot be deleted.");
+        }
+
+        var membership = await _memberships.GetAsync(storedId, tenant, cancellationToken);
+        if (account.Profile.IsActive && membership?.IsActive != false)
+        {
+            return AccessResult<DeletableUser>.Fail(409, "user_active", "Deactivate the user before deleting it.");
+        }
+
+        var currentIds = NormalizeIds(membership?.ProfileIds ?? []);
+        var accessCatalog = await _catalog.GetAsync(tenant, cancellationToken);
+        foreach (var id in currentIds)
+        {
+            var profile = await FindAsync(tenant, id, cancellationToken);
+            var stronger = profile is null ? null : AccessGrantRules.FirstRefusal(caller, profile.Permissions, accessCatalog)?.Permission;
+            if (stronger is not null)
+            {
+                await RefuseAsync(caller, tenant, storedId, new { userId = storedId, profileId = id, permission = stronger, reason = "profile_more_powerful" }, cancellationToken);
+                return AccessResult<DeletableUser>.Fail(403, "profile_more_powerful", $"You cannot delete a user who holds the permission '{stronger}', which you do not hold.", new { permission = stronger });
+            }
+        }
+
+        if (membership is not null
+            && AccessGrantRules.FirstRefusedHostPermission(caller, membership.Permissions.Where(LariPermissionCatalog.IsHostLevel)) is { } hostStronger)
+        {
+            await RefuseAsync(caller, tenant, storedId, new { userId = storedId, permission = hostStronger, reason = "profile_more_powerful" }, cancellationToken);
+            return AccessResult<DeletableUser>.Fail(403, "profile_more_powerful", $"You cannot delete a user who holds the permission '{hostStronger}', which you do not hold.", new { permission = hostStronger });
+        }
+
+        if (currentIds.Contains(BuiltInAccessProfiles.AdministratorId, StringComparer.Ordinal)
+            && !await AnotherActiveAdministratorExistsAsync(tenant, storedId, cancellationToken))
+        {
+            return AccessResult<DeletableUser>.Fail(409, "last_administrator", "A tenant must keep at least one active administrator.");
+        }
+
+        return AccessResult<DeletableUser>.Ok(new DeletableUser(storedId, currentIds));
+    }
+
     /// <summary>Writes the audit entry of a refused grant (<c>AccessGrantRefused</c>); ids only, never an e-mail.</summary>
     public ValueTask RefuseAsync(AccessCaller caller, string tenantId, string identifier, object detail, CancellationToken cancellationToken = default)
         => AuditAsync(Tenant(tenantId), caller.UserId, identifier, SecurityAuditAction.AccessGrantRefused, detail, cancellationToken);
@@ -797,11 +1140,12 @@ public sealed class AccessProfileService
     {
         var tenant = Tenant(tenantId);
         var custom = (await _profiles.ListAsync(tenant, cancellationToken)).ToDictionary(profile => profile.Id, StringComparer.Ordinal);
+        var serviceAccounts = ServiceAccounts.Read(_configuration);
         var described = new List<UserAccessProfile>(accounts.Count);
         foreach (var account in accounts)
         {
             var membership = await _memberships.GetAsync(account.UserId, tenant, cancellationToken);
-            described.Add(Compose(account, membership, custom));
+            described.Add(Compose(account, membership, custom) with { IsServiceAccount = serviceAccounts.Contains(account.UserId) });
         }
 
         return described;
@@ -1005,6 +1349,89 @@ public sealed class AccessProfileService
         {
             return false;
         }
+    }
+
+    // The first grant-restricted permission that the user holds through the current profiles, does not keep through the kept ones and
+    // that no other active user holds; null when the change leaves every restricted permission with a holder.
+    private async ValueTask<string?> FirstRestrictedPermissionLostAsync(
+        string tenant,
+        string userId,
+        IReadOnlyList<string> currentIds,
+        IReadOnlyList<string> keptIds,
+        PermissionCatalogSnapshot catalog,
+        CancellationToken cancellationToken)
+    {
+        var held = await RestrictedPermissionsOfAsync(tenant, currentIds, catalog, cancellationToken);
+        if (held.Count == 0)
+        {
+            return null;
+        }
+
+        var kept = await RestrictedPermissionsOfAsync(tenant, keptIds, catalog, cancellationToken);
+        foreach (var permission in held.Except(kept, StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal))
+        {
+            if (await LosesLastRestrictedHolderAsync(tenant, permission, null, userId, cancellationToken))
+            {
+                return permission;
+            }
+        }
+
+        return null;
+    }
+
+    private async ValueTask<HashSet<string>> RestrictedPermissionsOfAsync(
+        string tenant,
+        IReadOnlyList<string> profileIds,
+        PermissionCatalogSnapshot catalog,
+        CancellationToken cancellationToken)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in profileIds)
+        {
+            var profile = await FindAsync(tenant, id, cancellationToken);
+            foreach (var permission in profile?.Permissions.Where(catalog.IsRestrictedGrant) ?? [])
+            {
+                result.Add(permission);
+            }
+        }
+
+        return result;
+    }
+
+    // True when the permission has at least one active holder today and no active holder would remain once the excluded profile (or the
+    // excluded user) stops counting.
+    private async ValueTask<bool> LosesLastRestrictedHolderAsync(
+        string tenant,
+        string permission,
+        string? excludedProfileId,
+        string? excludedUserId,
+        CancellationToken cancellationToken)
+    {
+        var anyHolder = false;
+        foreach (var profile in await _profiles.ListAsync(tenant, cancellationToken))
+        {
+            if (!profile.Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var ofExcludedProfile = string.Equals(profile.Id, excludedProfileId, StringComparison.Ordinal);
+            foreach (var holder in await _memberships.ListByProfileAsync(tenant, profile.Id, 1000, includeInactive: false, cancellationToken))
+            {
+                if ((await _users.GetByIdAsync(tenant, holder.UserId, cancellationToken))?.Profile.IsActive != true)
+                {
+                    continue;
+                }
+
+                anyHolder = true;
+                if (!ofExcludedProfile && !string.Equals(holder.UserId, excludedUserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return anyHolder;
     }
 
     private async ValueTask<bool> AnotherActiveAdministratorExistsAsync(string tenant, string excludedUserId, CancellationToken cancellationToken)

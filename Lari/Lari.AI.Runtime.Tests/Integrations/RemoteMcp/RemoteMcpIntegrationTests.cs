@@ -1,5 +1,8 @@
+using Lari.AI.Runtime.Security;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Lari.AI.Core.Integrations.Mcp;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Runs.Domain;
@@ -49,7 +52,7 @@ public sealed class RemoteMcpIntegrationTests
                 Catalog, secrets: Secrets, credentialMigrator: Migrator, mcpRemote: Factory);
             Invoker = new ManagedToolInvoker(
                 Catalog,
-                new HttpClient(),
+                OutboundHttpClients.FromUnguarded(new HttpClient()),
                 mcpCallTimeout: TimeSpan.FromSeconds(20),
                 mcpSessionPool: Pool,
                 secrets: Secrets,
@@ -266,6 +269,29 @@ public sealed class RemoteMcpIntegrationTests
     }
 
     [Fact]
+    public async Task ADiscoveredTool_RequiresToolExecution_AndAnExplicitChoiceToOpenItSurvivesRediscovery()
+    {
+        await using var h = new Harness();
+        await h.SetSecretAsync("remote-key", Secret);
+        await using var fake = new FakeStreamableServer();
+        var server = await h.CreateAsync("http", fake.Url, Bearer());
+        var discovered = Assert.Single((await h.Service.DiscoverMcpToolsAsync(server.Id, Tenant, Ct)).Tools);
+        Assert.Equal([Lari.AI.Core.Identity.Domain.LariPermissions.ToolsExecute], discovered.RequiredPermissions);
+
+        // No list keeps the choice.
+        var kept = await h.Service.UpdateMcpToolAsync(server.Id, discovered.ExposedName, Tenant,
+            new UpdateManagedMcpToolCommand(true, ToolRisk.ReadOnly, false, [], null), Ct);
+        Assert.Equal([Lari.AI.Core.Identity.Domain.LariPermissions.ToolsExecute], Assert.Single(kept!.Tools).RequiredPermissions);
+
+        await h.Service.UpdateMcpToolAsync(server.Id, discovered.ExposedName, Tenant,
+            new UpdateManagedMcpToolCommand(true, ToolRisk.ReadOnly, false, [], []), Ct);
+        var again = Assert.Single((await h.Service.DiscoverMcpToolsAsync(server.Id, Tenant, Ct)).Tools);
+
+        Assert.Empty(again.RequiredPermissions);
+        Assert.True(again.NoPermissionRequired);
+    }
+
+    [Fact]
     public async Task Rediscovery_KeepsTheAdminSetAnnotationOverrides()
     {
         await using var h = new Harness();
@@ -317,6 +343,143 @@ public sealed class RemoteMcpIntegrationTests
         Assert.Equal(Lari.AI.Core.Tools.Domain.ToolExecutionMode.Background, Assert.Single(again.Tools).ExecutionMode);
     }
 
+    private static async Task<JsonNode?> CallParamsAsync(bool sendIdentity, bool? updateTo = null, string? approvedBy = null)
+    {
+        await using var h = new Harness();
+        await h.SetSecretAsync("remote-key", Secret);
+        await using var fake = new FakeStreamableServer();
+        var created = await h.Service.CreateMcpServerAsync(
+            Tenant,
+            new SaveMcpServerCommand("Remote", string.Empty, null, null, true)
+            {
+                Transport = "http",
+                Url = fake.Url,
+                Authentication = Bearer(),
+                SendCallerIdentity = sendIdentity
+            },
+            Ct);
+        Assert.Equal(sendIdentity, created.SendCallerIdentity);
+        var (server, toolName) = await h.EnabledToolAsync(created);
+        var context = new ToolInvocationContext("use-7", toolName, "{\"text\":\"hi\"}", AgentRunId.Create(), Tenant)
+        {
+            UserId = "user-9",
+            SessionId = "session-3",
+            ApprovalGranted = approvedBy is not null,
+            ApprovedBy = approvedBy
+        };
+
+        var result = await h.Invoker.InvokeAsync(context, Ct);
+
+        Assert.False(result.IsError);
+        var call = fake.Requests.Single(request => request.RpcMethod == "tools/call").Rpc!["params"];
+        Assert.Equal("echo", call!["name"]!.ToString());
+        return call;
+    }
+
+    [Fact]
+    public async Task ToolCall_SendsTheCallerIdentityInMeta_WhenTheServerAsksForIt()
+    {
+        var call = await CallParamsAsync(sendIdentity: true);
+
+        var identity = McpCallIdentity.FromMeta(call!["_meta"]);
+        Assert.NotNull(identity);
+        Assert.Equal(Tenant, identity.TenantId);
+        Assert.Equal("user-9", identity.UserId);
+        Assert.Equal("session-3", identity.SessionId);
+        Assert.Equal("use-7", identity.ToolUseId);
+        Assert.True(Guid.TryParse(identity.RunId, out _));
+        Assert.Equal(string.Empty, identity.RootRunId);
+        Assert.DoesNotContain(Secret, call.ToJsonString());
+        Assert.DoesNotContain("remote-key", call["_meta"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task ToolCall_SendsTheApprovalAndTheApprover_NotTheRequesterAsApprover()
+    {
+        var call = await CallParamsAsync(sendIdentity: true, approvedBy: "analyst-2");
+
+        var identity = McpCallIdentity.FromMeta(call!["_meta"]);
+        Assert.NotNull(identity);
+        Assert.True(identity.ApprovalGranted);
+        Assert.Equal("analyst-2", identity.ApprovedBy);
+        Assert.Equal("user-9", identity.UserId);
+    }
+
+    [Fact]
+    public async Task ToolCall_WithoutApproval_CarriesNoApprovalMember()
+    {
+        var call = await CallParamsAsync(sendIdentity: true);
+
+        var meta = call!["_meta"]![McpCallIdentity.MetaKey]!.AsObject();
+        Assert.False(meta.ContainsKey("approvalGranted"));
+        Assert.False(meta.ContainsKey("approvedBy"));
+        Assert.False(McpCallIdentity.FromMeta(call["_meta"])!.ApprovalGranted);
+    }
+
+    [Fact]
+    public void CallIdentity_IgnoresAnApproverWithoutAGrantedApproval()
+    {
+        var identity = new McpCallIdentity("t", "u", "r", "", "s", "call") { ApprovedBy = "someone" };
+        Assert.Equal(string.Empty, McpCallIdentity.FromMeta(identity.ToMeta())!.ApprovedBy);
+
+        var forged = JsonNode.Parse("{\"lari.ai/identity\":{\"tenantId\":\"t\",\"approvalGranted\":\"true\",\"approvedBy\":\"x\"}}");
+        Assert.False(McpCallIdentity.FromMeta(forged)!.ApprovalGranted);
+        Assert.Equal(string.Empty, McpCallIdentity.FromMeta(forged)!.ApprovedBy);
+    }
+
+    [Fact]
+    public async Task ToolCall_SendsNothingExtra_WhenTheOptionIsOff()
+    {
+        var call = await CallParamsAsync(sendIdentity: false);
+
+        Assert.Null(call!["_meta"]);
+        Assert.Null(McpCallIdentity.FromMeta(call["_meta"]));
+    }
+
+    [Fact]
+    public async Task UpdatingAServer_WithoutTheOption_KeepsIt()
+    {
+        await using var h = new Harness();
+        var created = await h.Service.CreateMcpServerAsync(
+            Tenant,
+            new SaveMcpServerCommand("Remote", string.Empty, null, null, true)
+            {
+                Transport = "http",
+                Url = "http://127.0.0.1:5000/mcp",
+                SendCallerIdentity = true
+            },
+            Ct);
+
+        var kept = await h.Service.UpdateMcpServerAsync(
+            created.Id, Tenant,
+            new SaveMcpServerCommand("Renamed", string.Empty, null, null, true) { Transport = "http", Url = "http://127.0.0.1:5000/mcp" },
+            Ct);
+        var off = await h.Service.UpdateMcpServerAsync(
+            created.Id, Tenant,
+            new SaveMcpServerCommand("Renamed", string.Empty, null, null, true)
+            {
+                Transport = "http",
+                Url = "http://127.0.0.1:5000/mcp",
+                SendCallerIdentity = false
+            },
+            Ct);
+
+        Assert.True(kept!.SendCallerIdentity);
+        Assert.False(off!.SendCallerIdentity);
+    }
+
+    [Fact]
+    public void CallIdentity_RoundTripsThroughMeta_AndIgnoresForeignMeta()
+    {
+        var identity = new McpCallIdentity("t", "u", "r", "root", "s", "call");
+
+        Assert.Equal(identity, McpCallIdentity.FromMeta(identity.ToMeta()));
+        Assert.Null(McpCallIdentity.FromMeta(null));
+        Assert.Null(McpCallIdentity.FromMeta(JsonNode.Parse("{\"progressToken\":1}")));
+        Assert.Null(McpCallIdentity.FromMeta(JsonNode.Parse("{\"lari.ai/identity\":{\"userId\":\"u\"}}")));
+        Assert.False(identity.ToMeta()[McpCallIdentity.MetaKey]!.AsObject().ContainsKey("extra"));
+    }
+
     [Fact]
     public async Task Discover_LegacySse_ListsTools()
     {
@@ -327,6 +490,29 @@ public sealed class RemoteMcpIntegrationTests
         var discovered = await h.Service.DiscoverMcpToolsAsync(server.Id, Tenant, Ct);
 
         Assert.Equal("echo", Assert.Single(discovered.Tools).SourceName);
+    }
+
+    [Fact]
+    public async Task Discover_CancelledByTheCaller_DoesNotMarkTheServerAsFailed()
+    {
+        await using var h = new Harness();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await using var fake = new FakeStreamableServer
+        {
+            Intercept = async (_, _) =>
+            {
+                await caller.CancelAsync();
+                await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+                return false;
+            }
+        };
+        var server = await h.CreateAsync("http", fake.Url);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.Service.DiscoverMcpToolsAsync(server.Id, Tenant, caller.Token).AsTask());
+
+        var stored = await h.Catalog.GetMcpServerAsync(server.Id, Tenant, Ct);
+        Assert.NotEqual("Error", stored!.Status);
+        Assert.Null(stored.LastError);
     }
 
     [Fact]

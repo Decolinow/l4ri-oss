@@ -46,6 +46,30 @@ public sealed class ToolDecisionAuthorityTests
     }
 
     [Fact]
+    public async Task RejectToolAsync_ForPrivilegedCallByTheRequester_IsAccepted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (runtime, runId, store) = await PauseOnPrivilegedToolAsync(ct);
+
+        await runtime.RejectToolAsync(runId, string.Empty, "call-priv", "I changed my mind", decidedBy: "requester-1", cancellationToken: ct);
+
+        var checkpoint = (await store.GetAsync(runId, string.Empty, ct))!.ToolCallCheckpoint!;
+        Assert.False(checkpoint.ApprovalGranted);
+        Assert.Equal("requester-1", checkpoint.ApprovalDecidedBy);
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WithoutADecider_IsRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (runtime, runId, store) = await PauseOnPrivilegedToolAsync(ct);
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => runtime.RejectToolAsync(runId, string.Empty, "call-priv", "no", decidedBy: null, cancellationToken: ct));
+        Assert.Equal(AgentRunState.WaitingForApproval, (await store.GetAsync(runId, string.Empty, ct))!.State);
+    }
+
+    [Fact]
     public async Task ApproveToolAsync_ForPrivilegedCallByAnotherUser_IsAccepted()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -92,7 +116,37 @@ public sealed class ToolDecisionAuthorityTests
             () => runtime.RejectToolAsync(runId, "call-x", "no", decidedBy: "approver-2", cancellationToken: ct));
     }
 
-    private static async Task<(InMemoryAgentRuntime Runtime, AgentRunId RunId, InMemoryRunStore Store)> PauseOnPrivilegedToolAsync(CancellationToken ct)
+    [Theory]
+    [InlineData("*")]
+    [InlineData("tenant-a")]
+    public async Task ApproveToolAsync_WhenTheTenantRequiresASecondPerson_RefusesTheRequesterOfAnyTool(string configured)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (runtime, runId, store) = await PauseOnPrivilegedToolAsync(
+            ct, ToolRisk.Destructive, new ToolApprovalOptions { SecondPersonTenants = [configured] }, "tenant-a");
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runtime.ApproveToolAsync(runId, "tenant-a", "call-priv", decidedBy: "REQUESTER-1", cancellationToken: ct));
+
+        Assert.Contains("requested", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(AgentRunState.WaitingForApproval, (await store.GetAsync(runId, "tenant-a", ct))!.State);
+        await runtime.ApproveToolAsync(runId, "tenant-a", "call-priv", decidedBy: "approver-2", cancellationToken: ct);
+    }
+
+    [Fact]
+    public async Task ApproveToolAsync_WhenAnotherTenantRequiresASecondPerson_LetsTheRequesterApprove()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (runtime, runId, store) = await PauseOnPrivilegedToolAsync(
+            ct, ToolRisk.Destructive, new ToolApprovalOptions { SecondPersonTenants = ["tenant-b"] }, "tenant-a");
+
+        await runtime.ApproveToolAsync(runId, "tenant-a", "call-priv", decidedBy: "requester-1", cancellationToken: ct);
+
+        Assert.Equal("requester-1", (await store.GetAsync(runId, "tenant-a", ct))!.ToolCallCheckpoint!.ApprovalDecidedBy);
+    }
+
+    private static async Task<(InMemoryAgentRuntime Runtime, AgentRunId RunId, InMemoryRunStore Store)> PauseOnPrivilegedToolAsync(
+        CancellationToken ct, ToolRisk risk = ToolRisk.Privileged, ToolApprovalOptions? approvals = null, string tenantId = "")
     {
         var store = new InMemoryRunStore();
         var registry = new InMemoryAgentRegistry();
@@ -100,7 +154,7 @@ public sealed class ToolDecisionAuthorityTests
         {
             Tools = new List<ToolDescriptor>
             {
-                new ToolDescriptor("CardBlock", "Blocks a card", []) { Risk = ToolRisk.Privileged }
+                new ToolDescriptor("CardBlock", "Blocks a card", []) { Risk = risk }
             }
         };
         registry.Register(agent);
@@ -112,10 +166,11 @@ public sealed class ToolDecisionAuthorityTests
         var runtime = new InMemoryAgentRuntime(
             agentRegistry: registry,
             chatClientProvider: new DefaultChatClientProvider(mock.Object),
-            runStore: store);
+            runStore: store,
+            toolApprovalOptions: approvals);
 
         var events = await runtime.RunAsync(
-                new AgentRunRequest(agent.Id, "block it") { TenantId = string.Empty, UserId = "requester-1" },
+                new AgentRunRequest(agent.Id, "block it") { TenantId = tenantId, UserId = "requester-1" },
                 cancellationToken: ct)
             .ToListAsync(ct);
         return (runtime, events[0].RunId, store);

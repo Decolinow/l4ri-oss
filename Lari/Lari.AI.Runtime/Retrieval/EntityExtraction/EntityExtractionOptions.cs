@@ -30,6 +30,21 @@ public sealed record EntityExtractionOptions
     /// <summary>Character budget of the chunk text of one batched call (a single larger chunk is sent alone, truncated to it).</summary>
     public int MaxBatchCharacters { get; init; } = 8000;
 
+    /// <summary>
+    /// The extraction profile (<c>Rag:EntityExtraction:Profile</c>): <c>legacy</c> (default) or <c>grounded</c>, which drops every entity
+    /// whose name is not in the text of its chunk. Switching the default to <c>grounded</c> depends on the comparison of the real corpora.
+    /// </summary>
+    public string Profile { get; init; } = LegacyProfile;
+
+    /// <summary>The <c>legacy</c> profile name.</summary>
+    public const string LegacyProfile = "legacy";
+
+    /// <summary>The <c>grounded</c> profile name.</summary>
+    public const string GroundedProfile = "grounded";
+
+    /// <summary>Whether the profile is <c>grounded</c>.</summary>
+    public bool IsGrounded => string.Equals(Profile, GroundedProfile, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Binds the <c>Rag:EntityExtraction</c> section.</summary>
     public static EntityExtractionOptions FromConfiguration(IConfiguration configuration)
     {
@@ -41,7 +56,8 @@ public sealed record EntityExtractionOptions
             MaxEntitiesPerChunk = configuration.GetValue("Rag:EntityExtraction:MaxEntitiesPerChunk", defaults.MaxEntitiesPerChunk),
             MinChunkCharacters = configuration.GetValue("Rag:EntityExtraction:MinChunkCharacters", defaults.MinChunkCharacters),
             MinMentions = configuration.GetValue("Rag:EntityExtraction:MinMentions", defaults.MinMentions),
-            MaxBatchCharacters = configuration.GetValue("Rag:EntityExtraction:MaxBatchCharacters", defaults.MaxBatchCharacters)
+            MaxBatchCharacters = configuration.GetValue("Rag:EntityExtraction:MaxBatchCharacters", defaults.MaxBatchCharacters),
+            Profile = configuration.GetValue("Rag:EntityExtraction:Profile", defaults.Profile) ?? LegacyProfile
         }.Normalized();
     }
 
@@ -52,6 +68,7 @@ public sealed record EntityExtractionOptions
         MaxEntitiesPerChunk = Math.Clamp(MaxEntitiesPerChunk, 1, 50),
         MinChunkCharacters = Math.Max(0, MinChunkCharacters),
         MinMentions = Math.Max(1, MinMentions),
-        MaxBatchCharacters = Math.Max(500, MaxBatchCharacters)
+        MaxBatchCharacters = Math.Max(500, MaxBatchCharacters),
+        Profile = string.Equals(Profile?.Trim(), GroundedProfile, StringComparison.OrdinalIgnoreCase) ? GroundedProfile : LegacyProfile
     };
 }

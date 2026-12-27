@@ -47,7 +47,7 @@ describe('HealthTable', () => {
   it('says so when no dependency is probed', () => {
     render(<HealthTable health={{ ...health, items: [] }} thresholds={null} />);
 
-    expect(screen.getByText('No dependency is probed on this host.')).toBeInTheDocument();
+    expect(screen.getByText('No dependency is probed on this server.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

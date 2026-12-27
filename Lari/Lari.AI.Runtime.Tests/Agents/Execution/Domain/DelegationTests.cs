@@ -2,6 +2,7 @@ using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Runs.Domain;
+using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
@@ -225,6 +226,74 @@ public class DelegationTests
         Assert.Contains(events, e => e.Type == AgentRunEventType.OutputDeltaProduced && e.Message.Contains("Specialist says"));
         Assert.Contains(events, e => e.Type == AgentRunEventType.RunCompleted && e.RunId == events[0].RunId);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_WhenTheChildAnswerIsCutOff_TheDelegationSaysSo(bool cut)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var child = AgentDefinitions.CreateDefault("Specialist", "Handles specific tasks.");
+        var parent = AgentDefinitions.CreateDefault("Orchestrator", "Delegates to specialists.", delegationTargets: [child.Id]);
+        var registry = new InMemoryAgentRegistry();
+        registry.Register(parent);
+        registry.Register(child);
+        var seenByParent = new List<string?>();
+        var client = new Mock<IChatClient>();
+        var calls = 0;
+        client
+            .Setup(c => c.GetStreamingResponseAsync(
+                It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<ChatMessage> messages, ChatOptions? _, CancellationToken _) =>
+            {
+                switch (++calls)
+                {
+                    case 1:
+                        return ToAsyncEnumerable(CreateDelegationResponse("call_1", "delegate_to_specialist", "Summarize."));
+                    case 2:
+                        return ToAsyncEnumerable(new ChatResponse(new ChatMessage(ChatRole.Assistant, "The report says"))
+                        {
+                            FinishReason = cut ? ChatFinishReason.Length : ChatFinishReason.Stop
+                        });
+                    default:
+                        seenByParent.Add(FindFunctionResult(messages, "call_1"));
+                        return ToAsyncEnumerable(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Done.")));
+                }
+            });
+        var runtime = new InMemoryAgentRuntime(agentRegistry: registry, chatClientProvider: new DefaultChatClientProvider(client.Object));
+
+        var events = await runtime.RunAsync(new AgentRunRequest(parent.Id, "go") { TenantId = string.Empty }, ct).ToListAsync(ct);
+
+        Assert.Equal(cut, DelegationCutOff(Assert.Single(events, e => e.Type == AgentRunEventType.DelegationCompleted)));
+        Assert.Equal(cut, Assert.Single(seenByParent)!.Contains("cut off at the agent's output limit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ResumeAsync_WhenTheResumedChildAnswerIsCutOff_TheDelegationSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scenario = CreateApprovalDelegationScenario(childAnswerCutOff: true);
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var childRunId = parentEvents.First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentEvents[0].RunId).RunId;
+
+        await scenario.Runtime.ApproveToolAsync(childRunId, string.Empty, "call-secret", decidedBy: "approver-1", cancellationToken: ct);
+        await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        // The end of the delegation is published on the parent's own stream.
+        var finished = new List<AgentRunEvent>();
+        await foreach (var evt in scenario.EventBus.SubscribeAsync(parentEvents[0].RunId, afterSequence: null, ct))
+        {
+            if (evt.Type == AgentRunEventType.DelegationCompleted && WaitingChildRunId(evt) is null) finished.Add(evt);
+            if (evt.RunId == parentEvents[0].RunId && evt.Type == AgentRunEventType.RunCompleted) break;
+        }
+
+        Assert.True(DelegationCutOff(Assert.Single(finished)));
+        Assert.Contains("cut off at the agent's output limit", Assert.Single(scenario.DelegationResults));
+    }
+
+    private static bool DelegationCutOff(AgentRunEvent completed) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(completed.Data).GetProperty("cutOff").GetBoolean();
 
     [Fact]
     public async Task RunAsync_WhenModelDelegates_StoresTheDelegationLinkOnTheChildRun()
@@ -837,6 +906,240 @@ public class DelegationTests
     }
 
     [Fact]
+    public async Task ResumeAsync_WhenTheDelegatedChildToolIsApproved_TheRootStreamCarriesTheToolEventsOfTheResumedChild()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scenario = CreateApprovalDelegationScenario();
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+        await scenario.Runtime.ApproveToolAsync(childRunId, string.Empty, "call-secret", decidedBy: "approver-1", cancellationToken: ct);
+        await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        // What the root's history shows is what the events API and the trace read.
+        var rootEvents = new List<AgentRunEvent>();
+        await foreach (var rootEvent in scenario.EventBus.SubscribeAsync(parentRunId, cancellationToken: ct))
+        {
+            rootEvents.Add(rootEvent);
+        }
+
+        var started = Assert.Single(rootEvents, e => e.Type == AgentRunEventType.ToolCallStarted && e.SourceRunId == childRunId);
+        var completed = Assert.Single(rootEvents, e => e.Type == AgentRunEventType.ToolCallCompleted && e.SourceRunId == childRunId);
+        Assert.Equal(parentRunId, started.RunId);
+        Assert.Equal(parentRunId, completed.RunId);
+        Assert.Contains("SecretTool", System.Text.Json.JsonSerializer.Serialize(completed.Data), StringComparison.Ordinal);
+        Assert.True(started.Sequence < completed.Sequence);
+
+        // The projection is one more delivery record on the root, never a copy of an existing one, and the root keeps one
+        // strictly increasing sequence, with its own final answer after the child's events.
+        Assert.Equal(rootEvents.Count, rootEvents.Select(e => e.EventId).Distinct().Count());
+        Assert.Equal(rootEvents.Count, rootEvents.Select(e => e.Sequence).Distinct().Count());
+        Assert.Equal(rootEvents.Select(e => e.Sequence).Order(), rootEvents.Select(e => e.Sequence));
+        Assert.Single(rootEvents, e => e.Type == AgentRunEventType.RunCompleted && e.RunId == parentRunId && e.SourceRunId is null);
+        Assert.True(completed.Sequence < rootEvents.Single(e => e.Type == AgentRunEventType.RunCompleted && e.SourceRunId is null).Sequence);
+
+        // Terminal events of the child do not end the root's stream.
+        Assert.DoesNotContain(rootEvents, e => e.SourceRunId == childRunId
+            && e.Type is AgentRunEventType.RunCompleted or AgentRunEventType.RunFailed or AgentRunEventType.RunCancelled);
+    }
+
+    [Fact]
+    public async Task ResumeAsync_WhenTheDelegatedChildToolIsApproved_TheChildOwnStreamIsNotDuplicated()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scenario = CreateApprovalDelegationScenario();
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentEvents[0].RunId).RunId;
+
+        await scenario.Runtime.ApproveToolAsync(childRunId, string.Empty, "call-secret", decidedBy: "approver-1", cancellationToken: ct);
+        var resumed = await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        // The stream returned to the caller of the resume is unchanged: the projection is published, not yielded again.
+        Assert.Single(resumed, e => e.Type == AgentRunEventType.ToolCallStarted);
+        Assert.Single(resumed, e => e.Type == AgentRunEventType.ToolCallCompleted);
+        Assert.All(resumed.Where(e => e.Type == AgentRunEventType.ToolCallStarted), e => Assert.Equal(childRunId, e.RunId));
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WithANoticeLocalizer_TheRootMessageIsTheHostText()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var localizer = new RecordingLocalizer(notice => notice.Code == RuntimeNoticeCodes.DelegatedApprovalRejected
+            ? $"A aprovacao de '{notice.Arguments["tool"]}' foi recusada por {notice.Arguments["decidedBy"]}: {notice.Arguments["reason"]}"
+            : null);
+        var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true, noticeLocalizer: localizer);
+
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+        await scenario.Runtime.RejectToolAsync(childRunId, string.Empty, "call-secret", "Not now.", decidedBy: "approver-1", cancellationToken: ct);
+        var resumedEvents = await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        var rootOutput = Assert.Single(resumedEvents, e => e.RunId == parentRunId && e.Type == AgentRunEventType.OutputDeltaProduced);
+        Assert.Equal("A aprovacao de 'SecretTool' foi recusada por approver-1: Not now.", rootOutput.Message);
+        var notice = Assert.Single(localizer.Seen);
+        Assert.Contains("was rejected (Not now)", notice.DefaultText, StringComparison.Ordinal);
+        Assert.DoesNotContain("approver-1", notice.DefaultText, StringComparison.Ordinal);
+        Assert.Equal("approver-1", notice.Arguments["decidedBy"]);
+        Assert.Equal("Specialist", notice.Arguments["agent"]);
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WhenTheNoticeLocalizerThrowsOrAnswersNothing_TheEnglishTextIsKept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var localizer in new IRuntimeNoticeLocalizer[]
+                 {
+                     new RecordingLocalizer(_ => throw new InvalidOperationException("localizer broke")),
+                     new RecordingLocalizer(_ => " "),
+                 })
+        {
+            var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true, noticeLocalizer: localizer);
+            var parentEvents = await scenario.Runtime.RunAsync(
+                new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+            var parentRunId = parentEvents[0].RunId;
+            var childRunId = parentEvents
+                .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+            await scenario.Runtime.RejectToolAsync(childRunId, string.Empty, "call-secret", "Not now.", decidedBy: "approver-1", cancellationToken: ct);
+            var resumedEvents = await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+            var rootOutput = Assert.Single(resumedEvents, e => e.RunId == parentRunId && e.Type == AgentRunEventType.OutputDeltaProduced);
+            Assert.Contains("The approval of 'SecretTool' was rejected (Not now)", rootOutput.Message, StringComparison.Ordinal);
+        }
+    }
+
+    private sealed class RecordingLocalizer(Func<RuntimeNotice, string?> answer) : IRuntimeNoticeLocalizer
+    {
+        public List<RuntimeNotice> Seen { get; } = [];
+
+        public string? Localize(RuntimeNotice notice)
+        {
+            Seen.Add(notice);
+            return answer(notice);
+        }
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WhenTheDelegatedChildToolIsRejected_ChildEndsAndRootCompletesWithAClearMessage()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The child's model would ask for a gated tool again after any answer, like a model that keeps trying.
+        var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true);
+
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+        var modelCallsBeforeDecision = scenario.ModelCalls.Count;
+
+        await scenario.Runtime.RejectToolAsync(childRunId, string.Empty, "call-secret", "Not now.", decidedBy: "approver-1", cancellationToken: ct);
+        var resumedEvents = await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        var child = (await scenario.RunStore.GetAsync(childRunId, string.Empty, ct))!;
+        var root = (await scenario.RunStore.GetAsync(parentRunId, string.Empty, ct))!;
+        Assert.Equal(AgentRunState.Cancelled, child.State);
+        Assert.Equal(AgentRunState.Completed, root.State);
+        Assert.Null(child.ToolCallCheckpoint);
+        Assert.Null(root.ToolCallCheckpoint);
+        // Nobody is asked again: no pending approval is left on either run, and neither model was called again.
+        Assert.Equal(modelCallsBeforeDecision, scenario.ModelCalls.Count);
+        Assert.DoesNotContain(resumedEvents, e => e.Type == AgentRunEventType.ApprovalRequested);
+
+        // The root's final message tells the user which approval was rejected and why, without the reviewer's internal id.
+        var rootOutput = Assert.Single(resumedEvents, e => e.RunId == parentRunId && e.Type == AgentRunEventType.OutputDeltaProduced);
+        Assert.Contains("The approval of 'SecretTool' was rejected (Not now)", rootOutput.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("approver-1", rootOutput.Message, StringComparison.Ordinal);
+        var rootCompleted = Assert.Single(resumedEvents, e => e.RunId == parentRunId && e.Type == AgentRunEventType.RunCompleted);
+        Assert.Contains("rejected", System.Text.Json.JsonSerializer.Serialize(rootCompleted.Data), StringComparison.Ordinal);
+        Assert.Contains(resumedEvents, e => e.RunId == childRunId && e.Type == AgentRunEventType.RunCancelled);
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WhenTheDelegatedChildToolIsRejected_TheConversationHistoryHoldsTheDecisionAndTheResult()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sessionId = Guid.NewGuid().ToString();
+        var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true);
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty, SessionId = sessionId }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+        await scenario.Runtime.RejectToolAsync(childRunId, string.Empty, "call-secret", "Not now.", decidedBy: "approver-1", cancellationToken: ct);
+        var child = (await scenario.RunStore.GetAsync(childRunId, string.Empty, ct))!;
+        await new Lari.AI.Runtime.Runs.Application.ApprovalDecisionNotifier(scenario.EventBus, runStore: scenario.RunStore)
+            .PublishAsync(child, "call-secret", approved: false, "approver-1", "Not now.", ct);
+        await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        var rootEvents = new List<AgentRunEvent>();
+        await foreach (var rootEvent in scenario.EventBus.SubscribeAsync(parentRunId, cancellationToken: ct))
+        {
+            rootEvents.Add(rootEvent);
+        }
+
+        // A durable event store selects a conversation's history by session id, so both events must carry the root's.
+        var decided = Assert.Single(rootEvents, e => e.Type == AgentRunEventType.ApprovalDecided);
+        var completed = Assert.Single(rootEvents, e => e.Type == AgentRunEventType.ToolCallCompleted && e.SourceRunId == childRunId);
+        Assert.Equal(sessionId, decided.SessionId);
+        Assert.Equal(sessionId, completed.SessionId);
+    }
+
+    [Fact]
+    public async Task RejectToolAsync_WhenTheRootIsOnAnotherNode_TheRejectionStillCompletesTheRoot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true);
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.")
+            {
+                TenantId = string.Empty,
+                SessionId = Guid.NewGuid().ToString()
+            }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+        // The decision and the resume reach another instance; only the stores connect it to the first one.
+        var second = scenario.CreateRuntime();
+        await second.RejectToolAsync(childRunId, string.Empty, "call-secret", decidedBy: "approver-1", cancellationToken: ct);
+        await second.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        Assert.Equal(AgentRunState.Cancelled, (await scenario.RunStore.GetAsync(childRunId, string.Empty, ct))!.State);
+        Assert.Equal(AgentRunState.Completed, (await scenario.RunStore.GetAsync(parentRunId, string.Empty, ct))!.State);
+    }
+
+    [Fact]
+    public async Task DelegatedApprovalDecision_TakenOnTheRootRunId_ReachesTheChildThatWaits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scenario = CreateApprovalDelegationScenario(childAsksAgainAfterRejection: true);
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+
+        // The approval waits on the child, and a person who only knows the root run asks about it by the root's id.
+        var target = await DelegatedApproval.ResolveAsync(scenario.RunStore, parentRunId, string.Empty, "call-secret", ct);
+        Assert.Equal(childRunId, target);
+
+        // Anything that is not waiting on that call keeps the run it was asked about.
+        Assert.Equal(parentRunId, await DelegatedApproval.ResolveAsync(scenario.RunStore, parentRunId, string.Empty, "unknown-call", ct));
+        Assert.Equal(childRunId, await DelegatedApproval.ResolveAsync(scenario.RunStore, childRunId, string.Empty, "call-secret", ct));
+    }
+
+    [Fact]
     public async Task ResumeAsync_WhenTheApprovedChildFails_ParentReceivesAnErrorResultAndCompletes()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -1333,11 +1636,91 @@ public class DelegationTests
     /// model answers the delegation with the child's output, and records what the parent saw as
     /// the result of its delegation call.
     /// </summary>
+    [Fact]
+    public async Task ResumeAsync_OfADelegatedChild_ReadsTheRootSequenceOnceForAllItsProjectedEvents()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bus = new SequenceReadCountingBus();
+        var scenario = CreateApprovalDelegationScenario(continuationDispatcher: Mock.Of<IRunContinuationDispatcher>(), eventBus: bus);
+        var parentEvents = await scenario.Runtime.RunAsync(
+            new AgentRunRequest(scenario.Parent.Id, "Please handle this.") { TenantId = string.Empty }, ct).ToListAsync(ct);
+        var parentRunId = parentEvents[0].RunId;
+        var childRunId = parentEvents
+            .First(e => e.Type == AgentRunEventType.RunStarted && e.RunId != parentRunId).RunId;
+        await scenario.Runtime.ApproveToolAsync(childRunId, string.Empty, "call-secret", decidedBy: "approver-1", cancellationToken: ct);
+        var readsBefore = bus.SequenceReads(parentRunId);
+        var projectedBefore = bus.Projected;
+
+        await scenario.Runtime.ResumeAsync(childRunId, string.Empty, ct).ToListAsync(ct);
+
+        Assert.True(bus.Projected - projectedBefore >= 2);
+        // One for the copied events and one for the hand-over of the result to the root, whatever the number of events.
+        Assert.Equal(2, bus.SequenceReads(parentRunId) - readsBefore);
+    }
+
+    private sealed class SequenceReadCountingBus : Lari.AI.Core.Runs.Ports.IRunEventBus
+    {
+        private readonly InMemoryRunEventBus _inner = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<AgentRunId, int> _reads = new();
+
+        public int Projected { get; private set; }
+
+        public int SequenceReads(AgentRunId runId) => _reads.GetValueOrDefault(runId);
+
+        public ValueTask PublishAsync(AgentRunEvent runEvent, CancellationToken cancellationToken = default)
+        {
+            if (runEvent.SourceRunId is not null)
+            {
+                Projected++;
+            }
+
+            return _inner.PublishAsync(runEvent, cancellationToken);
+        }
+
+        public IAsyncEnumerable<AgentRunEvent> SubscribeAsync(AgentRunId runId, long? afterSequence = null, CancellationToken cancellationToken = default)
+            => _inner.SubscribeAsync(runId, afterSequence, cancellationToken);
+
+        public ValueTask<long> GetLastSequenceAsync(AgentRunId runId, CancellationToken cancellationToken = default)
+        {
+            _reads.AddOrUpdate(runId, 1, static (_, count) => count + 1);
+            return _inner.GetLastSequenceAsync(runId, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_TheDelegationFunctionTellsTheModelToBoundTheAnswerLength()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var target = AgentDefinitions.CreateDefault("Specialist", "Handles work.", "You are a specialist.");
+        var parent = AgentDefinitions.CreateDefault("Orchestrator", "Delegates.", "You orchestrate.", delegationTargets: [target.Id]);
+        var descriptions = new List<string>();
+        var client = new Mock<IChatClient>();
+        client
+            .Setup(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<ChatMessage> _, ChatOptions? options, CancellationToken _) =>
+            {
+                descriptions.AddRange(options?.Tools?.Where(tool => tool.Name.StartsWith("delegate_to_", StringComparison.Ordinal))
+                    .Select(tool => tool.Description) ?? []);
+                return ToAsyncEnumerable(new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+            });
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: new InMemoryAgentRegistry([parent, target]),
+            chatClientProvider: new DefaultChatClientProvider(client.Object));
+
+        await runtime.RunAsync(new AgentRunRequest(parent.Id, "hello") { TenantId = string.Empty }, ct).ToListAsync(ct);
+
+        Assert.Contains("how long", Assert.Single(descriptions), StringComparison.Ordinal);
+    }
+
     private static ApprovalDelegationScenario CreateApprovalDelegationScenario(
         bool childFailsAfterApproval = false,
         bool parentFailsAfterDelegation = false,
         IRunContinuationDispatcher? continuationDispatcher = null,
-        ParentGate? parentGate = null)
+        ParentGate? parentGate = null,
+        bool childAsksAgainAfterRejection = false,
+        IRuntimeNoticeLocalizer? noticeLocalizer = null,
+        bool childAnswerCutOff = false,
+        Lari.AI.Core.Runs.Ports.IRunEventBus? eventBus = null)
     {
         var child = AgentDefinitions.CreateDefault("Specialist", "Handles gated work.", "You are a specialist.") with
         {
@@ -1350,6 +1733,7 @@ public class DelegationTests
             delegationTargets: [child.Id]);
 
         var delegationResults = new List<string>();
+        var modelCalls = new List<string>();
         var client = new Mock<IChatClient>();
         client
             .Setup(c => c.GetStreamingResponseAsync(
@@ -1359,6 +1743,7 @@ public class DelegationTests
             .Returns((IEnumerable<ChatMessage> messages, ChatOptions? options, CancellationToken _) =>
             {
                 var history = messages.ToList();
+                modelCalls.Add(options?.Tools?.Select(tool => tool.Name).Contains("delegate_to_specialist") == true ? "parent" : "child");
                 var offered = options?.Tools?.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal) ?? [];
 
                 var delegationResult = FindFunctionResult(history, "call-delegate");
@@ -1387,6 +1772,14 @@ public class DelegationTests
                     return ToAsyncEnumerable(CreateDelegationResponse("call-delegate", "delegate_to_specialist", "Check the secret."));
                 }
 
+                if (childAsksAgainAfterRejection && FindFunctionResult(history, "call-secret") is { } secretResult
+                    && secretResult.Contains("rejected", StringComparison.OrdinalIgnoreCase))
+                {
+                    var again = new ChatMessage(ChatRole.Assistant, (string?)null);
+                    again.Contents.Add(new FunctionCallContent("call-secret-2", "SecretTool"));
+                    return ToAsyncEnumerable(new ChatResponse(again) { FinishReason = ChatFinishReason.ToolCalls });
+                }
+
                 if (FindFunctionResult(history, "call-secret") is not null)
                 {
                     if (childFailsAfterApproval)
@@ -1394,7 +1787,10 @@ public class DelegationTests
                         return FailingStream("child model failed");
                     }
 
-                    return ToAsyncEnumerable(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Child report: 42")));
+                    return ToAsyncEnumerable(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Child report: 42"))
+                    {
+                        FinishReason = childAnswerCutOff ? ChatFinishReason.Length : ChatFinishReason.Stop
+                    });
                 }
 
                 var secretCall = new ChatMessage(ChatRole.Assistant, (string?)null);
@@ -1410,7 +1806,7 @@ public class DelegationTests
 
         var runStore = new InMemoryRunStore();
         var registry = new InMemoryAgentRegistry([parent, child]);
-        var eventBus = new InMemoryRunEventBus();
+        eventBus ??= new InMemoryRunEventBus();
         var chatStore = new Lari.AI.Runtime.Conversations.Infrastructure.InMemory.InMemoryChatStore();
         InMemoryAgentRuntime CreateRuntime() => new(
             agentRegistry: registry,
@@ -1420,9 +1816,10 @@ public class DelegationTests
             runEventBus: eventBus,
             sessionStore: chatStore,
             messageStore: chatStore,
-            continuationDispatcher: continuationDispatcher);
+            continuationDispatcher: continuationDispatcher,
+            noticeLocalizer: noticeLocalizer);
 
-        return new ApprovalDelegationScenario(parent, CreateRuntime(), runStore, delegationResults, CreateRuntime, eventBus);
+        return new ApprovalDelegationScenario(parent, CreateRuntime(), runStore, delegationResults, CreateRuntime, eventBus) { ModelCalls = modelCalls };
     }
 
     private static string? FindFunctionResult(IEnumerable<ChatMessage> messages, string callId)
@@ -1438,7 +1835,11 @@ public class DelegationTests
         InMemoryRunStore RunStore,
         List<string> DelegationResults,
         Func<InMemoryAgentRuntime> CreateRuntime,
-        InMemoryRunEventBus EventBus);
+        Lari.AI.Core.Runs.Ports.IRunEventBus EventBus)
+    {
+        /// <summary>One entry per model call, naming who made it ("parent" or "child").</summary>
+        public List<string> ModelCalls { get; init; } = [];
+    }
 
     /// <summary>Lets a test hold the parent inside its model call: <see cref="Entered"/> fires, then the call waits for <see cref="Release"/>.</summary>
     private sealed class ParentGate

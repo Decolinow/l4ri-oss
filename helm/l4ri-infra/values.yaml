@@ -14,6 +14,8 @@ mongodb:
     port: 27017
     # Used only when service.type is NodePort.
     nodePort: 30305
+  # Soft limit of open files raised before mongod starts; 0 keeps the runtime default.
+  openFilesLimit: 65536
   # Sizing for a local single-node MongoDB from the measurement in docs/operations/resource-sizing.md (memory p95 379Mi, maximum 504Mi; CPU
   # p95 62 percent of one core). The WiredTiger cache follows the memory limit. Re-measure with scripts/observability/monitor-resources.sh
   # and summarize-resources.mjs.
@@ -142,6 +144,9 @@ objectStorage:
     accessModes:
       - ReadWriteOnce
     size: 5Gi
+    # Only for renders that cannot read the cluster (helm template, GitOps tools) over a release installed by chart
+    # 0.1.0-beta-03 or earlier: the helm.sh/chart value on its claim template, for example l4ri-infra-0.1.0-beta-01.
+    claimTemplateChartLabel: ""
   service:
     type: ClusterIP
     api:
@@ -151,6 +156,30 @@ objectStorage:
   bucketBootstrap:
     enabled: false
     importerImage: curlimages/curl:8.12.1
+  # Removes multipart uploads that were started and never completed or aborted. The embedded store keeps their parts forever:
+  # an S3 lifecycle rule is stored but not enforced, because `weed server` runs no lifecycle worker (see lifecycleWorker below). Off by default: it adds a
+  # CronJob (same image as the store). olderThan counts from the start of the upload, in whole minutes or hours (90m, 24h), and
+  # must be longer than the slowest legitimate upload.
+  uploadCleanup:
+    enabled: false
+    schedule: "17 * * * *"
+    olderThan: 24h
+  # Enforces the S3 lifecycle rules of the buckets (object expiration, abort of incomplete multipart uploads), which
+  # `weed server` only stores. Off by default: it adds a sidecar (same image as the store) to the store pod, so switching it
+  # restarts that pod. Each pass starts `interval` after the previous one ended, the first one `interval` after the pod
+  # started, and runs for at most passTimeout. Both are whole seconds, minutes or hours (30s, 10m, 1h). The deletions it
+  # makes are permanent: review the rules already stored on the buckets before switching it on.
+  lifecycleWorker:
+    enabled: false
+    interval: 1h
+    passTimeout: 10m
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
   # Initial sizing, to be tuned from measurements. The one-shot Job containers (bucket and topic bootstrap) have fixed small
   # requests and limits (helpers l4ri-infra.jobResources and l4ri-infra.kafkaJobResources).
   resources:

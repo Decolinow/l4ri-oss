@@ -2,7 +2,7 @@ import React from 'react';
 import { render, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { LariLocaleProvider } from '../../../dist/design-system/theme/LariLocaleProvider.js';
-import { useFormatters } from '../../../dist/hooks/useFormatters.js';
+import { useAdminFormatters, useFormatters } from '../../../dist/hooks/useFormatters.js';
 
 const plain = (value: string) => value.replace(/[  ]/g, ' ');
 
@@ -55,5 +55,32 @@ describe('useFormatters', () => {
     expect(getByTestId('n')).toHaveTextContent('1,234.5');
     rerender(<LariLocaleProvider locale="pt-BR"><Probe /></LariLocaleProvider>);
     expect(getByTestId('n')).toHaveTextContent('1.234,5');
+  });
+});
+
+describe('useAdminFormatters', () => {
+  it('writes numbers and money in the Administration pattern and dates in the Regional locale, in the tenant time zone and currency', () => {
+    const { result } = renderHook(() => useAdminFormatters(), {
+      wrapper: withLocale({ locale: 'pt-BR', currency: 'BRL', timeZone: 'America/Sao_Paulo' }),
+    });
+    expect(result.current.locale).toBe('en-US');
+    expect(result.current.formatNumber(4293268)).toBe('4,293,268');
+    expect(plain(result.current.formatMoney(1234.56))).toBe('R$ 1,234.56');
+    expect(plain(result.current.formatMoney(5.87, 'USD'))).toBe('US$ 5.87');
+    expect(plain(result.current.formatPreciseMoney(0.00586884, 'USD'))).toBe('US$ 0.00586884');
+    expect(result.current.formatDate('2026-12-09T21:15:29Z', 'date')).toMatch(/^9 de dez\.? de 2026$/);
+    expect(result.current.formatDate('2026-12-09T21:15:29Z')).toMatch(/^9 de dez\.? de 2026,? 18:15$/);
+    expect(result.current.formatDate('2026-12-09T21:15:29Z', 'time', 'UTC')).toBe('21:15:29');
+    expect(result.current.formatTime('2026-11-18T13:05:00Z')).toBe('10:05');
+    // The tenant formatters are not touched.
+    const tenant = renderHook(() => useFormatters(), { wrapper: withLocale({ locale: 'pt-BR', currency: 'BRL' }) });
+    expect(plain(tenant.result.current.formatMoney(1234.56))).toBe('R$ 1.234,56');
+  });
+
+  it('keeps the same object while the settings are unchanged', () => {
+    const { result, rerender } = renderHook(() => useAdminFormatters(), { wrapper: withLocale({ locale: 'de-DE' }) });
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
   });
 });

@@ -1,10 +1,13 @@
 {
   "descriptors": {
+    "local-speech.DefaultVoice": "A voice of the operator's own voice service; the adapter offers no voice listing to the form and the field has a default.",
     "local-echo.Model": "A label the offline echo provider reports in the run trace; it selects nothing, so any text is valid.",
     "amazon.ProfileName": "Name of a profile in the AWS shared credentials file of the host; the console cannot know which profiles exist.",
     "amazon.Timeout": "A .NET TimeSpan; the descriptor declares the hh:mm:ss format as a validation pattern, which the audit does not count as a declared type.",
     "comfyui-media.Checkpoint": "A checkpoint file name that must be on the operator allowlist (Lari:Providers:ComfyUi:AllowedCheckpoints); the list is host policy, not part of the descriptor.",
+    "comfyui-media.Profiles": "A JSON object of operator-named profiles with their own settings; the module parses it and refuses invalid JSON or an unknown setting.",
     "comfyui-media.AspectRatioSizes": "A list of ratio=WxH pairs; the module parses and bounds it itself (MaxPixels), and the description gives the format.",
+    "comfyui-video.AspectRatioSizes": "A list of ratio=WxH pairs; the module parses and bounds it itself, and the description gives the format.",
     "elevenlabs-media.DefaultVoiceId": "The id of a voice in the tenant's own ElevenLabs account; the adapter has no voice listing for the form.",
     "google-gemini-media.DefaultVoiceId": "A prebuilt Gemini voice name or a voice id; the speech API offers no voice listing to the form, and the field has a validation pattern and a default.",
     "google-media.ImagenModel": "Imagen model ids depend on the project's access and have no default or list in the adapter; the field is free text with the failure code in the description.",

@@ -2,7 +2,8 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, 
 import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
 import { createLariThemeConfig } from './lariThemeConfig';
 import type { LariThemeMode } from './lariThemeConfig';
-import { LariDensityContextProvider } from './LariDensity';
+import { LariDensityContextProvider, LariTouchContextProvider } from './LariDensity';
+import { lariTouchMediaQuery } from '../tokens/tokens';
 import type { LariDensityValue } from './LariDensity';
 
 export type { LariThemeMode };
@@ -36,6 +37,22 @@ function readStoredPreference(): LariThemePreference {
 
 function readSystemMode(): LariThemeMode {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+/** Whether the screen is touched or phone-sized, followed live (a rotated tablet, a resized window). */
+function useTouchTargets(): boolean {
+  const [touch, setTouch] = useState(() => window.matchMedia?.(lariTouchMediaQuery).matches === true);
+
+  useEffect(() => {
+    const query = window.matchMedia?.(lariTouchMediaQuery);
+    if (!query) return undefined;
+    const onChange = () => setTouch(query.matches === true);
+    onChange();
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
+
+  return touch;
 }
 
 /**
@@ -121,7 +138,8 @@ export function LariThemeProvider({ density = 'comfortable', children }: LariThe
     toggleMode: () => setPreferenceState(mode === 'dark' ? 'light' : 'dark'),
   }), [mode, preference]);
 
-  const theme = useMemo(() => createLariThemeConfig(mode, density), [mode, density]);
+  const touch = useTouchTargets();
+  const theme = useMemo(() => createLariThemeConfig(mode, density, touch), [mode, density, touch]);
 
   return (
     <LariThemeContext.Provider value={value}>
@@ -129,9 +147,11 @@ export function LariThemeProvider({ density = 'comfortable', children }: LariThe
         <ThemeBase mode={mode} />
         <AntApp className={`lari-theme lari-theme--${mode}`}>
           <div className={`lari-theme-scope lari-theme-scope--${mode}`}>
-            <LariDensityContextProvider value={density}>
-              {children}
-            </LariDensityContextProvider>
+            <LariTouchContextProvider value={touch}>
+              <LariDensityContextProvider value={density}>
+                {children}
+              </LariDensityContextProvider>
+            </LariTouchContextProvider>
           </div>
         </AntApp>
       </ConfigProvider>

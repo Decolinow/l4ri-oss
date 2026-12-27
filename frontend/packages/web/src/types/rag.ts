@@ -22,6 +22,20 @@ export interface HybridSearchConfig {
   rerankModelId?: string | null;
   /** Optional relevance floor; results scoring below it are dropped. Absent or null means no floor. */
   minScore?: number | null;
+  graphRescoreWeight?: number;
+  candidatePoolSize?: number | null;
+  /** Query expansion by hypothetical answers; only works on a server that offers it. */
+  hyDEEnabled?: boolean;
+  hyDECount?: number;
+  hyDEAnswersAsDocuments?: boolean;
+  graphTimeoutMilliseconds?: number;
+  keywordDropStopWords?: boolean;
+  lexicalIncludesContent?: boolean;
+  rerankTimeoutMilliseconds?: number | null;
+  rerankCandidateLimit?: number | null;
+  rerankBoundedOutput?: boolean;
+  rerankLanguageNeutralPrompt?: boolean;
+  compactPassages?: boolean;
 }
 
 export const defaultHybridSearchConfig: HybridSearchConfig = {
@@ -53,6 +67,14 @@ export const defaultChunkingOptions: ChunkingOptions = {
   semanticBreakpointPercentile: 0.85,
 };
 
+/** A collection a module keeps by itself: read only on this screen. */
+export interface RagCollectionKeeper {
+  collectionId: string;
+  /** The current name of what it belongs to, such as a channel. */
+  name: string;
+  path?: string | null;
+}
+
 export interface RagCollection {
   id: string;
   tenantId: string;
@@ -62,13 +84,15 @@ export interface RagCollection {
   embeddingDimensions: number;
   /** The model provider module that embeds this collection; absent or null means the host default. Fixed while it has documents. */
   embeddingModuleName?: string | null;
-  /** Informational model id used with the module; absent or null means the module default. */
+  /** Embedding model id requested from the module; absent or null means the module default. */
   embeddingModel?: string | null;
   isEnabled: boolean;
   createdAt: string;
   updatedAt: string;
   hybridConfig?: HybridSearchConfig | null;
   queryLogEnabled: boolean;
+  /** The scope the collection belongs to; absent or null means shared. */
+  scopeLabel?: string | null;
 }
 
 export interface RagPolicy {
@@ -79,8 +103,51 @@ export interface RagPolicy {
   hybridSearch: HybridSearchConfig;
   chunking?: ChunkingOptions | null;
   queryLogEnabled: boolean;
+  /** The organization's search rule; at most one. */
+  isTenantDefault?: boolean;
   updatedAt: string;
   updatedBy: string;
+}
+
+export interface RagPolicyUsage {
+  policyId: string;
+  agents: string[];
+}
+
+export type RagSearchSettingsOrigin = 'agent' | 'collection' | 'tenant-default' | 'module-default';
+
+export interface RagSearchSettings {
+  hybridSearch: HybridSearchConfig;
+  origin: RagSearchSettingsOrigin;
+  policyName?: string | null;
+  hyDEAvailable: boolean;
+}
+
+export type RagSearchSourceName = 'vector' | 'keyword' | 'graph';
+
+export interface RagExplainedResult extends RagSearchResult {
+  sources: { source: RagSearchSourceName; rank: number; score: number }[];
+  vectorScore?: number | null;
+  keywordScore?: number | null;
+  graphScore?: number | null;
+  rerankScore?: number | null;
+  section?: string | null;
+  page?: string | null;
+}
+
+export interface RagSearchSummary {
+  sourcesRequested: string[];
+  sourcesAnswered: string[];
+  /** `stage:reason`, such as `reranker:failed`. */
+  degradations: string[];
+  removedByScoreFloor: number;
+  scoreFloorSkipped: boolean;
+}
+
+export interface RagExplainedOutcome {
+  results: RagExplainedResult[];
+  summary: RagSearchSummary;
+  settings: RagSearchSettings;
 }
 
 export interface RagImportSettings {
@@ -102,6 +169,9 @@ export interface RagImportResult {
 }
 
 export type RagDocumentStatus = 'Processing' | 'Ready' | 'Failed' | 'Deleting';
+
+/** Whether the original file of a document may be downloaded. */
+export type RagSourceAccess = 'FollowTenant' | 'ReferenceOnly';
 
 export interface RagDocument {
   id: string;
@@ -130,6 +200,10 @@ export interface RagDocument {
   updatedAt: string;
   /** SHA-256 of the content; absent on documents stored before the hash existed. */
   contentHash?: string | null;
+  /** `ReferenceOnly` documents are never downloadable; the others follow the tenant setting. */
+  sourceAccess?: RagSourceAccess;
+  /** False when no original file is stored (text documents and documents added before files were kept). */
+  hasSourceFile?: boolean;
   /** Add responses only: true when `?replace=true` updated the existing document that held the same content (it keeps its id). */
   replaced?: boolean;
 }

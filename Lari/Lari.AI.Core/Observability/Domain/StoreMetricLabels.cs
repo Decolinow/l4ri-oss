@@ -42,14 +42,15 @@ public static class StoreMetricLabels
             }
         }
 
-        Add("billing", "budgets", "embedding_usage", "generation_usage", "embedding_pricing_overrides", "usage_rollups", "usage_rollup_days",
+        Add("billing", "budgets", "embedding_usage", "generation_usage", "embedding_pricing_overrides", "usage_rollups", "usage_rollup_days", "usage_rollup_parts",
             "usage_rollup_state", "usage_export_days", "usage_export_status");
         Add("conversations", "chat_messages", "chat_sessions", "chat_message_counters");
         Add("runs", "agent_runs", "agent_run_events", "run_checkpoints", "run_steps", "run_step_idempotency", "run_artifacts", "cli_approvals",
-            "cli_sessions", "background_actions", "background_action_gates");
+            "cli_sessions", "background_actions", "background_action_gates", "problem_reports");
         Add("identity", "access_profiles", "user_accounts", "authentication_sessions", "external_sign_in_codes", "login_attempts", "tenants",
             "tenant_memberships", "user_preferences", "secrets", "security_audit_log");
-        Add("retrieval", "rag_collections", "rag_documents", "rag_cleanup_tasks", "rag_policies");
+        Add("retrieval", "rag_collections", "rag_documents", "rag_document_contents", "rag_cleanup_tasks", "rag_policies",
+            "rag_source_settings", "rag_reference_only_documents");
         Add("memory", "memories", "memory_policies", "memory_governance_policies", "memory_audit_log", "memory_policy_templates",
             "memory_ranking_policies");
         Add("modules", "module_enablement", "module_config", "capability_backend_bindings", "api_tools", "mcp_servers", "mcp_server_tools",

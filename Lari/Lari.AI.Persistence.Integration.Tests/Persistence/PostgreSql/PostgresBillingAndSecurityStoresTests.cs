@@ -108,6 +108,38 @@ public sealed class PostgresBillingAndSecurityStoresTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SecurityAudit_CountsAndPagesScopedByTenantAndUser()
+    {
+        if (_dataSource is null) return;
+        var store = new PostgresSecurityAuditStore(_dataSource);
+        SecurityAuditEntry Entry(string tenant, string user, int minutes) =>
+            new(Guid.NewGuid(), tenant, user, "id", SecurityAuditAction.LoginSucceeded, "detail", T0.AddMinutes(minutes).AddTicks(7));
+        // Two entries share an instant, so a page boundary has to be settled by the id.
+        foreach (var entry in new[] { Entry("c", "u1", 1), Entry("c", "u1", 2), Entry("c", "u2", 2), Entry("c", "u1", 3), Entry("d", "u1", 4) })
+        {
+            await store.RecordAsync(entry, Ct);
+        }
+
+        Assert.Equal(4, await store.CountAsync("c", null, Ct));
+        Assert.Equal(3, await store.CountAsync("c", "u1", Ct));
+        Assert.Equal(0, await store.CountAsync("missing", null, Ct));
+
+        var seen = new List<SecurityAuditEntry>();
+        UsagePageCursor? after = null;
+        for (var page = 0; page < 10; page++)
+        {
+            var entries = await store.ListPageAsync("c", null, after, 2, Ct);
+            if (entries.Count == 0) break;
+            seen.AddRange(entries);
+            after = new UsagePageCursor(entries[^1].Timestamp, entries[^1].Id);
+        }
+
+        Assert.Equal(4, seen.Count);
+        Assert.Equal(4, seen.Select(e => e.Id).Distinct().Count());
+        Assert.Equal(seen.OrderByDescending(e => e.Timestamp).Select(e => e.Timestamp), seen.Select(e => e.Timestamp));
+    }
+
+    [Fact]
     public async Task Secrets_UpsertReplacesPerTenantKeyAndNeverLeaksAcrossTenants()
     {
         if (_dataSource is null) return;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { LariStatusTag } from './LariStatusTag';
 import type { LariStatusTone } from '../../utils/labels';
+import { msg } from '../../i18n';
 
 /**
  * The one status vocabulary of the content and review screens a host builds on this package: a value has the same tone and the same
@@ -40,9 +41,8 @@ export const STATUS_TONES: Readonly<Record<string, LariStatusTone>> = {
   Researching: 'info',
   Running: 'info',
   Scheduled: 'info',
-  // Needs a person or has a caveat.
+  // Needs a person or has a caveat. Stale (transient, clears by itself) stays here; Expired (a credential that needs action) is below.
   Ambiguous: 'warning',
-  Expired: 'warning',
   NotFound: 'warning',
   OutcomeUnknown: 'warning',
   Warning: 'warning',
@@ -60,6 +60,7 @@ export const STATUS_TONES: Readonly<Record<string, LariStatusTone>> = {
   // Stopped or refused.
   Blocking: 'error',
   Blocked: 'error',
+  Expired: 'error',
   CommercialBlocked: 'error',
   Failed: 'error',
   RefreshFailed: 'error',
@@ -85,12 +86,12 @@ export const STATUS_TONES: Readonly<Record<string, LariStatusTone>> = {
 
 /** Words that read better than the humanised value, for every screen. */
 export const STATUS_LABELS: Readonly<Record<string, string>> = {
-  PendingApproval: 'Waiting for approval',
-  WaitingReview: 'Waiting for review',
-  OutcomeUnknown: 'Outcome unknown',
-  RefreshFailed: 'Refresh failed',
-  NotFound: 'Not found',
-  NotUnknown: 'Not unknown',
+  PendingApproval: msg('Waiting for approval'),
+  WaitingReview: msg('Waiting for review'),
+  OutcomeUnknown: msg('Outcome unknown'),
+  RefreshFailed: msg('Refresh failed'),
+  NotFound: msg('Not found'),
+  NotUnknown: msg('Not unknown'),
 };
 
 /** Whether the registry knows the value; a test walks every enum the screens show and fails on an unknown one. */

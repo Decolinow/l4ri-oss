@@ -89,6 +89,48 @@ public sealed class MediaCostFormulaTests
     }
 
     [Fact]
+    public void AnEditModelBilledOnProcessedMegapixelsCountsItsInputImagesToo()
+    {
+        var cost = Cost("image", new MediaUsageMeasure(Images: 1, InputImages: 2, Megapixels: 1m, InputMegapixels: 2.5m),
+            (PricingUnits.PerMegapixel, 0.012m), (PricingUnits.PerInputMegapixel, 0.012m)).Cost!;
+
+        Assert.Equal(["image:per_megapixel", "image:per_input_megapixel"], cost.Items.Select(line => line.Operation));
+        Assert.Equal(0.042m, cost.TotalCost);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)]
+    public void AnInputImageOfUnknownSizeLeavesAProcessedMegapixelCallUnpriced(int? inputImages)
+    {
+        var result = Cost("image", new MediaUsageMeasure(Images: 1, InputImages: inputImages, Megapixels: 1m),
+            (PricingUnits.PerMegapixel, 0.012m), (PricingUnits.PerInputMegapixel, 0.012m));
+
+        Assert.False(result.IsPriced);
+        Assert.Contains("input images", result.UnpricedReason);
+    }
+
+    [Fact]
+    public void ACallWithNoInputImageHasNoInputMegapixelsToBill()
+    {
+        var cost = Cost("image", new MediaUsageMeasure(Images: 1, InputImages: 0, Megapixels: 1m),
+            (PricingUnits.PerMegapixel, 0.012m), (PricingUnits.PerInputMegapixel, 0.012m)).Cost!;
+
+        Assert.Single(cost.Items);
+        Assert.Equal(0.012m, cost.TotalCost);
+    }
+
+    [Theory]
+    [InlineData("fal-ai/flux-2/edit")]
+    [InlineData("fal-ai/flux-2/flash/edit")]
+    public void TheCatalogBillsFalEditModelsOnInputAndOutputMegapixels(string model)
+    {
+        var entry = PricingCatalog.Embedded.Find("fal", model)!;
+
+        Assert.Equal(entry.Prices[PricingUnits.PerMegapixel], entry.Prices[PricingUnits.PerInputMegapixel]);
+    }
+
+    [Fact]
     public void PerMegapixelCannotBeMixedWithPerImage()
         => Assert.NotNull(PricingKindUnits.Validate("image", [PricingUnits.PerImage, PricingUnits.PerMegapixel]));
 
@@ -124,6 +166,20 @@ public sealed class MediaCostFormulaTests
         Assert.NotNull(PricingKindUnits.Validate("speech", [PricingUnits.Per1KCharacters, PricingUnits.PerSecond]));
         Assert.Null(PricingKindUnits.Validate("video", [PricingUnits.PerSecond, PricingUnits.PerInputImage, PricingUnits.PerRequest]));
         Assert.Null(PricingKindUnits.Validate("image", [PricingUnits.Per1MInputTokens, PricingUnits.Per1MImageOutputTokens]));
+    }
+
+    [Fact]
+    public void ATokenBilledSpeechModelWithoutTokenCountsIsUnpriced()
+    {
+        var result = MediaCostFormula.Compute(
+            "speech",
+            "openai",
+            new Dictionary<string, decimal> { [PricingUnits.Per1MInputTokens] = 0.6m, [PricingUnits.Per1MAudioOutputTokens] = 12m },
+            "USD",
+            "catalog",
+            new MediaUsageMeasure(Characters: 2500, Seconds: 30));
+
+        Assert.Null(result.Cost);
     }
 
     [Fact]

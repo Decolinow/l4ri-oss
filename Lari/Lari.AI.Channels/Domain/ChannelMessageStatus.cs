@@ -15,4 +15,6 @@ public enum ChannelMessageStatus
     Read,
     /// <summary>The transport reported that delivery failed.</summary>
     Failed,
+    /// <summary>The recipient played a voice message.</summary>
+    Played,
 }

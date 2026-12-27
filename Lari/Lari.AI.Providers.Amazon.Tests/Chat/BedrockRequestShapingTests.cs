@@ -18,6 +18,16 @@ public sealed class BedrockRequestShapingTests
 {
     private const string Opus55 = "us.anthropic.claude-opus-5-5";
     private const string Sonnet55 = "us.anthropic.claude-sonnet-5-5";
+
+    [Fact]
+    public void Sonnet56CannotTurnThinkingOffNotEvenBetweenTools()
+    {
+        var profile = BedrockModelRules.For("global.anthropic.claude-sonnet-5-6");
+
+        Assert.Equal(BedrockThinkingOff.Impossible, profile.ThinkingOff);
+        Assert.True(profile.ForcedToolChoiceRejected);
+        Assert.Equal(512, profile.MinimumCacheableTokens);
+    }
     private const string Sonnet46 = "us.anthropic.claude-sonnet-4-6";
     private const string Sonnet45 = "us.anthropic.claude-sonnet-4-5-20250929-v1:0";
     private const string Haiku45 = "us.anthropic.claude-haiku-4-5-20251001-v1:0";
@@ -525,6 +535,8 @@ public sealed class BedrockRequestShapingTests
         {
             ["Region"] = "us-east-1",
             ["ModelId"] = Sonnet46,
+            ["AccessKey"] = "key",
+            ["SecretKey"] = "secret",
             ["PromptCaching"] = "true",
             ["CacheTtl"] = "1h",
             ["ServiceTier"] = "flex"

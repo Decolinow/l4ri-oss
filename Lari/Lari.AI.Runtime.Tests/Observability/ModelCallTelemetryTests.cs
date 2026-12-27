@@ -90,7 +90,7 @@ public sealed class ModelCallTelemetryTests
 
         await RunAsync(provider, model, new FakeChat(provider, model));
 
-        Assert.Equal(1, capture.Sum("lari.model.calls", ("outcome", "ok")));
+        Assert.Equal(1, capture.Sum("lari.model.calls", ("outcome", "ok"), ("purpose", "chat")));
         Assert.Equal(1, capture.Count("lari.model.call.duration"));
         Assert.Equal(1, capture.Count("lari.model.time_to_first_token"));
         Assert.Equal(11, capture.Sum("lari.model.tokens", ("direction", "input")));
@@ -101,7 +101,7 @@ public sealed class ModelCallTelemetryTests
         Assert.Equal(0, capture.Sum("lari.model.cost"));
         Assert.Equal(0, capture.Sum("lari.model.unpriced_calls"));
         // Only the fixed label names exist: no run, user or tenant identifier is ever a label.
-        Assert.All(capture.Measurements, m => Assert.All(m.Tags.Keys, key => Assert.Contains(key, new[] { "provider", "model", "outcome", "direction", "currency", "purpose" })));
+        Assert.All(capture.Measurements, m => Assert.All(m.Tags.Keys, key => Assert.Contains(key, new[] { "provider", "model", "outcome", "direction", "currency", "purpose", "agent" })));
         // The run loop's own calls are chat.
         Assert.All(capture.Measurements.Where(m => m.Tags.ContainsKey("direction")), m => Assert.Equal("chat", m.Tags["purpose"]));
     }
@@ -120,6 +120,7 @@ public sealed class ModelCallTelemetryTests
 
         // 11 input tokens at 1 EUR per token and 7 output tokens at 2 EUR per token (cache reads priced separately or at zero).
         Assert.True(capture.Sum("lari.model.cost", ("currency", "EUR")) > 0);
+        Assert.True(capture.Sum("lari.model.cost", ("agent", "agent-" + model)) > 0);
         Assert.Equal(0, capture.Sum("lari.model.unpriced_calls"));
 
         var (otherProvider, otherModel) = Names();

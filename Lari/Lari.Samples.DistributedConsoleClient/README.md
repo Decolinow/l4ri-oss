@@ -14,7 +14,7 @@ dotnet run --project Lari/Lari.Samples.DistributedConsoleClient -- --base-url ht
 | --- | --- | --- | --- |
 | `--base-url` | `LARI_CONTROL_PLANE_URL` | `http://localhost:15080` | REST address of the control plane. |
 | `--tenant` | `LARI_TENANT_ID` | `tenant-a` | Seeded tenant to act as. |
-| `--collection` | `LARI_COLLECTION` | `<tenant>-docs` | Collection to ingest into and search. |
+| `--collection` | `LARI_COLLECTION` | `<tenant>-docs` | Collection to ingest into and search. The Retrieval worker refuses a name the control plane does not list for the tenant. |
 | `--allow-insecure` | none | off | Skips certificate validation for a local TLS demo; never use it elsewhere. |
 
 With the Docker Compose topology the REST port is `8080` instead of `15080`. The Retrieval results are only shared between the two Retrieval workers when they use the same Qdrant instance.

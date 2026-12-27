@@ -7,8 +7,8 @@ Projects in this repository build from project references. To exercise the packa
 | Script | Purpose |
 | --- | --- |
 | `scripts/pack-core.ps1` | Packs `Lari.AI.Core` only. |
-| `scripts/pack-framework.ps1` | Packs all 59 framework packages listed in [package inventory](packages/index.md). |
-| `scripts/new-local-feed-config.ps1` | Writes an isolated `nuget.config` that maps the 59 packed IDs to the local feed and every other ID to nuget.org. Takes `-FeedPath` (must exist) and `-OutputPath` (must not exist). |
+| `scripts/pack-framework.ps1` | Packs all 63 framework packages listed in [package inventory](packages/index.md). |
+| `scripts/new-local-feed-config.ps1` | Writes an isolated `nuget.config` that maps the 68 packed IDs to the local feed and every other ID to nuget.org. Takes `-FeedPath` (must exist) and `-OutputPath` (must not exist). |
 
 Both pack scripts take the mandatory `-Version` and `-OutputDirectory` (created when missing) and need `dotnet` and `git`. They must run from a repository whose root is the Git root, and they require a clean worktree (untracked files count as changes), stamp the source commit into each package's repository metadata, refuse to overwrite an existing package of the same ID and version, and verify ID, version, commit and SHA-256 before reporting success. A failed run can leave earlier packages in the output directory; use a new version or directory afterwards. Neither script publishes.
 

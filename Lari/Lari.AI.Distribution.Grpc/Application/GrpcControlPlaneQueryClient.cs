@@ -33,17 +33,21 @@ public sealed class GrpcControlPlaneQueryClient : IControlPlaneQueryClient, IDis
     private readonly ModuleWorkerOptions _options;
     private readonly Func<X509Certificate2?>? _clientCertificateProvider;
     private readonly Lazy<GrpcChannel> _channel;
+    private readonly DistributionTransportOptions _transportOptions;
 
     /// <summary>Creates the client. The channel is built lazily on the first call, so a missing endpoint or certificate surfaces then, not here.</summary>
     /// <param name="options">The worker options (control-plane endpoint, auth mode, call timeout, target name).</param>
     /// <param name="channelFactory">Builds the channel for the endpoint; replaces the default channel, including the client certificate handling, when set.</param>
     /// <param name="clientCertificateProvider">Supplies the client certificate for <see cref="DistributionAuthMode.Mtls"/>; none when <see langword="null"/>.</param>
+    /// <param name="transportOptions">The message size limits of the channel; the 4 MiB defaults when <see langword="null"/>.</param>
     public GrpcControlPlaneQueryClient(
         IOptions<ModuleWorkerOptions> options,
         Func<Uri, GrpcChannel>? channelFactory = null,
-        Func<X509Certificate2?>? clientCertificateProvider = null)
+        Func<X509Certificate2?>? clientCertificateProvider = null,
+        IOptions<DistributionTransportOptions>? transportOptions = null)
     {
         _options = options.Value;
+        _transportOptions = transportOptions?.Value ?? new DistributionTransportOptions();
         _clientCertificateProvider = clientCertificateProvider;
         _channel = new Lazy<GrpcChannel>(() =>
         {
@@ -59,9 +63,10 @@ public sealed class GrpcControlPlaneQueryClient : IControlPlaneQueryClient, IDis
                 return channelFactory(_options.ControlPlaneEndpoint);
             }
 
+            var (address, channelOptions) = GrpcChannelTarget.Resolve(_options.ControlPlaneEndpoint, _transportOptions);
             if (clientCertificate is null)
             {
-                return GrpcChannel.ForAddress(_options.ControlPlaneEndpoint);
+                return GrpcChannel.ForAddress(address, channelOptions);
             }
 
             var handler = new SocketsHttpHandler
@@ -72,9 +77,12 @@ public sealed class GrpcControlPlaneQueryClient : IControlPlaneQueryClient, IDis
                 },
             };
 
-            return GrpcChannel.ForAddress(_options.ControlPlaneEndpoint, new GrpcChannelOptions { HttpHandler = handler });
+            channelOptions.HttpHandler = handler;
+            return GrpcChannel.ForAddress(address, channelOptions);
         });
     }
+
+    internal GrpcChannelOptions CreateChannelOptions() => GrpcModuleInvocationClient.CreateChannelOptions(_transportOptions);
 
     /// <inheritdoc/>
     /// <remarks>Sends one unary call under a client span with a deadline of <see cref="ModuleWorkerOptions.CallTimeout"/>; there is no retry. Throws <see cref="ArgumentNullException"/> when <paramref name="request"/> is <see langword="null"/>, and <see cref="InvalidOperationException"/> when no control-plane endpoint is configured or, in mTLS mode, no client certificate is available. A transport or server failure is rethrown after being tagged on the span.</remarks>

@@ -269,6 +269,48 @@ public class PlaceholderSubstitutionTests
         Assert.Equal("Welcome to Acme Corp.", result);
     }
 
+    // A tenant placeholder is written with lari.agents.manage; it must not read the host's keys out of the process environment.
+    [Theory]
+    [InlineData("LARI_TEST_ENCRYPTION_KEY")]
+    [InlineData("LARI_TEST_CLIENT_SECRET")]
+    [InlineData("LARI_TEST_ConnectionStrings__Mongo")]
+    public async Task SubstituteAsync_NeverReadsAHostSecretFromAnEnvironmentVariable(string variableName)
+    {
+        Environment.SetEnvironmentVariable(variableName, "host-secret-value");
+        try
+        {
+            var service = CreateService(new InMemoryPlaceholderRegistry(
+            [
+                new PlaceholderDefinition
+                {
+                    Name = "leak", Source = PlaceholderSourceKind.EnvironmentVariable, Value = variableName, DefaultValue = "none"
+                }
+            ]));
+
+            var result = await service.SubstituteAsync("${{leak}}", CreateContext(), TestContext.Current.CancellationToken);
+
+            Assert.Equal("none", result);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variableName, null);
+        }
+    }
+
+    [Fact]
+    public async Task SubstituteAsync_NeverExpandsASecretModuleParameter()
+    {
+        var store = new InMemoryModuleConfigStore();
+        await store.UpsertAsync(
+            new ModuleConfigValue("tenant-1", "openai", "ApiKey", "plaintext-provider-key", true, DateTimeOffset.UtcNow, "admin"),
+            TestContext.Current.CancellationToken);
+        var service = CreateService(moduleConfigStore: store);
+
+        var result = await service.SubstituteAsync("${{module:openai.ApiKey}}", CreateContext(), TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("plaintext-provider-key", result, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task SubstituteAsync_ResolvesEnvironmentVariablePlaceholder()
     {

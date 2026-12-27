@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
+using Lari.AI.Runtime.Billing.Application;
 using Xunit;
 
 namespace Lari.AI.ContractTests;
@@ -52,6 +55,67 @@ public static class UsageRollupStoreContract
         Assert.False(state.Dirty);
         Assert.True(state.IsClean);
         Assert.True((state.RolledAt - RolledAt).Duration() < TimeSpan.FromSeconds(1));
+    }
+
+    public static async Task SumsMatchTheFoldOfTheRowsAsync(IUsageRollupStore store)
+    {
+        var tenant = "t-" + Guid.NewGuid().ToString("N");
+        var first = MakeDay(tenant, Day, 30);
+        var second = MakeDay(tenant, Day.AddDays(1), 17);
+        await store.ReplaceDayAsync(first, Ct);
+        await store.ReplaceDayAsync(second, Ct);
+
+        static string Print(IEnumerable<UsageRollupSum> sums)
+            => string.Join("\n", sums.Select(sum => (sum with { Cost = sum.Cost / 1.0000000000000000000000000000m }).ToString()).Order(StringComparer.Ordinal));
+
+        var expected = UsageRollupSum.Fold(first.Rows.Concat(second.Rows));
+        Assert.Equal(Print(expected), Print(await store.SumRowsAsync(tenant, [Day, Day.AddDays(1), Day.AddDays(2)], Ct)));
+        Assert.Empty(await store.SumRowsAsync(tenant, [], Ct));
+    }
+
+    /// <summary>The report built from the merged view equals the one built row by row, so nothing is lost or counted twice.</summary>
+    public static async Task MergedRowsGiveTheSameReportAsync(IUsageRollupStore store)
+    {
+        var tenant = "t-" + Guid.NewGuid().ToString("N");
+        var days = new[] { Day, Day.AddDays(1), Day.AddDays(2) };
+        foreach (var (day, offset) in days.Select((value, position) => (value, position)))
+        {
+            var rows = Enumerable.Range(0, 60).Select(index =>
+            {
+                var row = Row(tenant, day, index);
+                // The same dimensions on every day, so days merge; priced, partly priced and unpriced calls; a name that changes.
+                var unpriced = (index + offset) % 3;
+                return row with
+                {
+                    UserId = "u" + (index % 2),
+                    Model = "m" + (index % 3),
+                    Purpose = index % 11 == 1 ? (int)EmbeddingUsagePurpose.GenerationUnpriced : row.Purpose,
+                    Kind = index % 13 == 4 ? UsageRollupKind.SessionsStarted : row.Kind,
+                    AgentName = offset == 2 && index % 4 == 0 ? string.Empty : "Agent " + (index % 4) + " v" + offset,
+                    Measures = row.Measures with { Calls = 2, UnpricedCalls = unpriced }
+                };
+            }).GroupBy(row => row.Key).Select(group => group.First()).ToArray();
+            await store.ReplaceDayAsync(new UsageRollupDay(tenant, day, UsageRollupSchema.Current, rows.Length, 0, RolledAt, rows), Ct);
+        }
+
+        var since = new DateTimeOffset(Day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        static string Print(UsageReportAccumulator accumulator, DateTimeOffset since)
+        {
+            var report = accumulator.Build(since, since.AddDays(3), false, 3, 0);
+            var text = JsonSerializer.Serialize(report) + string.Join(";", accumulator.AgentNames.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+            // A decimal keeps the scale it was added with; only the value matters.
+            return Regex.Replace(text, @"(\.\d*?)0+(?=\D)", "$1").Replace(".,", ",").Replace(".}", "}");
+        }
+
+        var expected = new UsageReportAccumulator();
+        expected.Add(await store.ListRowsAsync(tenant, days, Ct));
+        var merged = new UsageReportAccumulator();
+        merged.Add(await store.MergeRowsAsync(tenant, days, Ct));
+
+        Assert.Equal(Print(expected, since), Print(merged, since));
+        var none = await store.MergeRowsAsync(tenant, [], Ct);
+        Assert.Empty(none.Totals);
+        Assert.Empty(none.Daily);
     }
 
     public static async Task AnEmptyDayIsADayAsync(IUsageRollupStore store)

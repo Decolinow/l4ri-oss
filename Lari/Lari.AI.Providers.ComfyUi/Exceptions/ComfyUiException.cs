@@ -39,6 +39,9 @@ public enum ComfyUiErrorCategory
     /// <summary>The server could not confirm cleanup of an uploaded reference image. Permanent until fixed.</summary>
     ReferenceCleanupFailed,
 
+    /// <summary>The server ran out of GPU memory while running the job. Transient: a smaller size or a quieter GPU can succeed.</summary>
+    OutOfMemory,
+
     /// <summary>An answer that cannot be classified. Treated as transient but never retried after the job was accepted.</summary>
     Unknown
 }
@@ -72,13 +75,19 @@ public sealed class ComfyUiException : HttpRequestException
 
     /// <summary>True when trying the same request again later can succeed.</summary>
     public bool IsTransient => Category is ComfyUiErrorCategory.QueueFull or ComfyUiErrorCategory.Unavailable
-        or ComfyUiErrorCategory.Timeout or ComfyUiErrorCategory.Unknown;
+        or ComfyUiErrorCategory.Timeout or ComfyUiErrorCategory.OutOfMemory or ComfyUiErrorCategory.Unknown;
 
     /// <summary>
     /// True when the job may have been accepted although no answer was received. Do not submit it again: reconcile
     /// with <see cref="Handle"/> instead.
     /// </summary>
     public bool IsOutcomeUnknown { get; }
+
+    /// <summary>
+    /// How many jobs were ahead of this one in the server queue the last time it was looked at (running jobs plus pending jobs
+    /// before it); null when the queue was not read or the job was not listed. Set on a deadline failure.
+    /// </summary>
+    public int? JobsAhead { get; internal set; }
 
     /// <summary>The handle of a job that was already submitted (or attempted) when the failure happened.</summary>
     public GenerationJobHandle? Handle { get; internal set; }

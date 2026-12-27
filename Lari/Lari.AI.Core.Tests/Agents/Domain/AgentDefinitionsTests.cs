@@ -96,4 +96,58 @@ public class AgentDefinitionsTests
 
         Assert.Equal([binding], agent.SkillBindings);
     }
+
+    [Fact]
+    public void SeedContentHash_CoversTheResponseSchemaAndTheOutputCap()
+    {
+        var seed = SeededAgent();
+        var hash = AgentDefinitions.ComputeSeedContentHash(seed);
+
+        AgentDefinition[] changed =
+        [
+            seed with { ResponseSchema = null },
+            seed with { ResponseSchema = seed.ResponseSchema! with { Name = "other" } },
+            seed with { ResponseSchema = seed.ResponseSchema! with { SchemaJson = """{"type":"object","required":[]}""" } },
+            seed with { ResponseSchema = seed.ResponseSchema! with { Strict = false } },
+            seed with { MaxOutputTokens = null },
+            seed with { MaxOutputTokens = 4_001 }
+        ];
+
+        Assert.All(changed, agent => Assert.NotEqual(hash, AgentDefinitions.ComputeSeedContentHash(agent)));
+    }
+
+    [Fact]
+    public void MatchesItsSeed_FollowsTheResponseSchemaAndTheOutputCapOfAStampedAgent()
+    {
+        var seed = SeededAgent();
+        var stamped = seed with { SeedContentHash = AgentDefinitions.ComputeSeedContentHash(seed) };
+        var bare = seed with { ResponseSchema = null, MaxOutputTokens = null };
+        bare = bare with { SeedContentHash = AgentDefinitions.ComputeSeedContentHash(bare) };
+
+        Assert.True(AgentDefinitions.MatchesItsSeed(stamped));
+        Assert.False(AgentDefinitions.MatchesItsSeed(stamped with { MaxOutputTokens = 100 }));
+        Assert.False(AgentDefinitions.MatchesItsSeed(stamped with { ResponseSchema = null }));
+        Assert.True(AgentDefinitions.MatchesItsSeed(bare));
+        Assert.False(AgentDefinitions.MatchesItsSeed(bare with { MaxOutputTokens = 100 }));
+        Assert.False(AgentDefinitions.MatchesItsSeed(bare with { ResponseSchema = seed.ResponseSchema }));
+    }
+
+    [Fact]
+    public void MatchesItsSeed_AcceptsAStampOfTheFirstFormulaUntilACoveredFieldChanges()
+    {
+        // SHA-256 of the first formula for this agent, as stores already hold it.
+        const string StoredStamp = "d9e8c1c59562c2e678021b346168bdf5e97b6b1b9af90eb0841c54b105cfa666";
+        var stored = SeededAgent() with { SeedContentHash = StoredStamp };
+
+        Assert.True(AgentDefinitions.MatchesItsSeed(stored));
+        Assert.False(AgentDefinitions.MatchesItsSeed(stored with { SystemPrompt = "Edited." }));
+        Assert.NotEqual(StoredStamp, AgentDefinitions.ComputeSeedContentHash(stored));
+    }
+
+    private static AgentDefinition SeededAgent()
+        => AgentDefinitions.CreateDefault("Writer", "Writes.", "Write.", ownerModule: "module") with
+        {
+            ResponseSchema = new AgentResponseSchema("answer", """{"type":"object"}"""),
+            MaxOutputTokens = 4_000
+        };
 }

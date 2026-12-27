@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { LariHeadingLevel } from '../LariAdminCard';
 import type { LariRowAction } from '../LariRowActions';
 import type { LariColumnKind, LariColumnPriority, LariColumnRole, LariTableLayout, LariWidthTier } from './columnPlan';
 
@@ -38,7 +39,10 @@ export interface LariDataTableRowTitle {
   subtitle?: ReactNode;
   /** Short labels shown next to the title (a kind, an environment). */
   chips?: string[];
-  /** Makes the title a link. */
+  /**
+   * Makes the title a link. With `onOpen` as well, the link covers the whole row: a plain click runs `onOpen` (in-app
+   * navigation) and a modified or middle click opens `href` in a new tab.
+   */
   href?: string;
   /** Makes the title a button that opens the entity. Runs after `onSelect`. */
   onOpen?: () => void;
@@ -48,6 +52,8 @@ export interface LariDataTableDetail<T> {
   render: (item: T) => { title: string; fields: [label: string, value: ReactNode][] };
   /** Shown in the docked panel while no row is selected. */
   emptyHint?: string;
+  /** Heading level of the docked panel's title; the size stays the same. Defaults to 2, a section under the page title. */
+  headingLevel?: LariHeadingLevel;
 }
 
 export interface LariDataTableChipFilter<T> {
@@ -59,6 +65,8 @@ export interface LariDataTableChipFilter<T> {
 export interface LariDataTableGroupBy<T> {
   get: (item: T) => string;
   label: (key: string) => string;
+  /** Each group header opens and closes its rows. All start open, and a search opens them again so no match stays hidden. */
+  collapsible?: boolean;
 }
 
 export interface LariDataTableState {
@@ -120,6 +128,8 @@ export interface LariDataTableProps<T> {
   summary?: (rows: readonly T[]) => ReactNode;
   searchPlaceholder?: string;
   getSearchText?: (item: T) => string;
+  /** The search shows only from this many items on. 10 by default; 0 always shows it. */
+  searchMinItems?: number;
   pageSize?: number;
   /** Shows the loading state while the collection is fetched. Shorthand for `state={{ status: 'loading' }}`. */
   loading?: boolean;
@@ -141,14 +151,30 @@ export interface LariDataTableProps<T> {
   detail?: LariDataTableDetail<T>;
   /** Filter chips on one field, with counts. */
   chipFilter?: LariDataTableChipFilter<T>;
+  /** The value of `chipFilter` selected when the list first shows, for local state (with `stateKey` in the address bar the address decides). Pressing the chip again clears it. */
+  defaultChip?: string;
   /** Groups the record rows under headers; use it for two to six natural groups. */
   groupBy?: LariDataTableGroupBy<T>;
   /** Explicit loading, error, partial and empty states. */
   state?: LariDataTableState;
   /** The sort applied before anyone clicks a header: a column key (or header) and a direction. */
   defaultSort?: { key: string; direction: 'ascend' | 'descend' };
+  /**
+   * Where the sort control lives. `auto` (the default) shows the toolbar "Sort by" select only where the column headers cannot
+   * sort (record rows, or sortable columns that left the table). `multiple` shows the single select whenever two or more
+   * columns can be sorted, so a list never asks the reader to find the sort among several header buttons.
+   */
+  sortSelect?: 'auto' | 'multiple';
   /** What the rows are, for the live count: "3 of 8 campaigns shown". Defaults to "items". */
   itemNoun?: string;
+  /** The same noun for exactly one row ("1 campaign"). Derived from `itemNoun` when omitted ("memories" gives "memory"). */
+  itemNounSingular?: string;
+  /**
+   * Keeps the search, the chip filter and the page in the address bar under this prefix (`<stateKey>.q`, `<stateKey>.filter`,
+   * `<stateKey>.page`), so a reload, a shared link and the back button restore the list. Give each list on a page its own key. It
+   * works when the host wraps the app in `LariUrlStateProvider`; without the prop or the provider the list keeps its state in memory.
+   */
+  stateKey?: string;
   /** Names the list for assistive technology. */
   'aria-label'?: string;
   /** Forces the container width instead of observing it (tests, documentation). */

@@ -70,6 +70,9 @@ public sealed class PostgresAuthenticationSessionStore : PostgresStoreBase, IAut
             created_at TIMESTAMPTZ NOT NULL,
             expires_at TIMESTAMPTZ NOT NULL
         );
+        ALTER TABLE lari_authentication_sessions ADD COLUMN IF NOT EXISTS user_agent TEXT;
+        ALTER TABLE lari_authentication_sessions ADD COLUMN IF NOT EXISTS network TEXT;
+        ALTER TABLE lari_authentication_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
         CREATE INDEX IF NOT EXISTS ix_lari_authentication_sessions_user ON lari_authentication_sessions (tenant_id, user_id);
         CREATE INDEX IF NOT EXISTS ix_lari_authentication_sessions_expiry ON lari_authentication_sessions (expires_at);
         """;
@@ -85,15 +88,20 @@ public sealed class PostgresAuthenticationSessionStore : PostgresStoreBase, IAut
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             "DELETE FROM lari_authentication_sessions WHERE expires_at <= now(); "
-            + "INSERT INTO lari_authentication_sessions (token_hash, user_id, tenant_id, created_at, expires_at) VALUES (@hash, @user, @tenant, @created, @exp) "
+            + "INSERT INTO lari_authentication_sessions (token_hash, user_id, tenant_id, created_at, expires_at, user_agent, network, last_seen_at) "
+            + "VALUES (@hash, @user, @tenant, @created, @exp, @agent, @network, @seen) "
             + "ON CONFLICT (token_hash) DO UPDATE SET user_id = EXCLUDED.user_id, tenant_id = EXCLUDED.tenant_id, "
-            + "created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at",
+            + "created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, "
+            + "user_agent = EXCLUDED.user_agent, network = EXCLUDED.network, last_seen_at = EXCLUDED.last_seen_at",
             connection);
         command.Parameters.AddWithValue("hash", session.TokenHash);
         command.Parameters.AddWithValue("user", session.UserId);
         command.Parameters.AddWithValue("tenant", session.TenantId);
         command.Parameters.AddWithValue("created", session.CreatedAt.UtcDateTime);
         command.Parameters.AddWithValue("exp", session.ExpiresAt.UtcDateTime);
+        command.Parameters.AddWithValue("agent", (object?)session.UserAgent ?? DBNull.Value);
+        command.Parameters.AddWithValue("network", (object?)session.Network ?? DBNull.Value);
+        command.Parameters.AddWithValue("seen", (object?)session.LastSeenAt?.UtcDateTime ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -103,15 +111,63 @@ public sealed class PostgresAuthenticationSessionStore : PostgresStoreBase, IAut
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "SELECT token_hash, user_id, tenant_id, created_at, expires_at FROM lari_authentication_sessions WHERE token_hash = @hash AND expires_at > now()",
+            SelectSessionSql + " WHERE token_hash = @hash AND expires_at > now()",
             connection);
         command.Parameters.AddWithValue("hash", tokenHash);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken)) return null;
-        return new AuthenticationSession(
+        return await reader.ReadAsync(cancellationToken) ? ReadSession(reader) : null;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<AuthenticationSession>?> ListForUserTenantAsync(string userId, string tenantId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            SelectSessionSql + " WHERE user_id = @user AND tenant_id = @tenant AND expires_at > now()", connection);
+        command.Parameters.AddWithValue("user", userId);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var sessions = new List<AuthenticationSession>();
+        while (await reader.ReadAsync(cancellationToken)) sessions.Add(ReadSession(reader));
+        return sessions;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DescribeAsync(string tokenHash, string? userAgent, string? network, DateTimeOffset seenAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_authentication_sessions SET user_agent = @agent, network = @network, last_seen_at = @seen WHERE token_hash = @hash", connection);
+        command.Parameters.AddWithValue("hash", tokenHash);
+        command.Parameters.AddWithValue("agent", (object?)userAgent ?? DBNull.Value);
+        command.Parameters.AddWithValue("network", (object?)network ?? DBNull.Value);
+        command.Parameters.AddWithValue("seen", seenAt.UtcDateTime);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private const string SelectSessionSql =
+        "SELECT token_hash, user_id, tenant_id, created_at, expires_at, user_agent, network, last_seen_at FROM lari_authentication_sessions";
+
+    private static AuthenticationSession ReadSession(NpgsqlDataReader reader)
+        => new(
             reader.GetString(0), reader.GetString(1), reader.GetString(2),
             new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
-            new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)));
+            new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc)))
+        {
+            UserAgent = reader.IsDBNull(5) ? null : reader.GetString(5),
+            Network = reader.IsDBNull(6) ? null : reader.GetString(6),
+            LastSeenAt = reader.IsDBNull(7) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc))
+        };
+
+    /// <inheritdoc />
+    public async ValueTask TouchAsync(string tokenHash, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_authentication_sessions SET expires_at = @exp WHERE token_hash = @hash AND expires_at > now()", connection);
+        command.Parameters.AddWithValue("hash", tokenHash);
+        command.Parameters.AddWithValue("exp", expiresAt.UtcDateTime);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <inheritdoc />

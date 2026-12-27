@@ -72,10 +72,10 @@ describe('SecurityAuditAdminPanel', () => {
     expect(calls[0]).toMatch(/limit=50/);
     expect(calls[0]).not.toMatch(/userId=/);
 
-    const userIdInput = screen.getByPlaceholderText('User ID');
+    // Without a user list the filter offers the people the loaded events name.
     await act(async () => {
-      fireEvent.change(userIdInput, { target: { value: 'user-1' } });
-      fireEvent.blur(userIdInput);
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by user (optional)' }));
+      fireEvent.click(await screen.findByRole('option', { name: /admin/ }));
     });
 
     await waitFor(() => expect(calls).toHaveLength(2));

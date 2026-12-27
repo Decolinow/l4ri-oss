@@ -92,6 +92,16 @@ public static class DistributionGrpcServiceExtensions
                     options.MaxSendMessageSize = sendValue;
                 }
 
+                if (ReadHostConfig(config, "distribution-grpc", "LoadBalancing") is { } balancing)
+                {
+                    options.LoadBalancing = balancing.ToLowerInvariant() switch
+                    {
+                        "none" => DistributionLoadBalancing.None,
+                        "round-robin" => DistributionLoadBalancing.RoundRobin,
+                        _ => throw new InvalidOperationException("Modules:distribution-grpc:LoadBalancing must be 'none' or 'round-robin'.")
+                    };
+                }
+
                 if (ReadHostConfig(config, "distribution-grpc", "RequireClientCertificate") is { } requireCert
                     && bool.TryParse(requireCert, out var requireCertValue))
                 {
@@ -325,6 +335,7 @@ public static class DistributionGrpcServiceExtensions
                 new ModuleParameterDefinition("Enabled", "Enabled", "Whether the Distribution gRPC transport is enabled", IsRequired: false, IsSecret: false, DefaultValue: "true") { Type = ModuleParameterType.Bool },
                 new ModuleParameterDefinition("MaxReceiveMessageSize", "Max Receive Message Size", "Maximum inbound payload size in bytes", IsRequired: false, IsSecret: false, DefaultValue: "4194304") { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" },
                 new ModuleParameterDefinition("MaxSendMessageSize", "Max Send Message Size", "Maximum outbound payload size in bytes", IsRequired: false, IsSecret: false, DefaultValue: "4194304") { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" },
+                new ModuleParameterDefinition("LoadBalancing", "Load Balancing", "How outbound calls are spread over the replicas behind an endpoint: none (one connection) or round-robin (needs a name that resolves to every replica)", IsRequired: false, IsSecret: false, DefaultValue: "none") { Type = ModuleParameterType.Enum, AllowedValues = [new("none"), new("round-robin")] },
                 new ModuleParameterDefinition("RequireClientCertificate", "Require Client Certificate", "Whether inbound calls must present an mTLS client certificate", IsRequired: false, IsSecret: false, DefaultValue: "false") { Type = ModuleParameterType.Bool },
                 new ModuleParameterDefinition("AllowedClientCertificateThumbprints", "Allowed Client Certificate Thumbprints", "Comma-separated thumbprints of client certificates accepted for mTLS channel auth", IsRequired: false, IsSecret: false, DefaultValue: "") { Type = ModuleParameterType.List },
                 new ModuleParameterDefinition("TrustedProxyAddresses", "Trusted Proxy Addresses", "Comma-separated IP addresses or CIDR ranges of proxies allowed to forward a verified client certificate in X-Forwarded-Client-Cert; empty rejects the header", IsRequired: false, IsSecret: false, DefaultValue: "") { Type = ModuleParameterType.List },

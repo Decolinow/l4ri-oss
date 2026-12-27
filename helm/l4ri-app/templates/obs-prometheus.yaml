@@ -149,8 +149,13 @@ metadata:
     app.kubernetes.io/component: prometheus
 rules:
   - apiGroups: [""]
-    resources: ["nodes", "nodes/metrics", "nodes/proxy"]
+    resources: ["nodes"]
     verbs: ["get", "list", "watch"]
+  # Both kubelet jobs reach /metrics through the API server proxy, which needs nodes/proxy. The permission also covers the other read
+  # endpoints of every kubelet, so it exists only with kubeletScrape.enabled (off by default).
+  - apiGroups: [""]
+    resources: ["nodes/proxy"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

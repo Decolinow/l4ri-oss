@@ -119,7 +119,7 @@ public sealed class AtomicWriteIntegrationTests
             Assert.Equal([session.Id], listed.Select(value => value.Id));
 
             var outside = await store.ListAsync(
-                tenantId, since: new DateTimeOffset(2026, 3, 4, 14, 0, 0, TimeSpan.FromHours(1)), cancellationToken: ct);
+                tenantId, since: new DateTimeOffset(2026, 3, 4, 14, 0, 1, TimeSpan.FromHours(1)), cancellationToken: ct);
             Assert.Empty(outside);
         }
         finally

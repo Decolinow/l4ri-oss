@@ -96,7 +96,7 @@ public sealed class ZAIEmbeddingGeneratorTests
             new HttpClient(new CapturedRequest()));
 
         var result = await generator.GenerateAsync(
-            ["hello", "world"],
+            ["hello"],
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result.Usage);

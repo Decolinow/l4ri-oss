@@ -19,7 +19,7 @@ This repository contains reusable framework packages, the community API host, th
 
 ## Status
 
-Version `0.1.0-beta-02` is the second public beta; the first one was `0.1.0-beta-01`. It covers 59 .NET packages, `@lari/web` and both Helm charts. Build the packages from source or from a [local feed](docs/local-package-feed.md). See the [changelog](CHANGELOG.md) and the [security reporting policy](SECURITY.md).
+Version `0.1.0-beta-03` is the third public beta; the first one was `0.1.0-beta-01`. It covers 62 .NET packages, `@lari/web` and both Helm charts. Build the packages from source or from a [local feed](docs/local-package-feed.md). See the [changelog](CHANGELOG.md), the [upgrade notes](docs/upgrading.md) and the [security reporting policy](SECURITY.md).
 
 This is pre-1.0 software. APIs, package support, persistence coverage, and deployment guidance can change between beta releases. In particular, the provider, channel, social and CLI-agent adapters are covered by fakes, fixtures and scripted endpoints; opt-in live suites check them against the real services with your own credentials.
 
@@ -30,8 +30,8 @@ Lari.AI gives a .NET application the parts an agent system needs beyond a model 
 - **Build on contracts.** `Lari.AI.Core` holds provider-neutral contracts and references no database, HTTP client or vendor SDK. `Lari.AI.Runtime` implements them in process.
 - **Run anywhere the contracts reach.** In-memory stores for development and tests; MongoDB and PostgreSQL for durable state, Redis for locks, events and cache; Qdrant and Neo4j for vectors and graphs; four object-storage backends.
 - **Govern what agents do.** Tool risk levels, human approvals, hooks, token and cost budgets, endpoint policy, log redaction and replay protection are part of the framework, not add-ons.
-- **Long input stays out of the context.** A chat message over 12,000 characters is saved as a file and the agent receives a preview and the path to read in pieces, so there is no small message cap and a pasted document does not clog the model ([long input as a file](docs/runtime/long-chat-input.md)).
-- **Try it without an account.** Fifteen offline example applications run with no key and no network, and the community API and its React admin console start with in-memory stores (the Docker Compose install keeps its state in MongoDB).
+- **Long input stays out of the context.** A chat message over 12,000 characters is saved as a file; an agent that can read files receives a preview and the path to read in pieces (one that cannot gets the text in the request, within a share of the context), so there is no small message cap ([long input as a file](docs/runtime/long-chat-input.md)).
+- **Try it without an account.** Twenty offline example applications run with no key and no network, and the community API and its React admin console start with in-memory stores (the Docker Compose install keeps its state in MongoDB).
 
 ### Architecture overview
 
@@ -51,7 +51,7 @@ flowchart TB
     subgraph Adapters["Adapters behind Core ports"]
         PROV["Providers<br/>chat, embeddings, image,<br/>speech, video, avatar"]
         CHAN["Channels<br/>WhatsApp, Email, gRPC"]
-        SOC["Social<br/>Meta, TikTok, YouTube,<br/>LinkedIn, X"]
+        SOC["Social<br/>Meta, Threads, TikTok,<br/>YouTube, LinkedIn, X"]
         PERS["Persistence and coordination<br/>MongoDB, PostgreSQL, Redis (locks),<br/>Qdrant, Neo4j"]
         STOR["Storage<br/>Local, S3, GCS, Azure Blob"]
         OBS["Observability and streaming<br/>OpenTelemetry, Prometheus,<br/>Loki, Kafka"]
@@ -65,7 +65,7 @@ flowchart TB
     RT --- CLI
     RT --> CORE
     Adapters --> CORE
-    WEB -. registers .-> Adapters
+    API -. registers .-> Adapters
 ```
 
 Core remains independent of hosting, provider SDKs and persistence implementations, and architecture tests enforce the dependency direction. Social (publishing to public networks) and Channels (conversations with people) are separate package families. See [architecture and dependency rules](docs/ARCHITECTURE.md).
@@ -88,16 +88,17 @@ The [package inventory](docs/packages/index.md) names every package; the last co
 | MCP and managed tools | An MCP client over `stdio`, Streamable HTTP (`http`) and HTTP with SSE (`sse`); remote servers are refused unless the operator lists their host; per-tenant managed API tools and MCP servers with review and enablement | [MCP servers](docs/runtime/mcp-servers.md), [Built-in tools](docs/runtime/built-in-tools.md), [administration](docs/administration/index.md) |
 | CLI agents | Claude Code, Codex and OpenCode as agents (opt-in, off by default): tool bridge, workspace tools, durable approvals with pause and resume, a metering gateway that caps tokens and USD (the allowance is held in the shared budget store) | [CLI agents](docs/runtime/cli-agents.md) |
 | Structured output | `ResponseSchema` on an agent makes the model answer with JSON that matches a schema, using each provider's own mechanism | [Providers](docs/providers/index.md#structured-output-by-provider) |
+| Evaluation | Contracts, graders, a per-tenant job runner with cost and time limits, comparison of runs and a quality dashboard; the host supplies the cases | [Evaluation engine](docs/runtime/evaluation.md) |
 
 #### Models and providers
 
-All 15 provider packages are named `Lari.AI.Providers.<Name>`.
+The provider packages are named `Lari.AI.Providers.<Name>`: the 16 below, `LocalEcho` (an offline provider that needs no key) and the two guardrail models `TypeSafe` and `LocalGuard` ([guardrails](docs/security/guardrails.md)).
 
 | Capability | Providers | Guide |
 | --- | --- | --- |
 | Chat and embeddings | `OpenRouter`, `ZAI`, `Google` (Vertex AI), `GoogleGemini` (Gemini API key, e.g. AI Studio credits), `Amazon` (Bedrock), `Pollinations`; chat only: `Anthropic` | [Providers](docs/providers/index.md), [Gemini](docs/providers/gemini.md) |
 | Image | `Google` (Imagen), `GoogleGemini`, `OpenAI`, `Pollinations`, `ComfyUi` (local, with a persona LoRA adapter) | [Providers](docs/providers/index.md), [ComfyUI](docs/providers/comfyui.md) |
-| Speech and voice | `ElevenLabs` (speech, voice design), `OpenAI`, `Pollinations`, `VoiceStudio` (local synthesis and voice cloning) | [ElevenLabs](docs/providers/elevenlabs.md), [VoiceStudio](docs/providers/voicestudio.md) |
+| Speech and voice | `ElevenLabs` (speech, voice design), `OpenAI`, `Pollinations`, `VoiceStudio` (local synthesis and voice cloning), `LocalSpeech` (local speech-to-text and text-to-speech) | [ElevenLabs](docs/providers/elevenlabs.md), [VoiceStudio](docs/providers/voicestudio.md) |
 | Video | `Google` (Veo), `GoogleGemini`, `Runway`, `Fal`, `Pollinations` | [Gemini](docs/providers/gemini.md), [fal](docs/providers/fal.md) |
 | Talking avatar | `HeyGen`, `MuseTalk` (local) | [HeyGen](docs/providers/heygen.md), [MuseTalk](docs/providers/musetalk.md) |
 
@@ -109,7 +110,7 @@ Chat and embedding adapters implement `Microsoft.Extensions.AI`; media adapters 
 | --- | --- | --- |
 | RAG | Collections and documents, an upload preview, `search_knowledge_base` and `search_document` tools with an optional relevance floor (`MinScore`) | [RAG](docs/rag/index.md) |
 | Hybrid search | Vector and keyword search merged by reciprocal rank fusion, weighted scores or opt-in graph/vector fusion, with optional reranking by a heuristic or a chat model | [Vector and graph storage](docs/persistence/vector-and-graph-storage.md), [RAG: hybrid search and fusion](docs/rag/index.md#hybrid-search-and-fusion) |
-| Document parsing and OCR | PDF, Word, Excel and text parsing that keeps page and section locations on chunks; Tesseract OCR for images | [Documents](docs/documents/index.md) |
+| Document parsing and OCR | PDF, Word, Excel, PowerPoint and text parsing that keeps page and section locations on chunks; Tesseract OCR for images, with an optional vision-model fallback | [Documents](docs/documents/index.md) |
 | Chunking | Markdown-aware and semantic-similarity chunkers | [Documents](docs/documents/index.md) |
 | Memory | Full-text, vector and graph memory tiers with policies and ranking (`save_memory`, `search_memory`) | [Budgets, memory and identity](docs/core/budgets-memory-identity.md) |
 
@@ -121,7 +122,8 @@ Chat and embedding adapters implement `Microsoft.Extensions.AI`; media adapters 
 | gRPC | Agent execution and endpoint discovery over gRPC | [gRPC](docs/channels/grpc.md) |
 | WhatsApp | Cloud API webhooks with signature checks, inbox, debounce, outbound messages, the 24-hour window, delivery statuses and a host policy for the Graph API address | [WhatsApp](docs/channels/whatsapp.md) |
 | Email | Governed outbound email through SendGrid | [Email](docs/channels/email.md) |
-| Social publishing | Facebook Page and Instagram (Meta), TikTok, YouTube, LinkedIn and X behind one publishing contract, with idempotency keys, scheduling, status polling and stable error kinds with `RetryAfter` | [Social](docs/social/index.md), [Channels versus Social](docs/social/channels-versus-social.md) |
+| Outbound webhooks | Signed notices of run and approval events to an https address of the tenant, with retries, a delivery log and manual resend | [API: webhooks](docs/api/index.md#admin--webhooks-apiadminwebhooks) |
+| Social publishing | Facebook Page and Instagram (Meta), Threads, TikTok, YouTube, LinkedIn and X behind one publishing contract, with idempotency keys, scheduling, status polling and stable error kinds with `RetryAfter` | [Social](docs/social/index.md), [Channels versus Social](docs/social/channels-versus-social.md) |
 
 #### Persistence and storage
 
@@ -149,6 +151,7 @@ Chat and embedding adapters implement `Microsoft.Extensions.AI`; media adapters 
 | --- | --- | --- |
 | Endpoint policy | An outbound HTTP policy that refuses loopback, private and link-local targets at connect time, and operator host lists for providers, remote MCP servers and the WhatsApp Graph API, all in one table with their defaults | [Operator policy settings](docs/security/index.md#operator-policy-settings), [Security and diagnostics](docs/runtime/security-and-diagnostics.md) |
 | Redaction | Logs pass through a redaction stage by default (e-mail, tax ids, phone numbers, authorization headers, keys and tokens) | [Observability](docs/observability/index.md) |
+| Guardrails | Layered checks of model input, output, tool calls and retrieved content, off by default, with an observe or enforce mode | [Guardrails](docs/security/guardrails.md) |
 | Replay protection | Signed, target-bound tenant claims accepted once, with a shared replay store across replicas | [Distribution](docs/distribution/index.md) |
 | Secrets and limits | Tenant secrets encrypted with `LARI_ENCRYPTION_KEY` (no default) and write-only after creation; API tool and MCP server credentials stored as references to a secret, with older definitions migrated automatically; a zip guard on uploads; login lockout | [Security guide](docs/security/index.md#secret-references-for-api-tools-and-mcp-servers) |
 
@@ -171,7 +174,7 @@ Chat and embedding adapters implement `Microsoft.Extensions.AI`; media adapters 
 
 ### Try it without any key
 
-Fifteen example applications run offline: scripted models, deterministic embeddings and loopback fakes stand in for providers, so no key, network or container is needed. After `dotnet build Lari.slnx`, run any of these from the repository root:
+Twenty example applications run offline: scripted models, deterministic embeddings and loopback fakes stand in for providers, so no key, network or container is needed. After `dotnet build Lari.slnx`, run any of these from the repository root:
 
 ```bash
 dotnet run --project Lari/Lari.Samples.SupportAgent           # retrieval and memory tools answering from help articles
@@ -200,6 +203,11 @@ Each example has a guide with its expected output. Real mode is off unless you s
 | [WhatsApp bot](docs/examples/whatsapp-bot.md) | A support bot with human handoff |
 | [Social publisher](docs/examples/social-publisher.md) | Planner, approval, retries and reconciliation over five networks |
 | [Avatar studio](docs/examples/avatar-studio.md) | Voice design, a consent gate and a restartable avatar job |
+| [Safety gates](docs/examples/safety-gates.md) | Guardrails, an eval run and the ceiling of a personal access token |
+| [Threads publishing](docs/examples/threads-publishing.md) | Publishing to Threads, retry and refusals against a fake |
+| [Long task](Lari/Lari.Samples.LongTask/README.md) | A planned goal, approved, interrupted and finished from the stored plan |
+| [Outcome review](Lari/Lari.Samples.OutcomeReview/README.md) | A post reviewed against a rubric until it passes |
+| [Code execution](Lari/Lari.Samples.CodeExecution/README.md) | Code that calls a read-only tool from the provider's container (scripted API) |
 
 The distributed sample, the framework feature examples and the full table of run commands are in the [example index](docs/examples/index.md).
 
@@ -211,7 +219,7 @@ The distributed sample, the framework feature examples and the full table of run
 
 ## Screenshots
 
-The community web application, running against a live community stack with real data (Anthropic and Google Gemini answers, a documentation RAG collection with its entity graph, real runs, approvals and usage); a few states that such a stack cannot show come from an earlier synthetic capture, as the gallery says. Select a picture to open the [full gallery](docs/frontend/screenshots.md), which also has the navigation map, every screen and state (98 images) and the screenshot script.
+The community web application, running against a live community stack with real data (Anthropic and Google Gemini answers, a documentation RAG collection with its entity graph, real runs, approvals and usage); the list and table screens and a few states that such a stack cannot show come from a synthetic demo host, as the gallery says. Select a picture to open the [full gallery](docs/frontend/screenshots.md), which also has the navigation map, every screen and state (154 images) and the screenshot script.
 
 | | | | |
 | --- | --- | --- | --- |
@@ -225,7 +233,7 @@ The community web application, running against a live community stack with real 
 
 | Path | Contents |
 | --- | --- |
-| `Lari/` | 59 NuGet library projects (the framework), the community HTTP API (`Lari.AI.Api`), five original sample applications and workers, 15 offline example applications listed in the [example index](docs/examples/index.md), the shared sample support project `Lari.Samples.Common` (not a sample, not packed) and 75 test projects; 159 projects in `Lari.slnx`. |
+| `Lari/` | 63 NuGet library projects (the framework), the community HTTP API (`Lari.AI.Api`), 30 sample projects (applications, workers, clients and shared support, see the [example index](docs/examples/index.md)), 88 test projects and 4 support projects (benchmarks, test fakes and a test process host); 186 projects in `Lari.slnx`. |
 | `frontend/` | `@lari/web` (shared React shell and extension SDK) and `apps/oss-web`, the community reference web host. |
 | `helm/` | The `l4ri-app` and `l4ri-infra` Helm charts. |
 | `scripts/` | Packing, provenance, container smoke and chart validation scripts. |
@@ -364,7 +372,7 @@ dotnet test --solution Lari.slnx
 
 The test projects are xunit v3 executables on Microsoft.Testing.Platform. To run one, use `dotnet run --no-build --project Lari/Lari.AI.Runtime.Tests`; add `-- --filter-class "*ClassName*"` to narrow it. Some integration coverage uses Testcontainers and needs Docker; on a machine whose Docker image cache is empty the first run downloads about 5 GB, and `bash scripts/pull-test-images.sh` pulls those images first, one after the other (optional; see [scripts/README.md](scripts/README.md#deterministic-tests)). Unit and contract tests for Core, Runtime, Channels, Social and Distribution use in-memory implementations and do not require paid provider accounts.
 
-The 59 framework packages can be packed to a local feed with an explicit version:
+The 63 framework packages can be packed to a local feed with an explicit version:
 
 ```powershell
 $version = "0.1.0-local.1"

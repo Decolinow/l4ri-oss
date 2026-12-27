@@ -29,7 +29,13 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
         ALTER TABLE lari_memories ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NULL;
         UPDATE lari_memories SET created_at = (data->>'CreatedAt')::timestamptz WHERE created_at IS NULL;
         CREATE INDEX IF NOT EXISTS ix_lari_memories_expiry ON lari_memories (tenant_id, created_at);
+        ALTER TABLE lari_memories ADD COLUMN IF NOT EXISTS content_key TEXT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_lari_memories_owner_content ON lari_memories (tenant_id, user_id, content_key) WHERE content_key IS NOT NULL;
+        ALTER TABLE lari_memories ADD COLUMN IF NOT EXISTS agent_scope TEXT NULL;
         """;
+
+    /// <inheritdoc />
+    public bool SupportsAgentScope => true;
 
     /// <inheritdoc />
     /// <remarks>Always <c>fulltext</c>.</remarks>
@@ -138,14 +144,33 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
     }
 
     /// <inheritdoc />
-    /// <remarks>An <c>INSERT ... ON CONFLICT (id) DO UPDATE</c> that only applies when the stored row has the same tenant and user.</remarks>
+    /// <remarks>An <c>INSERT ... ON CONFLICT (id) DO UPDATE</c> that only applies when the stored row has the same tenant and user. A new memory whose content the user already has is refused; an existing one edited to such a content is stored.</remarks>
     /// <exception cref="UnauthorizedAccessException">A memory with the same id belongs to another owner.</exception>
+    /// <exception cref="DuplicateMemoryException">The user already has another memory with this content.</exception>
     public async Task SaveAsync(UserMemory memory, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await WriteAsync(memory, MemoryContentKey.Compute(memory.Content, memory.AgentScope), cancellationToken);
+        }
+        catch (PostgresException exception) when (exception.SqlState == "23505" && exception.ConstraintName == "ux_lari_memories_owner_content")
+        {
+            if (await ExistsAsync(memory.TenantId, memory.UserId, memory.Id, cancellationToken) != true)
+            {
+                throw new DuplicateMemoryException(exception);
+            }
+
+            // An edit that makes two memories equal is the user's choice: it is stored outside the unique index.
+            await WriteAsync(memory, contentKey: null, cancellationToken);
+        }
+    }
+
+    private async Task WriteAsync(UserMemory memory, string? contentKey, CancellationToken cancellationToken)
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "INSERT INTO lari_memories (id, tenant_id, user_id, session_id, content, data, created_at) VALUES (@id, @tenant, @user, @session, @content, @data, @created) "
-            + "ON CONFLICT (id) DO UPDATE SET session_id = EXCLUDED.session_id, content = EXCLUDED.content, data = EXCLUDED.data, created_at = EXCLUDED.created_at "
+            "INSERT INTO lari_memories (id, tenant_id, user_id, session_id, content, data, created_at, content_key, agent_scope) VALUES (@id, @tenant, @user, @session, @content, @data, @created, @key, @scope) "
+            + "ON CONFLICT (id) DO UPDATE SET session_id = EXCLUDED.session_id, content = EXCLUDED.content, data = EXCLUDED.data, created_at = EXCLUDED.created_at, content_key = EXCLUDED.content_key, agent_scope = EXCLUDED.agent_scope "
             + "WHERE lari_memories.tenant_id = EXCLUDED.tenant_id AND lari_memories.user_id = EXCLUDED.user_id",
             connection);
         command.Parameters.AddWithValue("id", memory.Id);
@@ -154,6 +179,8 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
         command.Parameters.AddWithValue("session", (object?)memory.SessionId ?? DBNull.Value);
         command.Parameters.AddWithValue("content", memory.Content);
         command.Parameters.AddWithValue("created", memory.CreatedAt.UtcDateTime);
+        command.Parameters.Add(PostgresSql.Param("key", NpgsqlTypes.NpgsqlDbType.Text, contentKey));
+        command.Parameters.Add(PostgresSql.Param("scope", NpgsqlTypes.NpgsqlDbType.Text, memory.AgentScope));
         var data = JsonbParameter(Serialize(memory));
         data.ParameterName = "data";
         command.Parameters.Add(data);
@@ -166,8 +193,13 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
     /// <inheritdoc />
     /// <remarks>Ranks with PostgreSQL full-text search in the configured language over an OR query built from the words of <paramref name="query"/>; returns an empty list when the query has no usable word. The limit is clamped to 1 and <c>MemoryRetrievalLimits.MaxTopKPerBackend</c>, and the score is the rank normalized to [0, 1).</remarks>
     /// <exception cref="InvalidOperationException">The text search setup (the <c>unaccent</c> extension or configuration) was refused by the database.</exception>
-    public async Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
+    public Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
         string tenantId, string userId, string query, string? sessionId, int limit, CancellationToken cancellationToken = default)
+        => SearchVisibleAsync(tenantId, userId, query, sessionId, limit, agentScope: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MemorySearchResult>> SearchVisibleAsync(
+        string tenantId, string userId, string query, string? sessionId, int limit, string? agentScope, CancellationToken cancellationToken = default)
     {
         var tsQuery = BuildOrQuery(query);
         if (tsQuery is null) return [];
@@ -179,6 +211,7 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
         command.Parameters.AddWithValue("query", tsQuery);
         command.Parameters.AddWithValue("session", string.IsNullOrWhiteSpace(sessionId) ? DBNull.Value : sessionId);
         command.Parameters.AddWithValue("limit", Math.Clamp(limit, 1, MemoryRetrievalLimits.MaxTopKPerBackend));
+        command.Parameters.Add(PostgresSql.Param("scope", NpgsqlTypes.NpgsqlDbType.Text, agentScope));
 
         var memories = new List<(UserMemory Memory, double Score)>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -188,7 +221,10 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
         return memories
             .Select(entry => new MemorySearchResult(
                 entry.Memory.Id, entry.Memory.Content, entry.Score, entry.Memory.SessionId, entry.Memory.Category,
-                entry.Memory.Importance, entry.Memory.Reason, entry.Memory.CreatedAt, null))
+                entry.Memory.Importance, entry.Memory.Reason, entry.Memory.CreatedAt, null)
+            {
+                AgentScope = entry.Memory.AgentScope
+            })
             .ToArray();
     }
 
@@ -206,6 +242,17 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
     }
 
     /// <inheritdoc />
+    public async Task<int> DeleteAllForUserAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_memories WHERE tenant_id = @tenant AND user_id = @user", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Looks up by id, tenant and user; does not need the text search setup.</remarks>
     public async Task<UserMemory?> GetAsync(
         string tenantId, string userId, string memoryId, CancellationToken cancellationToken = default)
@@ -216,6 +263,30 @@ public sealed partial class PostgresFullTextMemoryBackend : PostgresStoreBase, I
         command.Parameters.AddWithValue("id", memoryId);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("user", userId);
+        var data = await command.ExecuteScalarAsync(cancellationToken);
+        return data is string json ? Deserialize<UserMemory>(json) : null;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Compares the content with its whitespace runs collapsed, lower-cased, over the user's own memories.</remarks>
+    public Task<UserMemory?> FindByContentAsync(
+        string tenantId, string userId, string content, CancellationToken cancellationToken = default)
+        => FindVisibleByContentAsync(tenantId, userId, content, agentScope: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<UserMemory?> FindVisibleByContentAsync(
+        string tenantId, string userId, string content, string? agentScope, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT data FROM lari_memories WHERE tenant_id = @tenant AND user_id = @user "
+            + "AND (agent_scope IS NULL OR agent_scope = @scope) "
+            + @"AND lower(btrim(regexp_replace(content, '\s+', ' ', 'g'))) = lower(@content) ORDER BY created_at DESC LIMIT 1",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        command.Parameters.AddWithValue("content", string.Join(' ', content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+        command.Parameters.Add(PostgresSql.Param("scope", NpgsqlTypes.NpgsqlDbType.Text, agentScope));
         var data = await command.ExecuteScalarAsync(cancellationToken);
         return data is string json ? Deserialize<UserMemory>(json) : null;
     }

@@ -5,7 +5,7 @@ namespace Lari.AI.ContractTests.Integrations;
 
 /// <summary>
 /// Behavioral contract every <see cref="IMcpOAuthStore"/> must satisfy: lossless round trip of a connection and an attempt,
-/// tenant isolation of every lookup, one pending attempt per tenant and server (a second start wins), an attempt that is consumed
+/// tenant isolation of every lookup, one pending attempt per tenant, server and subject (a second start wins), an attempt that is consumed
 /// exactly once even when several callers race for it, and cleanup by server and by expiry. Each test uses fresh random tenants.
 /// </summary>
 public abstract class McpOAuthStoreContractTests : IAsyncLifetime
@@ -21,6 +21,25 @@ public abstract class McpOAuthStoreContractTests : IAsyncLifetime
     public async ValueTask InitializeAsync() => _store = await CreateStoreAsync();
 
     public ValueTask DisposeAsync() => DisposeStoreAsync();
+
+    [Fact]
+    public async Task ARegistrationIsClaimedOncePerServerUntilItsSpacingHasPassed()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var serverId = Guid.NewGuid();
+        var spacing = TimeSpan.FromMinutes(1);
+        var ct = TestContext.Current.CancellationToken;
+
+        var claims = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(async () => await store.TryClaimRegistrationAsync(tenant, serverId, T0, spacing, ct), ct)));
+
+        Assert.Single(claims, claimed => claimed);
+        Assert.False(await store.TryClaimRegistrationAsync(tenant, serverId, T0.AddSeconds(59), spacing, ct));
+        Assert.True(await store.TryClaimRegistrationAsync(tenant, Guid.NewGuid(), T0, spacing, ct));
+        Assert.True(await store.TryClaimRegistrationAsync(NewTenant(), serverId, T0, spacing, ct));
+        Assert.True(await store.TryClaimRegistrationAsync(tenant, serverId, T0.AddMinutes(1), spacing, ct));
+    }
 
     [Fact]
     public async Task Connection_RoundTripsEveryField()
@@ -49,6 +68,7 @@ public abstract class McpOAuthStoreContractTests : IAsyncLifetime
         Assert.Equal(T0.AddHours(1), loaded.AccessTokenExpiresAt);
         Assert.Equal("admin-1", loaded.ConnectedBy);
         Assert.Equal("mcp-oauth/key", loaded.TokenSecretKey);
+        Assert.Equal("https://auth.example.test/register/client-1", loaded.RegistrationClientUri);
     }
 
     [Fact]
@@ -142,6 +162,23 @@ public abstract class McpOAuthStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AttemptsOfDifferentUsersForTheSameServer_DoNotReplaceEachOther()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var serverId = Guid.NewGuid();
+        var ct = TestContext.Current.CancellationToken;
+
+        await store.SaveAttemptAsync(NewAttempt(tenant, serverId, "alice-1") with { Subject = "user-a" }, ct);
+        await store.SaveAttemptAsync(NewAttempt(tenant, serverId, "bob") with { Subject = "user-b" }, ct);
+        await store.SaveAttemptAsync(NewAttempt(tenant, serverId, "alice-2") with { Subject = "user-a" }, ct);
+
+        Assert.Null(await store.TakeAttemptAsync(tenant, "alice-1", ct));
+        Assert.Equal("user-b", (await store.TakeAttemptAsync(tenant, "bob", ct))?.Subject);
+        Assert.Equal("user-a", (await store.TakeAttemptAsync(tenant, "alice-2", ct))?.Subject);
+    }
+
+    [Fact]
     public async Task ConcurrentCallbacks_ConsumeTheAttemptExactlyOnce()
     {
         var store = RequireStore();
@@ -191,7 +228,11 @@ public abstract class McpOAuthStoreContractTests : IAsyncLifetime
         Assert.NotNull(await store.TakeAttemptAsync(tenant, "fresh", ct));
     }
 
-    private IMcpOAuthStore RequireStore() => _store ?? throw new InvalidOperationException("The store of this contract run is not available.");
+    private IMcpOAuthStore RequireStore()
+    {
+        Assert.SkipWhen(_store is null, "The store of this contract run is not available.");
+        return _store!;
+    }
 
     private static string NewTenant() => "tenant-" + Guid.NewGuid().ToString("N");
 
@@ -215,7 +256,8 @@ public abstract class McpOAuthStoreContractTests : IAsyncLifetime
             ConnectedBy = "admin-1",
             LastRefreshAt = T0,
             LastError = null,
-            TokenSecretKey = "mcp-oauth/key"
+            TokenSecretKey = "mcp-oauth/key",
+            RegistrationClientUri = "https://auth.example.test/register/client-1"
         };
 
     private static McpOAuthAttempt NewAttempt(string tenant, Guid serverId, string stateHash)

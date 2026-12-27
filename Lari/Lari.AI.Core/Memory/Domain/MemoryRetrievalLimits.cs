@@ -14,6 +14,9 @@ public static class MemoryRetrievalLimits
     /// <summary>Candidates the model reranker sees when the policy sets none.</summary>
     public const int DefaultRerankCandidates = 20;
 
+    /// <summary>How much importance weighs in the ranking when the policy does not say (<c>ImportanceWeight</c>, 0 to 1).</summary>
+    public const double DefaultImportanceWeight = 0.1;
+
     /// <summary>Smallest <c>k</c> of reciprocal rank fusion.</summary>
     public const int MinRrfK = 1;
     /// <summary>Largest <c>k</c> of reciprocal rank fusion.</summary>
@@ -22,7 +25,7 @@ public static class MemoryRetrievalLimits
     public const int DefaultRrfK = 60;
 
     /// <summary>The token budget of the automatic recall block when the policy sets none.</summary>
-    public const int DefaultAutoInjectTokenBudget = 1000;
+    public const int DefaultAutoInjectTokenBudget = 2000;
 
     /// <summary>The largest token budget a policy may set for the automatic recall block.</summary>
     public const int MaxAutoInjectTokenBudget = 4000;

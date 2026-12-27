@@ -32,6 +32,8 @@
     <PackageReference Include="Lari.AI.Channels.WhatsApp" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
     <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Storage.Local\Lari.AI.Storage.Local.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Storage.Local" Condition="'$(LariUseModulePackages)' == 'true'" />
   </ItemGroup>
@@ -41,5 +43,8 @@
     <Compile Include="..\LiveSuiteShared\LiveGuards.cs" Link="Live\Shared\%(Filename)%(Extension)" />
     <Compile Include="..\LiveSuiteShared\LiveHeaderProbe.cs" Link="Live\Shared\%(Filename)%(Extension)" />
     <Compile Include="..\LiveSuiteShared\LiveSendGuard.cs" Link="Live\Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

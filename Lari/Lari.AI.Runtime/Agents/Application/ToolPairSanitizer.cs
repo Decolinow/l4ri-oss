@@ -11,11 +11,16 @@ public static class ToolPairSanitizer
     /// <summary>The text recorded for a tool call whose real result was never stored.</summary>
     public const string InterruptedResult = "Tool call was interrupted before a result was recorded.";
 
+    /// <summary>The text given for a call that a person still has to approve, so it is not read as lost.</summary>
+    public const string AwaitingApprovalResult =
+        "This call is still waiting for a person to approve it in the console. It has not run and it was not interrupted: do not make it again.";
+
     /// <summary>
     /// Returns the messages with orphan tool results dropped and a synthetic result added for each unanswered
     /// call. A valid conversation is returned with the same message instances; the input is never mutated.
     /// </summary>
-    public static IReadOnlyList<ChatMessage> Sanitize(IReadOnlyList<ChatMessage> messages)
+    public static IReadOnlyList<ChatMessage> Sanitize(
+        IReadOnlyList<ChatMessage> messages, IReadOnlySet<string>? awaitingApproval = null)
     {
         ArgumentNullException.ThrowIfNull(messages);
 
@@ -89,7 +94,8 @@ public static class ToolPairSanitizer
             {
                 changed = true;
                 var synthetic = missing
-                    .Select(id => (AIContent)new FunctionResultContent(id, InterruptedResult))
+                    .Select(id => (AIContent)new FunctionResultContent(
+                        id, awaitingApproval?.Contains(id) == true ? AwaitingApprovalResult : InterruptedResult))
                     .ToList();
                 if (toolMessages.Count > 0)
                 {

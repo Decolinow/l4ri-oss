@@ -153,6 +153,18 @@ public class BackgroundActionServiceTests
     }
 
     [Fact]
+    public async Task Approve_WithALimitedToken_LimitsTheActionToIt()
+    {
+        var h = Harness();
+        var pending = (await h.RequestAsync()).Action;
+
+        var result = await h.Service.ApproveAsync(BackgroundHarness.Tenant, pending.Id, "approver-1", ["marketing.read"], Ct);
+
+        Assert.Equal(["marketing.read"], result.Action!.PermissionCeiling);
+        Assert.Equal(["marketing.read"], (await h.ReloadAsync(result.Action!)).PermissionCeiling);
+    }
+
+    [Fact]
     public async Task Approve_Twice_ConflictsTheSecondTime()
     {
         var h = Harness();
@@ -194,6 +206,24 @@ public class BackgroundActionServiceTests
         Assert.Equal(BackgroundActionStatus.PendingApproval, (await h.ReloadAsync(pending)).Status);
 
         var other = await h.Service.ApproveAsync(BackgroundHarness.Tenant, pending.Id, "admin", Ct);
+        Assert.True(other.IsOk);
+    }
+
+    [Fact]
+    public async Task WhenTheTenantRequiresASecondPerson_NoActionIsApprovedByItsRequester()
+    {
+        var h = new BackgroundHarness();
+        h.AddTool("send", ToolRisk.Destructive);
+        var (pending, _) = await h.RequestAsync("send", """{"to":"x"}""", user: "owner");
+        var service = new BackgroundActionService(
+            h.Store, h.Notifier, h.Options, clock: h.Clock,
+            approvals: new ToolApprovalOptions { SecondPersonTenants = [BackgroundHarness.Tenant] });
+
+        var own = await service.ApproveAsync(BackgroundHarness.Tenant, pending.Id, "owner", Ct);
+        var other = await service.ApproveAsync(BackgroundHarness.Tenant, pending.Id, "admin", Ct);
+
+        Assert.Equal(BackgroundActionDecisionOutcome.Conflict, own.Outcome);
+        Assert.Equal(ToolApprovalOptions.SecondPersonRequired, own.Message);
         Assert.True(other.IsOk);
     }
 
@@ -258,7 +288,7 @@ public class BackgroundActionServiceTests
     }
 
     [Fact]
-    public async Task Cancel_OfARunningOrFinishedAction_Conflicts()
+    public async Task Cancel_OfAFinishedActionConflicts_AndOfARunningOneIsRecordedForTheExecutor()
     {
         var h = Harness();
         var approved = await h.RequestApprovedAsync();
@@ -271,7 +301,8 @@ public class BackgroundActionServiceTests
         await h.Executor.ProcessAvailableAsync(Ct);
         var afterRun = await h.Service.CancelAsync(BackgroundHarness.Tenant, done.Id, "admin", null, Ct);
 
-        Assert.Equal(BackgroundActionDecisionOutcome.Conflict, whileRunning.Outcome);
+        Assert.Equal(BackgroundActionDecisionOutcome.Ok, whileRunning.Outcome);
+        Assert.Equal(BackgroundActionStatus.Running, whileRunning.Action!.Status);
         Assert.Equal(BackgroundActionDecisionOutcome.Conflict, afterRun.Outcome);
         Assert.Equal(BackgroundActionStatus.Succeeded, (await h.ReloadAsync(done)).Status);
     }

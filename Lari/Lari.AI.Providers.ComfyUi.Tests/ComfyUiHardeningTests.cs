@@ -383,6 +383,70 @@ public sealed class ComfyUiHardeningTests
         using var slot = await gate.AcquireAsync(hostKey, 1, TimeSpan.Zero, Ct);
     }
 
+    private static string TwoStageTemplate(int side)
+        => FixtureFile.ReadText("workflow-sdxl.json").Replace(
+            "\"9\": {",
+            $$"""
+            "10": { "class_type": "ImageScale", "inputs": { "image": ["8", 0], "upscale_method": "lanczos", "width": {{side}}, "height": {{side}}, "crop": "disabled" } },
+            "9": {
+            """);
+
+    [Fact]
+    public void FinalSize_HasItsOwnCeiling_SoATwoStageUpscaleFitsTheDefaults()
+    {
+        var policy = Policy();
+
+        _ = ComfyUiWorkflowTemplate.Parse(TwoStageTemplate(2048), policy);
+
+        var tooBig = Assert.ThrowsAny<Exception>(() => ComfyUiWorkflowTemplate.Parse(TwoStageTemplate(3072), policy));
+        Assert.Contains("MaxFinalPixels", tooBig.Message);
+        Assert.Contains("node '10' (ImageScale)", tooBig.Message);
+    }
+
+    [Fact]
+    public void FinalSize_FollowsTheConfiguredFinalCeiling()
+    {
+        var policy = Policy(p => p.MaxFinalPixels = 1_048_576);
+
+        Assert.ThrowsAny<Exception>(() => ComfyUiWorkflowTemplate.Parse(TwoStageTemplate(2048), policy));
+        _ = ComfyUiWorkflowTemplate.Parse(TwoStageTemplate(1024), policy);
+    }
+
+    [Fact]
+    public void SizeChecks_FollowTheConfiguredMultiple_AndNameTheSettingThatChangesTheLimit()
+    {
+        var policy = Policy();
+        policy.SideMultiple = 16;
+
+        ComfyUiWorkflowTemplate.ValidateSize(1024, 1024, policy);
+        var grid = Assert.ThrowsAny<Exception>(() => ComfyUiWorkflowTemplate.ValidateSize(1032, 1024, policy, "node '7'"));
+        Assert.Contains("multiples of 16", grid.Message);
+        Assert.Contains("node '7'", grid.Message);
+
+        var big = Assert.ThrowsAny<Exception>(() => ComfyUiWorkflowTemplate.ValidateSize(2048, 2048, policy, "node '9'"));
+        Assert.Contains("MaxPixels", big.Message);
+        Assert.Contains("node '9'", big.Message);
+    }
+
+    [Fact]
+    public async Task TheWaitForASlot_DoesNotUseUpTheRunDeadline()
+    {
+        var server = new FakeComfyServer();
+        var gate = new ComfyUiConcurrencyGate();
+        var time = new ComfyUiImageGenerationClientTests.ManualTimeProvider();
+        var client = server.Client(Options(o => { o.TimeoutSeconds = 5; o.QueueWaitSeconds = 600; }), gate: gate, time: time);
+        var hostKey = ComfyUiBaseUrl.HostKey(ComfyUiBaseUrl.Parse(BaseUrl));
+        var held = await gate.AcquireAsync(hostKey, 1, TimeSpan.Zero, Ct);
+
+        var pending = client.GenerateAsync(Request(), Ct);
+        await Task.Delay(100, Ct);
+        time.Advance(TimeSpan.FromSeconds(100));
+        held.Dispose();
+
+        var result = await pending;
+        Assert.Single(result.Images);
+    }
+
     [Fact]
     public async Task Generate_WhenTheJobIsInNeitherTheQueueNorTheHistory_FailsAsLostInsteadOfPolling()
     {

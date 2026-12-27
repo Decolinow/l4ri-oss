@@ -16,7 +16,7 @@ The adapter implements these operations:
 
 | Lari.AI contract | VoiceStudio request | Result |
 | --- | --- | --- |
-| `ISpeechSynthesisClient.SynthesizeAsync` | `POST /v1/audio/speech` with JSON text, saved voice id, model and output format | Audio bytes in `SpeechSynthesisResult.Content`; `StorageKey` is empty. |
+| `ISpeechSynthesisClient.SynthesizeAsync` | `POST /v1/audio/speech` with JSON text, saved voice id, model, output format and, when the request names one, the language | Audio bytes in `SpeechSynthesisResult.Content`; `StorageKey` is empty. |
 | `IVoiceCloningClient.ListProfilesAsync` | `GET /profiles` | Profile ids and available display metadata. |
 | `IVoiceCloningClient.GetReferenceAudioAsync` | `GET /profiles/{id}/audio` | Bounded audio bytes and content type. |
 | `IVoiceCloningClient.CloneAsync` | `POST /profiles` as multipart form data | A new profile id and name. |

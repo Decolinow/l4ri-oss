@@ -79,8 +79,9 @@ describe('admin console gating by permission', () => {
 
     render(page());
 
-    expect(await screen.findByText('You do not have access')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /New access profile|Save user/ })).toBeNull();
+    expect(await screen.findByText('Your access profile does not open this page.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Back to home' }).length).toBeGreaterThan(1);
+expect(screen.queryByRole('button', { name: /New access profile|Save user/ })).toBeNull();
   });
 
   it('shows the permission-denied state in place for an explicit address the person cannot open', async () => {
@@ -89,7 +90,7 @@ describe('admin console gating by permission', () => {
 
     render(page());
 
-    expect(await screen.findByText('You do not have access')).toBeInTheDocument();
+    expect(await screen.findByText('Your access profile does not open this page.')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/admin/users');
     // The menu still offers what they can open.
     expect(screen.getByRole('menuitem', { name: /Audit/ })).toBeInTheDocument();
@@ -102,7 +103,7 @@ describe('admin console gating by permission', () => {
     render(page());
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Audit' })).toBeInTheDocument();
-    expect(screen.queryByText('You do not have access')).toBeNull();
+    expect(screen.queryByText('Your access profile does not open this page.')).toBeNull();
   });
 
   it('offers the Access profiles screen to the Administrator role', async () => {
@@ -121,10 +122,10 @@ describe("a person with only one screen's permission", () => {
     ['users', 'lari.profiles.manage', '/admin/users', 'Users'],
     ['access profiles', 'lari.profiles.manage', '/admin/access-profiles', 'Access profiles'],
     ['agents', 'lari.agents.manage', '/admin/agents', 'Agents'],
-    ['budgets', 'lari.billing.manage', '/admin/budgets', 'Budgets'],
+    ['budgets', 'lari.billing.manage', '/admin/budgets', 'Spend'],
     ['rag', 'lari.knowledge.manage', '/admin/rag', 'RAG'],
     ['secrets', 'lari.secrets.manage', '/admin/secrets', 'Secrets'],
-    ['analytics', 'lari.usage.read', '/admin/analytics', 'Analytics'],
+    ['analytics', 'lari.usage.read', '/admin/analytics', 'Spend'],
     ['audit', 'lari.audit.read', '/admin/security-audit', 'Audit'],
   ];
   const OWN: Record<string, string[]> = {
@@ -162,7 +163,7 @@ describe("a person with only one screen's permission", () => {
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     // The page-level loads (settings, modules, users, agents, budgets, collections) were not even asked for.
     expect(refused.filter((url) => url === '/api/admin/settings' || url === '/api/admin/modules')).toEqual([]);
-    expect(screen.queryByText('You do not have access')).toBeNull();
+    expect(screen.queryByText('Your access profile does not open this page.')).toBeNull();
     expect(window.location.pathname).toBe(path);
   });
 });

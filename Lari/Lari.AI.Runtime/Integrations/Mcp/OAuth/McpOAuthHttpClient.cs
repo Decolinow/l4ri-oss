@@ -79,6 +79,14 @@ public sealed class McpOAuthHttpClient : IDisposable
             new HttpRequestMessage(HttpMethod.Post, validated) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") },
             cancellationToken);
 
+    /// <summary>Sends a DELETE request with a bearer token (RFC 7592 client deletion) to an address already validated by the endpoint policy.</summary>
+    public Task<McpOAuthHttpResponse> DeleteAsync(Uri validated, string bearerToken, CancellationToken cancellationToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Delete, validated);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+        return SendAsync(request, cancellationToken);
+    }
+
     private async Task<McpOAuthHttpResponse> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         using (request)

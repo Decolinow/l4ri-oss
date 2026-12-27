@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { declarations } from './cssRules';
+import { readAppStyles } from '../../../appStyles.mjs';
 
-const css = readFileSync(path.resolve(__dirname, '../../../../src/app/App.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readAppStyles('src').replace(/\/\*[\s\S]*?\*\//g, '');
 
 describe('layout guards from the UX audit', () => {
   test('grids that hold tables use shrinkable tracks so a phone never scrolls sideways', () => {
@@ -19,6 +20,7 @@ describe('layout guards from the UX audit', () => {
   });
 
   test('the knowledge hero follows the dark palette', () => {
-    expect(declarations('.lari-theme--dark .rag-hero').background).toContain('var(--ant-color-bg-container)');
+    expect(declarations('.rag-hero').background).toContain('var(--lari-rag-hero-bg,');
+    expect(declarations('.lari-theme--dark')['--lari-rag-hero-bg']).toContain('var(--ant-color-bg-container)');
   });
 });

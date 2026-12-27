@@ -184,4 +184,33 @@ public sealed class ReplicatedModeValidatorTests
 
         Assert.Empty(ReplicatedModeValidator.FindProblems(Config(settings)));
     }
+
+    [Theory]
+    [InlineData(null, false, CoreApiPersistence.InMemory, true)]
+    [InlineData(null, false, CoreApiPersistence.PostgreSql, true)]
+    [InlineData(null, true, CoreApiPersistence.Mongo, true)]
+    [InlineData(null, true, CoreApiPersistence.PostgreSql, true)]
+    [InlineData(null, true, CoreApiPersistence.InMemory, false)]
+    [InlineData("auto", true, CoreApiPersistence.InMemory, false)]
+    [InlineData("true", true, CoreApiPersistence.PostgreSql, true)]
+    [InlineData("false", false, CoreApiPersistence.Mongo, false)]
+    public void UserMediaStore_IsOnExceptForAReplicatedHostWithoutADurableIndex(string? setting, bool replicated, CoreApiPersistence provider, bool expected)
+    {
+        var settings = new Dictionary<string, string?> { ["Lari:Deployment:MultiReplica"] = replicated ? "true" : "false" };
+        if (setting is not null)
+        {
+            settings["Lari:UserMedia:Enabled"] = setting;
+        }
+
+        Assert.Equal(expected, UserMediaHostSelection.IsEnabled(Config(settings), provider));
+    }
+
+    [Fact]
+    public void UserMediaStore_RefusesAValueItDoesNotKnow()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => UserMediaHostSelection.IsEnabled(
+            Config(new Dictionary<string, string?> { ["Lari:UserMedia:Enabled"] = "maybe" }), CoreApiPersistence.Mongo));
+
+        Assert.Contains("Lari:UserMedia:Enabled", error.Message, StringComparison.Ordinal);
+    }
 }

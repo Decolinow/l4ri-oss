@@ -89,6 +89,8 @@ try {
   fs.copyFileSync(path.join(fixtureRoot, 'consumer-smoke.tsx'), consumerTypeFixture);
   fs.copyFileSync(path.join(fixtureRoot, 'consumer-smoke.mjs'), consumerRuntimeFixture);
   fs.copyFileSync(path.join(fixtureRoot, 'consumer-api-url.mjs'), consumerApiUrlFixture);
+  fs.copyFileSync(path.join(fixtureRoot, 'css-stub.mjs'), path.join(tempRoot, 'css-stub.mjs'));
+  const loadStyles = ['--import', './css-stub.mjs'];
 
   const typeScriptCompiler = path.join(tempRoot, 'node_modules', 'typescript', 'bin', 'tsc');
   run(process.execPath, [
@@ -106,9 +108,9 @@ try {
     consumerTypeFixture,
   ], tempRoot, 'consumer TypeScript compilation');
 
-  run(process.execPath, [consumerRuntimeFixture], tempRoot, 'consumer runtime composition');
+  run(process.execPath, [...loadStyles, consumerRuntimeFixture], tempRoot, 'consumer runtime composition');
   for (const scenario of ['runtime-precedence', 'build-environment', 'default-fallback']) {
-    run(process.execPath, [consumerApiUrlFixture, scenario], tempRoot, `API URL ${scenario}`);
+    run(process.execPath, [...loadStyles, consumerApiUrlFixture, scenario], tempRoot, `API URL ${scenario}`);
   }
 
   const dependencyPaths = run(

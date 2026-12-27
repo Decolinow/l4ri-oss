@@ -208,4 +208,10 @@ public interface IMemoryVectorWriter
     /// A collection that does not exist is not an error.
     /// </summary>
     Task DeleteGenerationAsync(string tenantId, string userId, int generation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Drops what the tenant's users share in a generation that is no longer used. Call it after <see cref="DeleteGenerationAsync"/>
+    /// ran for each user. The default does nothing.
+    /// </summary>
+    Task DeleteTenantGenerationAsync(string tenantId, int generation, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

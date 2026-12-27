@@ -142,7 +142,7 @@ public sealed class AdminControllerMemoryRankingStatusTests
         Assert.Equal(5, effective.GetProperty("finalTopK").GetInt32());
         Assert.Equal(JsonValueKind.Null, effective.GetProperty("minScore").ValueKind);
         Assert.False(effective.GetProperty("enableCrossEncoderRerank").GetBoolean());
-        Assert.Equal(1000, effective.GetProperty("autoInjectTokenBudget").GetInt32());
+        Assert.Equal(2000, effective.GetProperty("autoInjectTokenBudget").GetInt32());
         Assert.Equal(60, effective.GetProperty("rrfK").GetInt32());
         Assert.Equal(20, effective.GetProperty("rerankCandidates").GetInt32());
         Assert.Equal(0.6, effective.GetProperty("tierWeights").GetProperty("vector").GetDouble());

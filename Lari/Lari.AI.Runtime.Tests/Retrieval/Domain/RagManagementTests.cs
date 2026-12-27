@@ -380,7 +380,7 @@ public sealed class RagManagementTests
 
         Assert.NotNull(descriptor);
         Assert.Equal(
-            ["documentId", "query", "limit"],
+            ["documentId", "query", "limit", "offset"],
             descriptor.Parameters.Select(parameter => parameter.Name));
         var result = await new ReflectionToolInvoker(registry).InvokeAsync(
             new ToolInvocationContext(
@@ -392,6 +392,7 @@ public sealed class RagManagementTests
 
         Assert.Contains("Operations manual", result.Response);
         Assert.Contains("Rotate the key every 90 days.", result.Response);
+        Assert.Contains("Cite the title of the document", result.Response);
         Assert.DoesNotContain("tenant-a", result.Response);
     }
 
@@ -671,6 +672,85 @@ public sealed class RagManagementTests
 
         var records = await usageStore.ListAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(EmbeddingUsagePurpose.RagIngest, Assert.Single(records).Purpose);
+    }
+
+    [Theory]
+    [InlineData("chosen-model")]
+    [InlineData(null)]
+    public async Task IngestionAndSearch_AskForTheCollectionsEmbeddingModel(string? model)
+    {
+        var vectors = new TestVectorStore();
+        var embeddings = new CapturingEmbeddingGenerator();
+        var service = CreateManagementService(
+            vectorStore: vectors,
+            vectorStoreResolver: new StubVectorStoreResolver(vectors),
+            ragServiceFactory: new DefaultRagServiceFactory(embeddings));
+        var collection = await service.CreateCollectionAsync(
+            "tenant-a",
+            new SaveRagCollectionCommand("Policies", null, 2, EmbeddingModel: model),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await service.AddDocumentAsync(
+            collection.Id,
+            "tenant-a",
+            new SaveRagDocumentCommand("Doc", null, [], 3, "doc.md", "text/markdown", "content"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        await service.SearchAsync(collection.Id, "tenant-a", "content", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal([model, model], embeddings.ModelIds);
+    }
+
+    [Fact]
+    public async Task UpdateCollection_WithOnlyAFailedDocument_CanChangeTheEmbeddingModule()
+    {
+        var vectors = new TestVectorStore();
+        var catalog = new InMemoryRagCatalogStore();
+        var service = CreateManagementService(
+            vectorStore: vectors,
+            catalog: catalog,
+            ragServiceFactory: new StubRagServiceFactory(
+                new DefaultRagService(vectors, new CapturingEmbeddingGenerator { FailOnCall = 1 })));
+        var collection = await service.CreateCollectionAsync(
+            "tenant-a",
+            new SaveRagCollectionCommand("Policies", null, 2, EmbeddingModuleName: "module-a"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.AddDocumentAsync(
+                collection.Id,
+                "tenant-a",
+                new SaveRagDocumentCommand("Doc", null, [], 3, "doc.md", "text/markdown", "content"),
+                cancellationToken: TestContext.Current.CancellationToken)
+            .AsTask());
+        var failed = Assert.Single(await catalog.ListDocumentsAsync(collection.Id, "tenant-a", TestContext.Current.CancellationToken));
+        Assert.Equal(RagDocumentStatus.Failed, failed.Status);
+
+        var updated = await service.UpdateCollectionAsync(
+            collection.Id,
+            "tenant-a",
+            new SaveRagCollectionCommand("Policies", null, 2, EmbeddingModuleName: "module-b"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("module-b", updated!.EmbeddingModuleName);
+    }
+
+    [Fact]
+    public async Task UpdateCollection_WithAFailedDocumentThatStillListsChunks_IsRefused()
+    {
+        var catalog = new InMemoryRagCatalogStore();
+        var service = CreateManagementService(catalog: catalog);
+        var collection = await service.CreateCollectionAsync(
+            "tenant-a",
+            new SaveRagCollectionCommand("Policies", null, 2, EmbeddingModuleName: "module-a"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        await catalog.UpsertDocumentAsync(
+            Document(collection, "tenant-a") with { Status = RagDocumentStatus.Failed, ChunkIds = [Guid.CreateVersion7().ToString()] },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<RagEmbeddingChangeRefusedException>(() => service.UpdateCollectionAsync(
+                collection.Id,
+                "tenant-a",
+                new SaveRagCollectionCommand("Policies", null, 2, EmbeddingModuleName: "module-b"),
+                cancellationToken: TestContext.Current.CancellationToken)
+            .AsTask());
     }
 
     private static DefaultRagManagementService CreateManagementService(
@@ -992,8 +1072,17 @@ internal sealed class CapturingRagServiceFactory(IRagService ragService) : IRagS
 
 internal sealed class TestVectorStore : IVectorStore
 {
+    public List<IReadOnlyList<string>> PointReads { get; } = [];
+
     public Task<IReadOnlyList<VectorPoint>> GetPointsAsync(string collectionName, IReadOnlyList<string> ids, bool includeVectors, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException();
+    {
+        PointReads.Add(ids);
+        IReadOnlyList<VectorPoint> points = Records
+            .Where(record => ids.Contains(record.Id))
+            .Select(record => new VectorPoint(record.Id, record.Metadata ?? new Dictionary<string, object>()))
+            .ToList();
+        return Task.FromResult(points);
+    }
 
     public Task<VectorCollectionInfo?> GetCollectionInfoAsync(string collectionName, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
@@ -1065,7 +1154,11 @@ internal sealed class CapturingEmbeddingGenerator
 {
     public List<string> InputBatches { get; } = [];
     public List<int> BatchSizes { get; } = [];
+    public List<string?> ModelIds { get; } = [];
     public EmbeddingGeneratorMetadata Metadata => new("Capturing");
+
+    /// <summary>When set, the generator reports <see cref="Metadata"/>, as a provider does.</summary>
+    public bool DescribesItself { get; init; }
     public UsageDetails? Usage { get; init; }
 
     /// <summary>When set, the call with this number (1-based) throws.</summary>
@@ -1086,6 +1179,7 @@ internal sealed class CapturingEmbeddingGenerator
         }
 
         InputBatches.AddRange(inputs);
+        ModelIds.Add(options?.ModelId);
         return Task.FromResult(
             new GeneratedEmbeddings<Embedding<float>>(
                 inputs.Select(_ =>
@@ -1100,7 +1194,7 @@ internal sealed class CapturingEmbeddingGenerator
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null)
-        => null;
+        => DescribesItself && serviceType == typeof(EmbeddingGeneratorMetadata) ? Metadata : null;
 }
 
 internal sealed class FixedQueryExpander : IQueryExpander

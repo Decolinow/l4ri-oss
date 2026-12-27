@@ -2,6 +2,7 @@ using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Runtime.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Infrastructure.InMemory;
+using Microsoft.Extensions.AI;
 using Xunit;
 
 namespace Lari.AI.Runtime.Tests.Retrieval.Domain;
@@ -163,10 +164,39 @@ public sealed class RagManagementChunkingOptionsTests
             TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task AddDocumentAsync_WithChunkingOptions_GivesTheChunkerTheEmbedderOfTheCollection()
+    {
+        var factory = new EmbedderRecordingChunkerFactory();
+        var vectors = new TestVectorStore();
+        var collectionEmbedder = new CapturingEmbeddingGenerator();
+        var service = CreateService(
+            vectors,
+            new StubChunker([new TextChunk("default", 7)]),
+            chunkerFactory: factory,
+            ragServiceFactory: new ModuleRagServiceFactory(collectionEmbedder));
+        var collection = await service.CreateCollectionAsync(
+            "acme",
+            new SaveRagCollectionCommand("Docs", null, 2),
+            TestContext.Current.CancellationToken);
+
+        var document = await service.AddDocumentAsync(
+            collection.Id,
+            "acme",
+            new SaveRagDocumentCommand("Doc", null, [], 3, "doc.txt", "text/plain", "some content"),
+            new ChunkingOptions { Strategy = ChunkingStrategyKind.SemanticSimilarity },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(RagDocumentStatus.Ready, document.Status);
+        Assert.Same(collectionEmbedder, factory.LastEmbedder);
+        Assert.Equal("collection-module", factory.LastModuleName);
+    }
+
     private static DefaultRagManagementService CreateService(
         TestVectorStore vectors,
         ITextChunker chunker,
-        IChunkerFactory? chunkerFactory = null)
+        IChunkerFactory? chunkerFactory = null,
+        IRagServiceFactory? ragServiceFactory = null)
         => new(
             new InMemoryRagCatalogStore(),
             vectors,
@@ -175,7 +205,40 @@ public sealed class RagManagementChunkingOptionsTests
             defaultEmbeddingDimensions: 2,
             maxTokensPerChunk: 100,
             graphDocumentStore: new FakeGraphDocumentStore(),
-            chunkerFactory: chunkerFactory);
+            chunkerFactory: chunkerFactory,
+            ragServiceFactory: ragServiceFactory);
+
+    private sealed class ModuleRagServiceFactory(IEmbeddingGenerator<string, Embedding<float>> embedder) : IRagServiceFactory
+    {
+        public IRagService Create(IVectorStore vectorStore) => new DefaultRagService(vectorStore, embedder);
+
+        public ValueTask<IRagService> CreateAsync(
+            IVectorStore vectorStore,
+            string? tenantId,
+            string? embeddingModuleName = null,
+            CancellationToken cancellationToken = default)
+            => new(new DefaultRagService(vectorStore, embedder, tenantId: tenantId, embeddingModuleName: "collection-module"));
+    }
+
+    private sealed class EmbedderRecordingChunkerFactory : IChunkerFactory
+    {
+        public IEmbeddingGenerator<string, Embedding<float>>? LastEmbedder { get; private set; }
+        public string? LastModuleName { get; private set; }
+
+        public ITextChunker Create(ChunkingOptions options, string? tenantId = null)
+            => new RecordingChunker(["only chunk"]);
+
+        public ITextChunker Create(
+            ChunkingOptions options,
+            string? tenantId,
+            IEmbeddingGenerator<string, Embedding<float>>? embeddingGenerator,
+            string? embeddingModuleName)
+        {
+            LastEmbedder = embeddingGenerator;
+            LastModuleName = embeddingModuleName;
+            return Create(options, tenantId);
+        }
+    }
 
     private sealed class StubChunkerFactory(ITextChunker chunker) : IChunkerFactory
     {

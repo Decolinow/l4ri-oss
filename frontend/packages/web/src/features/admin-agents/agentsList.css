@@ -1,0 +1,187 @@
+/* ---- round 2: agents ---- */
+/*
+ * Agents editor and topology (src/features/admin-agents). Plain CSS, tokens only, light and dark through the theme
+ * variables. The lead merges this fragment into App.css.
+ */
+
+/* The decorative registry glyphs of this area. */
+.agent-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ---- Agents list ---------------------------------------------------------------------------------------------- */
+
+/* Name, origin tags and the one-line description of every row take the same two lines, so the rows are even. */
+.agent-list__cell {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-width: 0;
+}
+
+.agent-list__cell-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-list__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-1) var(--lari-space-2);
+}
+
+.agent-list__title-row .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* Hierarchy: one neutral tag and the delegation counts on a single line. */
+.agent-list__hierarchy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lari-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The provider and the model id are two lines that never break mid-token; each ends in an ellipsis and the full text is the tooltip. */
+.agent-list__model {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.agent-list__model-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-list__model-line:not(:first-child) {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-list__hierarchy .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-list__counts {
+  max-width: 100%;
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- Editor: tool groups and hooks (the dialog layout is in features/admin-agents/agentEditor.css) ------------------ */
+
+/* Tool groups: module name and count, then what the group needs, then the picker. */
+.agent-tool-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+}
+
+.agent-tool-group + .agent-tool-group {
+  margin-top: var(--lari-space-3);
+}
+
+.agent-tool-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--lari-space-1) var(--lari-space-2);
+}
+
+.agent-tool-group__count {
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-tool-group__permissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--lari-space-1) var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.agent-tool-group__permissions .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* Hooks: one framed card per hook, the name and Remove on its header row. */
+.agent-hook {
+  margin-bottom: var(--lari-space-4);
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+}
+
+.agent-hook__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lari-space-3);
+  margin-bottom: var(--lari-space-3);
+}
+
+/* ---- Provider settings ---------------------------------------------------------------------------------------- */
+
+/* The control keeps a readable width and "Reset to default" sits right after it, not at the far edge of the dialog. */
+.agent-provider-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--lari-space-2);
+}
+
+.agent-provider-setting__control {
+  flex: 0 1 var(--lari-measure-narrow);
+  min-width: min(100%, 16rem);
+}
+
+.agent-provider-advanced.ant-collapse {
+  margin-top: var(--lari-space-2);
+  background: transparent;
+}
+
+/* ---- Topology ------------------------------------------------------------------------------------------------- */
+
+.agent-topology__intro {
+  max-width: var(--lari-measure);
+  margin: 0;
+}
+
+.agent-topology__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2);
+}
+
+.agent-topology__legend .ant-tag {
+  margin-inline-end: 0;
+}
+
+.agent-topology__toolbar {
+  align-items: center;
+}
+
+.agent-topology__search {
+  flex: 1 1 200px;
+  max-width: 320px;
+}
+
+.agent-topology__legend-label {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+

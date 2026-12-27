@@ -71,7 +71,7 @@ internal static class GeminiImageWire
             json.WriteEndObject();
             if (SendsThinking(options))
             {
-                json.WriteString("thinking_level", options.ThinkingLevel);
+                json.WriteString("thinking_level", ThinkingLevel(options));
             }
 
             json.WriteEndObject();
@@ -123,7 +123,7 @@ internal static class GeminiImageWire
             if (SendsThinking(options))
             {
                 json.WriteStartObject("thinkingConfig");
-                json.WriteString("thinkingLevel", options.ThinkingLevel);
+                json.WriteString("thinkingLevel", ThinkingLevel(options));
                 json.WriteEndObject();
             }
 
@@ -137,6 +137,20 @@ internal static class GeminiImageWire
     private static bool SendsThinking(GeminiOptions options)
         => !string.Equals(options.ThinkingLevel, "default", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrWhiteSpace(options.ThinkingLevel);
+
+    private static string ThinkingLevel(GeminiOptions options)
+    {
+        // The live Gemini Pro Image endpoint accepts only low and high, despite the shared image module exposing
+        // the broader set used by other Gemini image models. Keep the configured default affordable and valid.
+        if (string.Equals(options.ImageModel, "gemini-3-pro-image", StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(options.ThinkingLevel, "minimal", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(options.ThinkingLevel, "medium", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "low";
+        }
+
+        return options.ThinkingLevel;
+    }
 
     /// <summary>
     /// Reads the answer of an image call and returns its first image. A thought image (an intermediate the model drew while
@@ -198,6 +212,21 @@ internal static class GeminiImageWire
             foreach (var output in GeminiJson.Items(root, "outputs"))
             {
                 yield return output;
+            }
+
+            foreach (var step in GeminiJson.Items(root, "steps"))
+            {
+                if (GeminiJson.Str(step, "type") is not { } type
+                    || !(string.Equals(type, "model_output", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(type, "modelOutput", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                foreach (var content in GeminiJson.Items(step, "content"))
+                {
+                    yield return content;
+                }
             }
 
             yield break;

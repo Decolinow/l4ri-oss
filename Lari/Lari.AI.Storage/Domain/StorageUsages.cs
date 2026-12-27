@@ -43,6 +43,17 @@ public static class StorageUsages
     /// <summary>The Parquet files of the usage export (ledger, generation rows and rollups), one folder per UTC day.</summary>
     public const string UsageExport = "usage-export";
 
+    /// <summary>
+    /// Per-user files that expire and that only their owner reads: an attached image, a video a host module produced for the user.
+    /// Written and read by <c>IUserMediaStore</c>; the key is <c>user-media/{hash(tenant)}/{hash(owner)}/{mediaId}</c>.
+    /// </summary>
+    public const string UserMedia = "user-media";
+
+    /// <summary>
+    /// The original files of knowledge base documents, kept at ingestion so they can be downloaded when the tenant allows it.
+    /// </summary>
+    public const string RagSources = "rag-sources";
+
     /// <summary>The default every configurable usage shares.</summary>
     public const string DefaultBehavior =
         "The tenant preference, else the host binding Modules:storage:Bindings:{usage}, else Modules:storage:DefaultProvider, else storage-local.";
@@ -104,6 +115,10 @@ public static class StorageUsages
             "Speech, images, video and talking-avatar output that a host keeps after a generation provider returns it.",
             "Host code; the AvatarStudio sample",
             DefaultBehavior),
+        new(RagSources, "Knowledge base sources",
+            "The original files of documents uploaded to knowledge base collections, served only through the download route that checks access.",
+            "ObjectStorageRagSourceFileStore (RAG upload and import)",
+            DefaultBehavior),
         new(SocialMedia, "Social media",
             "Media that social adapters read to publish (Facebook Page, Instagram, TikTok, YouTube).",
             "Meta, Instagram, TikTok and YouTube publishing adapters",
@@ -117,6 +132,10 @@ public static class StorageUsages
         new(UsageExport, "Usage export",
             "The Parquet files of the usage export: the usage ledger, the generation rows and the daily rollups, one folder per UTC day, with a manifest per day.",
             "UsageExportService (Lari.AI.Analytics.Parquet)",
+            DefaultBehavior),
+        new(UserMedia, "User media",
+            "Per-user files that expire (default after 7 days) and that only their owner can read: attached images and media a host module produced for the user.",
+            "ObjectStorageUserMediaStore (IUserMediaStore) and its expiry service",
             DefaultBehavior),
     ];
 

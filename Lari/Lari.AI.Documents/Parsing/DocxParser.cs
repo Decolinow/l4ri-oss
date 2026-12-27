@@ -45,7 +45,7 @@ public class DocxParser : IDocumentParser
             stream = buffered;
         }
 
-        ZipBombGuard.Validate(stream);
+        ZipBombGuard.Validate(stream, ZipBombLimits.Default, cancellationToken);
         using var wordDoc = WordprocessingDocument.Open(stream, false);
         var mainPart = wordDoc.MainDocumentPart;
         if (mainPart == null) return new DocumentModel([]);

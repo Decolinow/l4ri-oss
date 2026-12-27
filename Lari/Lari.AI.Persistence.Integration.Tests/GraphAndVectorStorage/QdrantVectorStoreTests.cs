@@ -220,6 +220,23 @@ public sealed class QdrantVectorStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CreateCollectionAsync_IndexesTheDocumentIdOfThePayload_AlsoOnAnEarlierCollection()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var created = NewCollectionName();
+        var earlier = NewCollectionName();
+        await _client!.CreateCollectionAsync(
+            earlier, new Qdrant.Client.Grpc.VectorParams { Size = 4, Distance = Qdrant.Client.Grpc.Distance.Cosine }, cancellationToken: ct);
+
+        await store.CreateCollectionAsync(created, dimensions: 4, cancellationToken: ct);
+        await store.CreateCollectionAsync(earlier, dimensions: 4, cancellationToken: ct);
+
+        Assert.Contains("documentId", (await _client.GetCollectionInfoAsync(created, ct)).PayloadSchema.Keys);
+        Assert.Contains("documentId", (await _client.GetCollectionInfoAsync(earlier, ct)).PayloadSchema.Keys);
+    }
+
+    [Fact]
     public async Task CreateCollectionAsync_CalledTwice_IsIdempotent()
     {
         var store = RequireStore();

@@ -49,6 +49,9 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
     /// <remarks>Always <see cref="ModuleCategory.GraphStorage"/>.</remarks>
     public ModuleCategory? RequiredCategory => ModuleCategory.GraphStorage;
 
+    /// <inheritdoc/>
+    public bool SupportsAgentScope => true;
+
     /// <param name="driver">The host-default cluster, used when no tenant-resolved cluster is available.</param>
     /// <param name="graphStores">
     /// Resolves the cluster of the tenant's active graph storage module (capability <c>memory</c>). With it the tier follows the
@@ -134,7 +137,8 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                     m.category = $category,
                     m.importance = $importance,
                     m.reason = $reason,
-                    m.createdAt = $createdAt
+                    m.createdAt = $createdAt,
+                    m.agentScope = $agentScope
                 MERGE (s)-[:HAS_MEMORY]->(m)
                 WITH s, m
                 OPTIONAL MATCH (s)-[:HAS_MEMORY]->(prev:Memory)
@@ -157,7 +161,8 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                     category = memory.Category,
                     importance = memory.Importance,
                     reason = memory.Reason,
-                    createdAt = memory.CreatedAt.ToUniversalTime().ToString("O")
+                    createdAt = memory.CreatedAt.ToUniversalTime().ToString("O"),
+                    agentScope = memory.AgentScope
                 });
 
             // G11: Create [:REFERENCES] relationships to chunks if memory has references
@@ -185,21 +190,31 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
     /// <inheritdoc/>
     /// <remarks>
     /// The candidates are the user's memories (optionally of one session) whose lower-cased content contains at least one whitespace-separated
-    /// term of the query, newest first, at most 500. The score is the fraction of terms the content contains. Memories linked to a hit by
+    /// term of the query (terms of one letter and function words are dropped first), newest first, at most 500. The score is the fraction of terms the content contains. Memories linked to a hit by
     /// <c>[:SAME_SESSION]</c> are added with half of their own score when it is above 0. Every result carries the chunks it references
     /// directly, then those referenced by its same-session neighbours. An empty query returns an empty list; <paramref name="limit"/> is
     /// clamped between 1 and <see cref="MemoryRetrievalLimits.MaxTopKPerBackend"/>.
     /// </remarks>
-    public async Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
+    public Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
         string tenantId,
         string userId,
         string query,
         string? sessionId,
         int limit,
         CancellationToken cancellationToken = default)
+        => SearchVisibleAsync(tenantId, userId, query, sessionId, limit, agentScope: null, cancellationToken);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<MemorySearchResult>> SearchVisibleAsync(
+        string tenantId,
+        string userId,
+        string query,
+        string? sessionId,
+        int limit,
+        string? agentScope,
+        CancellationToken cancellationToken = default)
     {
-        var terms = query.Split(
-            ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var terms = SearchTerms(query);
         if (terms.Length == 0)
         {
             return [];
@@ -215,12 +230,13 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                 """
                 MATCH (m:Memory {tenantId: $tenantId, userId: $userId})
                 WHERE ($sessionId IS NULL OR m.sessionId = $sessionId)
+                  AND (m.agentScope IS NULL OR m.agentScope = $agentScope)
                   AND any(term IN $terms WHERE toLower(m.content) CONTAINS term)
                 RETURN m
                 ORDER BY m.createdAt DESC
                 LIMIT 500
                 """,
-                new { tenantId, userId, sessionId, terms = loweredTerms });
+                new { tenantId, userId, sessionId, agentScope, terms = loweredTerms });
             return await cursor.ToListAsync(
                 record => record["m"].As<INode>(), cancellationToken: cancellationToken);
         });
@@ -247,7 +263,7 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                 MATCH (m:Memory {tenantId: $tenantId, userId: $userId})
                 WHERE m.id IN $directIds
                 MATCH (m)-[:SAME_SESSION]-(related:Memory)
-                WHERE NOT related.id IN $directIds
+                WHERE NOT related.id IN $directIds AND (related.agentScope IS NULL OR related.agentScope = $agentScope)
                 RETURN DISTINCT related
                 LIMIT $contextLimit
                 """,
@@ -255,6 +271,7 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                 {
                     tenantId,
                     userId,
+                    agentScope,
                     directIds = directIds.ToList(),
                     contextLimit = limit * 2
                 });
@@ -324,14 +341,14 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                 MATCH (m:Memory {tenantId: $tenantId})-[:REFERENCES]->(c:Chunk)
                 WHERE m.id IN $ids
                 RETURN m.id AS memoryId, 0 AS hop, c.id AS chunkId, c.content AS content,
-                       c.documentId AS documentId, c.chunkIndex AS chunkIndex
+                       c.documentId AS documentId, c.chunkIndex AS chunkIndex, c.collectionId AS collectionId
                 UNION
                 MATCH (m:Memory {tenantId: $tenantId})-[:SAME_SESSION]-(related:Memory)-[:REFERENCES]->(c:Chunk)
-                WHERE m.id IN $ids
+                WHERE m.id IN $ids AND (related.agentScope IS NULL OR related.agentScope = $agentScope)
                 RETURN m.id AS memoryId, 1 AS hop, c.id AS chunkId, c.content AS content,
-                       c.documentId AS documentId, c.chunkIndex AS chunkIndex
+                       c.documentId AS documentId, c.chunkIndex AS chunkIndex, c.collectionId AS collectionId
                 """,
-                new { tenantId, ids = results.Select(result => result.Id).ToList() });
+                new { tenantId, agentScope, ids = results.Select(result => result.Id).ToList() });
 
             var rows = new List<(string MemoryId, long Hop, ReferencedChunk Chunk)>();
             await foreach (var record in cursor)
@@ -343,7 +360,10 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
                         record["chunkId"].As<string>(),
                         record["content"].As<string>(),
                         record["documentId"].As<string?>(),
-                        record["chunkIndex"].As<int?>())));
+                        record["chunkIndex"].As<int?>())
+                    {
+                        CollectionId = Guid.TryParse(record["collectionId"].As<string?>(), out var collectionId) ? collectionId : null
+                    }));
             }
 
             return rows
@@ -417,6 +437,23 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
         });
     }
 
+    // Function words that would make nearly every memory a candidate (a substring test finds "a" or "is" in almost any text).
+    private static readonly HashSet<string> SearchStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "an", "and", "are", "as", "at", "be", "by", "do", "for", "from", "has", "in", "is", "it", "of", "on", "or", "the", "to", "was",
+        "with", "ao", "da", "de", "em", "na", "no", "os", "um", "uma", "que", "se", "el", "la", "un", "una", "con", "del"
+    };
+
+    /// <summary>
+    /// The whitespace-separated terms of the query that can narrow a search: a term of one letter or a function word matches
+    /// nearly every memory as a substring, so it is dropped before the query runs.
+    /// </summary>
+    internal static string[] SearchTerms(string query)
+        => (query ?? string.Empty)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(term => term.Length >= 2 && !SearchStopWords.Contains(term))
+            .ToArray();
+
     /// <summary>Same term-coverage heuristic as <c>InMemoryFullTextMemoryBackend</c> — see its remarks.</summary>
     private static double ScoreMatch(string content, string[] terms)
     {
@@ -434,5 +471,8 @@ public sealed class Neo4jMemoryBackend : IMemoryBackend, IDurableMemoryComponent
             node["category"].As<string>(),
             (int)node["importance"].As<long>(),
             node["reason"].As<string>(),
-            DateTimeOffset.TryParse(node["createdAt"].As<string>(), out var createdAt) ? createdAt : null);
+            DateTimeOffset.TryParse(node["createdAt"].As<string>(), out var createdAt) ? createdAt : null)
+        {
+            AgentScope = node.Properties.TryGetValue("agentScope", out var agentScope) ? agentScope?.ToString() : null
+        };
 }

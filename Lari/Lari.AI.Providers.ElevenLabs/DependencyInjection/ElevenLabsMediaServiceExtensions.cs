@@ -26,6 +26,7 @@ public static class ElevenLabsMediaServiceExtensions
     {
         services.AddSingleton(new ModuleDescriptor(ModuleName, ModuleCategory.ModelProvider, "ElevenLabs Speech and Voice Design")
         {
+            IsMediaOnly = true,
             Parameters =
             [
                 new ModuleParameterDefinition("ApiKey", "API key", "ElevenLabs API key", IsRequired: true, IsSecret: true),
@@ -42,11 +43,12 @@ public static class ElevenLabsMediaServiceExtensions
                 Parameter("ApplyTextNormalization", "Text normalization", "auto, on or off", "auto") with { Type = ModuleParameterType.Enum, AllowedValues = [new("auto"), new("on"), new("off")] },
                 Parameter("MaxTextCharacters", "Max text characters", "Longest text sent in one call", "10000") with { Type = ModuleParameterType.Int, Min = 1, Unit = "characters" },
                 Parameter("TimeoutSeconds", "Timeout", "Timeout of one call, in seconds", "120") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
+                Parameter("MaxRetryAfterSeconds", "Max Retry-After", "Longest Retry-After waited out before a retry; a longer one fails the call, in seconds", "60") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("MaxRetries", "Max retries", "Retries after a rate limit or a server error", "3") with { Type = ModuleParameterType.Int, Min = 0 },
                 Parameter("RetryBaseDelaySeconds", "Retry delay", "Base delay between retries, in seconds", "2") with { Type = ModuleParameterType.Int, Min = 0, Unit = "seconds" },
                 Parameter("MaxResponseBytes", "Max response bytes", "Largest audio response read, in bytes", "52428800") with { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" },
                 Parameter("AllowedBaseHosts", "Allowed base hosts", "Comma-separated hosts the base URL may use (exact or subdomain); can only narrow the host operator list (Lari:Providers:ElevenLabs:AllowedBaseHosts)", "elevenlabs.io") with { Type = ModuleParameterType.List },
-                Parameter("ZeroRetention", "Zero retention", "Reserved: ask ElevenLabs not to retain text or audio", "false") with { Type = ModuleParameterType.Bool }
+                Parameter("ZeroRetention", "Zero retention", "Ask ElevenLabs not to retain the text or audio of speech (enterprise accounts only; voice design is not covered)", "false") with { Type = ModuleParameterType.Bool }
             ]
         });
         services.AddOptions<ElevenLabsOptions>().Configure<IConfiguration>((options, configuration) =>

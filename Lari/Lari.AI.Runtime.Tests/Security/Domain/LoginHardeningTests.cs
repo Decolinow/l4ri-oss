@@ -67,6 +67,77 @@ public sealed class LoginHardeningTests
     }
 
     [Fact]
+    public async Task AuthenticateAsync_TwoReplicas_CountEveryParallelFailure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var attempts = new InMemoryLoginAttemptStore();
+        var users = new InMemoryUserAccessStore();
+        var rules = Microsoft.Extensions.Options.Options.Create(new LariAuthenticationOptions { MaxFailedSignIns = 1000 });
+        var replicas = Enumerable.Range(0, 2)
+            .Select(_ => new PasswordAuthenticationService(
+                users, new InMemoryAuthenticationSessionStore(), attempts, authenticationOptions: rules))
+            .ToArray();
+
+        await Task.WhenAll(Enumerable.Range(0, 50).Select(index =>
+            Task.Run(async () => await replicas[index % 2].AuthenticateAsync("tenant-1", "nobody@example.com", "wrong-password", ct), ct)));
+
+        Assert.Equal(50, (await attempts.GetAsync("tenant-1:nobody@example.com", ct))!.FailureCount);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_EmailAndUserName_ShareOneLockoutCounter()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var authentication = new PasswordAuthenticationService(new InMemoryUserAccessStore(), new InMemoryAuthenticationSessionStore());
+        await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "victim@example.com", "Victim", CorrectPassword, UserName: "victim-name"), ct);
+
+        foreach (var identifier in new[] { "victim@example.com", "victim-name", "victim@example.com", "victim-name", "victim@example.com" })
+        {
+            Assert.Null(await authentication.AuthenticateAsync("tenant-1", identifier, "wrong-password", ct));
+        }
+
+        Assert.Null(await authentication.AuthenticateAsync("tenant-1", "victim-name", CorrectPassword, ct));
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_HashWithFewerIterations_IsReplacedOnSignIn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var users = new InMemoryUserAccessStore();
+        var authentication = new PasswordAuthenticationService(users, new InMemoryAuthenticationSessionStore());
+        await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "old@example.com", "Old", CorrectPassword), ct);
+        var account = await users.GetByEmailAsync("tenant-1", "old@example.com", ct);
+        var salt = Convert.FromBase64String(account!.PasswordSalt);
+        await users.UpsertAsync(
+            account with
+            {
+                PasswordHash = Convert.ToBase64String(Pbkdf2PasswordHasher.Instance.Hash(CorrectPassword, salt, 120_000)),
+                PasswordIterations = 120_000
+            },
+            ct);
+
+        Assert.NotNull(await authentication.AuthenticateAsync("tenant-1", "old@example.com", CorrectPassword, ct));
+
+        Assert.Equal(600_000, (await users.GetByEmailAsync("tenant-1", "old@example.com", ct))!.PasswordIterations);
+        Assert.NotNull(await authentication.AuthenticateAsync("tenant-1", "old@example.com", CorrectPassword, ct));
+    }
+
+    [Theory]
+    [InlineData("victim@example.com")]
+    [InlineData("victim-name")]
+    [InlineData(null)]
+    public async Task RegisterAsync_RefusesPasswordThatIsTheEmailTheUserNameOrTooLong(string? password)
+    {
+        var authentication = new PasswordAuthenticationService(new InMemoryUserAccessStore(), new InMemoryAuthenticationSessionStore());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "victim@example.com", "Victim", password ?? new string('a', 257), UserName: "victim-name"),
+            TestContext.Current.CancellationToken).AsTask());
+    }
+
+    [Fact]
     public async Task InMemoryLoginAttemptStore_EvictsEntriesAfterTheirLifetime()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

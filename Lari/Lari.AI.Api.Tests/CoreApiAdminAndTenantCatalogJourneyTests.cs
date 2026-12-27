@@ -52,7 +52,7 @@ public sealed class CoreApiAdminAndTenantCatalogJourneyTests
 
         // A count makes route additions explicit in review; the generated matrix
         // then ensures each published verb/template keeps the same authorization.
-        Assert.Equal(31, routes.Length);
+        Assert.Equal(46, routes.Length);
         foreach (var (method, path) in routes)
         {
             using var anonymousResponse = await anonymous.SendAsync(
@@ -70,7 +70,14 @@ public sealed class CoreApiAdminAndTenantCatalogJourneyTests
         {
             using var response = await administrator.Client.SendAsync(
                 CreateRequest(method, path), cancellationToken);
-            Assert.InRange((int)response.StatusCode, 200, 299);
+            // The made-up agent and provider of these two routes do not exist; reaching the action answers not found.
+            if (path.EndsWith("/versions", StringComparison.Ordinal) || path.EndsWith("/options", StringComparison.Ordinal))
+            {
+                Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NotFound, $"GET {path} returned {response.StatusCode}.");
+                continue;
+            }
+
+            Assert.True(response.IsSuccessStatusCode, $"GET {path} returned {response.StatusCode}.");
         }
 
         foreach (var (method, path) in routes.Where(route => route.Method != "GET"))
@@ -900,6 +907,114 @@ public sealed class CoreApiAdminAndTenantCatalogJourneyTests
             Assert.DoesNotContain(entriesB.RootElement.EnumerateArray(), entry =>
                 entry.GetProperty("id").GetGuid() == idA);
         }
+    }
+
+    [Fact]
+    public async Task SecurityAuditPagesSayHowManyEntriesTheFilterMatches()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var audit = factory.Services.GetRequiredService<ISecurityAuditStore>();
+        for (var index = 0; index < 5; index++)
+        {
+            await audit.RecordAsync(new SecurityAuditEntry(
+                Guid.NewGuid(), tenant.TenantId, index < 3 ? "counted-user" : "other-user", "identifier",
+                SecurityAuditAction.LoginSucceeded, "entry", DateTimeOffset.UtcNow.AddSeconds(index)), cancellationToken);
+        }
+
+        using var first = await tenant.Client.GetAsync("/api/admin/security-audit?limit=2&userId=counted-user", cancellationToken);
+        Assert.Equal("3", first.Headers.GetValues("X-Lari-Total-Count").Single());
+        var cursor = first.Headers.GetValues("X-Lari-Next-Cursor").Single();
+        using var second = await tenant.Client.GetAsync(
+            $"/api/admin/security-audit?limit=2&userId=counted-user&cursor={Uri.EscapeDataString(cursor)}", cancellationToken);
+        Assert.Equal("3", second.Headers.GetValues("X-Lari-Total-Count").Single());
+
+        // An old event outside the first page is found by day, kind and text, and the total counts the matches.
+        var old = new SecurityAuditEntry(
+            Guid.NewGuid(), tenant.TenantId, "other-user", "identifier", SecurityAuditAction.TenantSuspended, "old hold",
+            new DateTimeOffset(2020, 3, 5, 12, 0, 0, TimeSpan.Zero));
+        await audit.RecordAsync(old, cancellationToken);
+        foreach (var query in new[]
+        {
+            "from=2020-03-05T00:00:00Z&before=2020-03-06T00:00:00Z",
+            "action=TenantSuspended",
+            "q=HOLD",
+            "q=suspenso&textAction=TenantSuspended",
+            "excludeSignIns=true"
+        })
+        {
+            using var found = await tenant.Client.GetAsync($"/api/admin/security-audit?limit=2&{query}", cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+            using var entries = JsonDocument.Parse(await found.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Contains(entries.RootElement.EnumerateArray(), entry => entry.GetProperty("id").GetGuid() == old.Id);
+            Assert.DoesNotContain(entries.RootElement.EnumerateArray(), entry => entry.GetProperty("detail").GetString() == "entry");
+        }
+    }
+
+    [Theory]
+    [InlineData("/api/admin/memory-policy/audit")]
+    [InlineData("/api/admin/security-audit")]
+    public async Task AuditPagesWalkEveryEntryOnceByCursor_AndRefuseABadCursor(string path)
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tied = DateTimeOffset.UtcNow;
+        var memoryAudit = factory.Services.GetRequiredService<IMemoryAuditStore>();
+        var securityAudit = factory.Services.GetRequiredService<ISecurityAuditStore>();
+        var expected = new List<Guid>();
+        for (var index = 0; index < 5; index++)
+        {
+            var id = Guid.NewGuid();
+            var at = index < 3 ? tied : tied.AddMinutes(-1);
+            expected.Add(id);
+            await memoryAudit.RecordAsync(new MemoryAuditEntry(id, tenant.TenantId, "user-a", MemoryAuditAction.Write, "entry", at), cancellationToken);
+            await securityAudit.RecordAsync(new SecurityAuditEntry(id, tenant.TenantId, "user-a", "identifier-a", SecurityAuditAction.LoginSucceeded, "entry", at), cancellationToken);
+        }
+
+        var seen = new List<Guid>();
+        string? cursor = null;
+        string? lastCursor = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var url = cursor is null ? $"{path}?limit=2&userId=user-a" : $"{path}?limit=2&userId=user-a&cursor={Uri.EscapeDataString(cursor)}";
+            using var response = await tenant.Client.GetAsync(url, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var page = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            seen.AddRange(page.RootElement.EnumerateArray().Select(entry => entry.GetProperty("id").GetGuid()));
+            if (!response.Headers.TryGetValues("X-Lari-Next-Cursor", out var next))
+            {
+                Assert.Equal("false", response.Headers.GetValues("X-Lari-Has-More").Single());
+                break;
+            }
+
+            cursor = next.Single();
+            lastCursor = cursor;
+        }
+
+        Assert.Equal(expected.Order(), seen.Order());
+        Assert.Equal(expected.Count, seen.Distinct().Count());
+        using var bad = await tenant.Client.GetAsync($"{path}?cursor=nope", cancellationToken);
+        using var mixed = await tenant.Client.GetAsync($"{path}?cursor={Uri.EscapeDataString(lastCursor!)}&offset=1", cancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, mixed.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/admin/memory-policy/audit")]
+    [InlineData("/api/admin/security-audit")]
+    public async Task AuditPagesRefuseAnOffsetThatWouldReadMoreThanFiveThousandEntries(string path)
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        using var within = await tenant.Client.GetAsync($"{path}?offset=4000&limit=500", cancellationToken);
+        using var beyond = await tenant.Client.GetAsync($"{path}?offset=4500&limit=500", cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, within.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, beyond.StatusCode);
     }
 
     [Fact]

@@ -37,13 +37,22 @@ const entries = [
 
 describe('security audit filters', () => {
   const originalFetch = global.fetch;
+  let calls: URLSearchParams[] = [];
 
   beforeEach(() => {
     window.history.replaceState({}, '', '/admin');
+    calls = [];
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/auth/status')) return jsonResponse(authStatus);
-      if (url.includes('/api/admin/security-audit')) return jsonResponse(entries);
+      if (url.includes('/api/admin/security-audit')) {
+        // The server does the filtering; this one honors the event type and the sign-in switch.
+        const query = new URL(url, 'http://localhost').searchParams;
+        calls.push(query);
+        const action = query.get('action');
+        return jsonResponse(entries.filter((row) => (action ? row.action === action
+          : query.get('excludeSignIns') !== 'true' || row.action !== 'LoginSucceeded')));
+      }
       throw new Error(`Unexpected fetch call: ${url}`);
     }) as unknown as typeof fetch;
   });
@@ -70,7 +79,26 @@ describe('security audit filters', () => {
     expect(screen.getByText('mfa-user')).toBeInTheDocument();
     expect(screen.queryByText('ok-user')).toBeNull();
     expect(screen.getByRole('switch', { name: 'Hide sign-ins' })).toBeChecked();
-    expect(screen.getByText(/2 events hidden/)).toBeInTheDocument();
+    expect(calls.at(-1)?.get('excludeSignIns')).toBe('true');
+  });
+
+  it('asks the server for one address', async () => {
+    renderPanel();
+    await screen.findByText('bad-user');
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'IP address' }), { target: { value: '203.0.113.7' } });
+
+    await waitFor(() => expect(calls.at(-1)?.get('sourceIp')).toBe('203.0.113.7'));
+  });
+
+  it('asks the server to search, so events that were not loaded are found too', async () => {
+    renderPanel();
+    await screen.findByText('bad-user');
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search the audit trail' }), { target: { value: 'two-step' } });
+
+    await waitFor(() => expect(calls.at(-1)?.get('q')).toBe('two-step'));
+    expect(calls.at(-1)?.getAll('textAction')).toContain('MfaEnabled');
   });
 
   it('shows sign-ins again when the toggle is switched off and keeps that in the URL', async () => {
@@ -94,7 +122,7 @@ describe('security audit filters', () => {
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('security-audit');
   });
 
-  it('filters by an event type present in the loaded events and records it in the URL', async () => {
+  it('offers every event type, asks the server for the picked one and records it in the URL', async () => {
     renderPanel();
     await screen.findByText('bad-user');
 
@@ -102,15 +130,15 @@ describe('security audit filters', () => {
     await act(async () => {
       fireEvent.mouseDown(select);
     });
-    // Types present are offered; types absent are not.
-    expect(await screen.findByRole('option', { name: 'Login failed' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Tenant created' })).toBeNull();
+    // Every type is offered: the one searched for may not be among the events loaded.
+    expect(await screen.findByRole('option', { name: 'Organization created' })).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole('option', { name: 'MFA enabled' }));
+      fireEvent.click(screen.getByRole('option', { name: 'Two-step verification turned on' }));
     });
 
     await waitFor(() => expect(screen.queryByText('bad-user')).toBeNull());
     expect(screen.getByText('mfa-user')).toBeInTheDocument();
+    expect(calls.at(-1)?.get('action')).toBe('MfaEnabled');
     expect(new URLSearchParams(window.location.search).get('auditEvent')).toBe('MfaEnabled');
   });
 

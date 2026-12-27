@@ -28,6 +28,7 @@ public static class VoiceStudioMediaServiceExtensions
     {
         services.AddSingleton(new ModuleDescriptor(ModuleName, ModuleCategory.ModelProvider, "VoiceStudio Local Voice Library")
         {
+            IsMediaOnly = true,
             Parameters =
             [
                 Parameter("BaseUrl", "Service URL", "VoiceStudio service root. Its host must be listed by the operator in Lari:Providers:VoiceStudio:AllowedBaseHosts; it must use https, or http for a loopback host when the operator sets AllowInsecureLoopback, or for a listed private-network IP when the operator sets AllowInsecurePrivateNetwork", VoiceStudioOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
@@ -42,6 +43,7 @@ public static class VoiceStudioMediaServiceExtensions
 
         // A redirect is never followed, so the bearer key cannot be sent to another host.
         services.AddHttpClient(HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler())
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,

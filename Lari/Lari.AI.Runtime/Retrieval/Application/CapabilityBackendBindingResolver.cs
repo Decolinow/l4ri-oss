@@ -19,7 +19,8 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// then the capability-agnostic <c>_system/{configKeyBase}</c>, written by the
 /// older active-store admin surface. Kept so existing hosts that only ever
 /// set the legacy key keep resolving.</item>
-/// <item><b>First enabled module</b> of the category for the tenant.</item>
+/// <item><b>First enabled module</b> of the category for the tenant, a persistent one before a process-local one
+/// (<see cref="ModuleDescriptor.IsProcessLocal"/>).</item>
 /// </list>
 /// Every candidate name is re-validated against <see cref="IModuleRegistry"/>
 /// (registered + matching category) and <see cref="IModuleEnablementStore"/> on
@@ -68,8 +69,10 @@ internal static class CapabilityBackendBindingResolver
             }
         }
 
+        // Stable sort: registration order decides among modules of the same kind.
         var categoryModules = moduleRegistry.ListRegistered()
             .Where(module => module.Category == category)
+            .OrderBy(module => module.IsProcessLocal)
             .ToArray();
 
         foreach (var module in categoryModules)

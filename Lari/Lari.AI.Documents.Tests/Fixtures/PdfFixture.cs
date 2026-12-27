@@ -14,6 +14,12 @@ internal static class PdfFixture
 
         /// <summary>Extra entries of the page dictionary, for example <c>/Annots [14 0 R]</c>.</summary>
         public string Extra { get; init; } = "";
+
+        /// <summary>Extra entries of the resource dictionary of the page, for example <c>/XObject &lt;&lt; /Im0 7 0 R &gt;&gt;</c>.</summary>
+        public string Resources { get; init; } = "";
+
+        /// <summary>Operators added to the content stream after the text lines.</summary>
+        public string Content { get; init; } = "";
     }
 
     private const int FixedObjects = 4;
@@ -41,7 +47,8 @@ internal static class PdfFixture
                 content.Append($"BT /{(line.Bold ? "F2" : "F1")} {line.Size.ToString(System.Globalization.CultureInfo.InvariantCulture)} Tf {line.X.ToString(System.Globalization.CultureInfo.InvariantCulture)} {line.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)} Td ({Escape(line.Text)}) Tj ET\n");
             }
 
-            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {PageObject(i) + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> {pages[i].Extra} >>");
+            content.Append(pages[i].Content);
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {PageObject(i) + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> {pages[i].Resources} >> {pages[i].Extra} >>");
             objects.Add($"<< /Length {Encoding.Latin1.GetByteCount(content.ToString())} >>\nstream\n{content}endstream");
         }
 

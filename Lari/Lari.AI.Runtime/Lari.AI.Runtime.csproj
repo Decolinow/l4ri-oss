@@ -23,6 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Plans\Planning\*.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
   </ItemGroup>
 

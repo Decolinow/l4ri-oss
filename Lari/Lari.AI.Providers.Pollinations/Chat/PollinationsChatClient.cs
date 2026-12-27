@@ -5,6 +5,7 @@ using System.Text.Json;
 using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Shared.Errors;
+using Lari.AI.Core.Shared.Http;
 using Lari.AI.Providers.Pollinations.Configuration;
 using Lari.AI.Providers.Pollinations.Exceptions;
 using Lari.AI.Providers.Pollinations.Models;
@@ -67,7 +68,11 @@ public sealed class PollinationsChatClient : IChatClient, ILariKindModelProvider
         var request = BuildRequest(chatMessages, options, stream: false);
         using var timeout = PollinationsTransport.CreateTimeoutToken(cancellationToken, _options.TextTimeoutSeconds);
         using var response = await SendAsync(request, timeout.Token).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+        var limit = _options.MaxChatResponseBytes > 0 ? _options.MaxChatResponseBytes : 16_000_000;
+        var payload = await BoundedBodyReader.TryReadAsync(response.Content, limit, timeout.Token).ConfigureAwait(false)
+            ?? throw new LariException(
+                LariErrorCategory.ProviderError,
+                $"The Pollinations chat answer is larger than the limit of {limit} bytes.");
         var completion = JsonSerializer.Deserialize<PollinationsCompletion>(payload, JsonOptions)
             ?? throw new LariException(LariErrorCategory.InternalError, "Pollinations returned an empty chat response.");
         var choice = completion.Choices?.FirstOrDefault();
@@ -362,7 +367,7 @@ public sealed class PollinationsChatClient : IChatClient, ILariKindModelProvider
         => reason?.ToLowerInvariant() switch
         {
             "stop" => ChatFinishReason.Stop,
-            "length" => ChatFinishReason.Length,
+            "length" or "model_context_window_exceeded" => ChatFinishReason.Length,
             "tool_calls" or "function_call" => ChatFinishReason.ToolCalls,
             "content_filter" => ChatFinishReason.ContentFilter,
             null or "" => null,
@@ -376,6 +381,7 @@ public sealed class PollinationsChatClient : IChatClient, ILariKindModelProvider
             PollinationsErrorCategory.RateLimited => LariErrorCategory.RateLimited,
             PollinationsErrorCategory.BudgetExceeded => LariErrorCategory.ProviderQuotaExceeded,
             PollinationsErrorCategory.InvalidRequest => LariErrorCategory.InvalidRequest,
+            PollinationsErrorCategory.ContextLimitExceeded => LariErrorCategory.ContextLimitExceeded,
             PollinationsErrorCategory.ModelUnavailable => LariErrorCategory.ModelUnavailable,
             _ => LariErrorCategory.InternalError
         };

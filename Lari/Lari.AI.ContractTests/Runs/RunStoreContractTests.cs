@@ -1,6 +1,7 @@
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
+using Lari.AI.Core.Voice.Domain;
 using Xunit;
 
 namespace Lari.AI.ContractTests.Runs;
@@ -51,6 +52,56 @@ public abstract class RunStoreContractTests : IAsyncLifetime
         Assert.Equal([parentAgent, childAgent], loaded.DelegationChain);
         Assert.Equal("parent-client", loaded.ParentChatClientName);
         Assert.Equal("parent-model", loaded.ParentModelId);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ThenGetAsync_KeepsTheInputOrigin()
+    {
+        var store = RequireStore();
+        var run = NewRun() with { InputOrigin = InputOrigin.ChannelVoiceNote };
+        await store.CreateAsync(run, TestContext.Current.CancellationToken);
+
+        var stored = await store.GetAsync(run.Id, run.TenantId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(InputOrigin.ChannelVoiceNote, stored?.InputOrigin);
+    }
+
+    [Fact]
+    public async Task SetToolCallCheckpointAsync_RoundTripsEveryChildAParallelRoundWaitsOn()
+    {
+        var store = RequireStore();
+        var run = NewRun() with { State = AgentRunState.WaitingForApproval };
+        await store.CreateAsync(run, TestContext.Current.CancellationToken);
+        var first = AgentRunId.Create();
+        var second = AgentRunId.Create();
+        var third = AgentRunId.Create();
+        var checkpoint = new ToolCallCheckpoint(
+            [new ToolCallCheckpointEntry("c1", "delegate_to_a", "{}"), new ToolCallCheckpointEntry("c2", "delegate_to_b", "{}"), new ToolCallCheckpointEntry("c3", "delegate_to_c", "{}")],
+            [new ToolCallCheckpointResult("c3", "delegate_to_c", "Report of c", IsError: false)],
+            WaitingForDelegation: new ToolCallDelegationWait("c1", first))
+        {
+            SiblingDelegations = [new ToolCallDelegationWait("c2", second)]
+        };
+
+        await store.SetToolCallCheckpointAsync(run.Id, checkpoint, TestContext.Current.CancellationToken);
+        var loaded = (await store.GetAsync(run.Id, run.TenantId, TestContext.Current.CancellationToken))!.ToolCallCheckpoint!;
+
+        Assert.Equal(first, loaded.WaitingForDelegation!.ChildRunId);
+        var sibling = Assert.Single(loaded.SiblingDelegations!);
+        Assert.Equal("c2", sibling.CallId);
+        Assert.Equal(second, sibling.ChildRunId);
+        Assert.Equal(["c1", "c2"], loaded.AllDelegationWaits().Select(wait => wait.CallId).ToArray());
+        Assert.Equal("Report of c", Assert.Single(loaded.CompletedCalls).Response);
+
+        // The wait narrows as children finish: the next sibling becomes the first and the list goes away.
+        await store.SetToolCallCheckpointAsync(
+            run.Id,
+            loaded with { WaitingForDelegation = sibling, SiblingDelegations = null },
+            TestContext.Current.CancellationToken);
+        var narrowed = (await store.GetAsync(run.Id, run.TenantId, TestContext.Current.CancellationToken))!.ToolCallCheckpoint!;
+        Assert.Equal(second, narrowed.WaitingForDelegation!.ChildRunId);
+        Assert.Null(narrowed.SiblingDelegations);
+        Assert.NotEqual(third, narrowed.WaitingForDelegation.ChildRunId);
     }
 
     [Fact]
@@ -229,6 +280,64 @@ public abstract class RunStoreContractTests : IAsyncLifetime
         Assert.Equal([one.Id, three.Id], await Ids(q => q with { Model = "m-1" }));
         Assert.Equal([one.Id], await Ids(q => q with { OwnerUserId = "u1", States = [AgentRunState.Completed], Provider = "openrouter" }));
         Assert.Empty(await Ids(q => q with { OwnerUserId = "u2", AgentId = agentOne.Value }));
+    }
+
+    [Fact]
+    public async Task ThePermissionCeiling_IsStoredAsGiven_AndNoCeilingStaysNull()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = "ceiling-" + Guid.NewGuid().ToString("N");
+        var narrowed = NewRun() with { TenantId = tenant, PermissionCeiling = ["marketing.read"] };
+        var nothing = NewRun() with { TenantId = tenant, PermissionCeiling = [] };
+        var free = NewRun() with { TenantId = tenant };
+        foreach (var run in new[] { narrowed, nothing, free }) await store.CreateAsync(run, ct);
+        await store.UpdateStateAsync(narrowed.Id, AgentRunState.Queued, ct);
+
+        Assert.Equal(["marketing.read"], (await store.GetAsync(narrowed.Id, tenant, ct))!.PermissionCeiling);
+        Assert.Empty((await store.GetAsync(nothing.Id, tenant, ct))!.PermissionCeiling!);
+        Assert.Null((await store.GetAsync(free.Id, tenant, ct))!.PermissionCeiling);
+    }
+
+    [Fact]
+    public async Task TryNarrowPermissionCeilingAsync_OnlyNarrows_AndOnlyInTheTenant()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = "narrow-" + Guid.NewGuid().ToString("N");
+        var run = NewRun() with { TenantId = tenant };
+        await store.CreateAsync(run, ct);
+
+        Assert.True(await store.TryNarrowPermissionCeilingAsync(run.Id, "another-" + tenant, [], ct));
+        Assert.Null((await store.GetAsync(run.Id, tenant, ct))!.PermissionCeiling);
+
+        Assert.True(await store.TryNarrowPermissionCeilingAsync(run.Id, tenant, ["marketing.read", "mail.send"], ct));
+        Assert.Equal(["marketing.read", "mail.send"], (await store.GetAsync(run.Id, tenant, ct))!.PermissionCeiling);
+
+        await store.TryNarrowPermissionCeilingAsync(run.Id, tenant, ["mail.send", "other"], ct);
+        Assert.Equal(["mail.send"], (await store.GetAsync(run.Id, tenant, ct))!.PermissionCeiling);
+
+        await store.TryNarrowPermissionCeilingAsync(run.Id, tenant, ["other"], ct);
+        await store.TryNarrowPermissionCeilingAsync(run.Id, tenant, ["mail.send"], ct);
+        Assert.Empty((await store.GetAsync(run.Id, tenant, ct))!.PermissionCeiling!);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FiltersByTheBrandARunWasCreatedWithOrGivenLater()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = "brand-" + Guid.NewGuid().ToString("N");
+        var created = NewRun() with { TenantId = tenant, BrandId = "acme" };
+        var later = NewRun() with { TenantId = tenant };
+        var other = NewRun() with { TenantId = tenant, BrandId = "other" };
+        foreach (var run in new[] { created, later, other }) await store.CreateAsync(run, ct);
+
+        await store.SetBrandAsync(later.Id, "acme", ct);
+
+        var page = await store.SearchAsync(new RunSearchQuery(tenant) { BrandId = "acme" }, ct);
+        Assert.Equal(new[] { created.Id, later.Id }.OrderBy(id => id.Value), page.Items.Select(run => run.Id).OrderBy(id => id.Value));
+        Assert.All(page.Items, run => Assert.Equal("acme", run.BrandId));
     }
 
     [Fact]
@@ -488,6 +597,108 @@ public abstract class RunStoreContractTests : IAsyncLifetime
         Assert.Empty(await store.ListByStateAsync(tenantId, AgentRunState.Completed, null, 10, cancellationToken: ct));
     }
 
+    [Fact]
+    public async Task TryRecordUserQuestionResponseAsync_KeepsTheFirstResponseOfTheWaitingCallOnly()
+    {
+        var store = RequireStore();
+        if (!store.SupportsUserQuestions)
+        {
+            Assert.Skip("The store does not support user questions.");
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var run = NewRun() with { State = AgentRunState.WaitingForInput, AllowsUserQuestions = true };
+        await store.CreateAsync(run, ct);
+        var questions = new[] { new UserQuestion("Format", "Which one?", false, [new("A", "first"), new("B", null)]) };
+        await store.SetToolCallCheckpointAsync(run.Id, new ToolCallCheckpoint(
+            [new ToolCallCheckpointEntry("call-1", UserQuestionTool.Name, "{}")], [])
+        {
+            UserQuestion = new PendingUserQuestion("call-1", questions, DateTimeOffset.UtcNow.AddHours(1))
+        }, ct);
+        var answer = new UserQuestionResponse(UserQuestionStatus.Answered, [new UserQuestionAnswer(["A"], null)]);
+        var dismissal = new UserQuestionResponse(UserQuestionStatus.Dismissed, []);
+
+        Assert.False(await store.TryRecordUserQuestionResponseAsync(run.Id, "another-tenant", "call-1", answer, ct));
+        Assert.False(await store.TryRecordUserQuestionResponseAsync(run.Id, run.TenantId, "call-2", answer, ct));
+        Assert.False(await store.TryDecideToolCallAsync(run.Id, run.TenantId, "call-1", approved: true, cancellationToken: ct));
+        Assert.True(await store.TryRecordUserQuestionResponseAsync(run.Id, run.TenantId, "call-1", answer, ct));
+        Assert.False(await store.TryRecordUserQuestionResponseAsync(run.Id, run.TenantId, "call-1", dismissal, ct));
+
+        var loaded = (await store.GetAsync(run.Id, run.TenantId, ct))!;
+        Assert.Equal(AgentRunState.WaitingForInput, loaded.State);
+        Assert.True(loaded.AllowsUserQuestions);
+        var pending = loaded.ToolCallCheckpoint!.UserQuestion!;
+        Assert.Equal(UserQuestionStatus.Answered, pending.Response!.Status);
+        Assert.Equal("A", Assert.Single(Assert.Single(pending.Response.Answers).Selected));
+        Assert.Equal("first", pending.Questions[0].Options[0].Description);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TryRecordToolCallDecisionAsync_WritesTheDecisionWithItsApproverAndStatementsOnce(bool approved)
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var run = NewRun() with { State = AgentRunState.WaitingForApproval };
+        await store.CreateAsync(run, ct);
+        await store.SetToolCallCheckpointAsync(run.Id, WaitingFor("call-1") with { ApprovalTermsHash = "hash" }, ct);
+        var decision = new ToolCallDecision(approved, "approver-1")
+        {
+            Reason = approved ? null : "not this one",
+            Values = approved ? new Dictionary<string, string> { ["rightsConfirmed"] = "true" } : null
+        };
+        var late = new ToolCallDecision(!approved, "approver-2");
+
+        Assert.False(await store.TryRecordToolCallDecisionAsync(run.Id, "another-tenant", "call-1", decision, ct));
+        Assert.False(await store.TryRecordToolCallDecisionAsync(run.Id, run.TenantId, "call-2", decision, ct));
+        Assert.True(await store.TryRecordToolCallDecisionAsync(run.Id, run.TenantId, "call-1", decision, ct));
+        Assert.False(await store.TryRecordToolCallDecisionAsync(run.Id, run.TenantId, "call-1", late, ct));
+
+        var checkpoint = (await store.GetAsync(run.Id, run.TenantId, ct))!.ToolCallCheckpoint!;
+        Assert.Equal(approved, checkpoint.ApprovalGranted);
+        Assert.Equal(decision.Reason, checkpoint.ApprovalReason);
+        Assert.Equal("approver-1", checkpoint.ApprovalDecidedBy);
+        Assert.Equal(decision.Values, checkpoint.ApprovalValues);
+        Assert.Equal("hash", checkpoint.ApprovalTermsHash);
+    }
+
+    [Fact]
+    public async Task ConcurrentDecisionsAndResponses_AreRecordedExactlyOnce()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var run = NewRun() with { State = AgentRunState.WaitingForApproval };
+        await store.CreateAsync(run, ct);
+        await store.SetToolCallCheckpointAsync(run.Id, WaitingFor("call-1"), ct);
+
+        var decisions = await Task.WhenAll(Enumerable.Range(0, 16).Select(i => Task.Run(async () =>
+            (Approver: $"approver-{i}", Won: await store.TryRecordToolCallDecisionAsync(
+                run.Id, run.TenantId, "call-1", new ToolCallDecision(i % 2 == 0, $"approver-{i}"), ct)), ct)));
+
+        var winner = Assert.Single(decisions, decision => decision.Won);
+        Assert.Equal(winner.Approver, (await store.GetAsync(run.Id, run.TenantId, ct))!.ToolCallCheckpoint!.ApprovalDecidedBy);
+
+        if (!store.SupportsUserQuestions)
+        {
+            return;
+        }
+
+        var asking = NewRun() with { State = AgentRunState.WaitingForInput, AllowsUserQuestions = true };
+        await store.CreateAsync(asking, ct);
+        await store.SetToolCallCheckpointAsync(asking.Id, new ToolCallCheckpoint(
+            [new ToolCallCheckpointEntry("call-1", UserQuestionTool.Name, "{}")], [])
+        {
+            UserQuestion = new PendingUserQuestion("call-1", [new UserQuestion("Format", "Which one?", false, [new("A", null)])], DateTimeOffset.UtcNow.AddHours(1))
+        }, ct);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 16).Select(i => Task.Run(async () =>
+            await store.TryRecordUserQuestionResponseAsync(
+                asking.Id, asking.TenantId, "call-1", new UserQuestionResponse(UserQuestionStatus.Dismissed, []), ct), ct)));
+
+        Assert.Single(responses, won => won);
+    }
+
     private static ToolCallCheckpoint WaitingFor(string callId)
         => new([new ToolCallCheckpointEntry(callId, "Tool", "{}")], [], WaitingForApprovalCallId: callId);
 
@@ -670,6 +881,105 @@ public abstract class RunStoreContractTests : IAsyncLifetime
         await store.CreateAsync(run, TestContext.Current.CancellationToken);
 
         Assert.Equal(6, (await store.GetAsync(run.Id, run.TenantId, TestContext.Current.CancellationToken))!.FencingToken);
+    }
+
+    [Fact]
+    public async Task DeleteBySessionAsync_RemovesTheSessionRunsAndTheirChildrenOnly()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var session = Guid.NewGuid().ToString();
+        var parent = NewRun() with { SessionId = session };
+        var child = NewRun() with { ParentRunId = parent.Id };
+        var otherSession = NewRun() with { SessionId = Guid.NewGuid().ToString() };
+        var otherTenant = NewRun("tenant-2", "user", DateTimeOffset.UtcNow) with { SessionId = session };
+        foreach (var run in new[] { parent, child, otherSession, otherTenant })
+        {
+            await store.CreateAsync(run, cancellation);
+        }
+
+        var removed = await store.DeleteBySessionAsync("tenant-1", session, cancellation);
+
+        Assert.Equal(2, removed);
+        Assert.Null(await store.GetAsync(parent.Id, "tenant-1", cancellation));
+        Assert.Null(await store.GetAsync(child.Id, "tenant-1", cancellation));
+        Assert.NotNull(await store.GetAsync(otherSession.Id, "tenant-1", cancellation));
+        Assert.NotNull(await store.GetAsync(otherTenant.Id, "tenant-2", cancellation));
+    }
+
+    [Fact]
+    public async Task DeleteByRunsAsync_RemovesTheListedRunsAndTheirChildrenOfTheTenantOnly()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var session = Guid.NewGuid().ToString();
+        var discarded = NewRun() with { SessionId = session };
+        var child = NewRun() with { ParentRunId = discarded.Id };
+        var kept = NewRun() with { SessionId = session };
+        var otherTenant = NewRun("tenant-2", "user", DateTimeOffset.UtcNow) with { SessionId = session };
+        foreach (var run in new[] { discarded, child, kept, otherTenant })
+        {
+            await store.CreateAsync(run, cancellation);
+        }
+
+        var removed = await store.DeleteByRunsAsync("tenant-1", [discarded.Id, otherTenant.Id], cancellation);
+
+        Assert.Equal(2, removed);
+        Assert.Null(await store.GetAsync(discarded.Id, "tenant-1", cancellation));
+        Assert.Null(await store.GetAsync(child.Id, "tenant-1", cancellation));
+        Assert.NotNull(await store.GetAsync(kept.Id, "tenant-1", cancellation));
+        Assert.NotNull(await store.GetAsync(otherTenant.Id, "tenant-2", cancellation));
+    }
+
+    [Fact]
+    public async Task DeleteTerminalOlderThanAsync_RemovesOnlyOldFinishedRunsUpToTheBatch()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var longAgo = DateTimeOffset.UtcNow.AddYears(-3);
+        var finishedOld = NewRun("tenant-ret", "user", longAgo);
+        var activeOld = NewRun("tenant-ret", "user", longAgo);
+        var finishedRecent = NewRun("tenant-ret", "user", DateTimeOffset.UtcNow);
+        foreach (var run in new[] { finishedOld, activeOld, finishedRecent })
+        {
+            await store.CreateAsync(run, cancellation);
+        }
+
+        await store.UpdateStateAsync(finishedOld.Id, AgentRunState.Queued, cancellation);
+        await store.UpdateStateAsync(finishedOld.Id, AgentRunState.Running, cancellation);
+        await store.UpdateStateAsync(finishedRecent.Id, AgentRunState.Queued, cancellation);
+        await store.UpdateStateAsync(finishedRecent.Id, AgentRunState.Running, cancellation);
+        await store.CompleteAsync(new RunCompletion(finishedOld.Id, AgentRunState.Completed, longAgo.AddMinutes(1)), cancellation);
+        await store.CompleteAsync(new RunCompletion(finishedRecent.Id, AgentRunState.Completed, DateTimeOffset.UtcNow), cancellation);
+
+        var removed = await store.DeleteTerminalOlderThanAsync(DateTimeOffset.UtcNow.AddYears(-1), 100, cancellation);
+
+        Assert.True(removed >= 1);
+        Assert.Null(await store.GetAsync(finishedOld.Id, "tenant-ret", cancellation));
+        Assert.NotNull(await store.GetAsync(activeOld.Id, "tenant-ret", cancellation));
+        Assert.NotNull(await store.GetAsync(finishedRecent.Id, "tenant-ret", cancellation));
+    }
+
+    [Fact]
+    public async Task DeleteTerminalOlderThanAsync_WithATenant_LeavesTheOtherTenantsAlone()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var longAgo = DateTimeOffset.UtcNow.AddYears(-3);
+        var mine = NewRun("tenant-ret-a", "user", longAgo);
+        var theirs = NewRun("tenant-ret-b", "user", longAgo);
+        foreach (var run in new[] { mine, theirs })
+        {
+            await store.CreateAsync(run, cancellation);
+            await store.UpdateStateAsync(run.Id, AgentRunState.Queued, cancellation);
+            await store.UpdateStateAsync(run.Id, AgentRunState.Running, cancellation);
+            await store.CompleteAsync(new RunCompletion(run.Id, AgentRunState.Completed, longAgo.AddMinutes(1)), cancellation);
+        }
+
+        await store.DeleteTerminalOlderThanAsync("tenant-ret-a", DateTimeOffset.UtcNow.AddYears(-1), 100, cancellation);
+
+        Assert.Null(await store.GetAsync(mine.Id, "tenant-ret-a", cancellation));
+        Assert.NotNull(await store.GetAsync(theirs.Id, "tenant-ret-b", cancellation));
     }
 
     private static AgentRun NewRun()

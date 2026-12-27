@@ -1,0 +1,793 @@
+/* Application shell: sidebar, navigation menu, tenant block and header. Colours come from the theme tokens. */
+.frontend-app-shell__sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: 100dvh;
+  overflow: hidden;
+  color: var(--ink-900);
+  background: var(--white);
+  border-right: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+/* The navigation keeps one width on every screen: it is never animated or squeezed by the content beside it. */
+.frontend-app-shell__sidebar.ant-layout-sider {
+  flex-shrink: 0;
+  transition: none;
+}
+
+/* A long entry takes a second line; it is never cut with "…". */
+.frontend-app-shell__sidebar .lari-nav-menu.ant-menu .ant-menu-item,
+.frontend-app-shell__sidebar .lari-nav-menu.ant-menu .ant-menu-submenu > .ant-menu-submenu-title {
+  height: auto;
+  min-height: 40px;
+  padding-block: 10px;
+  line-height: 20px;
+  white-space: normal;
+}
+
+.frontend-app-shell__sidebar .lari-nav-menu .ant-menu-title-content {
+  overflow-wrap: anywhere;
+}
+
+.frontend-app-shell__sidebar .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--white);
+}
+
+.frontend-navigation-sidebar {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  height: 100%;
+  padding: 16px 12px 12px;
+  color: var(--ink-900);
+}
+
+.frontend-navigation-sidebar__brand {
+  flex: 0 0 auto;
+  padding: 4px 12px 16px;
+}
+
+.frontend-navigation-sidebar__brand .ant-image {
+  display: block;
+}
+
+.frontend-navigation-sidebar__nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-inline: -12px;
+  padding: 0 12px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ant-color-border, #d9d9d9) transparent;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar {
+  width: 8px;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-thumb {
+  background: var(--ant-color-border, #d9d9d9);
+  border: 2px solid var(--white);
+  border-radius: var(--lari-radius-pill);
+}
+
+.frontend-navigation-sidebar__nav::-webkit-scrollbar-thumb:hover {
+  background: var(--ant-color-text-quaternary, #9aa1b8);
+}
+
+.frontend-navigation-sidebar__footer {
+  flex: 0 0 auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+.frontend-navigation-sidebar__home.ant-btn {
+  justify-content: flex-start;
+  gap: 10px;
+  height: 38px;
+  padding-inline: 12px;
+  color: var(--ink-700);
+  font-weight: 500;
+}
+
+.frontend-navigation-sidebar__home.ant-btn:hover {
+  color: var(--ink-900);
+}
+
+/* Navigation menu. Item height, radius, icon size and the selected/hover colours are Menu tokens (lariThemeConfig). */
+.lari-nav-menu.ant-menu {
+  background: transparent;
+  border-inline-end: 0;
+  font-size: var(--font-size-body);
+}
+
+.lari-nav-menu.ant-menu-inline > .ant-menu-submenu {
+  margin-block-end: 4px;
+}
+
+.lari-nav-menu .ant-menu-sub.ant-menu-inline {
+  padding-block: 2px 4px;
+  background: transparent;
+}
+
+/* A group (top level) is the stronger heading; a section inside it is a quiet caption. */
+.lari-nav-menu.ant-menu-inline > .ant-menu-submenu > .ant-menu-submenu-title {
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.lari-nav-menu .ant-menu-sub .ant-menu-submenu > .ant-menu-submenu-title {
+  margin-block-start: 6px;
+  color: var(--ant-color-text-tertiary, var(--ink-500));
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  background: transparent;
+}
+
+.lari-nav-menu .ant-menu-item {
+  font-weight: 500;
+}
+
+.lari-nav-menu .ant-menu-item-selected {
+  font-weight: 600;
+}
+
+.lari-nav-menu .ant-menu-item .ant-menu-item-icon,
+.lari-nav-menu .ant-menu-item .anticon {
+  flex: 0 0 auto;
+  min-width: 16px;
+  text-align: center;
+}
+
+.lari-nav-menu .ant-menu-title-content {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The menu root takes keyboard focus and arrow keys move the highlighted entry: the ring is drawn inside the clipped nav. */
+.lari-nav-menu.ant-menu.ant-menu-light.ant-menu-root:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-light .ant-menu-item:not(.ant-menu-item-disabled):focus-visible,
+.lari-nav-menu.ant-menu.ant-menu-light .ant-menu-submenu-title:not(.ant-menu-item-disabled):focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Tenant block: a select when the user can switch tenants, a quiet read-only line otherwise. */
+.lari-tenant-switcher {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-end: 12px;
+}
+
+.lari-tenant-switcher__select {
+  width: 100%;
+}
+
+.lari-tenant-switcher--readonly {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  color: var(--ink-700);
+  background: var(--ink-50);
+  border: 1px solid var(--ant-color-border-secondary, var(--line));
+  border-radius: var(--radius);
+}
+
+.lari-tenant-switcher__name {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: inherit;
+}
+
+.lari-tenant-switcher__error {
+  font-size: var(--font-size-caption);
+}
+
+.frontend-app-shell__body {
+  min-height: 100dvh;
+  background: var(--ink-50);
+}
+
+.frontend-app-shell[data-layout='workspace'] .frontend-app-shell__body {
+  height: 100%;
+  min-height: 0;
+}
+
+.frontend-app-shell__header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 56px;
+  padding: 0 24px;
+  line-height: 1;
+  background: var(--white);
+  border-bottom: 1px solid var(--ant-color-border-secondary, var(--line));
+}
+
+.frontend-app-shell__mobile-nav {
+  display: none;
+  margin-right: auto;
+}
+
+.frontend-app-shell__mobile-drawer .ant-drawer-body {
+  padding: 0;
+}
+
+.frontend-app-shell__mobile-drawer .frontend-navigation-sidebar {
+  padding-block-start: 8px;
+}
+
+.frontend-app-shell__user {
+  cursor: pointer;
+  height: auto;
+  padding: 5px 12px;
+  border-radius: var(--lari-radius-pill);
+  transition: background 0.15s var(--ease);
+}
+
+.frontend-app-shell__user:hover {
+  background: var(--ant-color-bg-text-hover, var(--ink-100));
+}
+
+.frontend-app-shell__content {
+  /* A wide child (a table, a long token) scrolls or wraps inside its card: it never widens the page. */
+  min-width: 0;
+  max-width: 100%;
+  width: min(var(--lari-content-max), 100%);
+  min-height: calc(100dvh - 56px);
+  margin: 0 auto;
+  padding: var(--lari-page-padding) var(--lari-page-padding) 48px;
+  color: var(--ink-900);
+}
+
+.frontend-app-shell__content--workspace {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.lari-page-container {
+  width: min(var(--lari-content-max), 100%);
+  margin: 0 auto;
+  padding: var(--lari-page-padding);
+}
+
+.lari-page-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--lari-page-header-gap);
+  width: 100%;
+  margin-bottom: var(--lari-page-gap);
+}
+
+.lari-page-header__back {
+  align-self: flex-start;
+  margin-left: -8px;
+}
+
+.lari-page-header__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lari-page-gap);
+}
+
+.lari-page-header__heading {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lari-page-header .lari-page-header__heading h1.lari-page-header__title.ant-typography {
+  margin: 0;
+  font-size: var(--ant-font-size-heading-2, 24px);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The subtitle often holds a warning (for example what a run costs): it wraps in full, also when a host stylesheet clamps it. */
+.lari-page-header .lari-page-header__heading .lari-page-header__subtitle {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.lari-page-header__actions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.lari-page-header__tabs {
+  margin-top: 4px;
+}
+
+.lari-page-header__primary {
+  display: contents;
+}
+
+/* The phone layout of the page header (title row, information icon, secondary actions under it) is in LariPageHeader.css. */
+
+.run-trace {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.module-fallback {
+  display: grid;
+  min-height: 240px;
+  place-content: center;
+  gap: 10px;
+  padding: 32px;
+  color: var(--ink-900);
+  text-align: center;
+}
+
+.module-fallback p {
+  margin: 0;
+  color: var(--ink-700);
+}
+
+.module-fallback button {
+  justify-self: center;
+  padding: 8px 14px;
+  color: var(--ink-900);
+  cursor: pointer;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.7fr);
+  gap: 18px;
+}
+
+.ant-form-vertical .ant-form-item {
+  margin-bottom: 14px;
+}
+
+.ant-form-vertical .ant-form-item-label {
+  padding-bottom: 4px;
+}
+@media (max-width: 991px) {
+  .frontend-app-shell__sidebar {
+    display: none;
+  }
+
+  .frontend-app-shell__mobile-nav {
+    display: inline-flex;
+  }
+
+  .frontend-app-shell__header {
+    padding: 0 16px;
+  }
+
+  .frontend-app-shell__content {
+    --lari-page-padding: 16px;
+    padding: var(--lari-page-padding) var(--lari-page-padding) 36px;
+  }
+
+  /* The chat fills the screen: page padding would draw a frame around it. */
+  .frontend-app-shell__content--workspace {
+    padding: 0;
+  }
+}
+.admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.admin-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.usage-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.usage-metrics__tile {
+  flex: 1 1 160px;
+}
+
+.model-pricing-filters .ant-select {
+  min-width: 160px;
+}
+
+.model-pricing-prices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pricing-source-line {
+  font-size: var(--lari-font-1);
+  max-width: 150px;
+}
+
+.pricing-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.pricing-details__item {
+  min-width: 180px;
+  max-width: 420px;
+}
+
+.pricing-details dt {
+  font-size: var(--lari-font-1);
+  color: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+}
+
+.pricing-details dd {
+  margin: 0;
+}
+
+.pricing-fieldset {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.3));
+  border-radius: 8px;
+}
+
+.pricing-fieldset legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.pricing-precedence {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.pricing-preview {
+  margin: 0;
+}
+
+.admin-card__meta {
+  margin: 4px 0 14px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.budget-progress__group {
+  margin-top: 18px;
+}
+
+.budget-progress__group-title {
+  margin: 0 0 8px;
+  color: var(--ink-600);
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.usage-agent--deleted {
+  color: var(--ant-color-text-tertiary, rgba(128, 128, 128, 0.8));
+  font-style: italic;
+}
+
+.budget-progress__row {
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: var(--lari-radius-md);
+}
+
+.budget-progress__row--approaching {
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+
+.budget-progress__row--breached {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.budget-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.budget-progress__head strong {
+  color: var(--ink-800);
+  font-size: var(--lari-font-2);
+}
+
+.budget-progress__bar {
+  height: 8px;
+  overflow: hidden;
+  background: var(--ink-100);
+  border-radius: var(--lari-radius-pill);
+}
+
+.budget-progress__blocked,
+.budget-progress__estimate {
+  margin: 8px 0 0;
+  font-size: var(--font-size-caption);
+}
+
+.budget-progress__blocked {
+  color: var(--danger);
+}
+
+.budget-progress__estimate {
+  color: var(--ink-500);
+}
+
+.budget-progress__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.choice-group {
+  padding: 0;
+  border: 0;
+}
+
+.choice-group + .choice-group {
+  margin-top: 22px;
+}
+
+.choice-group legend {
+  margin-bottom: 10px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.choice-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.choice-group label {
+  position: relative;
+  cursor: pointer;
+}
+
+.choice-group input {
+  position: absolute;
+  opacity: 0;
+}
+
+.choice-group label span {
+  display: block;
+  padding: 7px 9px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 650;
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 8px;
+  transition: all 140ms ease;
+}
+
+.choice-group input:checked + span {
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-color: var(--brand-100);
+}
+
+.memory-tier-weights {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.memory-tier-weights legend {
+  margin-bottom: 10px;
+  color: var(--ink-500);
+  font-size: var(--font-size-body);
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 13px;
+  font-size: var(--font-size-label);
+  font-weight: 750;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease,
+    box-shadow 140ms ease, transform 140ms ease;
+}
+
+.button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.inline-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+  white-space: nowrap;
+}
+
+.agent-editor__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ink-100);
+}
+
+.agent-editor__footer-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.budget-empty {
+  padding: 22px 14px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  line-height: 1.65;
+  text-align: center;
+}
+
+.rag-loading {
+  display: flex;
+  min-height: 320px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.rag-admin-layout {
+  display: grid;
+  gap: 18px;
+}
+
+.rag-hero, 
+.rag-search, 
+.rag-documents, 
+.rag-document-editor, 
+.rag-empty-state {
+  background: var(--white);
+  border: 1px solid var(--ink-100);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.rag-workspace {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.rag-hero {
+  display: flex;
+  min-height: 140px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px;
+  background: var(--lari-rag-hero-bg, radial-gradient(circle at 92% 0%, rgba(105, 87, 239, 0.13), transparent 34%),
+    rgba(255, 255, 255, 0.96));
+}
+
+.rag-hero h3 {
+  margin: 7px 0 6px;
+  color: var(--ink-950);
+  font-size: var(--lari-font-6);
+  letter-spacing: -0.035em;
+}
+
+.rag-hero p {
+  max-width: 620px;
+  margin: 0 0 12px;
+  color: var(--ink-500);
+  font-size: var(--font-size-label);
+  line-height: 1.55;
+}
+
+.rag-hero code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 5px 7px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--brand-50);
+  border-radius: var(--lari-radius-sm);
+}
+

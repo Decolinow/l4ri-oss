@@ -76,9 +76,11 @@ export async function waitIndexed(ctx, collectionId, { timeoutMs = 600_000, expe
   };
 }
 
-export async function searchCollection(ctx, collectionId, query, limit = 5) {
-  const response = await ctx.client.post(`/api/admin/rag/collections/${collectionId}/search`, { query, limit });
-  return { status: response.status, results: Array.isArray(response.json) ? response.json : [], error: response.ok ? null : (response.json?.message ?? response.text.slice(0, 200)) };
+export async function searchCollection(ctx, collectionId, query, limit = 5, { explain = false } = {}) {
+  const response = await ctx.client.post(`/api/admin/rag/collections/${collectionId}/search${explain ? '?explain=true' : ''}`, { query, limit });
+  // With explain=true a host answers { results, summary }; an older one ignores it and answers the list.
+  const results = Array.isArray(response.json) ? response.json : Array.isArray(response.json?.results) ? response.json.results : [];
+  return { status: response.status, results, summary: response.json?.summary ?? null, error: response.ok ? null : (response.json?.message ?? response.text.slice(0, 200)) };
 }
 
 /** The source (document title, a repo path in the corpus collection) of each result, in rank order. */

@@ -3,6 +3,7 @@ import { Select, Typography } from 'antd';
 import { ApartmentOutlined } from '@ant-design/icons';
 import { useAuth } from '../AuthContext';
 import type { AuthContextValue } from '../AuthContext';
+import { t } from '../../i18n';
 
 /** The auth context when a provider exists; standalone renders of the sidebar have none. */
 function useAuthIfAvailable(): Partial<AuthContextValue> | null {
@@ -37,7 +38,7 @@ export function FrontendTenantSwitcher() {
 
   if (availableTenants.length < 2) {
     return (
-      <div className="lari-tenant-switcher lari-tenant-switcher--readonly" role="group" aria-label="Current tenant">
+      <div className="lari-tenant-switcher lari-tenant-switcher--readonly" role="group" aria-label={t('Current organization')}>
         <ApartmentOutlined aria-hidden />
         <Typography.Text className="lari-tenant-switcher__name" ellipsis={{ tooltip: currentName }}>
           {currentName}
@@ -50,13 +51,13 @@ export function FrontendTenantSwitcher() {
     <div className="lari-tenant-switcher">
       <Select
         className="lari-tenant-switcher__select"
-        aria-label="Active tenant"
+        aria-label={t('Active organization')}
         value={currentId}
         prefix={<ApartmentOutlined aria-hidden />}
         status={failure ? 'error' : undefined}
         onChange={(value: string) => {
           setFailure(null);
-          switchTenant(value).catch((error) => setFailure(error instanceof Error ? error.message : 'Could not switch tenant.'));
+          switchTenant(value).catch((error) => setFailure(error instanceof Error ? error.message : t('Could not switch organization.')));
         }}
         options={availableTenants.map((tenant) => ({ value: tenant.tenantId, label: tenant.displayName || tenant.tenantId }))}
       />

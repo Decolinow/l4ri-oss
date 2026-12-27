@@ -26,6 +26,31 @@ public abstract class RunCheckpointStoreContractTests : IAsyncLifetime
     public ValueTask DisposeAsync() => DisposeStoreAsync();
 
     [Fact]
+    public async Task GetAsync_ForATenant_ReturnsNothingOfAnotherTenant()
+    {
+        var store = RequireStore();
+        var runId = AgentRunId.Create();
+        var ct = TestContext.Current.CancellationToken;
+        await store.UpsertAsync(new AgentRunCheckpoint(runId, AgentRunState.Running, 1, DateTimeOffset.UtcNow) { TenantId = "tenant-a" }, ct);
+
+        Assert.Equal("tenant-a", (await store.GetAsync("tenant-a", runId, ct))?.TenantId);
+        Assert.Null(await store.GetAsync("tenant-b", runId, ct));
+    }
+
+    [Fact]
+    public async Task GetAsync_ForATenant_ReturnsNoUnassignedCheckpoint()
+    {
+        var store = RequireStore();
+        var runId = AgentRunId.Create();
+        var ct = TestContext.Current.CancellationToken;
+        await store.UpsertAsync(new AgentRunCheckpoint(runId, AgentRunState.Running, 1, DateTimeOffset.UtcNow), ct);
+
+        Assert.Null(await store.GetAsync("tenant-a", runId, ct));
+        Assert.Null(await store.GetAsync("", runId, ct));
+        Assert.NotNull(await store.GetAsync(runId, ct));
+    }
+
+    [Fact]
     public async Task GetAsync_WhenNoCheckpointExists_ReturnsNull()
     {
         var store = RequireStore();

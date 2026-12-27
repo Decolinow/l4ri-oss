@@ -34,9 +34,9 @@ public sealed class MemoryAutoInjectTests
     private static MemorySearchResult Big(int i, int chars) => new($"id-{i}", new string('x', chars), 0.9, "s", "facts", 3, "r", DateTimeOffset.UtcNow);
 
     [Fact]
-    public void Defaults_AreOneThousandTokensWithAHardCapOfFourThousand()
+    public void Defaults_AreTwoThousandTokensWithAHardCapOfFourThousand()
     {
-        Assert.Equal(1000, MemoryContextInjector.EffectiveTokenBudget(null));
+        Assert.Equal(2000, MemoryContextInjector.EffectiveTokenBudget(null));
         Assert.Equal(250, MemoryContextInjector.EffectiveTokenBudget(250));
         Assert.Equal(4000, MemoryContextInjector.EffectiveTokenBudget(4000));
         Assert.Equal(4000, MemoryContextInjector.EffectiveTokenBudget(int.MaxValue));
@@ -46,15 +46,16 @@ public sealed class MemoryAutoInjectTests
     [Fact]
     public async Task UnsetBudget_UsesTheDefaultAndKeepsOnlyWholeRecordsThatFit()
     {
-        // Each record is about 1,100 characters; the default budget of 1,000 tokens is about 4,000 characters.
+        // Each record is about 1,100 characters; the default budget of 2,000 tokens is about 8,000 characters.
         var (injector, _, _) = await CreateAsync(Enabled() with { FinalTopK = 10 }, Enumerable.Range(0, 10).Select(i => Big(i, 1000)).ToArray());
 
         var result = await injector.BuildMemoryContextAsync("tenant-a", "user-1", "tell me", null, null, TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
-        Assert.True(result.Text.Length <= 1000 * 4, $"block was {result.Text.Length} characters");
+        Assert.True(result.Text.Length <= 2000 * 4, $"block was {result.Text.Length} characters");
         var kept = result.Text.Split("memoryId=").Length - 1;
-        Assert.InRange(kept, 1, 3);
+        Assert.InRange(kept, 4, 7);
+        Assert.Contains("more recalled memories were not shown", result.Text);
         Assert.EndsWith("</DURABLE_MEMORY_CONTEXT>", result.Text.TrimEnd());
     }
 
@@ -70,6 +71,19 @@ public sealed class MemoryAutoInjectTests
         Assert.NotNull(result);
         Assert.True(result.Text.Length <= 4000 * 4);
         Assert.True(result.Text.Split("memoryId=").Length - 1 < 20);
+    }
+
+    [Fact]
+    public async Task AMemoryBelowTheAutomaticFloor_IsNotInjected()
+    {
+        MemorySearchResult Hit(string id, double score) => new(id, $"fact {id}", score, "s", "facts", 3, "r", DateTimeOffset.UtcNow);
+        var (injector, _, _) = await CreateAsync(Enabled() with { AutoInjectMinScore = 0.5 }, [Hit("strong", 0.5), Hit("weak", 0.49)]);
+
+        var result = await injector.BuildMemoryContextAsync("tenant-a", "user-1", "tell me", null, null, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Contains("fact strong", result.Text);
+        Assert.DoesNotContain("fact weak", result.Text);
     }
 
     [Fact]
@@ -110,9 +124,9 @@ public sealed class MemoryAutoInjectTests
     {
         var (injector, _, queries) = await CreateAsync(Enabled() with { AutoInjectUsePreviousMessage = false });
 
-        await injector.BuildMemoryContextAsync("tenant-a", "user-1", "and you?", null, null, TestContext.Current.CancellationToken, "earlier question");
+        await injector.BuildMemoryContextAsync("tenant-a", "user-1", "and your coffee?", null, null, TestContext.Current.CancellationToken, "earlier question");
 
-        Assert.Equal("and you?", Assert.Single(queries));
+        Assert.Equal("and your coffee?", Assert.Single(queries));
     }
 
     [Fact]
@@ -120,21 +134,21 @@ public sealed class MemoryAutoInjectTests
     {
         var (injector, _, queries) = await CreateAsync(Enabled());
 
-        await injector.BuildMemoryContextAsync("tenant-a", "user-1", "and you?", null, null, TestContext.Current.CancellationToken, "  ");
+        await injector.BuildMemoryContextAsync("tenant-a", "user-1", "and your coffee?", null, null, TestContext.Current.CancellationToken, "  ");
 
-        Assert.Equal("and you?", Assert.Single(queries));
+        Assert.Equal("and your coffee?", Assert.Single(queries));
     }
 
     [Fact]
-    public void FollowUpQuery_IsCappedToOneThousandCharactersKeepingTheCurrentInputWhole()
+    public void FollowUpQuery_IsCappedToFourThousandCharactersKeepingTheCurrentInputWhole()
     {
         var previous = new string('p', 5000);
 
         var query = MemoryContextInjector.BuildQuery("e a outra?", previous, usePreviousMessage: true);
 
-        Assert.Equal(1000, query.Length);
+        Assert.Equal(4000, query.Length);
         Assert.EndsWith("\ne a outra?", query);
-        Assert.Equal(1000, MemoryContextInjector.BuildQuery(new string('z', 3000), null, true).Length);
+        Assert.Equal(4000, MemoryContextInjector.BuildQuery(new string('z', 9000), null, true).Length);
     }
 
     [Fact]
@@ -202,10 +216,10 @@ public sealed class MemoryAutoInjectTests
         var erroring = new MemoryContextInjector(failing.Object, rankingPolicyStore: store);
 
         var ct = TestContext.Current.CancellationToken;
-        Assert.NotNull(await injected.BuildMemoryContextAsync("tenant-a", "u", "q", null, null, ct));
-        Assert.Null(await empty.BuildMemoryContextAsync("tenant-a", "u", "q", null, null, ct));
-        Assert.Null(await skipped.BuildMemoryContextAsync("tenant-a", "u", "q", null, null, ct));
-        Assert.Null(await erroring.BuildMemoryContextAsync("tenant-a", "u", "q", null, null, ct));
+        Assert.NotNull(await injected.BuildMemoryContextAsync("tenant-a", "u", "quota", null, null, ct));
+        Assert.Null(await empty.BuildMemoryContextAsync("tenant-a", "u", "quota", null, null, ct));
+        Assert.Null(await skipped.BuildMemoryContextAsync("tenant-a", "u", "quota", null, null, ct));
+        Assert.Null(await erroring.BuildMemoryContextAsync("tenant-a", "u", "quota", null, null, ct));
 
         lock (outcomes)
         {
@@ -233,5 +247,52 @@ public sealed class MemoryAutoInjectTests
 
         Assert.Equal("second question", InMemoryAgentRuntime.PreviousUserInput(messages));
         Assert.Null(InMemoryAgentRuntime.PreviousUserInput([new ChatMessage(ChatRole.System, "system")]));
+    }
+
+    [Fact]
+    public async Task MemoriesAlreadyInTheConversation_AreNotInjectedAgain()
+    {
+        var results = new[]
+        {
+            new MemorySearchResult("id-1", "likes tea", 0.9, "s", "facts", 3, "r", DateTimeOffset.UtcNow),
+            new MemorySearchResult("id-2", "lives in Recife", 0.8, "s", "facts", 3, "r", DateTimeOffset.UtcNow),
+        };
+        var (injector, _, _) = await CreateAsync(Enabled(), results);
+
+        var result = await injector.BuildMemoryContextAsync("tenant-a", "user-1", "tell me", null, null, TestContext.Current.CancellationToken,
+            alreadyPresentMemoryIds: ["id-1"]);
+
+        Assert.NotNull(result);
+        Assert.DoesNotContain("likes tea", result.Text);
+        Assert.Contains("lives in Recife", result.Text);
+        Assert.Equal("[\"id-2\"]", result.AdditionalProperties![Lari.AI.Core.Conversations.Domain.ChatMessageKinds.MemoryIdsKey]);
+    }
+
+    [Fact]
+    public async Task WhenEveryRecalledMemoryIsAlreadyPresent_NoBlockIsInjected()
+    {
+        var (injector, _, _) = await CreateAsync(Enabled());
+
+        var result = await injector.BuildMemoryContextAsync("tenant-a", "user-1", "tell me", null, null, TestContext.Current.CancellationToken,
+            alreadyPresentMemoryIds: ["id-1"]);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void TheIdsOfTheBlocksInTheMessages_AreReadFromTheirAdditionalProperties()
+    {
+        var withIds = new ChatMessage(ChatRole.User, "block")
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { [Lari.AI.Core.Conversations.Domain.ChatMessageKinds.MemoryIdsKey] = "[\"a\",\"b\"]" }
+        };
+        var broken = new ChatMessage(ChatRole.User, "x")
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { [Lari.AI.Core.Conversations.Domain.ChatMessageKinds.MemoryIdsKey] = "not json" }
+        };
+
+        var ids = MemoryContextInjector.PresentMemoryIds([withIds, broken, new ChatMessage(ChatRole.User, "plain")]);
+
+        Assert.Equal(["a", "b"], ids.Order().ToArray());
     }
 }

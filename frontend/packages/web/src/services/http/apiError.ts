@@ -1,9 +1,11 @@
+import { t } from '../../i18n';
 /** Why a request failed, in terms a user can act on. */
 export type ApiErrorCause =
   | 'authentication-required'
   | 'module-disabled'
   | 'permission-denied'
   | 'not-found'
+  | 'conflict'
   | 'unavailable'
   | 'unknown';
 
@@ -20,6 +22,8 @@ export interface ApiRequestErrorInit {
   retryAfterSeconds?: number;
   /** Name of the disabled module, when the server rejected the call because a module is off. */
   moduleName?: string;
+  /** What the server said is wrong, one line per problem (`field: message`), from the problem body's `errors`. */
+  fieldErrors?: readonly string[];
 }
 
 /**
@@ -34,6 +38,7 @@ export class ApiRequestError extends Error {
   readonly traceId?: string;
   readonly retryAfterSeconds?: number;
   readonly moduleName?: string;
+  readonly fieldErrors?: readonly string[];
 
   constructor(message: string, init: ApiRequestErrorInit) {
     super(message);
@@ -44,7 +49,25 @@ export class ApiRequestError extends Error {
     this.traceId = init.traceId;
     this.retryAfterSeconds = init.retryAfterSeconds;
     this.moduleName = init.moduleName;
+    this.fieldErrors = init.fieldErrors;
   }
+}
+
+/** Puts the text a server wrote for people into the words the host shows. */
+export type ErrorTextTranslator = (text: string, status: number) => string;
+
+let translator: ErrorTextTranslator | undefined;
+
+/**
+ * Registers the host's translator of server error texts. The shared request hook applies it to the message, the detail
+ * and the field errors it throws, so the screens of this package need no translation of their own. Codes are not changed.
+ */
+export function setErrorTextTranslator(next: ErrorTextTranslator | undefined): void {
+  translator = next;
+}
+
+export function translateErrorText(text: string, status: number): string {
+  return translator ? translator(text, status) : text;
 }
 
 const MODULE_CODE = /module[\s_-]*(not[\s_-]*enabled|disabled)/i;
@@ -53,6 +76,7 @@ function causeFromStatus(status: number): ApiErrorCause {
   if (status === 401) return 'authentication-required';
   if (status === 403) return 'permission-denied';
   if (status === 404) return 'not-found';
+  if (status === 409) return 'conflict';
   if (status === 0 || status === 408 || status === 429 || status >= 500) return 'unavailable';
   return 'unknown';
 }
@@ -88,15 +112,15 @@ export function friendlyErrorMessage(error: unknown, fallback: string): string {
   if (status === 429) return error instanceof Error ? error.message : fallback;
   switch (errorCause(error)) {
     case 'authentication-required':
-      return 'Sign in to continue. Your session may have expired.';
+      return t('Sign in to continue. Your session may have expired.');
     case 'module-disabled':
-      return 'This module is not enabled for this workspace. Ask an administrator to enable it.';
+      return t('This module is not enabled for this workspace. Ask an administrator to enable it.');
     case 'permission-denied':
-      return 'You do not have access to do this. Ask an administrator for access.';
+      return t('You do not have access to do this. Ask an administrator for access.');
     case 'unavailable':
       return status === undefined || status === 0
-        ? 'Could not reach the service. Check that it is running and try again.'
-        : 'The service is unavailable. Check that it is running and try again.';
+        ? t('Could not reach the service. Check that it is running and try again.')
+        : t('The service is unavailable. Check that it is running and try again.');
     default:
       return error instanceof Error && error.message ? error.message : fallback;
   }

@@ -53,7 +53,7 @@ Linux/macOS (bash):
 dotnet run --project Lari/Lari.Samples.AvatarStudio -- --out /tmp/avatar-out
 ```
 
-Other options: `--pick <n>`, `--consent <file>`, `--json`. The data (`data/portrait.png`, `data/script.txt`, `data/consent-example.json`) is synthetic. The default output folder `out` is ignored by git; never commit generated media or `handle.json` (its provider data can hold signed URLs).
+Other options: `--pick <n>`, `--consent <file>`, `--json`. The data (`data/portrait.png`, `data/script.txt`, `data/consent-example.json`) is synthetic. The default output folder `out/avatar-studio` (its own, because the local storage provider refuses a folder that holds objects of another program) is ignored by git; never commit generated media or `handle.json` (its provider data can hold signed URLs).
 
 ## Expected output (offline)
 

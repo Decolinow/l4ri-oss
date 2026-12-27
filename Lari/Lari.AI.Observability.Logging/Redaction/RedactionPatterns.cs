@@ -19,7 +19,7 @@ internal static class RedactionPatterns
     internal static IReadOnlyList<string> DefaultNames { get; } =
     [
         "authorization", "bearer", "cookie", "secret-pair", "query-secret", "sk-key", "sb-secret", "jwt",
-        "email", "cnpj", "cpf", "phone",
+        "email", "cnpj", "cpf", "wa-number", "phone",
     ];
 
     private static Func<string, bool> TriggerFor(string name) => name switch
@@ -96,6 +96,14 @@ internal static class RedactionPatterns
             m => m.Value.Any(c => !char.IsAsciiDigit(c)) || BrazilianDocuments.IsValidCpf(m.Value)
                 ? "[redacted:cpf]"
                 : m.Value);
+
+        // Numbers as WhatsApp writes them, without "+": a wa.me link and the sender fields of a payload, plus a Brazilian number
+        // without the ninth digit ("551187654321"). Other bare digit runs are masked by property name (see LogRedactor).
+        AddReplace(
+            "wa-number",
+            @"(wa\.me/|""(?:wa_id|from|recipient_id)""\s*:\s*"")\+?\d{8,15}",
+            "${1}[redacted:phone]");
+        AddReplace("wa-number", @"\b55[1-9][1-9][2-9]\d{7}\b", "[redacted:phone]");
 
         // International (+CC ...), Brazilian formatted "(11) 91234-5678", separated
         // "11 91234-5678" and unformatted mobile "11912345678" / "5511912345678".

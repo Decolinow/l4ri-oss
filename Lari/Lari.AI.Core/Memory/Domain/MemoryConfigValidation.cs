@@ -42,6 +42,11 @@ public static class MemoryConfigValidation
             return "MinScore must be between 0 and 1 when provided.";
         }
 
+        if (config.AutoInjectMinScore is { } injectFloor && (!double.IsFinite(injectFloor) || injectFloor < 0 || injectFloor > 1))
+        {
+            return "AutoInjectMinScore must be between 0 and 1 when provided.";
+        }
+
         if (!double.IsFinite(config.RecencyHalfLifeHours) || config.RecencyHalfLifeHours < 0)
         {
             return "RecencyHalfLifeHours must not be negative.";

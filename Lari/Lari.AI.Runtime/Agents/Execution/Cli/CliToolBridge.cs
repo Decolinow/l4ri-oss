@@ -1,13 +1,13 @@
-using Lari.AI.Runtime.Tools.Reflection;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Tools.Domain;
+using Lari.AI.Runtime.Tools.Reflection;
+using Microsoft.Extensions.Logging;
 
 namespace Lari.AI.Runtime.Agents.Execution.Cli;
 
@@ -17,7 +17,7 @@ namespace Lari.AI.Runtime.Agents.Execution.Cli;
 /// which re-applies tenant, exposure, authorization and limits. It speaks the JSON-RPC subset of the
 /// streamable HTTP transport that tool use needs (initialize, ping, tools/list, tools/call).
 /// </summary>
-public sealed partial class CliToolBridge : IAsyncDisposable
+public sealed class CliToolBridge : IAsyncDisposable
 {
     private const int MaxHeaderBytes = 16 * 1024;
     private const int MaxBodyBytes = 1024 * 1024;
@@ -26,6 +26,8 @@ public sealed partial class CliToolBridge : IAsyncDisposable
     private static readonly string[] SupportedProtocols = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
     private readonly IAgentToolGateway _gateway;
+    private readonly ILogger? _logger;
+    private readonly string? _executionId;
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _lifetime;
     private readonly byte[] _token;
@@ -35,9 +37,11 @@ public sealed partial class CliToolBridge : IAsyncDisposable
     private readonly Task _accept;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Task, byte> _handlers = new();
 
-    private CliToolBridge(IAgentToolGateway gateway, TimeSpan lifetime)
+    private CliToolBridge(IAgentToolGateway gateway, TimeSpan lifetime, ILogger? logger, string? executionId)
     {
         _gateway = gateway;
+        _logger = logger;
+        _executionId = executionId;
         _token = RandomNumberGenerator.GetBytes(32);
         Token = Convert.ToHexString(_token);
         _listener = new TcpListener(IPAddress.Loopback, 0);
@@ -60,12 +64,20 @@ public sealed partial class CliToolBridge : IAsyncDisposable
     /// Starts a bridge when the gateway has at least one tool to offer; returns <c>null</c> otherwise so
     /// that an attempt without tools gets no listener at all.
     /// </summary>
-    public static async ValueTask<CliToolBridge?> TryStartAsync(
+    public static ValueTask<CliToolBridge?> TryStartAsync(
         IAgentToolGateway? gateway, TimeSpan lifetime, CancellationToken cancellationToken)
+        => TryStartAsync(gateway, lifetime, null, null, cancellationToken);
+
+    /// <summary>
+    /// The same, with a logger that receives the failures the CLI is only told about in general terms, and the id of the
+    /// execution (the run) they are logged with.
+    /// </summary>
+    public static async ValueTask<CliToolBridge?> TryStartAsync(
+        IAgentToolGateway? gateway, TimeSpan lifetime, ILogger? logger, string? executionId, CancellationToken cancellationToken)
     {
         if (gateway is null) return null;
         var tools = await gateway.ListAsync(cancellationToken);
-        return tools.Any(tool => ToolName().IsMatch(tool.Name)) ? new CliToolBridge(gateway, lifetime) : null;
+        return tools.Count > 0 ? new CliToolBridge(gateway, lifetime, logger, executionId) : null;
     }
 
     private async Task AcceptLoopAsync()
@@ -229,6 +241,24 @@ public sealed partial class CliToolBridge : IAsyncDisposable
 
     private async Task<(int Status, string? Body)> RouteAsync(HttpRequest request, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await RouteCoreAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // The text of an internal failure is not handed to the CLI.
+            _logger?.LogError(ex, "CLI tool bridge request of execution {ExecutionId} failed.", _executionId);
+            return (200, Error(RequestId(request.Body), -32603, "Internal error."));
+        }
+    }
+
+    private async Task<(int Status, string? Body)> RouteCoreAsync(HttpRequest request, CancellationToken cancellationToken)
+    {
         if (!IsAuthorized(request.Authorization)) return (401, null);
         if (request.Path != "/mcp") return (404, null);
         if (request.Method != "POST") return (405, null);
@@ -239,14 +269,15 @@ public sealed partial class CliToolBridge : IAsyncDisposable
         if (message is not JsonObject call) return (200, Error(null, -32600, "Batches are not supported."));
 
         var id = call["id"]?.DeepClone();
-        var method = call["method"]?.GetValue<string>();
+        var method = AsText(call["method"], out var methodIsText);
+        if (!methodIsText) return (200, Error(id, -32600, "Invalid request."));
         // A message without an id is a notification: acknowledge it without a body.
         if (id is null) return (202, null);
 
         switch (method)
         {
             case "initialize":
-                var requested = call["params"]?["protocolVersion"]?.GetValue<string>();
+                var requested = AsText(call["params"]?["protocolVersion"], out _);
                 return (200, Result(id, new JsonObject
                 {
                     ["protocolVersion"] = Array.IndexOf(SupportedProtocols, requested) >= 0 ? requested : SupportedProtocols[0],
@@ -264,6 +295,13 @@ public sealed partial class CliToolBridge : IAsyncDisposable
         }
     }
 
+    // The id of the request being answered, so the CLI can tell which of its calls failed.
+    private static JsonNode? RequestId(string body)
+    {
+        try { return (JsonNode.Parse(body) as JsonObject)?["id"]?.DeepClone(); }
+        catch (JsonException) { return null; }
+    }
+
     private bool IsAuthorized(string? header)
     {
         if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return false;
@@ -276,22 +314,23 @@ public sealed partial class CliToolBridge : IAsyncDisposable
         var tools = new JsonArray();
         foreach (var tool in await _gateway.ListAsync(cancellationToken))
         {
-            if (!ToolName().IsMatch(tool.Name)) continue;
             var schema = JsonNode.Parse(tool.InputSchemaJson ?? ToolSchemaFromParameters.Build(tool.Parameters));
-            tools.Add(new JsonObject { ["name"] = tool.Name, ["description"] = tool.Description, ["inputSchema"] = schema });
+            tools.Add(new JsonObject { ["name"] = ProviderToolNameChatClient.Safe(tool.Name), ["description"] = tool.Description, ["inputSchema"] = schema });
         }
         return tools;
     }
 
     private async Task<string> CallToolAsync(JsonNode id, JsonObject? parameters, CancellationToken cancellationToken)
     {
-        var name = parameters?["name"]?.GetValue<string>();
+        var name = AsText(parameters?["name"], out _);
         if (string.IsNullOrWhiteSpace(name)) return Error(id, -32602, "Tool name is required.");
         var arguments = parameters?["arguments"] is JsonObject args ? args.ToJsonString() : "{}";
 
         await _concurrency.WaitAsync(cancellationToken);
         try
         {
+            name = (await _gateway.ListAsync(cancellationToken))
+                .FirstOrDefault(tool => ProviderToolNameChatClient.Safe(tool.Name) == name)?.Name ?? name;
             var outcome = await _gateway.CallAsync(name, arguments, cancellationToken);
             return Result(id, new JsonObject
             {
@@ -299,10 +338,25 @@ public sealed partial class CliToolBridge : IAsyncDisposable
                 ["isError"] = outcome.IsError
             });
         }
+        // A tool that throws (its own time limit included) is answered with the request id, not with a closed connection.
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogError(ex, "Tool {ToolName} of execution {ExecutionId} failed in the CLI tool bridge.", name, _executionId);
+            return Error(id, -32603, "Internal error.");
+        }
         finally
         {
             _concurrency.Release();
         }
+    }
+
+    // A field of the wrong type is a malformed request: it yields null text instead of an exception.
+    private static string? AsText(JsonNode? node, out bool valid)
+    {
+        if (node is null) { valid = true; return null; }
+        if (node is JsonValue value && value.TryGetValue<string>(out var text)) { valid = true; return text; }
+        valid = false;
+        return null;
     }
 
     private static string Result(JsonNode id, JsonNode result) =>
@@ -321,9 +375,6 @@ public sealed partial class CliToolBridge : IAsyncDisposable
         200 => "OK", 202 => "Accepted", 400 => "Bad Request", 401 => "Unauthorized",
         404 => "Not Found", 405 => "Method Not Allowed", _ => "Error"
     };
-
-    [GeneratedRegex("^[a-zA-Z0-9_-]{1,64}$")]
-    private static partial Regex ToolName();
 
     /// <summary>How long a call that is already running may take to finish when the bridge is disposed.</summary>
     private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(5);

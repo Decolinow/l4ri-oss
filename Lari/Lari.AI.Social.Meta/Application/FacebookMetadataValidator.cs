@@ -40,12 +40,13 @@ public sealed class FacebookMetadataValidator : IPlatformMetadataValidator
                 PlatformMetadataKeys.Facebook.FormatText,
                 PlatformMetadataKeys.Facebook.FormatPhoto,
                 PlatformMetadataKeys.Facebook.FormatLink,
-                PlatformMetadataKeys.Facebook.FormatReel)))
+                PlatformMetadataKeys.Facebook.FormatReel,
+                PlatformMetadataKeys.Facebook.FormatVideo)))
         {
             issues.Add(new(
                 PlatformMetadataKeys.Facebook.Format,
                 FacebookMetadataErrorCodes.InvalidFacebookFormat,
-                "facebook.format must be one of: text, photo, link, reel."));
+                "facebook.format must be one of: text, photo, link, reel, video."));
             format = null;
         }
 

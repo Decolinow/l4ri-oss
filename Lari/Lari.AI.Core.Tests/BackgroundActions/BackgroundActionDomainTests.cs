@@ -43,7 +43,8 @@ public class BackgroundActionDomainTests
         (BackgroundActionStatus.Approved, BackgroundActionStatus.Failed),
         (BackgroundActionStatus.Running, BackgroundActionStatus.Succeeded),
         (BackgroundActionStatus.Running, BackgroundActionStatus.Failed),
-        (BackgroundActionStatus.Running, BackgroundActionStatus.Approved)
+        (BackgroundActionStatus.Running, BackgroundActionStatus.Approved),
+        (BackgroundActionStatus.Running, BackgroundActionStatus.Cancelled)
     ];
 
     [Theory]
@@ -73,7 +74,7 @@ public class BackgroundActionDomainTests
 
         Assert.Throws<InvalidBackgroundActionTransitionException>(() => running.Approve("x", null, Now));
         Assert.Throws<InvalidBackgroundActionTransitionException>(() => running.Reject("x", "r", Now, Retention));
-        Assert.Throws<InvalidBackgroundActionTransitionException>(() => running.Cancel("x", null, Now, Retention));
+        Assert.Throws<InvalidBackgroundActionTransitionException>(() => pending.RequestCancellation("x", null, Now));
         Assert.Throws<InvalidBackgroundActionTransitionException>(() => pending.Claim("n", TimeSpan.FromMinutes(1), Now));
         Assert.Throws<InvalidBackgroundActionTransitionException>(() => pending.Succeed("r", false, null, Now, Retention));
         Assert.Throws<InvalidBackgroundActionTransitionException>(() => pending.Fail("e", null, Now, Retention));

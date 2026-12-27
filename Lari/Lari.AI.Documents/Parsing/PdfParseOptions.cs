@@ -21,4 +21,20 @@ public sealed record PdfParseOptions
     /// filled form fields are always read.
     /// </summary>
     public bool IncludeAnnotations { get; init; }
+
+    /// <summary>
+    /// Pages that are read; the text says when the document has more. Default 2000. A value below 1 turns the limit off.
+    /// </summary>
+    public int MaxPages { get; init; } = 2_000;
+
+    /// <summary>
+    /// Images that are kept as attachments; the text says when some are left out. Default 200. A value below 1 turns the limit off.
+    /// </summary>
+    public int MaxImages { get; init; } = 200;
+
+    /// <summary>
+    /// Bytes of all the kept images together, before base64. An image with more pixels than this number is not decoded either.
+    /// Default 67108864 (64 MiB). A value below 1 turns the limit off.
+    /// </summary>
+    public long MaxImageBytes { get; init; } = 64 * 1024 * 1024;
 }

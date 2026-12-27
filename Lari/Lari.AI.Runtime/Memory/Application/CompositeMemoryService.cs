@@ -52,11 +52,15 @@ namespace Lari.AI.Runtime.Memory.Application;
 public sealed class CompositeMemoryService : IMemoryService
 {
     private const int MaximumContentLength = 4_000;
-    private const int MaximumQueryLength = 1_000;
+    private const int MaximumQueryLength = 4_000;
 
+    private readonly IReadOnlyList<IMemoryWriteGuard> _writeGuards;
+    private readonly Lari.AI.Core.Identity.Ports.IUserPreferencesStore? _preferences;
     private readonly IReadOnlyList<IMemoryBackend> _backends;
     private readonly IMemoryPolicyStore? _policyStore;
     private readonly IMemoryAuditStore? _auditStore;
+    private readonly MemorySearchAuditOptions _searchAudit;
+    private readonly MemorySearchAuditQueue? _searchAuditQueue;
     private readonly IModuleRegistry? _moduleRegistry;
     private readonly IModuleEnablementStore? _moduleEnablementStore;
     private readonly IMemoryRankingPolicyStore? _rankingPolicyStore;
@@ -65,6 +69,7 @@ public sealed class CompositeMemoryService : IMemoryService
     private readonly MemoryRerankerAdapter? _reranker;
     private readonly ILogger<CompositeMemoryService>? _logger;
     private readonly IAgentRegistry? _agentRegistry;
+    private readonly IAgentKnowledgeBaseResolver? _knowledgeBases;
     private readonly IMemoryGraphSaveHook? _graphSaveHook;
     private readonly IMemoryGraphErasure? _graphErasure;
     private readonly IMemoryGraphRecall? _graphRecall;
@@ -92,8 +97,18 @@ public sealed class CompositeMemoryService : IMemoryService
         IMemoryRerankerProvider? rerankerProvider = null,
         IMemoryVectorJobQueue? vectorJobQueue = null,
         IMemoryVectorJobStore? vectorJobStore = null,
-        IMemoryEmbeddingProfileResolver? embeddingProfiles = null)
+        IMemoryEmbeddingProfileResolver? embeddingProfiles = null,
+        MemorySearchAuditOptions? searchAudit = null,
+        IEnumerable<IMemoryWriteGuard>? writeGuards = null,
+        IAgentKnowledgeBaseResolver? knowledgeBases = null,
+        MemorySearchAuditQueue? searchAuditQueue = null,
+        Lari.AI.Core.Identity.Ports.IUserPreferencesStore? preferences = null)
     {
+        _preferences = preferences;
+        _searchAuditQueue = searchAuditQueue;
+        _knowledgeBases = knowledgeBases;
+        _writeGuards = writeGuards?.ToArray() ?? [];
+        _searchAudit = searchAudit ?? new MemorySearchAuditOptions();
         _backends = backends.ToArray();
         if (_backends.Count == 0)
         {
@@ -184,11 +199,11 @@ public sealed class CompositeMemoryService : IMemoryService
     /// Absent a configured policy store, memory stays
     /// enabled — matching the previous always-on behavior.
     /// </summary>
-    private async Task EnsureEnabledAsync(string tenantId, AgentId? agentId, CancellationToken cancellationToken)
+    private async Task<MemoryGovernancePolicy?> EnsureEnabledAsync(string tenantId, AgentId? agentId, CancellationToken cancellationToken)
     {
         if (_policyStore is null)
         {
-            return;
+            return null;
         }
 
         var policy = await _policyStore.GetAsync(tenantId, agentId, cancellationToken);
@@ -199,6 +214,33 @@ public sealed class CompositeMemoryService : IMemoryService
                 agentId is null
                     ? "Long-term memory is disabled for this tenant."
                     : "Long-term memory is disabled for this agent by policy.");
+        }
+
+        return policy;
+    }
+
+    private void EnsureWritable(string tenantId, string userId, string content, string reason, IReadOnlyList<string>? tags)
+    {
+        if (_writeGuards.Count == 0)
+        {
+            return;
+        }
+
+        var texts = new List<string> { content, reason };
+        if (tags is not null)
+        {
+            texts.AddRange(tags);
+        }
+
+        foreach (var guard in _writeGuards)
+        {
+            foreach (var text in texts)
+            {
+                if (guard.FindViolation(tenantId, userId, text) is { } violation)
+                {
+                    throw new LariException(LariErrorCategory.PolicyDenied, violation);
+                }
+            }
         }
     }
 
@@ -214,7 +256,8 @@ public sealed class CompositeMemoryService : IMemoryService
         // The embedding of the memory (and any model call of a backend) is billed to this user, session, run and agent.
         using var usageScope = ModelCallUsageScope.Begin(new ModelCallAttribution(
             tenantId, userId, command?.SessionId, command?.RunId, agentId?.Value.ToString(), "memory"));
-        await EnsureEnabledAsync(tenantId, agentId, cancellationToken);
+        var governance = await EnsureEnabledAsync(tenantId, agentId, cancellationToken);
+        var scope = governance?.Scope == MemoryScope.Agent ? MemoryVisibility.ScopeOf(agentId) : null;
         ArgumentNullException.ThrowIfNull(command);
         var content = NormalizeRequired(command.Content, MaximumContentLength, nameof(command.Content));
         var sessionId = NormalizeRequired(command.SessionId, 128, nameof(command.SessionId));
@@ -222,6 +265,17 @@ public sealed class CompositeMemoryService : IMemoryService
         var category = NormalizeRequired(command.Category, 64, nameof(command.Category));
         var reason = NormalizeRequired(command.Reason, 500, nameof(command.Reason));
         var tags = MemoryTags.Normalize(command.Tags);
+        var choices = await MemoryUserChoices.ReadAsync(_preferences, tenantId.Trim(), userId.Trim(), cancellationToken);
+        if (!choices.Remembers(sessionId))
+        {
+            throw new LariException(
+                LariErrorCategory.PolicyDenied,
+                choices.Paused
+                    ? "The user paused their memory: nothing is remembered until they resume it in Preferences."
+                    : "The user asked not to remember this conversation.");
+        }
+
+        EnsureWritable(tenantId.Trim(), userId.Trim(), content, reason, tags);
         if (command.Importance is < 1 or > 5)
         {
             throw new ArgumentOutOfRangeException(
@@ -243,11 +297,35 @@ public sealed class CompositeMemoryService : IMemoryService
             tenantId,
             writeTiers,
             cancellationToken);
+        if (scope is not null)
+        {
+            // A tier that does not apply the scope would hand the memory to every agent: it is not written there.
+            backends = backends.Where(backend => backend.SupportsAgentScope).ToArray();
+            if (!backends.Any(backend => backend.RequiredCategory is null))
+            {
+                throw new LariException(
+                    LariErrorCategory.PolicyDenied,
+                    "The memory policy keeps this agent's memories private, and the memory store of this host cannot do that.");
+            }
+        }
 
-        var duplicate = await FindDuplicateAsync(backends, tenantId.Trim(), userId.Trim(), content, cancellationToken);
+        // The duplicate check and the write run under one lock per user and content, so two saves of the same fact at the same
+        // time cannot both miss the check.
+        using var contentLock = await LockContentAsync(tenantId.Trim(), userId.Trim(), content, cancellationToken);
+        var duplicate = await FindDuplicateAsync(backends, tenantId.Trim(), userId.Trim(), content, scope, cancellationToken);
         if (duplicate is not null)
         {
-            return duplicate;
+            // A memory that is stored but has no audit entry (the audit write of an earlier save failed) is audited now: without the
+            // entry it is recalled for ever but never listed, browsed, swept for retention or erased.
+            await EnsureAuditedAsync(duplicate, agentId, cancellationToken);
+            // A retry of this very call finds its own memory: that is not a second save.
+            if (!string.IsNullOrWhiteSpace(command.IdempotencyKey)
+                && duplicate.Id == CreateMemoryId(tenantId, userId, command.IdempotencyKey))
+            {
+                return duplicate;
+            }
+
+            return await MergeDuplicateAsync(duplicate, command.Importance, tags, agentId, cancellationToken);
         }
 
         var memory = new UserMemory(
@@ -261,7 +339,10 @@ public sealed class CompositeMemoryService : IMemoryService
             command.Importance,
             reason,
             DateTimeOffset.UtcNow,
-            Tags: tags);
+            Tags: tags)
+        {
+            AgentScope = scope
+        };
 
         // backends are written to sequentially with
         // no cross-store transaction (there isn't one — full-text is Mongo,
@@ -304,6 +385,23 @@ public sealed class CompositeMemoryService : IMemoryService
                 }
             }
         }
+        catch (DuplicateMemoryException)
+        {
+            // Another replica stored the same content between the duplicate check and this write: its memory is the answer.
+            foreach (var createdBackend in createdBackends)
+            {
+                await createdBackend.DeleteAsync(memory.TenantId, memory.UserId, memory.Id, CancellationToken.None);
+            }
+
+            var winner = await FindDuplicateAsync(backends, memory.TenantId, memory.UserId, memory.Content, scope, cancellationToken);
+            if (winner is null)
+            {
+                throw;
+            }
+
+            await EnsureAuditedAsync(winner, agentId, cancellationToken);
+            return winner with { AlreadyExisted = true };
+        }
         catch (Exception ex) when (savedBackends.Count > 0)
         {
             foreach (var createdBackend in createdBackends)
@@ -342,34 +440,208 @@ public sealed class CompositeMemoryService : IMemoryService
 
         if (_auditStore is not null)
         {
-            await _auditStore.RecordAsync(
-                new MemoryAuditEntry(
-                    Guid.CreateVersion7(),
-                    memory.TenantId,
-                    memory.UserId,
-                    MemoryAuditAction.Write,
-                    Truncate(memory.Content, 200),
-                    memory.CreatedAt)
-                {
-                    MemoryId = memory.Id,
-                    SessionId = memory.SessionId,
-                    RunId = memory.RunId,
-                    AgentId = agentId,
-                    Category = memory.Category,
-                    Tags = memory.Tags,
-                    AgentName = agentName,
-                    Tiers = savedBackends
-                        .Select(backend => ToTier(backend.RequiredCategory))
-                        .OfType<MemoryTierKind>()
-                        .Distinct()
-                        .Order()
-                        .ToArray()
-                },
-                cancellationToken);
+            try
+            {
+                await _auditStore.RecordAsync(
+                    new MemoryAuditEntry(
+                        Guid.CreateVersion7(),
+                        memory.TenantId,
+                        memory.UserId,
+                        MemoryAuditAction.Write,
+                        Truncate(memory.Content, MemoryAuditEntry.MaxDetailCharacters),
+                        memory.CreatedAt)
+                    {
+                        MemoryId = memory.Id,
+                        SessionId = memory.SessionId,
+                        RunId = memory.RunId,
+                        AgentId = agentId,
+                        AgentScope = memory.AgentScope,
+                        Category = memory.Category,
+                        Tags = memory.Tags,
+                        AgentName = agentName,
+                        Tiers = savedBackends
+                            .Select(backend => ToTier(backend.RequiredCategory))
+                            .OfType<MemoryTierKind>()
+                            .Distinct()
+                            .Order()
+                            .ToArray()
+                    },
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A memory without an audit entry is invisible to the list, the retention sweep and the erasure, so the save is
+                // undone where this attempt created it and fails; a retry audits the memory when a tier still holds it.
+                await CompensateUnauditedSaveAsync(memory, createdBackends, ex);
+                throw new InvalidOperationException(
+                    "The memory was stored but its audit entry could not be recorded; the save was undone and can be retried.", ex);
+            }
         }
 
         await NotifyGraphAsync(memory, agentId, agentName, cancellationToken);
         return memory;
+    }
+
+    /// <inheritdoc />
+    public async Task<UserMemory?> UpdateAsync(
+        string tenantId,
+        string userId,
+        string memoryId,
+        UpdateMemoryCommand command,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateIdentity(tenantId, userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(memoryId);
+        ArgumentNullException.ThrowIfNull(command);
+        var tenant = tenantId.Trim();
+        var user = userId.Trim();
+        var current = await GetAsync(tenant, user, memoryId.Trim(), cancellationToken);
+        // Another agent's private memory is not found for this one.
+        if (current is null || (agentId is not null && !MemoryVisibility.IsVisible(current.AgentScope, MemoryVisibility.ScopeOf(agentId))))
+        {
+            return null;
+        }
+
+        using var usageScope = ModelCallUsageScope.Begin(new ModelCallAttribution(
+            tenant, user, current.SessionId, current.RunId, agentId?.Value.ToString(), "memory"));
+        await EnsureEnabledAsync(tenant, agentId, cancellationToken);
+        var updated = current with
+        {
+            Content = NormalizeRequired(command.Content, MaximumContentLength, nameof(command.Content)),
+            Category = command.Category is null ? current.Category : NormalizeRequired(command.Category, 64, nameof(command.Category)),
+            Reason = command.Reason is null ? current.Reason : NormalizeRequired(command.Reason, 500, nameof(command.Reason)),
+            Importance = command.Importance ?? current.Importance,
+            Tags = command.Tags is null ? current.Tags : MemoryTags.Normalize(command.Tags),
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        EnsureWritable(tenant, user, updated.Content, updated.Reason, updated.Tags);
+        if (updated.Importance is < 1 or > 5)
+        {
+            throw new ArgumentOutOfRangeException(nameof(command.Importance), "Memory importance must be between 1 and 5.");
+        }
+
+        return await RewriteAsync(current, updated, agentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// A save of a fact that is already stored keeps the higher importance and the tags of both, so what the caller added is not lost.
+    /// </summary>
+    private async Task<UserMemory> MergeDuplicateAsync(
+        UserMemory duplicate, int importance, IReadOnlyList<string>? tags, AgentId? agentId, CancellationToken cancellationToken)
+    {
+        // Only the full record is rewritten: a match built from a search result does not carry the tags it would have to keep.
+        var current = await GetAsync(duplicate.TenantId, duplicate.UserId, duplicate.Id, cancellationToken);
+        if (current is null)
+        {
+            return duplicate with { AlreadyExisted = true };
+        }
+
+        var mergedTags = (current.Tags ?? []).Concat(tags ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaximumMergedTags).ToArray();
+        if (importance <= current.Importance && mergedTags.Length == (current.Tags?.Count ?? 0))
+        {
+            return current with { AlreadyExisted = true };
+        }
+
+        var updated = current with
+        {
+            Importance = Math.Max(current.Importance, importance),
+            Tags = MemoryTags.Normalize(mergedTags),
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        return await RewriteAsync(current, updated, agentId, cancellationToken) with { AlreadyExisted = true };
+    }
+
+    private const int MaximumMergedTags = 8;
+
+    private async Task<UserMemory> RewriteAsync(
+        UserMemory current, UserMemory updated, AgentId? agentId, CancellationToken cancellationToken)
+    {
+        var tenant = current.TenantId;
+        var user = current.UserId;
+        var changedAt = updated.UpdatedAt ?? DateTimeOffset.UtcNow;
+
+        // Every active tier, and any other tier that holds the memory: a tier that is switched off now must not keep the old text.
+        IReadOnlySet<MemoryTierKind>? writeTiers = null;
+        if (_configResolver is not null)
+        {
+            var config = await _configResolver.ResolveAsync(tenant, agentId, cancellationToken);
+            writeTiers = config.ActiveTiers.Append(MemoryTierKind.FullText).ToHashSet();
+        }
+
+        var targets = (await GetActiveBackendsAsync(tenant, writeTiers, cancellationToken))
+            .Where(backend => current.AgentScope is null || backend.SupportsAgentScope)
+            .ToList();
+        foreach (var backend in _backends.Except(targets).ToArray())
+        {
+            if (current.AgentScope is not null && !backend.SupportsAgentScope)
+            {
+                continue;
+            }
+
+            if (await ExistsAsync(backend, current, cancellationToken) == true)
+            {
+                targets.Add(backend);
+            }
+        }
+
+        // A tier that fails leaves the others already rewritten; the call can be repeated, since writing an id again replaces it.
+        Exception? vectorFailure = null;
+        var written = new List<IMemoryBackend>(targets.Count);
+        foreach (var backend in targets)
+        {
+            try
+            {
+                await backend.SaveAsync(updated, cancellationToken);
+                written.Add(backend);
+            }
+            catch (Exception ex) when (backend is VectorMemoryBackend && ex is not OperationCanceledException)
+            {
+                vectorFailure = ex;
+            }
+        }
+
+        var agentName = agentId is null ? null : await ResolveAgentNameAsync(agentId, tenant, cancellationToken);
+        if (targets.Any(backend => backend is VectorMemoryBackend))
+        {
+            await QueueVectorWritesAsync(updated, agentId, agentName, vectorFailure, cancellationToken);
+        }
+
+        if (_auditStore is not null)
+        {
+            // The entry of the old text is redacted and a new live entry describes the memory as it is now.
+            // The new entry keeps the creation date, which is what the retention counts from; the change itself is dated now.
+            await _auditStore.MarkDeletedAsync(tenant, updated.Id, changedAt, cancellationToken);
+            var entry = new MemoryAuditEntry(
+                Guid.CreateVersion7(),
+                tenant,
+                user,
+                MemoryAuditAction.Write,
+                Truncate(updated.Content, MemoryAuditEntry.MaxDetailCharacters),
+                updated.CreatedAt)
+            {
+                MemoryId = updated.Id,
+                SessionId = updated.SessionId,
+                RunId = updated.RunId,
+                AgentId = agentId,
+                AgentScope = updated.AgentScope,
+                Category = updated.Category,
+                Tags = updated.Tags,
+                AgentName = agentName,
+                Tiers = written
+                    .Select(backend => ToTier(backend.RequiredCategory))
+                    .OfType<MemoryTierKind>()
+                    .Distinct()
+                    .Order()
+                    .ToArray()
+            };
+            await _auditStore.RecordAsync(entry, cancellationToken);
+            await _auditStore.RecordAsync(
+                entry with { Id = Guid.CreateVersion7(), Action = MemoryAuditAction.Update, Timestamp = changedAt }, cancellationToken);
+        }
+
+        await NotifyGraphAsync(updated, agentId, agentName, cancellationToken);
+        return updated;
     }
 
     /// <summary>
@@ -523,6 +795,77 @@ public sealed class CompositeMemoryService : IMemoryService
         return null;
     }
 
+    /// <summary>Records the write entry of a memory that a backend holds and the audit trail does not know.</summary>
+    private async Task EnsureAuditedAsync(UserMemory memory, AgentId? agentId, CancellationToken cancellationToken)
+    {
+        if (_auditStore is null)
+        {
+            return;
+        }
+
+        var existing = await _auditStore.GetWriteEntryAsync(memory.TenantId, memory.Id, cancellationToken);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        await _auditStore.RecordAsync(
+            new MemoryAuditEntry(
+                Guid.CreateVersion7(),
+                memory.TenantId,
+                memory.UserId,
+                MemoryAuditAction.Write,
+                Truncate(memory.Content, MemoryAuditEntry.MaxDetailCharacters),
+                memory.CreatedAt)
+            {
+                MemoryId = memory.Id,
+                SessionId = memory.SessionId,
+                AgentId = agentId,
+                AgentScope = memory.AgentScope,
+                Category = memory.Category,
+                Tags = memory.Tags,
+                Tiers = [MemoryTierKind.FullText]
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Best-effort undo of a save whose audit entry failed: the backends this attempt created and its queued vector writes.</summary>
+    private async Task CompensateUnauditedSaveAsync(
+        UserMemory memory, IReadOnlyList<IMemoryBackend> createdBackends, Exception auditFailure)
+    {
+        _logger?.LogWarning(
+            auditFailure,
+            "The audit entry of memory {MemoryId} could not be recorded; the memory is removed from the backends this attempt wrote.",
+            memory.Id);
+        if (_vectorJobStore is not null)
+        {
+            try
+            {
+                await _vectorJobStore.DeleteForMemoryAsync(memory.TenantId, memory.Id, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger?.LogWarning(ex, "The queued vector writes of memory {MemoryId} could not be removed after an audit failure.", memory.Id);
+            }
+        }
+
+        foreach (var backend in createdBackends)
+        {
+            try
+            {
+                await backend.DeleteAsync(memory.TenantId, memory.UserId, memory.Id, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger?.LogWarning(
+                    ex,
+                    "Memory {MemoryId} could not be removed from backend {BackendName} after an audit failure; a retry audits it.",
+                    memory.Id,
+                    backend.BackendName);
+            }
+        }
+    }
+
     /// <summary>
     /// Looks for a memory of the same user whose content equals the new content after trimming, collapsing whitespace and
     /// ignoring case. Only backends without a required module (the full-text tier, which costs no embedding call) are
@@ -534,6 +877,7 @@ public sealed class CompositeMemoryService : IMemoryService
         string tenantId,
         string userId,
         string content,
+        string? scope,
         CancellationToken cancellationToken)
     {
         var expected = NormalizeForDedupe(content);
@@ -542,8 +886,15 @@ public sealed class CompositeMemoryService : IMemoryService
         {
             try
             {
-                var candidates = await backend.SearchAsync(tenantId, userId, query, null, 5, cancellationToken);
-                var match = candidates.FirstOrDefault(candidate => NormalizeForDedupe(candidate.Content) == expected);
+                if (await backend.FindVisibleByContentAsync(tenantId, userId, content, scope, cancellationToken) is { } exact
+                    && MemoryVisibility.IsVisible(exact.AgentScope, scope))
+                {
+                    return exact;
+                }
+
+                var candidates = await backend.SearchVisibleAsync(tenantId, userId, query, null, 5, scope, cancellationToken);
+                var match = candidates.FirstOrDefault(candidate => NormalizeForDedupe(candidate.Content) == expected
+                    && MemoryVisibility.IsVisible(candidate.AgentScope, scope));
                 if (match is not null)
                 {
                     return new UserMemory(
@@ -556,7 +907,10 @@ public sealed class CompositeMemoryService : IMemoryService
                         match.Category,
                         match.Importance,
                         match.Reason,
-                        match.CreatedAt ?? DateTimeOffset.UtcNow);
+                        match.CreatedAt ?? DateTimeOffset.UtcNow)
+                    {
+                        AgentScope = match.AgentScope
+                    };
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -571,8 +925,25 @@ public sealed class CompositeMemoryService : IMemoryService
         return null;
     }
 
-    private static string NormalizeForDedupe(string value)
-        => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+    // Striped, so the number of locks stays fixed. Two different facts that share a stripe only wait for each other.
+    private static readonly SemaphoreSlim[] ContentLocks =
+        Enumerable.Range(0, 256).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    private static async Task<IDisposable> LockContentAsync(
+        string tenantId, string userId, string content, CancellationToken cancellationToken)
+    {
+        var stripe = (uint)HashCode.Combine(tenantId, userId, NormalizeForDedupe(content)) % (uint)ContentLocks.Length;
+        var gate = ContentLocks[stripe];
+        await gate.WaitAsync(cancellationToken);
+        return new Releaser(gate);
+    }
+
+    private sealed class Releaser(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
+    private static string NormalizeForDedupe(string value) => MemoryContentKey.Normalize(value);
 
     private const int DuplicateQueryLength = 1000;
 
@@ -619,12 +990,13 @@ public sealed class CompositeMemoryService : IMemoryService
         var normalizedQuery = NormalizeRequired(query, MaximumQueryLength, nameof(query));
         var clampedLimit = Math.Clamp(limit, 1, MemoryRetrievalLimits.MaxFinalTopK);
 
-        var resolvedConfig = _configResolver is null
-            ? null
-            : await _configResolver.ResolveAsync(
-                tenantId,
-                agentId,
-                cancellationToken);
+        MemoryConfig? resolvedConfig = null;
+        if (_configResolver is not null)
+        {
+            using var configStage = LariDiagnostics.BeginMemoryRecallStage("config");
+            resolvedConfig = await _configResolver.ResolveAsync(tenantId, agentId, cancellationToken);
+        }
+
         var rankingPolicy = resolvedConfig is null
             ? await ResolveRankingPolicyAsync(tenantId, agentId, cancellationToken)
             : resolvedConfig.ToRankingPolicy(tenantId, agentId);
@@ -637,15 +1009,21 @@ public sealed class CompositeMemoryService : IMemoryService
             resolvedConfig?.ActiveTiers.ToHashSet(),
             cancellationToken);
 
+        var reader = MemoryVisibility.ScopeOf(agentId);
+
         // backends used to be queried sequentially
         // (foreach + await), so total latency scaled linearly with the number of
         // active backends instead of with the slowest one. Run them concurrently
         // and fan the results back in by backend name.
+        var stage = LariDiagnostics.BeginMemoryRecallStage("tiers");
         var searchTasks = backends
             .Select(backend => SearchBackendSafelyAsync(
-                backend, tenantId, userId, normalizedQuery, sessionId, perBackendLimit, cancellationToken))
+                backend, tenantId, userId, normalizedQuery, sessionId, perBackendLimit, reader, cancellationToken))
             .ToArray();
         var searchResults = await Task.WhenAll(searchTasks);
+        stage.Dispose();
+        // Before any ranker or reranker sees them.
+        await RemoveUnreadableCitationsAsync(searchResults, tenantId.Trim(), agentId, cancellationToken);
 
         var backendResults = new Dictionary<string, IReadOnlyList<MemorySearchResult>>(backends.Count);
         for (var i = 0; i < backends.Count; i++)
@@ -666,9 +1044,16 @@ public sealed class CompositeMemoryService : IMemoryService
         var poolSize = Math.Max(1, candidates.Values.Sum(results => results.Count));
         var poolPolicy = rankingPolicy with { FinalTopK = poolSize };
         var (ranker, degradedFrom) = SelectRanker(rankingPolicy.Strategy);
+        stage = LariDiagnostics.BeginMemoryRecallStage("rank");
         var ranked = ranker is IQueryAwareMemoryResultRanker queryAwareRanker
             ? await queryAwareRanker.RankAsync(candidates, poolPolicy, normalizedQuery, cancellationToken)
             : ranker.Rank(candidates, poolPolicy);
+
+        stage.Dispose();
+
+        // A ranker (the remote memory worker among them) only orders what the tiers returned for this reader: anything else is dropped.
+        var allowed = candidates.Values.SelectMany(results => results).Select(result => result.Id).ToHashSet(StringComparer.Ordinal);
+        ranked = ranked.Where(result => allowed.Contains(result.Id) && MemoryVisibility.IsVisible(result.AgentScope, reader)).ToArray();
 
         // The score the ranking strategy gave each memory, kept for the audit before the graph recall and the rerank change it.
         var fusedScores = new Dictionary<string, double>(ranked.Count, StringComparer.Ordinal);
@@ -692,11 +1077,22 @@ public sealed class CompositeMemoryService : IMemoryService
 
         if (_graphRecall is { Enabled: true })
         {
-            ranked = await ApplyGraphRecallAsync(ranked, backends, tenantId.Trim(), userId.Trim(), normalizedQuery, sessionId, cancellationToken);
+            using var graphStage = LariDiagnostics.BeginMemoryRecallStage("graph");
+            ranked = await ApplyGraphRecallAsync(ranked, backends, tenantId.Trim(), userId.Trim(), normalizedQuery, sessionId, reader, cancellationToken);
+        }
+
+        if (effectiveStrategy != MemoryRankingStrategyKind.RecencyImportance && rankingPolicy.ImportanceWeight > 0)
+        {
+            // Order only: the scores stay what the tiers and the fusion gave, so the score floors keep their meaning.
+            ranked = ranked
+                .OrderByDescending(item => item.Score
+                    * (1 + (rankingPolicy.ImportanceWeight * RecencyImportanceRanker.NormalizeImportance(item.Importance))))
+                .ToArray();
         }
 
         if (rankingPolicy.EnableCrossEncoderRerank)
         {
+            using var rerankStage = LariDiagnostics.BeginMemoryRecallStage("rerank");
             ranked = await RerankAsync(ranked, rankingPolicy, tenantId, normalizedQuery, finalTopK, cancellationToken);
         }
 
@@ -704,7 +1100,7 @@ public sealed class CompositeMemoryService : IMemoryService
         var merged = ranked.Take(finalLimit).ToArray();
         RecordSearchOutcome(effectiveStrategy, merged.Length);
 
-        if (_auditStore is not null)
+        if (_auditStore is not null && _searchAudit.Mode != MemorySearchAuditMode.Off)
         {
             // The three scores all describe the first returned memory: what each tier scored it, what the fusion scored it, and
             // what it has after the graph recall and the rerank (the score the caller sees).
@@ -725,29 +1121,32 @@ public sealed class CompositeMemoryService : IMemoryService
                 fusedScore = fusedScores.TryGetValue(first.Id, out var fused) ? fused : null;
             }
 
-            try
+            var entry = new MemoryAuditEntry(
+                Guid.CreateVersion7(),
+                tenantId.Trim(),
+                userId.Trim(),
+                MemoryAuditAction.Search,
+                // Only a hash and the length of the query: the query is often the user's whole message.
+                MemoryAuditEntry.DescribeSearchQuery(normalizedQuery),
+                DateTimeOffset.UtcNow)
             {
-                await _auditStore.RecordAsync(
-                    new MemoryAuditEntry(
-                        Guid.CreateVersion7(),
-                        tenantId.Trim(),
-                        userId.Trim(),
-                        MemoryAuditAction.Search,
-                        Truncate(normalizedQuery, 200),
-                        DateTimeOffset.UtcNow)
-                    {
-                        SessionId = sessionId,
-                        ResolvedStrategy = effectiveStrategy.ToString(),
-                        PerBackendScores = perBackendScores.Count > 0 ? perBackendScores : null,
-                        FusedScore = fusedScore,
-                        FinalScore = merged.Length > 0 ? merged[0].Score : null,
-                        ReturnedCount = merged.Length
-                    },
-                    cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                SessionId = sessionId,
+                ResolvedStrategy = effectiveStrategy.ToString(),
+                PerBackendScores = perBackendScores.Count > 0 ? perBackendScores : null,
+                FusedScore = fusedScore,
+                FinalScore = merged.Length > 0 ? merged[0].Score : null,
+                ReturnedCount = merged.Length
+            };
+            if (_searchAuditQueue?.TryEnqueue(entry) != true)
             {
-                _logger?.LogWarning(ex, "Memory search audit entry could not be recorded; returning the results.");
+                try
+                {
+                    await _auditStore.RecordAsync(entry, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    _logger?.LogWarning(ex, "Memory search audit entry could not be recorded; returning the results.");
+                }
             }
         }
 
@@ -767,6 +1166,7 @@ public sealed class CompositeMemoryService : IMemoryService
         string userId,
         string query,
         string? sessionId,
+        string? reader,
         CancellationToken cancellationToken)
     {
         try
@@ -797,14 +1197,18 @@ public sealed class CompositeMemoryService : IMemoryService
                 }
 
                 var memory = await ReadMemoryAsync(backends, tenantId, userId, hit.MemoryId, cancellationToken);
-                if (memory is null || (!string.IsNullOrWhiteSpace(sessionId) && memory.SessionId != sessionId))
+                if (memory is null || !MemoryVisibility.IsVisible(memory.AgentScope, reader)
+                    || (!string.IsNullOrWhiteSpace(sessionId) && memory.SessionId != sessionId))
                 {
                     continue;
                 }
 
                 result.Add(new MemorySearchResult(
                     memory.Id, memory.Content, recall.Boost * hit.Score * 0.5, memory.SessionId, memory.Category,
-                    memory.Importance, memory.Reason, memory.CreatedAt));
+                    memory.Importance, memory.Reason, memory.CreatedAt)
+                {
+                    AgentScope = memory.AgentScope
+                });
                 present.Add(memory.Id);
                 added++;
             }
@@ -839,11 +1243,13 @@ public sealed class CompositeMemoryService : IMemoryService
         string query,
         string? sessionId,
         int limit,
+        string? reader,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await backend.SearchAsync(tenantId, userId, query, sessionId, limit, cancellationToken);
+            var found = await backend.SearchVisibleAsync(tenantId, userId, query, sessionId, limit, reader, cancellationToken);
+            return found.Where(result => MemoryVisibility.IsVisible(result.AgentScope, reader)).ToArray();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -856,6 +1262,53 @@ public sealed class CompositeMemoryService : IMemoryService
                 "Memory backend {BackendName} failed during search; continuing without it.",
                 backend.BackendName);
             return [];
+        }
+    }
+
+    /// <summary>
+    /// Keeps only the cited chunks of collections the reading agent may use. Without an agent, a way to tell or a collection on
+    /// the chunk, the chunk is left out.
+    /// </summary>
+    private async Task RemoveUnreadableCitationsAsync(
+        IReadOnlyList<MemorySearchResult>[] tiers, string tenantId, AgentId? agentId, CancellationToken cancellationToken)
+    {
+        if (!tiers.Any(tier => tier.Any(result => result.ReferencedChunks is { Count: > 0 })))
+        {
+            return;
+        }
+
+        var readable = new HashSet<Guid>();
+        try
+        {
+            if (agentId is { } reader && _agentRegistry is not null && _knowledgeBases is not null
+                && await _agentRegistry.GetAsync(reader, tenantId, null, cancellationToken) is { } agent)
+            {
+                var cited = tiers.SelectMany(tier => tier)
+                    .SelectMany(result => result.ReferencedChunks ?? [])
+                    .Select(chunk => chunk.CollectionId)
+                    .OfType<Guid>()
+                    .Distinct();
+                foreach (var collectionId in cited)
+                {
+                    if (await _knowledgeBases.CanAccessCollectionAsync(agent, collectionId, tenantId, cancellationToken))
+                    {
+                        readable.Add(collectionId);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogWarning(ex, "The agent's collections could not be checked; the search returns no cited passages it has not confirmed.");
+        }
+
+        for (var i = 0; i < tiers.Length; i++)
+        {
+            tiers[i] = tiers[i]
+                .Select(result => result.ReferencedChunks is { Count: > 0 } chunks
+                    ? result with { ReferencedChunks = chunks.Where(chunk => chunk.CollectionId is { } id && readable.Contains(id)).ToArray() }
+                    : result)
+                .ToArray();
         }
     }
 
@@ -996,6 +1449,17 @@ public sealed class CompositeMemoryService : IMemoryService
         ValidateIdentity(tenantId, userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(memoryId);
 
+        // The audit entry names the owner of the memory: an id that another user wrote is not found for this user, and nothing of it
+        // (queued vector writes, audit entry) is touched.
+        if (_auditStore is not null)
+        {
+            var written = await _auditStore.GetWriteEntryAsync(tenantId.Trim(), memoryId.Trim(), cancellationToken);
+            if (written is not null && !string.Equals(written.UserId, userId.Trim(), StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
         // Deletion ignores module enablement: a memory saved while a tier was enabled must not survive
         // in that tier's store after the tenant disables the module.
         var anyDeleted = false;
@@ -1089,8 +1553,37 @@ public sealed class CompositeMemoryService : IMemoryService
     {
         ValidateIdentity(tenantId, userId);
         var auditStore = RequireAuditStore();
-        var entries = await auditStore.ListAsync(tenantId.Trim(), userId.Trim(), Math.Clamp(limit, 1, 1_000), cancellationToken);
-        return entries.Where(IsLiveWrite).ToArray();
+        var wanted = Math.Clamp(limit, 1, 1_000);
+        var tenant = tenantId.Trim();
+        var user = userId.Trim();
+
+        // The live writes are read by keyset pages of the audit store, never from a window of the newest entries of any action: the
+        // search entries of the automatic recall must not push the memories out of the list.
+        var found = new List<MemoryAuditEntry>(Math.Min(wanted, MemoryMapQuery.MaximumLimit));
+        MemoryMapCursor? cursor = null;
+        do
+        {
+            var page = await auditStore.QueryLiveWritesAsync(
+                tenant,
+                new MemoryMapQuery(user, Limit: Math.Min(MemoryMapQuery.MaximumLimit, wanted - found.Count), After: cursor),
+                cancellationToken);
+            foreach (var entry in page.Items)
+            {
+                if (IsLiveWrite(entry) && string.Equals(entry.UserId, user, StringComparison.Ordinal))
+                {
+                    found.Add(entry);
+                    if (found.Count >= wanted)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            cursor = page.Next;
+        }
+        while (cursor is not null && found.Count < wanted);
+
+        return found;
     }
 
     /// <inheritdoc />
@@ -1120,6 +1613,22 @@ public sealed class CompositeMemoryService : IMemoryService
             var page = await CollectUnattemptedLiveWritesAsync(auditStore, tenantId.Trim(), userId.Trim(), attempted, cancellationToken);
             if (page.Length == 0)
             {
+                // After the per-memory loop, every backend removes what it still holds for the user: a memory the audit trail does not
+                // list (its audit write failed, or it was inserted directly) does not survive the erasure.
+                foreach (var backend in _backends)
+                {
+                    try
+                    {
+                        await backend.DeleteAllForUserAsync(tenantId.Trim(), userId.Trim(), cancellationToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        failedTiers.Add(backend.BackendName);
+                        RecordTierError(TierLabel(backend));
+                        _logger?.LogWarning(ex, "Backend {BackendName} could not erase the memories of a user by owner.", backend.BackendName);
+                    }
+                }
+
                 if (_graphErasure is not null)
                 {
                     try
@@ -1141,7 +1650,12 @@ public sealed class CompositeMemoryService : IMemoryService
                 }
 
                 // The search excerpts of the user (their queries) are personal data too: they are redacted once every memory is
-                // gone, also when the user had none.
+                // gone, also when the user had none. Entries still queued are written first so they are redacted as well.
+                if (_searchAuditQueue is not null)
+                {
+                    await _searchAuditQueue.FlushAsync(cancellationToken);
+                }
+
                 await auditStore.RedactSearchDetailsAsync(
                     tenantId.Trim(), userId.Trim(), olderThan: null, DateTimeOffset.UtcNow, cancellationToken);
                 return deleted;

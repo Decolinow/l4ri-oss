@@ -1,0 +1,33 @@
+.casa,
+.casa__item { min-width: 0; overflow-wrap: anywhere; }
+
+.casa__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 992px) {
+  .casa__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.casa .ant-input-number,
+.casa .ant-select,
+.casa .ant-input-password { max-width: 100%; }
+
+/* Controls a finger has to hit: 44 px on a phone or any touch screen. */
+@media (max-width: 767px), (pointer: coarse) {
+  .casa .ant-btn,
+  .casa .ant-input,
+  .casa .ant-input-affix-wrapper,
+  .casa .ant-input-number,
+  .casa .ant-select-single,
+  .casa .ant-checkbox-wrapper { min-height: 44px; }
+}
+
+.casa__danger {
+  align-self: stretch;
+  margin-top: var(--lari-space-4);
+  padding-top: var(--lari-space-3);
+  border-top: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+}

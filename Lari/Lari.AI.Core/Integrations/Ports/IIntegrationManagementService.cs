@@ -40,6 +40,17 @@ public interface IIntegrationManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Discovers the tools on behalf of <paramref name="userId"/>: a server where each user has their own connection is read with
+    /// that user's account.
+    /// </summary>
+    ValueTask<McpServerRecord> DiscoverMcpToolsAsync(
+        Guid id,
+        string tenantId,
+        string? userId,
+        CancellationToken cancellationToken)
+        => DiscoverMcpToolsAsync(id, tenantId, cancellationToken);
+
+    /// <summary>
     /// Changes the access settings of one tool of the server; <c>null</c> when the server or the tool does not exist.
     /// </summary>
     ValueTask<McpServerRecord?> UpdateMcpToolAsync(

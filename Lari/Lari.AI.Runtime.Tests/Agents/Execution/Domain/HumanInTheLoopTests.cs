@@ -1,4 +1,5 @@
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Identity.Authorization;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Core.Tools.Domain;
@@ -69,6 +70,86 @@ public class HumanInTheLoopTests
         var runRecordFinal = await runStore.GetAsync(results1[0].RunId, string.Empty, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(runRecordFinal);
         Assert.Equal(AgentRunState.Completed, runRecordFinal.State);
+    }
+
+    [Fact]
+    public async Task ApproveToolAsync_WhenTheRequesterCanNoLongerRunTheTool_RefusesAndRecordsNothing()
+    {
+        var registry = new InMemoryAgentRegistry();
+        var runStore = new InMemoryRunStore();
+        var chatStore = new InMemoryChatStore();
+        var agent = AgentDefinitions.CreateDefault("ApproverAgent", "Desc", "System Prompt") with
+        {
+            Tools = new List<ToolDescriptor>
+            {
+                new ToolDescriptor("SecretTool", "Does magic", []) { RequiresApproval = true, RequiredPermissions = ["lari.tools.execute"] }
+            }
+        };
+        registry.Register(agent);
+        var mockChatClient = new Mock<IChatClient>();
+        mockChatClient
+            .Setup(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(ToAsyncEnumerableWithTool("SecretTool", "call-123"));
+        var allowed = true;
+        var authorization = new Mock<Lari.AI.Core.Identity.Ports.ILariAuthorizationService>();
+        authorization
+            .Setup(a => a.IsAuthorizedAsync(It.IsAny<string>(), It.IsAny<AgentDefinition>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        authorization
+            .Setup(a => a.AuthorizeToolAsync(It.IsAny<ToolDescriptor>(), It.IsAny<ToolInvocationContext>(), It.IsAny<CancellationToken>()))
+            .Returns(() => ValueTask.FromResult(allowed ? ToolAuthorizationDecision.Allowed() : ToolAuthorizationDecision.Denied("removed")));
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry,
+            chatClientProvider: new DefaultChatClientProvider(mockChatClient.Object),
+            runStore: runStore,
+            sessionStore: chatStore,
+            messageStore: chatStore,
+            authorizationService: authorization.Object);
+        var request = new AgentRunRequest(agent.Id, "Use the secret tool.") { TenantId = string.Empty, UserId = "asker", SessionId = Guid.NewGuid().ToString() };
+        var events = await runtime.RunAsync(request, cancellationToken: TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+        allowed = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ApproveToolAsync(events[0].RunId, string.Empty, "call-123", decidedBy: "approver-1", cancellationToken: TestContext.Current.CancellationToken));
+
+        var run = await runStore.GetAsync(events[0].RunId, string.Empty, TestContext.Current.CancellationToken);
+        Assert.Equal(AgentRunState.WaitingForApproval, run!.State);
+        Assert.Null(run.ToolCallCheckpoint!.ApprovalGranted);
+    }
+
+    [Fact]
+    public async Task ApproveToolAsync_WhenTheRequesterIsDeactivated_SaysSoAndRecordsNothing()
+    {
+        var registry = new InMemoryAgentRegistry();
+        var runStore = new InMemoryRunStore();
+        var chatStore = new InMemoryChatStore();
+        var users = new Lari.AI.Runtime.Identity.Infrastructure.InMemory.InMemoryUserAccessStore();
+        var now = DateTimeOffset.UtcNow;
+        var profile = new Lari.AI.Core.Identity.Domain.UserAccessProfile("asker", string.Empty, "asker@example.test", "Asker", [], [], false, now, now);
+        await users.UpsertAsync(new Lari.AI.Core.Identity.Domain.UserAccessAccount(profile, "hash", "salt", 1), TestContext.Current.CancellationToken);
+        var agent = AgentDefinitions.CreateDefault("ApproverAgent", "Desc", "System Prompt") with
+        {
+            Tools = new List<ToolDescriptor> { new ToolDescriptor("SecretTool", "Does magic", []) { RequiresApproval = true } }
+        };
+        registry.Register(agent);
+        var mockChatClient = new Mock<IChatClient>();
+        mockChatClient
+            .Setup(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(ToAsyncEnumerableWithTool("SecretTool", "call-123"));
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry,
+            chatClientProvider: new DefaultChatClientProvider(mockChatClient.Object),
+            runStore: runStore,
+            sessionStore: chatStore,
+            messageStore: chatStore,
+            userAccess: users);
+        var request = new AgentRunRequest(agent.Id, "Use the secret tool.") { TenantId = string.Empty, UserId = "asker", SessionId = Guid.NewGuid().ToString() };
+        var events = await runtime.RunAsync(request, cancellationToken: TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => runtime.ApproveToolAsync(events[0].RunId, string.Empty, "call-123", decidedBy: "approver-1", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("is deactivated", refusal.Message);
+        var run = await runStore.GetAsync(events[0].RunId, string.Empty, TestContext.Current.CancellationToken);
+        Assert.Null(run!.ToolCallCheckpoint!.ApprovalGranted);
     }
 
     [Fact]

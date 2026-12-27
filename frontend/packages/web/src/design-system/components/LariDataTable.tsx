@@ -1,7 +1,7 @@
 import { Button, Input, Pagination, Select, Tooltip } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LariDensity, useLariDensity } from '../theme/LariDensity';
 import { LariAlert } from './LariAlert';
 import { LariDrawer } from './LariDrawer';
@@ -17,12 +17,17 @@ import {
   planColumns,
   resolveColumns,
   rowsTierFor,
+  tableFits,
   tierFor,
 } from './dataTable/columnPlan';
 import { DataTableRows, FieldValue } from './dataTable/DataTableRows';
 import { DataTableTable, columnKeyOf, type SortState } from './dataTable/DataTableTable';
 import type { LariDataTableColumn, LariDataTableProps, RowContext } from './dataTable/types';
 import { useContainerWidth } from './dataTable/useContainerWidth';
+import { useTableUrlState } from './dataTable/urlState';
+
+export { LariUrlStateProvider, useLariUrlState } from './dataTable/urlState';
+export type { LariUrlState } from './dataTable/urlState';
 
 export type {
   LariDataTableChipFilter,
@@ -34,10 +39,14 @@ export type {
   LariDataTableRowTitle,
   LariDataTableState,
 } from './dataTable/types';
+import { t, tn } from '../../i18n';
 export type { LariColumnPriority, LariColumnRole, LariTableLayout } from './dataTable/columnPlan';
 
 /** One page holds up to 25 rows; a list that fits on one page shows no pager. */
 const DEFAULT_PAGE_SIZE = 25;
+
+/** A shorter list is read at a glance, so it gets no search. */
+const DEFAULT_SEARCH_MIN_ITEMS = 10;
 
 /** Width of the docked detail panel and the space between it and the list. */
 const DETAIL_PANEL_WIDTH = 360;
@@ -59,6 +68,13 @@ export const LARI_TABLE_SCROLL_PROPS = {
  * Maps a LariDataTable column definition (kind, preferred width, sortValue) to an antd column, for the screens that still render a
  * raw antd `Table` (the audit trail panel). `LariDataTable` itself does not use it.
  */
+/** The singular of a regular English plural ("runs" gives "run", "memories" gives "memory"); a noun with no plural ending stays as it is. */
+function singularOf(noun: string): string {
+  if (/[^aeiou]ies$/i.test(noun)) return `${noun.slice(0, -3)}y`;
+  if (/[^s]s$/i.test(noun)) return noun.slice(0, -1);
+  return noun;
+}
+
 export function toTableColumn<T>(column: LariDataTableColumn<T>): TableColumnsType<T>[number] {
   const { kind } = column;
   const minWidth = column.minWidth ?? (kind ? KIND_MIN_WIDTH[kind] : undefined);
@@ -120,8 +136,9 @@ export function LariDataTable<T>({
   emptyState,
   rowClassName,
   summary,
-  searchPlaceholder = 'Search…',
+  searchPlaceholder = t('Search…'),
   getSearchText,
+  searchMinItems = DEFAULT_SEARCH_MIN_ITEMS,
   pageSize = DEFAULT_PAGE_SIZE,
   loading = false,
   density: densityProp,
@@ -130,35 +147,68 @@ export function LariDataTable<T>({
   rowTitle,
   detail,
   chipFilter,
+  defaultChip,
   groupBy,
   state,
   defaultSort,
+  sortSelect = 'auto',
   itemNoun = 'items',
+  itemNounSingular,
+  stateKey,
   'aria-label': ariaLabel,
   containerWidth,
 }: LariDataTableProps<T>) {
   const ambientDensity = useLariDensity();
   const density = densityProp ?? ambientDensity;
   const rootRef = useRef<HTMLDivElement>(null);
+  const sortHintId = useId();
   const width = useContainerWidth(rootRef, containerWidth);
   const tier = tierFor(width);
   const docked = Boolean(detail) && width >= TIER_LG_MIN;
 
-  const [query, setQuery] = useState('');
-  const [chip, setChip] = useState<string | null>(null);
+  const urlState = useTableUrlState(stateKey);
+  const [localQuery, setLocalQuery] = useState('');
+  const [localChip, setLocalChip] = useState<string | null>(defaultChip ?? null);
   const [sort, setSort] = useState<SortState | null>(defaultSort ?? null);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  // With a `stateKey` and a host that provides the URL, the search, the chip filter and the page live in the address bar.
+  const query = urlState ? urlState.query : localQuery;
+  const chipValue = urlState ? urlState.chip : localChip;
+  const chip = chipFilter && chipValue !== null && !chipFilter.options.some((option) => option.value === chipValue) ? null : chipValue;
+  const requestedPage = urlState ? urlState.page : localPage;
+  const setQuery = (next: string) => (urlState ? urlState.write({ query: next, page: null }) : setLocalQuery(next));
+  const setChip = (next: string | null) => (urlState ? urlState.write({ chip: next, page: null }) : setLocalChip(next));
+  const setCurrentPage = (next: number) => (urlState ? urlState.write({ page: next }) : setLocalPage(next));
 
   const status = state?.status ?? (loading ? 'loading' : 'ready');
 
   useEffect(() => {
-    // A new result can have fewer pages than the previous one. Keep the user on a valid page.
-    setCurrentPage(1);
-  }, [items, query, chip, sort]);
+    // A new result can have fewer pages than the previous one. Keep the user on a valid page. A list that keeps its page in the
+    // URL must not reset it when the first result arrives, so there the page is clamped at render and reset only by the controls.
+    if (!urlState) setLocalPage(1);
+  }, [items, query, chip, sort, urlState]);
+
+  const previousSort = useRef(sort);
+  useEffect(() => {
+    if (previousSort.current === sort) return;
+    previousSort.current = sort;
+    // Only a change of the sort resets the page of a list that keeps it in the URL.
+    if (urlState) urlState.write({ page: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sort]);
 
   const resolved = useMemo(() => resolveColumns(columns), [columns]);
-  const effectiveLayout = chooseLayout(narrowLayout === 'scroll' && layout === 'auto' ? 'table' : layout, columns, Boolean(detail));
+  const hasBuiltInActions = Boolean(onEdit || onDelete || rowActions);
+  const listWidth = docked ? width - DETAIL_PANEL_WIDTH - DETAIL_PANEL_GAP : width;
+  const dataEntries = useMemo(() => resolved.filter((entry) => entry.role !== 'actions'), [resolved]);
+  const actionColumns = useMemo(() => resolved.filter((entry) => entry.role === 'actions'), [resolved]);
+  const reserved = (hasBuiltInActions ? KIND_MIN_WIDTH.actions : 0) + actionColumns.length * KIND_MIN_WIDTH.actions + EXPAND_COLUMN_WIDTH;
+  // The numeric table never scrolls sideways and never starves its title: when the columns that must stay (priority 1) do not
+  // fit the container, the list is shown as record rows, where the fields stack under the title.
+  const requestedLayout = chooseLayout(narrowLayout === 'scroll' && layout === 'auto' ? 'table' : layout, columns, Boolean(detail));
+  const effectiveLayout = requestedLayout === 'table' && !tableFits(dataEntries, listWidth, reserved) ? 'rows' : requestedLayout;
 
   const searched = useMemo(() => {
     if (!getSearchText || !query.trim()) return items;
@@ -183,6 +233,9 @@ export function LariDataTable<T>({
     () => (sort ? sortRows(filtered, sortColumn, sort.direction) : filtered),
     [filtered, sort, sortColumn],
   );
+
+  const lastPage = Math.max(1, Math.ceil(ordered.length / pageSize));
+  const currentPage = Math.min(requestedPage, lastPage);
 
   const pageRows = useMemo(
     () => (ordered.length > pageSize ? ordered.slice((currentPage - 1) * pageSize, currentPage * pageSize) : ordered),
@@ -220,15 +273,14 @@ export function LariDataTable<T>({
     }
     : undefined;
 
-  const hasBuiltInActions = Boolean(onEdit || onDelete || rowActions);
   const actionsOf = (item: T): LariRowAction[] => {
     const actions: LariRowAction[] = [];
     if (onEdit && (canEdit ? canEdit(item) : true)) {
-      actions.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, primary: true, onClick: () => onEdit(item) });
+      actions.push({ key: 'edit', label: t('Edit'), icon: <EditOutlined aria-hidden />, primary: true, onClick: () => onEdit(item) });
     }
     if (rowActions) actions.push(...rowActions(item));
     if (onDelete && (canDelete ? canDelete(item) : true)) {
-      actions.push({ key: 'delete', label: 'Delete', icon: <DeleteOutlined />, danger: true, onClick: () => onDelete(item) });
+      actions.push({ key: 'delete', label: t('Delete'), icon: <DeleteOutlined aria-hidden />, danger: true, onClick: () => onDelete(item) });
     }
     return actions;
   };
@@ -247,16 +299,14 @@ export function LariDataTable<T>({
     tier,
   };
 
-  const listWidth = docked ? width - DETAIL_PANEL_WIDTH - DETAIL_PANEL_GAP : width;
-  const dataEntries = resolved.filter((entry) => entry.role !== 'actions');
-  const actionColumns = resolved.filter((entry) => entry.role === 'actions');
   const detailColumns = resolved.filter((entry) => entry.role === 'detail');
-  const reserved = (hasBuiltInActions ? KIND_MIN_WIDTH.actions : 0) + actionColumns.length * KIND_MIN_WIDTH.actions + EXPAND_COLUMN_WIDTH;
   const plan = useMemo(() => planColumns(dataEntries, listWidth, reserved), [dataEntries, listWidth, reserved]);
 
   const sortable = columns.filter((column) => column.sortValue);
   const demotedSortable = plan.demoted.some((entry) => entry.column.sortValue);
-  const showSortSelect = sortable.length > 0 && (effectiveLayout === 'rows' || demotedSortable);
+  // One or two rows read at a glance: a sort control would be noise, unless a sort is already in force.
+  const showSortSelect = sortable.length > 0 && (items.length > 2 || sort !== null)
+    && (effectiveLayout === 'rows' || demotedSortable || (sortSelect === 'multiple' && sortable.length >= 2));
 
   const toggleSort = (key: string) => setSort((previous) => {
     const first = columns.find((column) => columnKeyOf(column) === key)?.firstSort ?? 'ascend';
@@ -265,14 +315,23 @@ export function LariDataTable<T>({
     return null;
   });
 
+  // Without a chosen column the button starts the sort on the first sortable column, so it is never inert.
+  const firstSortable = sortable[0];
+  const sortHint = sort
+    ? (sort.direction === 'descend' ? t('Descending. Activate to reverse.') : t('Ascending. Activate to reverse.'))
+    : t("Showing the list's own order. Activate to sort by {column}.", { column: firstSortable?.header ?? t('a column') });
+
   const filtersActive = query.trim() !== '' || chip !== null;
+  const countedNoun = items.length === 1 ? itemNounSingular ?? singularOf(itemNoun) : itemNoun;
   const liveText = filtersActive
-    ? `${ordered.length} of ${items.length} ${itemNoun} shown`
-    : `${items.length} ${itemNoun}`;
+    ? t('{shown} of {total} {noun} shown', { shown: ordered.length, total: items.length, noun: t(countedNoun) })
+    : `${items.length} ${t(countedNoun)}`;
 
   // A toolbar whose only filter is the sort control keeps it on the line of the search instead of giving it a line of its own.
   const sortOnly = !chipFilter && !filters && showSortSelect;
-  const toolbarVisible = getSearchText || toolbarExtra || filters || (canCreate && onNew && newLabel);
+  // A search that is already filtering (typed, or read from the address) stays, so it can be cleared.
+  const searchShown = Boolean(getSearchText) && (items.length >= searchMinItems || query !== '');
+  const toolbarVisible = searchShown || toolbarExtra || filters || (canCreate && onNew && newLabel);
 
   const clearFilters = () => {
     setQuery('');
@@ -283,9 +342,9 @@ export function LariDataTable<T>({
     if (items.length > 0) {
       return (
         <LariEmptyState
-          title="Nothing matches"
-          description={query.trim() ? `No results for "${query}".` : 'No item matches the selected filter.'}
-          action={{ label: 'Clear filters', onClick: clearFilters }}
+          title={t('Nothing matches')}
+          description={query.trim() ? t('No results for "{query}".', { query }) : t('No item matches the selected filter.')}
+          action={{ label: t('Clear filters'), onClick: clearFilters }}
         />
       );
     }
@@ -295,13 +354,13 @@ export function LariDataTable<T>({
       );
     }
     if (emptyState) return <>{emptyState}</>;
-    return <LariEmptyState>No data</LariEmptyState>;
+    return <LariEmptyState>{t('No data')}</LariEmptyState>;
   })();
 
   const body = (() => {
     if (status === 'loading') {
       return (
-        <ul className="lari-dt-skeleton" aria-busy="true" aria-label="Loading">
+        <ul className="lari-dt-skeleton" aria-busy="true" aria-label={t('Loading')}>
           {[0, 1, 2].map((index) => <li key={index} className="lari-dt-skeleton__row" />)}
         </ul>
       );
@@ -309,8 +368,8 @@ export function LariDataTable<T>({
     if (status === 'error') {
       return (
         <div role="alert" className="lari-dt-error">
-          <div className="lari-dt-error__text">{state?.error ?? 'The list could not be loaded.'}</div>
-          {state?.onRetry ? <Button onClick={state.onRetry}>Retry</Button> : null}
+          <div className="lari-dt-error__text">{state?.error ?? t('The list could not be loaded.')}</div>
+          {state?.onRetry ? <Button onClick={state.onRetry}>{t('Retry')}</Button> : null}
         </div>
       );
     }
@@ -335,7 +394,7 @@ export function LariDataTable<T>({
           columns={resolved}
           ctx={ctx}
           ariaLabel={ariaLabel}
-          group={groupBy}
+          group={groupBy && query.trim() ? { get: groupBy.get, label: groupBy.label } : groupBy}
           groupCounts={groupCounts}
         />
         {summary ? <div className="lari-dt-summary">{summary(pageRows)}</div> : null}
@@ -344,6 +403,7 @@ export function LariDataTable<T>({
   })();
 
   const detailView = detail && selectedItem !== undefined ? detail.render(selectedItem) : null;
+  const DetailHeading = `h${detail?.headingLevel ?? 2}` as const;
   const detailBody = detailView && selectedItem !== undefined ? (
     <div className="lari-dt-detail__body">
       <dl className="lari-dt-fields">
@@ -372,9 +432,9 @@ export function LariDataTable<T>({
     >
       {toolbarVisible || chipFilter || showSortSelect ? (
         <div className="lari-dt-toolbar">
-          {getSearchText || toolbarExtra || (canCreate && onNew && newLabel) ? (
+          {searchShown || toolbarExtra || (canCreate && onNew && newLabel) ? (
             <div className="lari-dt-toolbar__main">
-              {getSearchText ? (
+              {searchShown ? (
                 <Input.Search
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
@@ -388,7 +448,7 @@ export function LariDataTable<T>({
                 <div className={['lari-dt-toolbar__actions lari-data-table__toolbar-actions', sortOnly ? 'lari-dt-toolbar__actions--last' : ''].filter(Boolean).join(' ')}>
                   {toolbarExtra}
                   {canCreate && onNew && newLabel ? (
-                    <Button type="primary" icon={<PlusOutlined />} onClick={onNew}>{newLabel}</Button>
+                    <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={onNew}>{newLabel}</Button>
                   ) : null}
                 </div>
               ) : null}
@@ -399,7 +459,7 @@ export function LariDataTable<T>({
               {chipFilter ? (
                 <div role="group" aria-label={chipFilter.label} className="lari-dt-chips">
                   <button type="button" className="lari-dt-chip" aria-pressed={chip === null} onClick={() => setChip(null)}>
-                    All <span className="lari-dt-chip__count">{searched.length}</span>
+                    {t('All')} <span className="lari-dt-chip__count">{searched.length}</span>
                   </button>
                   {chipFilter.options.map((option) => (
                     <button
@@ -418,20 +478,26 @@ export function LariDataTable<T>({
               {showSortSelect ? (
                 <div className="lari-dt-sort-control">
                   <Select
-                    aria-label="Sort by"
-                    placeholder="Sort by"
+                    aria-label={t('Sort by')}
+                    placeholder={t('Sort by')}
                     allowClear
                     className="lari-dt-sort-control__select"
                     value={sort?.key}
                     options={sortable.map((column) => ({ value: columnKeyOf(column), label: column.header }))}
                     onChange={(value: string | undefined) => setSort(value ? { key: value, direction: sort?.direction ?? 'ascend' } : null)}
                   />
-                  <Button
-                    icon={sort?.direction === 'descend' ? <ArrowDownOutlined /> : <ArrowUpOutlined />}
-                    disabled={!sort}
-                    aria-label={`Sort direction: ${sort?.direction === 'descend' ? 'descending' : 'ascending'}. Activate to reverse.`}
-                    onClick={() => setSort((previous) => (previous ? { key: previous.key, direction: previous.direction === 'ascend' ? 'descend' : 'ascend' } : previous))}
-                  />
+                  <Tooltip title={sortHint} trigger={['hover', 'focus']}>
+                    <Button
+                      icon={sort?.direction === 'descend' ? <ArrowDownOutlined aria-hidden /> : <ArrowUpOutlined aria-hidden />}
+                      aria-label={t('Sort direction')}
+                      aria-describedby={sortHintId}
+                      onClick={() => setSort((previous) => {
+                        if (previous) return { key: previous.key, direction: previous.direction === 'ascend' ? 'descend' : 'ascend' };
+                        return firstSortable ? { key: columnKeyOf(firstSortable), direction: firstSortable.firstSort ?? 'ascend' } : previous;
+                      })}
+                    />
+                  </Tooltip>
+                  <span id={sortHintId} className="sr-only">{sortHint}</span>
                 </div>
               ) : null}
             </div>
@@ -441,8 +507,8 @@ export function LariDataTable<T>({
 
       <div role="status" className="sr-only">{liveText}</div>
       {status === 'partial' ? (
-        <LariAlert tone="warning" action={state?.onRetry ? { label: 'Retry', onClick: state.onRetry } : undefined}>
-          {state?.error ?? 'Some data could not be loaded. The list below may be incomplete.'}
+        <LariAlert tone="warning" action={state?.onRetry ? { label: t('Retry'), onClick: state.onRetry } : undefined}>
+          {state?.error ?? t('Some data could not be loaded. The list below may be incomplete.')}
         </LariAlert>
       ) : null}
 
@@ -457,15 +523,15 @@ export function LariDataTable<T>({
               pageSize={pageSize}
               total={ordered.length}
               showSizeChanger={false}
-              showTotal={(total) => `${total} item${total === 1 ? '' : 's'}`}
+              showTotal={(total) => tn(total, '{count} item', '{count} items', { count: total })}
               onChange={(page) => setCurrentPage(page)}
             />
           ) : null}
         </div>
         {docked ? (
-          <aside className="lari-dt-detail" aria-label="Details">
-            {detailView ? <h3 className="lari-dt-detail__title" tabIndex={-1}>{detailView.title}</h3> : null}
-            {detailBody ?? <p className="lari-dt-detail__hint">{detail?.emptyHint ?? 'Select a row to see its details.'}</p>}
+          <aside className="lari-dt-detail" aria-label={t('Details')}>
+            {detailView ? <DetailHeading className="lari-dt-detail__title" tabIndex={-1}>{detailView.title}</DetailHeading> : null}
+            {detailBody ?? <p className="lari-dt-detail__hint">{detail?.emptyHint ?? t('Select a row to see its details.')}</p>}
           </aside>
         ) : null}
       </div>

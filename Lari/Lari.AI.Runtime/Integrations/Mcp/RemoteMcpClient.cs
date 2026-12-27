@@ -1,5 +1,6 @@
 using Lari.AI.Core.Integrations.Mcp;
 using Lari.AI.Core.Shared.Http;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -83,19 +84,44 @@ public abstract class RemoteMcpClient : IMcpClient, IAsyncDisposable
         => SendRequestAsync("ping", new JsonObject(), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken cancellationToken = default)
-        => McpResponseParser.Tools(await SendRequestAsync("tools/list", new JsonObject(), cancellationToken).ConfigureAwait(false));
+    public Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken cancellationToken = default)
+        => McpPagedList.ReadAllAsync(
+            request => SendRequestAsync("tools/list", request, cancellationToken),
+            McpResponseParser.Tools,
+            Options.MaxListPages,
+            pages => LogListBound("tools/list", pages));
 
     /// <inheritdoc />
-    public async Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, CancellationToken cancellationToken = default)
-        => McpResponseParser.ToolCall(await SendRequestAsync(
-            "tools/call",
-            new JsonObject { ["name"] = name, ["arguments"] = arguments?.DeepClone() },
-            cancellationToken).ConfigureAwait(false));
+    public Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, CancellationToken cancellationToken = default)
+        => CallToolAsync(name, arguments, null, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<McpResource>> ListResourcesAsync(CancellationToken cancellationToken = default)
-        => McpResponseParser.Resources(await SendRequestAsync("resources/list", new JsonObject(), cancellationToken).ConfigureAwait(false));
+    public async Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, JsonObject? meta, CancellationToken cancellationToken)
+    {
+        var request = new JsonObject { ["name"] = name, ["arguments"] = arguments?.DeepClone() };
+        if (meta is not null)
+        {
+            request["_meta"] = meta.DeepClone();
+        }
+
+        return McpResponseParser.ToolCall(await SendRequestAsync("tools/call", request, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<McpResource>> ListResourcesAsync(CancellationToken cancellationToken = default)
+        => McpPagedList.ReadAllAsync(
+            request => SendRequestAsync("resources/list", request, cancellationToken),
+            McpResponseParser.Resources,
+            Options.MaxListPages,
+            pages => LogListBound("resources/list", pages));
+
+    /// <summary>The logger of the factory that created the client, when it has one.</summary>
+    internal Microsoft.Extensions.Logging.ILogger? Logger { get; set; }
+
+    private void LogListBound(string method, int pages)
+        => Logger?.LogWarning(
+            "MCP server '{ServerName}' still had more pages after {Pages} pages of {Method}; the rest is not listed. Raise {Section}:MaxListPages if the server really has that many.",
+            ServerName, pages, method, McpRemoteOptions.ConfigurationSection);
 
     /// <inheritdoc />
     public async Task<string> ReadResourceAsync(string uri, CancellationToken cancellationToken = default)

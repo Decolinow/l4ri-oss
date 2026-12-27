@@ -85,6 +85,12 @@ internal static class PostgresRunSearch
             parameters.Add(new("model", model));
         }
 
+        if (query.BrandId is { } brand)
+        {
+            sql.Append(" AND data->>'BrandId' = @brand");
+            parameters.Add(new("brand", brand));
+        }
+
         if (!query.IncludeChildren) sql.Append(" AND data->>'ParentRunId' IS NULL");
         return (sql.ToString(), parameters);
     }

@@ -23,6 +23,25 @@ public interface IUsageRollupStore
     ValueTask<IReadOnlyList<UsageRollupRow>> ListRowsAsync(
         string tenantId, IReadOnlyCollection<DateOnly> days, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The budget figures of the listed days, summed over the days per kind, user, agent and currency (see <see cref="UsageRollupSum.Fold"/>).
+    /// The default reads the rows and sums them in the application; a store that can merge the day documents itself overrides it.
+    /// </summary>
+    async ValueTask<IReadOnlyList<UsageRollupSum>> SumRowsAsync(
+        string tenantId, IReadOnlyCollection<DateOnly> days, CancellationToken cancellationToken = default)
+        => UsageRollupSum.Fold(await ListRowsAsync(tenantId, days, cancellationToken));
+
+    /// <summary>
+    /// The rows of the listed days for the usage report (see <see cref="UsageRollupMergedRows"/>). The default hands the rows out as both
+    /// views; a store that can merge the day documents itself overrides it.
+    /// </summary>
+    async ValueTask<UsageRollupMergedRows> MergeRowsAsync(
+        string tenantId, IReadOnlyCollection<DateOnly> days, CancellationToken cancellationToken = default)
+    {
+        var rows = await ListRowsAsync(tenantId, days, cancellationToken);
+        return new UsageRollupMergedRows(rows, rows);
+    }
+
     /// <summary>Marks the days dirty, so the job rolls them again and readers fall back to raw rows meanwhile. A day with no state is ignored.</summary>
     ValueTask MarkDirtyAsync(string tenantId, IReadOnlyCollection<DateOnly> days, CancellationToken cancellationToken = default);
 

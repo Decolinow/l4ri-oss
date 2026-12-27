@@ -81,6 +81,9 @@ data:
   {{- with (include "l4ri-app.obs.prometheusProbeUrl" $) }}
   System__Status__Probes__PrometheusUrl: {{ . | quote }}
   {{- end }}
+  {{- if .Values.mongodb.backup.apiStatus.enabled }}
+  System__Status__Backup__Directory: /var/lib/lari/backups
+  {{- end }}
   Lari__Persistence__Provider: {{ include "l4ri-app.persistence.provider" . | quote }}
   {{- /* With the memory provider the audit store is in-process; the bundled Qdrant and Neo4j are durable, so the start check would refuse. */}}
   {{- if eq (include "l4ri-app.persistence.provider" .) "memory" }}
@@ -173,6 +176,10 @@ data:
   Lari__Security__HttpsRedirectionEnabled: {{ .Values.api.config.httpsRedirectionEnabled | quote }}
   STORAGE_LOCAL_ROOT_PATH: {{ .Values.api.config.storageRootPath | quote }}
   Agent__WorkspaceDirectory: {{ .Values.api.config.workspacePath | quote }}
+  {{- with .Values.api.terminationGracePeriodSeconds }}
+  {{- /* The .NET host stops waiting for in-flight work after this many seconds: the pod's grace period minus a margin. */}}
+  DOTNET_SHUTDOWNTIMEOUTSECONDS: {{ max 1 (sub (int .) 15) | toString | quote }}
+  {{- end }}
   Modules__storage__TenantPrefix: {{ .Values.api.config.storage.tenantPrefix | toString | quote }}
   {{- range $provider, $basePath := .Values.api.config.storage.basePath }}
   {{- if $basePath }}
@@ -187,6 +194,7 @@ data:
   Rag__EmbeddingDimensions: {{ .Values.api.config.rag.embeddingDimensions | quote }}
   Rag__DefaultEmbeddingModule: {{ .Values.api.config.rag.defaultEmbeddingModule | quote }}
   Rag__EntityExtraction__Enabled: {{ .Values.api.config.rag.entityExtractionEnabled | quote }}
+  Rag__HyDE__Enabled: {{ .Values.api.config.rag.hydeEnabled | default false | quote }}
   Lari__Runtime__Mcp__AllowedHosts: {{ join "," .Values.api.config.mcp.allowedHosts | quote }}
   Lari__Runtime__Mcp__OAuth__Enabled: {{ .Values.api.config.mcp.oauth.enabled | quote }}
   Lari__Runtime__Mcp__OAuth__AllowedAuthorizationServerHosts: {{ join "," .Values.api.config.mcp.oauth.allowedAuthorizationServerHosts | quote }}
@@ -198,6 +206,7 @@ data:
   Rag__EntityExtraction__MaxEntitiesPerChunk: {{ .Values.api.config.rag.entityExtractionMaxEntitiesPerChunk | quote }}
   Rag__EntityExtraction__MinChunkCharacters: {{ .Values.api.config.rag.entityExtractionMinChunkCharacters | quote }}
   Rag__EntityExtraction__MinMentions: {{ .Values.api.config.rag.entityExtractionMinMentions | quote }}
+  Rag__EntityExtraction__Profile: {{ .Values.api.config.rag.entityExtractionProfile | default "legacy" | quote }}
   Memory__Graph__Enabled: {{ .Values.api.config.memoryGraph.enabled | quote }}
   Memory__Graph__Extraction__ChatClient: {{ .Values.api.config.memoryGraph.extractionChatClient | toString | quote }}
   Memory__Graph__Extraction__Model: {{ .Values.api.config.memoryGraph.extractionModel | toString | quote }}

@@ -75,4 +75,17 @@ public sealed class MongoRunArtifactStore : IRunArtifactStore, IMongoCollectionM
         var deleted = await _records.DeleteManyAsync(record => record.CreatedAt < createdBefore, cancellationToken);
         return (int)deleted.DeletedCount;
     }
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the records only; the file bytes are in the host's file store.</remarks>
+    public async ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        var deleted = await _records.DeleteManyAsync(
+            Builders<RunArtifactRecord>.Filter.And(
+                Builders<RunArtifactRecord>.Filter.Eq(record => record.TenantId, tenantId),
+                Builders<RunArtifactRecord>.Filter.In(record => record.RunId, runIds)),
+            cancellationToken);
+        return (int)Math.Min(deleted.DeletedCount, int.MaxValue);
+    }
 }

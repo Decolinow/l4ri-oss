@@ -25,7 +25,7 @@ public static class PromptServiceExtensions
             ModuleName,
             ModuleCategory.Prompts,
             "Prompt Catalog",
-            "Reusable, tenant-scoped prompt templates and nested prompt composition.")
+            "Reusable prompt templates of the organization and nested prompt composition.")
         {
             Collections =
             [

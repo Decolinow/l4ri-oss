@@ -92,6 +92,8 @@ public sealed class CliProcessSupervisor
 
         // A CLI that was written moments ago can be briefly busy for exec; ProcessStart retries only that case.
         using var process = await Lari.AI.Runtime.Shared.Processes.ProcessStart.StartAsync(start, cancellationToken);
+        // On Windows, everything the CLI starts is killed when the run ends, including a child that outlived its parent.
+        using var tree = Lari.AI.Runtime.Shared.Processes.ProcessTreeJob.Attach(process);
         try
         {
             var stdout = ReadOutputAsync(process.StandardOutput, onOutput, token);

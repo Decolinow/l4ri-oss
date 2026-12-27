@@ -41,7 +41,9 @@ describe('RagPoliciesPanel', () => {
   function mockFetch({
     policies = [] as unknown[],
     record = () => undefined,
+    usage = [] as unknown[],
   }: {
+    usage?: unknown[];
     policies?: unknown[];
     record?: (method: string, url: string, body?: unknown) => void;
   } = {}) {
@@ -59,6 +61,14 @@ describe('RagPoliciesPanel', () => {
           googleConfigured: false,
           gitHubConfigured: false,
         });
+      }
+
+      if (method === 'GET' && url.endsWith('/api/admin/rag/policies/usage')) {
+        return jsonResponse(usage);
+      }
+
+      if (method === 'GET' && url.endsWith('/api/admin/rag/collections')) {
+        return jsonResponse([]);
       }
 
       if (method === 'GET' && url.endsWith('/api/admin/rag/policies')) {
@@ -95,8 +105,11 @@ describe('RagPoliciesPanel', () => {
     });
   }
 
-  it('lists policies with search modes and query-log badges', async () => {
-    global.fetch = mockFetch({ policies: [policy] }) as unknown as typeof fetch;
+  it('lists rules with how they search, who uses them and the organization default', async () => {
+    global.fetch = mockFetch({
+      policies: [{ ...policy, isTenantDefault: true }],
+      usage: [{ policyId: 'policy-1', agents: ['Support agent'] }],
+    }) as unknown as typeof fetch;
 
     render(
       <AuthProvider>
@@ -105,7 +118,9 @@ describe('RagPoliciesPanel', () => {
     );
 
     expect(await screen.findByText('Fast retrieval')).toBeInTheDocument();
-    expect(screen.getByText('Vector + Keyword')).toBeInTheDocument();
+    expect(screen.getByText('Meaning and exact words')).toBeInTheDocument();
+    expect(await screen.findByText('Support agent')).toBeInTheDocument();
+    expect(screen.getByText('Organization default')).toBeInTheDocument();
     expect(screen.getByText('Enabled')).toBeInTheDocument();
   });
 
@@ -119,11 +134,11 @@ describe('RagPoliciesPanel', () => {
     );
 
     expect(await screen.findByText(
-      'Create your first RAG policy to reuse retrieval settings.'
+      'Create a search rule to reuse the same settings in several assistants.'
     )).toBeInTheDocument();
   });
 
-  it('creates a policy that inherits tenant defaults when not customized', async () => {
+  it('saves a simple choice as exactly its preset', async () => {
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];
     global.fetch = mockFetch({
       record: (method, url, body) => calls.push({ method, url, body }),
@@ -136,11 +151,11 @@ describe('RagPoliciesPanel', () => {
       </AuthProvider>
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /New policy/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /New rule/i }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Tenant default' } });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
     });
 
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -148,11 +163,12 @@ describe('RagPoliciesPanel', () => {
     expect(calls[0].body).toMatchObject({
       name: 'Tenant default',
       description: null,
-      hybridSearch: null,
+      hybridSearch: defaultHybridSearchConfig,
+      isTenantDefault: false,
       chunking: null,
       queryLogEnabled: true,
     });
-    expect(onNotice).toHaveBeenCalledWith('Policy Tenant default saved.');
+    expect(onNotice).toHaveBeenCalledWith('Rule Tenant default saved.');
   });
 
   it('persists a customized hybrid search config and chunking overrides', async () => {
@@ -169,6 +185,7 @@ describe('RagPoliciesPanel', () => {
     );
 
     fireEvent.click(await screen.findByText('Fast retrieval'));
+    fireEvent.click(screen.getByText('Advanced'));
     fireEvent.click(screen.getByText('Keyword search'));
     fireEvent.click(screen.getByText('Override import chunking defaults'));
     fireEvent.change(screen.getByLabelText('Max tokens per chunk'), {
@@ -176,7 +193,7 @@ describe('RagPoliciesPanel', () => {
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
     });
 
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -209,20 +226,22 @@ describe('RagPoliciesPanel', () => {
     );
 
     fireEvent.click(await screen.findByText('Fast retrieval'));
+    fireEvent.click(screen.getByText('Advanced'));
     const floor = screen.getByLabelText('Minimum score') as HTMLInputElement;
     expect(floor.value).toBe('0.45');
 
     fireEvent.change(floor, { target: { value: '0.3' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
     });
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body).toMatchObject({ hybridSearch: { minScore: 0.3 } });
 
     fireEvent.click(await screen.findByText('Fast retrieval'));
+    fireEvent.click(screen.getByText('Advanced'));
     fireEvent.change(screen.getByLabelText('Minimum score'), { target: { value: '' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
     });
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1].body).toMatchObject({ hybridSearch: { minScore: null } });
@@ -245,7 +264,7 @@ describe('RagPoliciesPanel', () => {
     fireEvent.click(screen.getByText('Override import chunking defaults'));
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
     });
 
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -275,14 +294,14 @@ describe('RagPoliciesPanel', () => {
     // elements matching the same content text - getByRole('dialog') is safe
     // because getByRole excludes inaccessible (display:none) elements.
     let confirmDialog = await screen.findByRole('dialog');
-    expect(within(confirmDialog).getByText('Delete the policy Fast retrieval?')).toBeInTheDocument();
+    expect(within(confirmDialog).getByText('Delete the rule Fast retrieval?')).toBeInTheDocument();
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
     expect(calls).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     await clickRowAction('Delete', 'Fast retrieval');
     confirmDialog = await screen.findByRole('dialog');
-    expect(within(confirmDialog).getByText('Delete the policy Fast retrieval?')).toBeInTheDocument();
+    expect(within(confirmDialog).getByText('Delete the rule Fast retrieval?')).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }));
@@ -290,6 +309,37 @@ describe('RagPoliciesPanel', () => {
 
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].method).toBe('DELETE');
-    expect(onNotice).toHaveBeenCalledWith('Policy deleted.');
+    expect(onNotice).toHaveBeenCalledWith('Rule deleted.');
   });
+  it('shows an old rule with advanced fields as custom and saves them all back', async () => {
+    const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+    const hybridSearch = {
+      ...defaultHybridSearchConfig,
+      hyDEEnabled: true,
+      hyDECount: 2,
+      compactPassages: true,
+      rerankTimeoutMilliseconds: 900,
+      candidatePoolSize: 40,
+    };
+    global.fetch = mockFetch({
+      policies: [{ ...policy, hybridSearch }],
+      record: (method, url, body) => calls.push({ method, url, body }),
+    }) as unknown as typeof fetch;
+
+    render(
+      <AuthProvider>
+        <RagPoliciesPanel onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>
+    );
+
+    fireEvent.click(await screen.findByText('Fast retrieval'));
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeChecked();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Save rule/i }));
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect((calls[0].body as { hybridSearch: unknown }).hybridSearch).toEqual(hybridSearch);
+  });
+
 });

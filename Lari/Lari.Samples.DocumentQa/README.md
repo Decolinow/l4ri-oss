@@ -48,35 +48,35 @@ Mode: offline
 Tenant setting      Text characters  Metadata                       Price list in text
 ------------------  ---------------  -----------------------------  ------------------
 tesseract disabled  62               ocr = skipped_module_disabled  no
-tesseract enabled   189              -                              yes
+tesseract enabled   272              -                              yes
 
 == Step 2: Ingest the documents
 Document              Format  Chunks  Pages  Result
 --------------------  ------  ------  -----  -------
 Benefits budget       XLSX    4       2      indexed
-Cafeteria price list  DOCX    2       -      indexed
+Cafeteria price list  DOCX    3       -      indexed
 Employee handbook     DOCX    21      -      indexed
 Office policy         PDF     3       3      indexed
-Indexed 4 documents, 30 chunks.
+Indexed 4 documents, 31 chunks.
 
 == Step 3: Compare chunking strategies on the long document
 Strategy                    Chunks  With character offsets
 --------------------------  ------  ----------------------
 MarkdownAware               21      21
-Semantic (percentile 0.85)  16      0
-Semantic (percentile 0.50)  18      0
+Semantic (percentile 0.85)  16      16
+Semantic (percentile 0.50)  18      18
 
 == Step 4: Refuse what cannot be ingested
 File                  Result              Meaning
 --------------------  ------------------  ---------------------------------------------------------------------
 Corrupt notes.docx    document_malformed  not a valid document; the parser's message is not shown
 Expanding notes.docx  archive_rejected    the archive guard refused an archive that expands far beyond its size
-Photo.png             unsupported_format  no parser for this extension (a standalone image is not read)
+Photo.png             empty_document      no text found (a standalone image needs OCR or a vision model)
 Big notes.txt         file_too_large      above the 1 MB limit this tenant sets for an import
 
 == Step 5: Ask the handbook
 Q: What is the monthly amount of the meal voucher?
-  tool search_knowledge_base -> 3 passages (Benefits budget #1 p.1, Office policy #2 p.3, Employee handbook #2)
+  tool search_knowledge_base -> 5 passages (Benefits budget #1 p.1, Benefits budget #2 p.1, Office policy #2 p.3, Employee handbook #2, Employee handbook #13)
   tool search_document -> 2 matches (chunks 1, 2)
 A: Table row: Meal voucher, 45, All employees [Benefits budget, section Benefits, page 1].
   citations: 1 found, 0 invalid, 0 uncited sentences (passed)

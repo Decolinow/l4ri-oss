@@ -17,6 +17,15 @@ public sealed record MemoryGovernancePolicy(
     MemoryGraphExtractionPolicy? GraphExtraction = null,
     Lari.AI.Core.Memory.Vector.MemoryEmbeddingPolicy? Embedding = null)
 {
+    /// <summary>
+    /// Who may recall the memories saved under this policy. It applies when a memory is saved: a memory keeps the scope it was saved
+    /// with, and memories saved before stay shared.
+    /// </summary>
+    public MemoryScope Scope { get; init; }
+
+    /// <summary>The longest retention period, in days, an administrator can save: 100 years.</summary>
+    public const int MaxRetentionDays = 36500;
+
     /// <summary>The default policy of a tenant: memory on, no retention period, updated by <c>system</c>.</summary>
     public static MemoryGovernancePolicy CreateDefault(string tenantId)
         => new(

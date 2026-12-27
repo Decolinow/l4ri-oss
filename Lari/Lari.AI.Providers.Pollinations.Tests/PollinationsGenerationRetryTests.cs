@@ -37,6 +37,20 @@ public sealed class PollinationsGenerationRetryTests
     }
 
     [Fact]
+    public async Task Speech_POST_returning_500_is_attempted_once()
+    {
+        var handler = new FakeHttpMessageHandler(_ => Respond(HttpStatusCode.InternalServerError));
+        var client = new PollinationsSpeechSynthesisClient(
+            new PollinationsOptions { BaseUrl = BaseUrl, MaxRetries = 3, RetryBaseDelaySeconds = 1 },
+            new HttpClient(handler));
+
+        await Assert.ThrowsAsync<PollinationsException>(() =>
+            client.SynthesizeAsync(new SpeechSynthesisRequest("hi"), TestContext.Current.CancellationToken));
+
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task Video_generation_GET_returning_504_is_attempted_once()
     {
         // The video endpoint is a GET, but it starts a billable generation job, so it is not retried either.

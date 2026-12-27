@@ -1,5 +1,6 @@
 /** Shapes and helpers of the background actions API (`/api/lari/approvals/background`): durable tool calls that run outside the agent run. */
 import { isAlreadyDecidedMessage, type DecidedApproval, type PendingApproval } from './approvalsApi';
+import { t, msg } from '../../i18n';
 
 export type BackgroundActionStatus =
   | 'PendingApproval' | 'Approved' | 'Running' | 'Succeeded' | 'Failed' | 'Rejected' | 'Expired' | 'Cancelled';
@@ -9,14 +10,14 @@ export const BACKGROUND_STATUSES: readonly BackgroundActionStatus[] = [
 ];
 
 export const BACKGROUND_STATUS_LABELS: Readonly<Record<BackgroundActionStatus, string>> = {
-  PendingApproval: 'Pending approval',
-  Approved: 'Approved, queued',
-  Running: 'Running',
-  Succeeded: 'Succeeded',
-  Failed: 'Failed',
-  Rejected: 'Denied',
-  Expired: 'Expired',
-  Cancelled: 'Cancelled',
+  PendingApproval: msg('Pending approval'),
+  Approved: msg('Approved, queued'),
+  Running: msg('Running'),
+  Succeeded: msg('Succeeded'),
+  Failed: msg('Failed'),
+  Rejected: msg('Denied'),
+  Expired: msg('Expired'),
+  Cancelled: msg('Cancelled'),
 };
 
 export const BACKGROUND_STATUS_TONES = {
@@ -39,16 +40,26 @@ export interface BackgroundAction {
   risk?: string | null;
   annotation?: string | null;
   argumentsSummary?: string | null;
+  /** The message that originated the call; only for a pending action. */
+  request?: string | null;
+  /** The full arguments, redacted by the runtime (`***` is a hidden value); null when the tool does not share them. */
+  arguments?: Record<string, unknown> | null;
+  /** True when the runtime cut a value of `arguments` to fit. */
+  argumentsTruncated?: boolean;
+  /** Paths of the cut values (`sections[2].instruction`). */
+  argumentsTruncatedFields?: string[] | null;
   agentId: string;
   agentName?: string | null;
   runId: string;
   rootRunId?: string | null;
   sessionId?: string | null;
   requestedBy: string;
+  requestedByName?: string | null;
   requestedAt: string;
   expiresAt?: string | null;
   requiresApproval: boolean;
   decidedBy?: string | null;
+  decidedByName?: string | null;
   decidedAt?: string | null;
   decisionReason?: string | null;
   startedAt?: string | null;
@@ -61,6 +72,9 @@ export interface BackgroundAction {
   errorCode?: string | null;
   requiresPrivilege: boolean;
   canApprove: boolean;
+  /** The caller holds the permission but asked for this, so another person has to approve it. */
+  requiresAnotherPerson?: boolean;
+  canSelfApproveWithCode?: boolean;
   canCancel: boolean;
 }
 
@@ -110,23 +124,26 @@ export function backgroundDecisionFailureMessage(
 ): string {
   switch (status) {
     case 400:
-      return serverMessage || 'A reason is required to deny a background action.';
+      return serverMessage || t('A reason is required to deny a background action.');
     case 403:
-      return 'Approving this tool needs the privileged-approval permission. Ask an administrator, or deny the action.';
+      return t('Only an Administrator or Operator profile, or someone with “Approve privileged tools”, can approve this action. Ask one of them, or deny it.');
     case 404:
-      return 'This background action is no longer available to you: it was removed, or it belongs to another user or workspace.';
+      return t('This background action is no longer available to you: it was removed, or it belongs to another user or workspace.');
     case 409:
       return action === 'cancel'
-        ? 'This action already started or finished, so it cannot be cancelled. The list has been refreshed.'
+        ? t('This action already started or finished, so it cannot be cancelled. The list has been refreshed.')
         : serverMessage && /expire/i.test(serverMessage)
-          ? 'This action expired before it was decided.'
+          ? t('This action expired before it was decided.')
           : serverMessage && !isAlreadyDecidedMessage(serverMessage)
             ? serverMessage
-            : 'Someone already decided this action, or it is no longer pending. The list has been refreshed.';
+            : t('Someone already decided this action, or it is no longer pending. The list has been refreshed.');
     case 401:
-      return 'Your session has expired. Sign in again to continue.';
+      return t('Your session has expired. Sign in again to continue.');
     default:
-      return serverMessage || `Could not ${action} the background action (${status}).`;
+      if (serverMessage) return serverMessage;
+      if (action === 'approve') return t('Could not approve the background action ({status}).', { status });
+      if (action === 'deny') return t('Could not deny the background action ({status}).', { status });
+      return t('Could not cancel the background action ({status}).', { status });
   }
 }
 
@@ -151,6 +168,7 @@ export interface InboxRow {
   agentName?: string | null;
   runId: string;
   requestedBy?: string | null;
+  requestedByName?: string | null;
   /** Sort time: requested time while pending, decision or finish time in the history. */
   at: string;
   inlinePending?: PendingApproval;
@@ -180,6 +198,7 @@ function backgroundRow(item: BackgroundAction): InboxRow {
     agentName: item.agentName,
     runId: item.runId,
     requestedBy: item.requestedBy,
+    requestedByName: item.requestedByName,
     at: item.finishedAt ?? item.decidedAt ?? item.requestedAt,
     background: item,
   };
@@ -197,6 +216,7 @@ export function pendingRows(inline: readonly PendingApproval[], background: read
       agentName: item.agentName,
       runId: item.runId,
       requestedBy: item.requestedBy,
+      requestedByName: item.requestedByName,
       at: item.requestedAt,
       inlinePending: item,
     })),
@@ -218,6 +238,7 @@ export function historyRows(inline: readonly DecidedApproval[], background: read
       agentName: item.agentName,
       runId: item.runId,
       requestedBy: item.requestedBy,
+      requestedByName: item.requestedByName,
       at: item.decidedAt,
       inlineDecided: item,
     })),

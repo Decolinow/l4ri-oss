@@ -233,8 +233,18 @@ public sealed class PostgresStorageStatisticsSourceTests : IAsyncLifetime
     {
         if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
 
-        var card = await new PostgresStorageStatisticsSource(_dataSource, TimeSpan.FromMilliseconds(1)).CollectAsync(Context("t-slow", host: true), Ct);
+        // A fast server answers within any small timeout, so the ledger is locked to make the count wait.
+        await SeedAsync("t-slow", rowsToday: 1, rowsTwoDaysAgo: 0);
+        await using var connection = await _dataSource.OpenConnectionAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using (var lockTable = new NpgsqlCommand("LOCK TABLE lari_embedding_usage IN ACCESS EXCLUSIVE MODE", connection, transaction))
+        {
+            await lockTable.ExecuteNonQueryAsync(Ct);
+        }
+
+        var card = await new PostgresStorageStatisticsSource(_dataSource, TimeSpan.FromMilliseconds(200)).CollectAsync(Context("t-slow", host: true), Ct);
 
         Assert.Equal(StorageSourceState.Unavailable, card.State);
+        await transaction.RollbackAsync(Ct);
     }
 }

@@ -213,7 +213,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(count(((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) < 0.3)) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "expr": "(count(((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) < 0.3)) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}) > 0)",
                "instant": true,
                "legendFormat": "",
                "range": false,
@@ -287,7 +287,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "count(((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) > 0.25)) or vector(0)",
+               "expr": "count(((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) > 0.25)) or vector(0)",
                "instant": true,
                "legendFormat": "",
                "range": false,
@@ -360,7 +360,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))) and on (service) (max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})))",
+               "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))) and on (service) (max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})))",
                "instant": true,
                "legendFormat": "",
                "range": false,
@@ -433,7 +433,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum(max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))) and on (service) (max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})))",
+               "expr": "sum(max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) / sum((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))) and on (service) (max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})))",
                "instant": true,
                "legendFormat": "",
                "range": false,
@@ -502,7 +502,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(sum((max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100)) > 0) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "expr": "(sum((max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 * 100) / 100)) > 0) or vector(0)) and on () (count(lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}) > 0)",
                "instant": true,
                "legendFormat": "cores",
                "range": false,
@@ -514,7 +514,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(sum((max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216)) > 0) / 1073741824 or vector(0)) and on () (count(lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"}) > 0)",
+               "expr": "(sum((max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}) - (ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 / 16777216) * 16777216)) > 0) / 1073741824 or vector(0)) and on () (count(lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}) > 0)",
                "instant": true,
                "legendFormat": "GiB",
                "range": false,
@@ -583,7 +583,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} average",
                "range": false,
@@ -595,7 +595,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} p95",
                "range": false,
@@ -607,7 +607,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} peak",
                "range": false,
@@ -619,7 +619,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": true,
                "legendFormat": "{{service}} request",
                "range": false,
@@ -631,7 +631,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": true,
                "legendFormat": "{{service}} limit",
                "range": false,
@@ -700,7 +700,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} average",
                "range": false,
@@ -712,7 +712,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} p95",
                "range": false,
@@ -724,7 +724,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "instant": true,
                "legendFormat": "{{service}} peak",
                "range": false,
@@ -736,7 +736,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": true,
                "legendFormat": "{{service}} request",
                "range": false,
@@ -748,7 +748,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": true,
                "legendFormat": "{{service}} limit",
                "range": false,
@@ -1390,7 +1390,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1403,7 +1403,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1416,7 +1416,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1429,7 +1429,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1442,7 +1442,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1455,7 +1455,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (avg_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1468,7 +1468,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1481,7 +1481,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1494,7 +1494,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1507,7 +1507,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1520,7 +1520,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window]))",
+               "expr": "max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window]))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1533,7 +1533,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "1 - max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "1 - max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1546,7 +1546,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "1 - max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "1 - max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1559,7 +1559,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1572,7 +1572,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1585,7 +1585,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100",
+               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 * 100) / 100",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1598,7 +1598,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100) - (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 * 100) / 100) > bool (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 * 20) / 20))",
+               "expr": "(ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 * 20) / 20) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 * 100) / 100) - (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 * 20) / 20)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 * 100) / 100) > bool (ceil(max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 * 20) / 20))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1611,7 +1611,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216",
+               "expr": "ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 / 16777216) * 16777216",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1624,7 +1624,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216) - (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.2 / 16777216) * 16777216) > bool (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) * 1.5 / 33554432) * 33554432))",
+               "expr": "(ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 / 33554432) * 33554432) + ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 / 16777216) * 16777216) - (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 / 33554432) * 33554432)) * ((ceil(max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.2 / 16777216) * 16777216) > bool (ceil(max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) * 1.5 / 33554432) * 33554432))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1637,7 +1637,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "(((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}))) + 2 * (((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})) < 0.3)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}))) + 4 * (((((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"}[$window])) > 0.25)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"})))",
+               "expr": "(((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}))) + 2 * (((((max by (service) (quantile_over_time(0.95, lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) < 0.3) or ((max by (service) (quantile_over_time(0.95, lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) < 0.3)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}))) + 4 * (((((max by (service) (max_over_time(lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9) or ((max by (service) (max_over_time(lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) / max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})) > 0.9) or (max by (service) (avg_over_time(lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$window])) > 0.25)) > bool 0) or (0 * max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})))",
                "format": "table",
                "instant": true,
                "legendFormat": "",
@@ -1818,7 +1818,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_cores:rate5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "{{service}}",
                "range": true,
@@ -1830,7 +1830,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "request {{service}}",
                "range": true,
@@ -1842,7 +1842,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_cpu_limit_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "limit {{service}}",
                "range": true,
@@ -1941,7 +1941,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_working_set_bytes:sum{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "{{service}}",
                "range": true,
@@ -1953,7 +1953,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_request_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "request {{service}}",
                "range": true,
@@ -1965,7 +1965,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "max by (service) (lari:container_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "limit {{service}}",
                "range": true,
@@ -2059,7 +2059,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "max by (service) (lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\"})",
+                     "expr": "max by (service) (lari:container_cpu_throttled:ratio5m{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                      "instant": false,
                      "legendFormat": "{{service}}",
                      "range": true,
@@ -2140,7 +2140,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum by (service) (increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "expr": "sum by (service) (increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__interval]))",
                      "instant": false,
                      "legendFormat": "oom {{service}}",
                      "range": true,
@@ -2152,7 +2152,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum by (service) (changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "expr": "sum by (service) (changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__interval]))",
                      "instant": false,
                      "legendFormat": "restart {{service}}",
                      "range": true,
@@ -2352,7 +2352,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\"}))",
+                     "expr": "sum(max by (service) (lari:container_cpu_request_cores{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}))",
                      "instant": false,
                      "legendFormat": "CPU requested",
                      "range": true,
@@ -2698,7 +2698,7 @@
                "type": "prometheus",
                "uid": "${DS_PROMETHEUS}"
             },
-            "definition": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+            "definition": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\", service!~\"(.*-)?kubelet\"}, service)",
             "hide": 0,
             "includeAll": true,
             "label": "Service",
@@ -2707,7 +2707,7 @@
             "options": [ ],
             "query": {
                "qryType": 1,
-               "query": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+               "query": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\", service!~\"(.*-)?kubelet\"}, service)",
                "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "refresh": 1,

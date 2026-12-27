@@ -1,6 +1,7 @@
 import { Button } from 'antd';
 import type { AdminAgent } from '../../types';
 import { describeHostValue, draftPatchForField, hostDefaultOf } from './agentOverrides';
+import { t } from '../../i18n';
 
 /**
  * "Host default: X" under an editor field the tenant has customized, with a link that puts the field back to the host
@@ -21,12 +22,12 @@ export function HostDefaultHint({
   const patch = draftPatchForField(field, host.value);
   return (
     <span className="host-default-hint" data-field={field}>
-      Host default: {describeHostValue(field, host.value)}
+      {t('Server default: {value}', { value: describeHostValue(field, host.value) })}
       {patch && onReset && (
         <>
           {' · '}
           <Button type="link" size="small" className="host-default-hint__reset" onClick={() => onReset(patch)}>
-            Use host default
+            {t('Use server default')}
           </Button>
         </>
       )}

@@ -54,8 +54,17 @@ spec:
         - name: mongodb
           image: "{{ .Values.mongodb.image.repository }}:{{ .Values.mongodb.image.tag }}"
           imagePullPolicy: {{ .Values.mongodb.image.pullPolicy }}
+          {{- if .Values.mongodb.openFilesLimit }}
+          # The container runtime's default limit (often 1024 open files) is too low for WiredTiger: mongod exits with
+          # "Too many open files".
+          command:
+            - sh
+            - -c
+            - ulimit -n {{ int .Values.mongodb.openFilesLimit }} 2>/dev/null || true; exec docker-entrypoint.sh mongod --bind_ip_all
+          {{- else }}
           args:
             - --bind_ip_all
+          {{- end }}
           ports:
             - name: mongodb
               containerPort: 27017

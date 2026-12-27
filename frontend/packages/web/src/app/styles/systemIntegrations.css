@@ -1,0 +1,320 @@
+/* ---- round 2: system-status-integrations ---- */
+/*
+ * System status, Modules, module dialogs and Integrations (src/features/admin-status, src/features/admin-integrations).
+ * Plain CSS, tokens only, light and dark through the theme variables. The lead merges this fragment into App.css.
+ * The classes `template-editor`, `tool-test`, `integration-section*`, `mcp-tool-card*`, `mcp-ready` and `mcp-error` of App.css are no
+ * longer used by these screens and can be removed when the fragment is merged.
+ */
+
+/* ---- System status: cards --------------------------------------------------------------------------------------- */
+
+/* Every card of a grid has the same height, so a long line in one card never leaves its neighbours short. */
+.usage-metrics.lari-status-grid {
+  grid-auto-rows: 1fr;
+}
+
+.usage-metrics.lari-status-grid > .lari-status-card {
+  height: 100%;
+}
+
+.lari-status-card .ant-card-body {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.lari-status-card__body {
+  margin-top: var(--lari-space-2);
+}
+
+.lari-status-card .ant-statistic-content-value {
+  overflow-wrap: anywhere;
+}
+
+/* A tag is never below the 12 px minimum. */
+.lari-status-card .lari-status-tag,
+.lari-module-table .lari-status-tag {
+  font-size: var(--font-size-caption);
+}
+
+.lari-status-unavailable {
+  margin: var(--lari-space-1) 0 0;
+  padding-left: var(--lari-space-4);
+}
+
+/* ---- Modules table ------------------------------------------------------------------------------------------------ */
+
+.lari-module-table .ant-table-cell {
+  vertical-align: top;
+}
+
+/* The fixed layout keeps the columns in proportion on a desktop; on a phone the table scrolls inside its card, not the page. */
+.lari-module-table .ant-table-content {
+  overflow-x: auto;
+}
+
+.lari-module-table .ant-table-content > table {
+  min-width: 45rem;
+}
+
+/* Name, a two-line description and one note line: every row takes the same room. */
+.lari-module-cell {
+  display: flex;
+  min-width: 0;
+  min-height: 5rem;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* "API key missing": the amber line is the way into the Configure dialog. */
+.lari-module-missing.ant-btn {
+  height: auto;
+  padding: 0;
+  color: var(--ant-color-warning-text);
+  font-size: var(--font-size-caption);
+  text-align: left;
+  white-space: normal;
+}
+
+.lari-module-missing.ant-btn:hover {
+  color: var(--ant-color-warning-text-hover);
+  text-decoration: underline;
+}
+
+.lari-module-keys {
+  margin: 0;
+  padding-left: var(--lari-space-4);
+}
+
+/* ---- Configure module dialog -------------------------------------------------------------------------------------- */
+
+.lari-module-configure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+}
+
+.lari-module-grid {
+  row-gap: var(--lari-space-4);
+}
+
+.lari-module-param {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+}
+
+.lari-module-param--wide {
+  grid-column: 1 / -1;
+}
+
+.lari-module-param__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.lari-module-param__head .ant-tag {
+  margin-inline-end: 0;
+  font-size: var(--font-size-caption);
+}
+
+.lari-module-param .lari-module-param__hint {
+  display: block;
+}
+
+.lari-advanced-settings > summary {
+  width: fit-content;
+  margin-bottom: var(--lari-space-3);
+  color: var(--ant-color-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lari-advanced-settings > summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: 2px;
+}
+
+/* ---- Integrations: dialog groups ---------------------------------------------------------------------------------- */
+
+.lari-integration-section {
+  display: flex;
+  margin: var(--lari-space-4) 0;
+  padding: var(--lari-space-4);
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 12px;
+}
+
+.lari-integration-section__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-3);
+}
+
+.lari-integration-section__icon {
+  display: inline-flex;
+  color: var(--ant-color-primary);
+  font-size: var(--lari-font-4);
+}
+
+.lari-integration-section__text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.lari-integration-section__subtitle {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+.lari-integration-section__extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: auto;
+  gap: var(--lari-space-2);
+}
+
+.lari-integration-toggle {
+  margin: var(--lari-space-4) 0;
+}
+
+/* A label that carries an information button keeps the button next to the words, small. */
+.lari-form-field .ant-form-item-label .ant-btn-sm {
+  height: auto;
+  margin-inline-start: var(--lari-space-1);
+  padding: 0 var(--lari-space-1);
+}
+
+/* ---- Integrations: parameter, header and variable rows ------------------------------------------------------------ */
+
+.lari-tool-rows .ant-space {
+  width: 100%;
+}
+
+.lari-tool-rows .ant-space > .ant-space-item:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.lari-tool-rows .parameter-row,
+.lari-tool-rows .header-row {
+  margin-top: 0;
+}
+
+/* One control height and 14 px text in every cell, placeholders included. */
+.lari-tool-rows .ant-input,
+.lari-tool-rows .ant-input-affix-wrapper,
+.lari-tool-rows .ant-select {
+  font-size: var(--ant-font-size, 14px);
+}
+
+.lari-tool-rows input::placeholder {
+  font-size: inherit;
+}
+
+/* ---- Integrations: body template and test ------------------------------------------------------------------------- */
+
+/* The template is an editable field on the same light surface as the rest of the dialog, in both themes. */
+.lari-template-editor__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--lari-space-1);
+}
+
+.lari-template-editor__chip.ant-btn,
+.lari-template-editor__input.ant-input,
+.lari-tool-test__input.ant-input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.lari-template-editor__chip.ant-btn {
+  font-size: var(--font-size-caption);
+}
+
+.lari-template-editor__input.ant-input {
+  line-height: 1.65;
+  background: var(--ant-color-bg-container);
+}
+
+.lari-tool-test__input.ant-input {
+  font-size: var(--font-size-caption);
+  background: var(--ant-color-bg-container);
+}
+
+.lari-tool-test__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* ---- Integrations: discovered tool cards -------------------------------------------------------------------------- */
+
+.lari-tool-card-list {
+  display: grid;
+  gap: var(--lari-space-2);
+}
+
+.lari-tool-card {
+  display: flex;
+  padding: var(--lari-space-4);
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--lari-radius-md);
+}
+
+.lari-tool-card__header {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+}
+
+.lari-tool-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.lari-tool-card__count {
+  font-size: var(--font-size-caption);
+}
+
+.lari-tool-description-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* Vendor text: its own line breaks are kept, three lines show until "Show more" is pressed. */
+.lari-tool-description {
+  display: block;
+  max-width: var(--lari-measure);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.lari-tool-description--collapsed {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.lari-tool-description__toggle.ant-btn {
+  height: auto;
+  padding: 0;
+}
+

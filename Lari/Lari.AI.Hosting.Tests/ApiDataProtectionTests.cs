@@ -79,9 +79,14 @@ public sealed class ApiDataProtectionTests
 
     private const string Secret = "a-test-encryption-key-of-enough-length-0123456789";
 
-    private static ServiceProvider BuildWith(string directory, string? secret)
+    private static ServiceProvider BuildWith(string directory, string? secret, string? previousKeys = null)
     {
         var values = new List<KeyValuePair<string, string?>> { new("Lari:DataProtection:KeysPath", directory) };
+        if (previousKeys is not null)
+        {
+            values.Add(new("LARI_ENCRYPTION_PREVIOUS_KEYS", previousKeys));
+        }
+
         if (secret is not null)
         {
             values.Add(new("LARI_ENCRYPTION_KEY", secret));
@@ -172,6 +177,33 @@ public sealed class ApiDataProtectionTests
 
             using var encrypted = BuildWith(directory, Secret);
             Assert.Equal("old", encrypted.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(payload));
+        }
+        finally
+        {
+            DeleteQuietly(directory);
+        }
+    }
+
+    [Fact]
+    public void AfterTheKeyRotatesTheRingStaysReadableOnlyWhileTheRetiredKeyIsListed()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "l4ri-dp-" + Guid.NewGuid().ToString("N"));
+        const string rotated = "the-rotated-encryption-key-of-enough-length-5555";
+        try
+        {
+            string payload;
+            using (var first = BuildWith(directory, Secret))
+            {
+                payload = first.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Protect("in flight");
+            }
+
+            using (var withPrevious = BuildWith(directory, rotated, previousKeys: $" {Secret} ,"))
+            {
+                Assert.Equal("in flight", withPrevious.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(payload));
+            }
+
+            using var withoutPrevious = BuildWith(directory, rotated);
+            Assert.ThrowsAny<Exception>(() => withoutPrevious.GetRequiredService<IDataProtectionProvider>().CreateProtector("test").Unprotect(payload));
         }
         finally
         {

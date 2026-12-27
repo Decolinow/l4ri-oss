@@ -42,6 +42,7 @@ public sealed class GoogleVeoGenerationClient(
             completedPayload,
             request.DurationSeconds,
             submitted.RequestId,
+            submitted.OperationName,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -94,7 +95,7 @@ public sealed class GoogleVeoGenerationClient(
             && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
                 ? parsed
                 : 0;
-        return await MapResultAsync(operation.Payload, duration, handle.ProviderRequestId, cancellationToken)
+        return await MapResultAsync(operation.Payload, duration, handle.ProviderRequestId, handle.ProviderRequestId, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -142,6 +143,22 @@ public sealed class GoogleVeoGenerationClient(
                 nameof(request));
         }
 
+        if (request.Fps is not null)
+        {
+            throw new ArgumentException("Google Veo does not let the caller choose the frame rate.", nameof(request));
+        }
+
+        if (request.Seed is not (null or (>= 0 and <= uint.MaxValue)))
+        {
+            throw new ArgumentException("The Google Veo seed must fit an unsigned 32-bit integer.", nameof(request));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Resolution) && request.Resolution.Trim().ToLowerInvariant() is not ("720p" or "1080p" or "4k"))
+        {
+            throw new ArgumentException(
+                $"Google Veo does not support the resolution '{request.Resolution}'. Supported resolutions: 720p, 1080p, 4k.", nameof(request));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.AspectRatio) && request.AspectRatio.Trim() is not ("16:9" or "9:16"))
         {
             throw new ArgumentException(
@@ -167,6 +184,11 @@ public sealed class GoogleVeoGenerationClient(
         {
             ["prompt"] = request.Prompt
         };
+        if (!string.IsNullOrWhiteSpace(request.NegativePrompt))
+        {
+            instance["negativePrompt"] = request.NegativePrompt;
+        }
+
         if (request.References.Count > 0)
         {
             instance["referenceImages"] = request.References.Select(reference => new
@@ -181,23 +203,25 @@ public sealed class GoogleVeoGenerationClient(
                     : "asset"
             }).ToArray();
         }
-        message.Content = JsonContent.Create(new
+        var parameters = new Dictionary<string, object?>
         {
-            instances = new[] { instance },
-            parameters = new
-            {
-                aspectRatio = MapAspectRatio(request.AspectRatio),
-                durationSeconds = request.DurationSeconds,
-                sampleCount = 1,
-                generateAudio = request.GenerateAudio,
-                resolution = ResolveResolution(),
-                storageUri = request.OutputStorageUri ?? options.OutputStorageUri
-            }
-        });
+            ["aspectRatio"] = MapAspectRatio(request.AspectRatio),
+            ["durationSeconds"] = request.DurationSeconds,
+            ["sampleCount"] = 1,
+            ["generateAudio"] = request.GenerateAudio,
+            ["resolution"] = string.IsNullOrWhiteSpace(request.Resolution) ? ResolveResolution() : request.Resolution.Trim().ToLowerInvariant(),
+            ["storageUri"] = request.OutputStorageUri ?? options.OutputStorageUri
+        };
+        if (request.Seed is { } seed)
+        {
+            parameters["seed"] = seed;
+        }
+
+        message.Content = JsonContent.Create(new { instances = new[] { instance }, parameters });
 
         using var response = await httpClient.SendAsync(
             message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await ReadOperationPayloadAsync(response.Content, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw GoogleMediaErrors.Http("Google Veo failed", response.StatusCode, payload);
@@ -211,17 +235,18 @@ public sealed class GoogleVeoGenerationClient(
         return (operationName, requestId);
     }
 
-    // One GET of the operation. The payload is returned only for a finished operation.
+    // One read of the operation. The payload is returned only for a finished operation.
     private async Task<VeoOperationReading> ReadOperationAsync(string operationName, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, BuildOperationUri(operationName));
+        using var request = new HttpRequestMessage(HttpMethod.Post, BuildFetchOperationUri(operationName));
         await AddAuthorizationAsync(request, cancellationToken);
+        request.Content = JsonContent.Create(new { operationName });
         using var response = await httpClient.SendAsync(
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await ReadOperationPayloadAsync(response.Content, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw GoogleMediaErrors.Http("Google Veo polling failed", response.StatusCode, payload);
+            throw GoogleMediaErrors.Http($"Google Veo polling failed for operation {operationName}", response.StatusCode, payload);
         }
 
         using var document = JsonDocument.Parse(payload);
@@ -241,9 +266,28 @@ public sealed class GoogleVeoGenerationClient(
 
     private async Task<string> PollOperationAsync(string operationName, CancellationToken cancellationToken)
     {
+        var transientFailures = 0;
         for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
         {
-            var operation = await ReadOperationAsync(operationName, cancellationToken).ConfigureAwait(false);
+            VeoOperationReading operation;
+            try
+            {
+                operation = await ReadOperationAsync(operationName, cancellationToken).ConfigureAwait(false);
+                transientFailures = 0;
+            }
+            catch (Exception exception) when (IsTransient(exception, cancellationToken) && ++transientFailures <= MaxTransientPollFailures)
+            {
+                // A 429, a 5xx or a dropped connection on one status check must not abort a paid render: ask again after the interval.
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, options.PollIntervalSeconds)), cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            catch (Exception exception) when (IsTransient(exception, cancellationToken))
+            {
+                throw GoogleMediaErrors.Operation(
+                    LariErrorCategory.ModelUnavailable,
+                    $"Google Veo status checks kept failing; the render may still finish. Operation: {operationName}. Last error: {exception.Message}");
+            }
+
             if (operation.State == GenerationJobState.Failed)
             {
                 throw GoogleMediaErrors.Operation(LariErrorCategory.ProviderError, $"Google Veo operation failed: {operation.FailureMessage}");
@@ -259,13 +303,16 @@ public sealed class GoogleVeoGenerationClient(
 
         throw GoogleMediaErrors.Operation(
             LariErrorCategory.ModelUnavailable,
-            "Google Veo operation did not complete before the polling deadline.");
+            $"Google Veo operation did not complete before the polling deadline. Operation: {operationName}.");
     }
+
+    private const int MaxTransientPollFailures = 3;
 
     private async Task<VideoGenerationResult> MapResultAsync(
         string completedPayload,
         int durationSeconds,
         string requestId,
+        string operationName,
         CancellationToken cancellationToken)
     {
         var safetyResult = ExtractScalar(completedPayload, "raiMediaFilteredCount") is "0" or null
@@ -277,16 +324,35 @@ public sealed class GoogleVeoGenerationClient(
         byte[]? videoBytes = null;
         if (!string.IsNullOrWhiteSpace(inlineVideo))
         {
+            // The base64 text is checked before it is decoded: four characters carry three bytes.
+            if ((long)inlineVideo.Length / 4 * 3 > options.MaxDownloadBytes)
+            {
+                throw MaxDownloadExceeded();
+            }
+
             videoBytes = Convert.FromBase64String(inlineVideo);
         }
         else if (!string.IsNullOrWhiteSpace(sourceUri))
         {
-            videoBytes = await DownloadGcsObjectAsync(sourceUri, cancellationToken).ConfigureAwait(false);
+            videoBytes = await DownloadGcsObjectAsync(sourceUri, operationName, cancellationToken).ConfigureAwait(false);
         }
 
         if (videoBytes is not { Length: > 0 })
         {
+            if (GoogleMediaErrors.WasFiltered(ExtractScalar(completedPayload, "raiMediaFilteredCount")))
+            {
+                throw GoogleMediaErrors.ContentFiltered(
+                    "Google Veo",
+                    ExtractScalar(completedPayload, "raiMediaFilteredCount"),
+                    ExtractScalar(completedPayload, "raiMediaFilteredReasons"));
+            }
+
             throw new InvalidDataException("Google Veo returned neither inline video bytes nor a downloadable storage URI.");
+        }
+
+        if (!HasMp4Signature(videoBytes))
+        {
+            throw new InvalidDataException("Google Veo returned a video that is not an MP4 file.");
         }
 
         return new VideoGenerationResult(
@@ -315,10 +381,17 @@ public sealed class GoogleVeoGenerationClient(
     private Uri BuildModelUri(string action)
         => new($"{options.BaseUrl.TrimEnd('/')}/v1/projects/{Uri.EscapeDataString(options.ProjectId)}/locations/{Uri.EscapeDataString(options.Location)}/publishers/google/models/{Uri.EscapeDataString(options.VideoModel)}:{action}");
 
-    private Uri BuildOperationUri(string operationName)
-        => new($"{options.BaseUrl.TrimEnd('/')}/v1/{operationName.TrimStart('/')}");
+    // A publisher model operation is read with fetchPredictOperation on the model that started it; its name carries that model.
+    private Uri BuildFetchOperationUri(string operationName)
+    {
+        var name = operationName.Trim('/');
+        var end = name.IndexOf("/operations/", StringComparison.Ordinal);
+        return end > 0 && name.Contains("/models/", StringComparison.Ordinal)
+            ? new($"{options.BaseUrl.TrimEnd('/')}/v1/{name[..end]}:fetchPredictOperation")
+            : BuildModelUri("fetchPredictOperation");
+    }
 
-    private async Task<byte[]> DownloadGcsObjectAsync(string storageUri, CancellationToken cancellationToken)
+    private async Task<byte[]> DownloadGcsObjectAsync(string storageUri, string operationName, CancellationToken cancellationToken)
     {
         if (!storageUri.StartsWith("gs://", StringComparison.OrdinalIgnoreCase))
         {
@@ -343,7 +416,7 @@ public sealed class GoogleVeoGenerationClient(
         if (!response.IsSuccessStatusCode)
         {
             var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw GoogleMediaErrors.Http("Google Cloud Storage download failed", response.StatusCode, payload);
+            throw GoogleMediaErrors.Http($"Google Cloud Storage download failed for operation {operationName}", response.StatusCode, payload);
         }
 
         if (response.Content.Headers.ContentLength is { } declaredLength && declaredLength > options.MaxDownloadBytes)
@@ -382,6 +455,22 @@ public sealed class GoogleVeoGenerationClient(
 
         return buffer.ToArray();
     }
+
+    // The operation answer carries an inline video as base64 (4 characters for 3 bytes) next to a little JSON.
+    private async Task<string> ReadOperationPayloadAsync(HttpContent content, CancellationToken cancellationToken)
+        => await GoogleMediaErrors.ReadPayloadAsync(
+            content, checked(options.MaxDownloadBytes / 3 * 4 + 65_536), "Google Veo operation", cancellationToken).ConfigureAwait(false);
+
+    private static bool HasMp4Signature(byte[] bytes)
+        => bytes.Length >= 12 && bytes[4] == (byte)'f' && bytes[5] == (byte)'t' && bytes[6] == (byte)'y' && bytes[7] == (byte)'p';
+
+    private static bool IsTransient(Exception exception, CancellationToken cancellationToken)
+        => exception switch
+        {
+            LariException lari => lari.Category is LariErrorCategory.RateLimited or LariErrorCategory.ModelUnavailable,
+            HttpRequestException => true,
+            _ => false
+        } && !cancellationToken.IsCancellationRequested;
 
     private InvalidDataException MaxDownloadExceeded()
         => new($"Google Veo output exceeds the maximum download size of {options.MaxDownloadBytes} bytes.");

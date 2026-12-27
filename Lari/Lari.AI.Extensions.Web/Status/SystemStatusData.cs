@@ -3,6 +3,9 @@ namespace Lari.AI.Extensions.Web.Status;
 /// <summary>Work that waits for a human: tool calls of paused runs, and background actions by status. Tenant level.</summary>
 public sealed record SystemStatusApprovals(int PendingApprovals, int BackgroundPending, int BackgroundApproved, int BackgroundRunning);
 
+/// <summary>The last run of one scheduled trigger in the tenant. <c>LastDurationSeconds</c> is null while it runs.</summary>
+public sealed record SystemStatusScheduledTrigger(string Name, DateTimeOffset LastStartedAt, double? LastDurationSeconds, string Outcome, string? Error);
+
 /// <summary>One retention setting in force. <c>Seconds</c> is null for a setting that is off; <c>Source</c> names the configuration key.</summary>
 public sealed record SystemStatusRetentionRow(string Key, string Label, long? Seconds, string Source);
 

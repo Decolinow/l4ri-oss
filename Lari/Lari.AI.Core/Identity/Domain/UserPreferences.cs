@@ -20,6 +20,29 @@ public static class UserPreferencesPolicy
     /// <summary>The largest request body the preferences route accepts.</summary>
     public const int MaxDocumentBytes = 4096;
 
+    /// <summary>The key of the interface language a user picked.</summary>
+    public const string LanguageKey = "language";
+
+    /// <summary>The language of a user who never picked one.</summary>
+    public const string DefaultLanguage = "pt-BR";
+
+    /// <summary>
+    /// Keys starting with this are the person's WhatsApp notice choices. A save that does not name one keeps the stored value,
+    /// so the screen of the display preferences does not reset them.
+    /// </summary>
+    public const string WhatsAppKeyPrefix = "whatsapp";
+
+    /// <summary>
+    /// Keys starting with this are the person's memory choices (see <see cref="Memory.Domain.MemoryUserChoices"/>); a save that
+    /// does not name one keeps the stored value.
+    /// </summary>
+    public const string MemoryKeyPrefix = "memory";
+
+    private static readonly string[] OnOff = ["on", "off"];
+
+    private static readonly string[] Hours =
+        [.. Enumerable.Range(0, 24).Select(hour => hour.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+
     private static readonly string[] Locales =
         ["tenant", "en-US", "en-GB", "pt-BR", "pt-PT", "es-ES", "fr-FR", "de-DE", "it-IT", "ja-JP"];
 
@@ -31,8 +54,23 @@ public static class UserPreferencesPolicy
         ["messageTextSize"] = ["small", "default", "large"],
         ["motion"] = ["system", "on", "off"],
         ["sendMode"] = ["enter", "modifier"],
+        ["language"] = [DefaultLanguage, "en-US"],
         ["locale"] = Locales,
-        ["timeZone"] = ["tenant", "browser"]
+        ["timeZone"] = ["tenant", "browser"],
+        ["whatsappNoticeApprovals"] = OnOff,
+        ["whatsappNoticeReviews"] = OnOff,
+        ["whatsappNoticeSpend"] = OnOff,
+        ["whatsappNoticeVideos"] = OnOff,
+        ["whatsappNoticeVideoReady"] = OnOff,
+        ["whatsappNoticeDigest"] = OnOff,
+        ["whatsappNoticeFailures"] = OnOff,
+        ["whatsappQuietHours"] = OnOff,
+        ["whatsappQuietStart"] = Hours,
+        ["whatsappQuietEnd"] = Hours,
+        ["consoleNoticeApprovals"] = OnOff,
+        ["consoleNoticeFailures"] = OnOff,
+        ["consoleNoticeVideoReady"] = OnOff,
+        [Memory.Domain.MemoryUserChoices.PausedKey] = OnOff
     };
 
     /// <summary>The accepted keys.</summary>
@@ -51,6 +89,13 @@ public static class UserPreferencesPolicy
 
         foreach (var (key, value) in document)
         {
+            if (key.StartsWith(Memory.Domain.MemoryUserChoices.ExcludedPrefix, StringComparison.Ordinal)
+                && Memory.Domain.MemoryUserChoices.IsSessionId(key[Memory.Domain.MemoryUserChoices.ExcludedPrefix.Length..])
+                && value == "on")
+            {
+                continue;
+            }
+
             if (!Allowed.TryGetValue(key, out var values))
             {
                 return $"Unknown preference '{Truncate(key)}'.";

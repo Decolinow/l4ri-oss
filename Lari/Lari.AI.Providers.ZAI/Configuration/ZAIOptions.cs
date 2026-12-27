@@ -36,4 +36,16 @@ public sealed class ZAIOptions
     /// serves embeddings; the global <c>https://api.z.ai/v1</c> prefix does not).
     /// </summary>
     public string BaseUrl { get; set; } = DefaultBaseUrl;
+
+    /// <summary>
+    /// How many times a request is sent again when Z.ai could not serve it now (HTTP 408, 429, 502, 503, 504, or no answer at all) before any of
+    /// the answer was read. A request that already started streaming is never repeated. 0 sends once. Default 2.
+    /// </summary>
+    public int MaxRetries { get; set; } = 2;
+
+    /// <summary>The wait before the first repeat, in milliseconds; each further repeat waits twice as long, at most 30 seconds. A <c>Retry-After</c> of up to 60 seconds is obeyed. Default 500.</summary>
+    public int RetryBaseDelayMs { get; set; } = 500;
+
+    /// <summary>A streamed answer with no line for this long is abandoned, in seconds. 0 waits without limit. Default 120.</summary>
+    public int StreamIdleTimeoutSeconds { get; set; } = 120;
 }

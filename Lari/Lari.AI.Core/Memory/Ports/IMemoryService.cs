@@ -56,6 +56,21 @@ public interface IMemoryService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the content of one memory of the user, keeping its id: every tier that holds it is rewritten (and embedded again) and
+    /// the audit trail records the update. The memory counts as saved now.
+    /// </summary>
+    /// <returns>The updated memory, or <see langword="null"/> when the user holds no memory with that id.</returns>
+    /// <exception cref="NotSupportedException">The implementation cannot update memories (the default).</exception>
+    Task<UserMemory?> UpdateAsync(
+        string tenantId,
+        string userId,
+        string memoryId,
+        UpdateMemoryCommand command,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This memory service cannot update memories.");
+
+    /// <summary>
     /// Deletes one memory from every tier, whether or not the tier module is still enabled, and removes its queued vector writes and graph data.
     /// </summary>
     /// <returns><see langword="true"/> when at least one tier held and deleted it; <see langword="false"/> when none did.</returns>

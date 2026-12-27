@@ -53,6 +53,40 @@ public sealed class InMemoryToolRegistryTests
         Assert.Null(descriptor.MaxOutputCharacters);
     }
 
+    [Fact]
+    public async Task PollingOnTheAttribute_ReachesTheDescriptor_AndIsOffByDefault()
+    {
+        var registry = new InMemoryToolRegistry();
+        await registry.RegisterAsync(new PollingTool(), cancellationToken: Ct);
+        await registry.RegisterAsync(new FirstDuplicate(), cancellationToken: Ct);
+
+        Assert.True((await registry.GetDescriptorAsync("job_status", Ct))!.IsPolling);
+        Assert.False((await registry.GetDescriptorAsync("dup", Ct))!.IsPolling);
+    }
+
+    [Fact]
+    public async Task HideApprovalArgumentsOnTheAttribute_ReachesTheDescriptor_AndIsOffByDefault()
+    {
+        var registry = new InMemoryToolRegistry();
+        await registry.RegisterAsync(new HiddenArgumentsTool(), cancellationToken: Ct);
+        await registry.RegisterAsync(new FirstDuplicate(), cancellationToken: Ct);
+
+        Assert.True((await registry.GetDescriptorAsync("store_credential", Ct))!.HideApprovalArguments);
+        Assert.False((await registry.GetDescriptorAsync("dup", Ct))!.HideApprovalArguments);
+    }
+
+    private sealed class HiddenArgumentsTool
+    {
+        [LariTool("store_credential", HideApprovalArguments = true)]
+        public string Run() => "ok";
+    }
+
+    private sealed class PollingTool
+    {
+        [LariTool("job_status", Polling = true)]
+        public string Run() => "running";
+    }
+
     private sealed class PolicyTool
     {
         [LariTool("policy_tool", MaxConcurrency = 2, MaxCallsPerMinute = 30, MaxOutputLines = 1000, MaxOutputCharacters = 8000)]

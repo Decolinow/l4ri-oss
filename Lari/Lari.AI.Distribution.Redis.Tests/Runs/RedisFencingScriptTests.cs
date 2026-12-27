@@ -1,7 +1,9 @@
 using System.Reflection;
 using Lari.AI.Core.Runs.Domain;
+using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Distribution.Redis.Locks;
 using Lari.AI.Distribution.Redis.Runs;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using Xunit;
 
@@ -15,6 +17,54 @@ namespace Lari.AI.Distribution.Redis.Tests.Runs;
 /// </summary>
 public sealed class RedisFencingScriptTests
 {
+    [Theory]
+    [InlineData(true, 1L)]
+    [InlineData(false, 0L)]
+    public async Task The_script_is_told_whether_to_write_the_feed(bool enabled, long flag)
+    {
+        var (connection, database) = Connect(scriptReply: 1);
+        var bus = new RedisRunEventBus(connection, Options.Create(new RedisEventBusOptions { FeedEnabled = enabled }));
+
+        await bus.PublishAsync(Event(AgentRunId.Create(), 2), TestContext.Current.CancellationToken);
+
+        Assert.Equal(flag, (long)Assert.Single(database.Scripts).Values[11]);
+        Assert.Contains("if ARGV[12] == '1' then", RedisRunEventBus.PublishScript, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_bus_without_the_feed_refuses_its_readers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (connection, _) = Connect(scriptReply: 1);
+        var bus = new RedisRunEventBus(connection, Options.Create(new RedisEventBusOptions { FeedEnabled = false }));
+
+        Assert.False(((IRunEventFeed)bus).IsAvailable);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in bus.ConsumePartitionAsync(0, "c", ct)) { }
+        });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in bus.SubscribeAsync(AgentRunId.Empty, cancellationToken: ct)) { }
+        });
+    }
+
+    [Fact]
+    public async Task Acknowledged_entries_are_trimmed_only_once_a_partition_is_past_its_soft_cap()
+    {
+        var (connection, database) = Connect(scriptReply: 1);
+        var options = new RedisEventBusOptions();
+        var bus = new RedisRunEventBus(connection, Options.Create(options));
+
+        database.StreamLength = options.AllRunsStreamMaxLength;
+        await bus.TrimAcknowledgedAsync(database.Self, "feed", options.FeedGroup, "7-0");
+        Assert.Empty(database.Trims);
+
+        database.StreamLength = options.AllRunsStreamMaxLength + 1;
+        await bus.TrimAcknowledgedAsync(database.Self, "feed", options.FeedGroup, "7-0");
+        Assert.Equal("7-0", Assert.Single(database.Trims));
+    }
+
     internal static (IConnectionMultiplexer Connection, RecordingDatabase Database) Connect(long scriptReply)
     {
         var database = DispatchProxy.Create<IDatabase, RecordingDatabase>();
@@ -185,6 +235,12 @@ public sealed class RedisFencingScriptTests
 
         public int StreamAdds { get; private set; }
 
+        public long StreamLength { get; set; }
+
+        public List<string> Trims { get; } = [];
+
+        public IDatabase Self => (IDatabase)(object)this;
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             ArgumentNullException.ThrowIfNull(targetMethod);
@@ -197,6 +253,11 @@ public sealed class RedisFencingScriptTests
                 case "StreamAddAsync":
                     StreamAdds++;
                     return Task.FromResult((RedisValue)"1-0");
+                case "StreamLengthAsync":
+                    return Task.FromResult(StreamLength);
+                case "StreamTrimByMinIdAsync":
+                    Trims.Add(((RedisValue)args[1]!).ToString());
+                    return Task.FromResult(1L);
             }
 
             var returnType = targetMethod.ReturnType;

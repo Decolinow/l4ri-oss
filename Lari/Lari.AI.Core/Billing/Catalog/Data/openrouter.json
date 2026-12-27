@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "provider": "openrouter",
   "aliases": [],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-24",
   "currency": "USD",
   "sources": [
     "https://openrouter.ai/api/v1/models?output_modalities=all",
@@ -122,24 +122,80 @@
       "notes": "Per second of generated video; base price is 720p. OpenRouter lists 720p and 1080p."
     },
     {
+      "id": "alibaba/happywan",
+      "displayName": "Alibaba: HappyWan",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "alibaba/happywan-prime",
+      "displayName": "Alibaba: HappyWan Prime",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
       "id": "alibaba/wan-3.0",
       "displayName": "Alibaba: Wan 3.0",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: they disagree (page \"from $0.03/second at 480p to $0.12/second at 1080p\", videos listing $0.05 to $0.20 per second), so the price is ambiguous.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "alibaba/wan-3.0-prime",
       "displayName": "Alibaba: Wan 3.0 Prime",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: they disagree (page \"from $0.0476/second at 480p to $0.196/second at 1080p\", videos listing $0.068 to $0.28 per second), so the price is ambiguous.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "amazon/ergo-1.0",
+      "displayName": "Amazon Ergo",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 3,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "amazon/ergo-1.0:batch",
+      "displayName": "Amazon Ergo (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.448,
+        "per_1m_output_tokens": 1.357,
+        "per_1m_cache_read_tokens": 0.015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "amazon/ergo-1.0:tee",
+      "displayName": "Amazon Ergo (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.85,
+        "per_1m_output_tokens": 2.65,
+        "per_1m_cache_read_tokens": 0.028475
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "amazon/nova-2-lite-v1",
@@ -147,8 +203,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 2.5
+        "per_1m_input_tokens": 0.33,
+        "per_1m_output_tokens": 2.75
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -175,18 +231,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "amazon/nova-premier-v1",
-      "displayName": "Amazon: Nova Premier 1.0",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2.5,
-        "per_1m_output_tokens": 12.5,
-        "per_1m_cache_read_tokens": 0.625
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "amazon/nova-pro-v1",
       "displayName": "Amazon: Nova Pro 1.0",
       "kind": "chat",
@@ -194,6 +238,16 @@
       "prices": {
         "per_1m_input_tokens": 0.8,
         "per_1m_output_tokens": 3.2
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "amazon/rerank-v1",
+      "displayName": "Amazon: Rerank 1.0",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_request": 0.001
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -229,16 +283,14 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "anthracite-org/magnum-v4-72b",
-      "displayName": "Magnum v4 72B",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2.5,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 2.5
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "id": "antdigital/lingdt-decision-fast-1.0:free",
+      "displayName": "Ant Digital: LingDT Decision Fast 1.0 (free)",
+      "kind": "other",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "anthropic/claude-fable-5",
@@ -405,6 +457,48 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "anthropic/claude-mythos-5",
+      "displayName": "Anthropic: Claude Mythos 5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "anthropic/claude-mythos-5.1",
+      "displayName": "Anthropic: Claude Mythos 5.1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 10,
+        "per_1m_output_tokens": 50,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 12.5,
+        "per_1m_cache_write_1h_tokens": 20
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "anthropic/claude-mythos-5.2",
+      "displayName": "Anthropic: Claude Mythos 5.2",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 8,
+        "per_1m_output_tokens": 40,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 10,
+        "per_1m_cache_write_1h_tokens": 16
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "anthropic/claude-opus-4.1",
       "displayName": "Anthropic: Claude Opus 4.1",
       "kind": "chat",
@@ -416,7 +510,8 @@
         "per_1m_cache_write_tokens": 18.75,
         "per_1m_cache_write_1h_tokens": 30
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-08"
     },
     {
       "id": "anthropic/claude-opus-4.1:batch",
@@ -430,7 +525,8 @@
         "per_1m_cache_write_tokens": 9.375,
         "per_1m_cache_write_1h_tokens": 15
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "anthropic/claude-opus-4.5",
@@ -587,6 +683,34 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "anthropic/claude-opus-5.6",
+      "displayName": "Anthropic: Claude Opus 5.6",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_cache_write_1h_tokens": 8
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "anthropic/claude-opus-5.6:batch",
+      "displayName": "Anthropic: Claude Opus 5.6 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "anthropic/claude-opus-5:batch",
       "displayName": "Anthropic: Claude Opus 5 (batch)",
       "kind": "chat",
@@ -612,44 +736,6 @@
         "per_1m_cache_write_tokens": 3.75,
         "per_1m_cache_write_1h_tokens": 6
       },
-      "tiers": [
-        {
-          "minimumPromptTokens": 200000,
-          "prices": {
-            "per_1m_input_tokens": 6,
-            "per_1m_output_tokens": 22.5,
-            "per_1m_cache_read_tokens": 0.6,
-            "per_1m_cache_write_tokens": 7.5,
-            "per_1m_cache_write_1h_tokens": 12
-          }
-        }
-      ],
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "anthropic/claude-sonnet-4.5:batch",
-      "displayName": "Anthropic: Claude Sonnet 4.5 (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1.5,
-        "per_1m_output_tokens": 7.5,
-        "per_1m_cache_read_tokens": 0.15,
-        "per_1m_cache_write_tokens": 1.875,
-        "per_1m_cache_write_1h_tokens": 3
-      },
-      "tiers": [
-        {
-          "minimumPromptTokens": 200000,
-          "prices": {
-            "per_1m_input_tokens": 3,
-            "per_1m_output_tokens": 11.25,
-            "per_1m_cache_read_tokens": 0.3,
-            "per_1m_cache_write_tokens": 3.75,
-            "per_1m_cache_write_1h_tokens": 6
-          }
-        }
-      ],
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
@@ -723,6 +809,34 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "anthropic/claude-sonnet-5.6",
+      "displayName": "Anthropic: Claude Sonnet 5.6",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "anthropic/claude-sonnet-5.6:batch",
+      "displayName": "Anthropic: Claude Sonnet 5.6 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 5,
+        "per_1m_cache_read_tokens": 0.05,
+        "per_1m_cache_write_tokens": 1.25,
+        "per_1m_cache_write_1h_tokens": 2
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "anthropic/claude-sonnet-5:batch",
       "displayName": "Anthropic: Claude Sonnet 5 (batch)",
       "kind": "chat",
@@ -739,6 +853,16 @@
     {
       "id": "assemblyai/assemblyai-tts-1",
       "displayName": "AssemblyAI: TTS 1",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "assemblyai/assemblyai-tts-1-1",
+      "displayName": "AssemblyAI: TTS 1.1",
       "kind": "speech",
       "status": "verified",
       "prices": {
@@ -797,14 +921,14 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "baidu/ernie-5.5-flash-preview:free",
-      "displayName": "Baidu: ERNIE-5.5-Flash-Preview (free)",
+      "id": "baidu/ernie-5.5-flash-preview",
+      "displayName": "Baidu: ERNIE-5.5-Flash-Preview",
       "kind": "chat",
       "status": "verified",
-      "free": true,
       "prices": {
-        "per_1m_input_tokens": 0,
-        "per_1m_output_tokens": 0
+        "per_1m_input_tokens": 0.28,
+        "per_1m_output_tokens": 1.13,
+        "per_1m_cache_read_tokens": 0.028
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -869,6 +993,27 @@
         "per_1m_input_tokens": 0.1
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "black-forest-labs/flux-3-1-image",
+      "displayName": "Black Forest Labs: FLUX 3.1 Image",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 2.694610778,
+        "per_1m_image_output_tokens": 2.694610778
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "black-forest-labs/flux-3-1-video",
+      "displayName": "Black Forest Labs: FLUX 3.1 Video",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "black-forest-labs/flux-3-image",
@@ -962,13 +1107,13 @@
     },
     {
       "id": "black-forest-labs/flux-video-upscale",
-      "displayName": "Black Forest Labs: FLUX Video Upscale",
+      "displayName": "Black Forest Labs: FLUX Video Upscale V2",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: billed per megapixel-second of output ($0.035 Precise, $0.05 Creative), a unit the catalog does not have (per_megapixel is per image, not per second of video).",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "black-forest-labs/flux.2-flex",
@@ -1073,6 +1218,26 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "bytedance-seed/seed-audio-1-5",
+      "displayName": "ByteDance Seed: Seed Audio 1.5",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_output_tokens": 2500
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "bytedance-seed/seed-tts-3-0",
+      "displayName": "ByteDance Seed: Seed-TTS 3.0",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 20
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "bytedance-seed/seedream-4.5",
       "displayName": "ByteDance Seed: Seedream 4.5",
       "kind": "image",
@@ -1134,50 +1299,70 @@
       "displayName": "ByteDance: Seedance 2.0",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: the model is billed per video token (see the model page for the per-million rate); the per-second price depends on resolution and the pages publish only the lowest (\"from\") per-second price and the highest, so a per-second price per resolution is not confirmable without computing token counts. The catalog has no per-video-token unit for video.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "bytedance/seedance-2.0-fast",
       "displayName": "ByteDance: Seedance 2.0 Fast",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: the model is billed per video token (see the model page for the per-million rate); the per-second price depends on resolution and the pages publish only the lowest (\"from\") per-second price and the highest, so a per-second price per resolution is not confirmable without computing token counts. The catalog has no per-video-token unit for video.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "bytedance/seedance-2.0-mini",
       "displayName": "ByteDance: Seedance 2.0 Mini",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: the model is billed per video token (see the model page for the per-million rate); the per-second price depends on resolution and the pages publish only the lowest (\"from\") per-second price and the highest, so a per-second price per resolution is not confirmable without computing token counts. The catalog has no per-video-token unit for video.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "bytedance/seedance-2.5",
       "displayName": "ByteDance: Seedance 2.5",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: the model is billed per video token (see the model page for the per-million rate); the per-second price depends on resolution and the pages publish only the lowest (\"from\") per-second price and the highest, so a per-second price per resolution is not confirmable without computing token counts. The catalog has no per-video-token unit for video.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "bytedance/seedance-2.5-flash",
       "displayName": "ByteDance: Seedance 2.5 Flash",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: the model is billed per video token (see the model page for the per-million rate); the per-second price depends on resolution and the pages publish only the lowest (\"from\") per-second price and the highest, so a per-second price per resolution is not confirmable without computing token counts. The catalog has no per-video-token unit for video.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "bytedance/seedance-2.6",
+      "displayName": "ByteDance: Seedance 2.6",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "bytedance/seedance-2.6-flash",
+      "displayName": "ByteDance: Seedance 2.6 Flash",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "bytedance/ui-tars-1.5-7b",
@@ -1202,6 +1387,16 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "celeris/celeris-1.1-decision",
+      "displayName": "Celeris: Celeris 1.1 Decision",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.004
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "cloudflare/clairic",
       "displayName": "Cloudflare: Clairic",
       "kind": "other",
@@ -1217,7 +1412,17 @@
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.192
+        "per_1m_input_tokens": 0.24
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "cloudflare/clef-2",
+      "displayName": "Cloudflare: Clef 2",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.24
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1247,8 +1452,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.2,
-        "per_1m_output_tokens": 0.9
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.45
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1331,16 +1536,44 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "cohere/embed-english-v3.0",
+      "displayName": "Cohere: Embed English v3",
+      "kind": "embedding",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "cohere/embed-multilingual-v3.0",
+      "displayName": "Cohere: Embed Multilingual v3",
+      "kind": "embedding",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "cohere/embed-v4",
+      "displayName": "Cohere: Embed v4",
+      "kind": "embedding",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.12
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "cohere/rerank-4-fast",
       "displayName": "Cohere: Rerank 4 Fast",
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_request": 0.002
+        "per_request": 0.0022
       },
-      "sourceUrl": "https://openrouter.ai/cohere/rerank-4-fast",
-      "asOf": "2026-11-26",
-      "notes": "Billed per search as listed by OpenRouter; the page does not define how many documents a search covers, so a request with many documents may bill more than one search."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "cohere/rerank-4-pro",
@@ -1348,11 +1581,9 @@
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_request": 0.0025
+        "per_request": 0.00275
       },
-      "sourceUrl": "https://openrouter.ai/cohere/rerank-4-pro",
-      "asOf": "2026-11-26",
-      "notes": "Billed per search as listed by OpenRouter; the page does not define how many documents a search covers, so a request with many documents may bill more than one search."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "cohere/rerank-5-fast",
@@ -1362,9 +1593,7 @@
       "prices": {
         "per_1m_input_tokens": 0.02
       },
-      "sourceUrl": "https://openrouter.ai/cohere/rerank-5-fast",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "cohere/rerank-5-pro",
@@ -1374,9 +1603,7 @@
       "prices": {
         "per_1m_input_tokens": 0.05
       },
-      "sourceUrl": "https://openrouter.ai/cohere/rerank-5-pro",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "cohere/rerank-v3.5",
@@ -1386,9 +1613,27 @@
       "prices": {
         "per_request": 0.002
       },
-      "sourceUrl": "https://openrouter.ai/cohere/rerank-v3.5",
-      "asOf": "2026-11-26",
-      "notes": "Billed per search as listed by OpenRouter; the page does not define how many documents a search covers, so a request with many documents may bill more than one search."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "cohere/transcribe-2",
+      "displayName": "Cohere: Transcribe 2",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 25
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "cohere/transcribe-2-nano",
+      "displayName": "Cohere: Transcribe 2 Nano",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 8.33
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "deepgram/aura-2",
@@ -1460,8 +1705,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.571,
-        "per_1m_output_tokens": 2.286
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 2.15,
+        "per_1m_cache_read_tokens": 0.35
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1517,9 +1763,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.047,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.035
+        "per_1m_input_tokens": 0.06,
+        "per_1m_output_tokens": 0.18,
+        "per_1m_cache_read_tokens": 0.015
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1541,9 +1787,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.44,
-        "per_1m_output_tokens": 1.32,
-        "per_1m_cache_read_tokens": 0.028
+        "per_1m_input_tokens": 0.2156,
+        "per_1m_output_tokens": 0.6468,
+        "per_1m_cache_read_tokens": 0.00686
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1553,9 +1799,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1.28,
-        "per_1m_output_tokens": 2.56,
-        "per_1m_cache_read_tokens": 0.108
+        "per_1m_input_tokens": 0.86711,
+        "per_1m_output_tokens": 1.5228,
+        "per_1m_cache_read_tokens": 0.2
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1565,9 +1811,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.111,
-        "per_1m_output_tokens": 4.44,
-        "per_1m_cache_read_tokens": 0.097
+        "per_1m_input_tokens": 0.66,
+        "per_1m_output_tokens": 1.98,
+        "per_1m_cache_read_tokens": 0.022
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1577,9 +1823,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.051,
-        "per_1m_output_tokens": 0.567,
-        "per_1m_cache_read_tokens": 0.018
+        "per_1m_input_tokens": 0.13,
+        "per_1m_output_tokens": 0.59,
+        "per_1m_cache_read_tokens": 0.002
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1589,9 +1835,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.03,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.001
+        "per_1m_input_tokens": 0.098,
+        "per_1m_output_tokens": 0.294,
+        "per_1m_cache_read_tokens": 0.00294
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1604,6 +1850,54 @@
         "per_1m_input_tokens": 0.035,
         "per_1m_output_tokens": 0.149,
         "per_1m_cache_read_tokens": 0.0029
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1017:tee",
+      "displayName": "DeepSeek: DeepSeek V4.1 Flash 1017 (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 1.2,
+        "per_1m_cache_read_tokens": 0.006
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "displayName": "DeepSeek: DeepSeek V4.1 Flash 1214",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02,
+        "per_1m_output_tokens": 0.1,
+        "per_1m_cache_read_tokens": 0.018
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1214:batch",
+      "displayName": "DeepSeek: DeepSeek V4.1 Flash 1214 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.024,
+        "per_1m_output_tokens": 0.091,
+        "per_1m_cache_read_tokens": 0.001
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "displayName": "DeepSeek: DeepSeek V4.1 Flash 1214 (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.55,
+        "per_1m_output_tokens": 1.4,
+        "per_1m_cache_read_tokens": 0.077
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1730,6 +2024,16 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "elevenlabs/scribe-v3",
+      "displayName": "ElevenLabs: Scribe v3",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 55.55555556
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "elorian/glimpse",
       "displayName": "Elorian: Glimpse",
       "kind": "chat",
@@ -1751,7 +2055,8 @@
         "per_1m_output_tokens": 15,
         "per_1m_cache_read_tokens": 0.3
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-19"
     },
     {
       "id": "fish-audio/drama-3",
@@ -1771,7 +2076,8 @@
       "prices": {
         "per_1m_input_tokens": 15
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-31"
     },
     {
       "id": "fish-audio/s2-pro",
@@ -1807,6 +2113,26 @@
       "notes": "Free listing (\":free\" or \"free tier\" on OpenRouter, zero price on the public models API and the endpoints API); rate limited. "
     },
     {
+      "id": "fish-audio/s3-pro",
+      "displayName": "Fish Audio: S3 Pro",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "fish-audio/s3-pro:free",
+      "displayName": "Fish Audio: S3 Pro (free)",
+      "kind": "speech",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
       "id": "fish-audio/transcribe-1",
       "displayName": "Fish Audio: Transcribe 1",
       "kind": "transcription",
@@ -1814,7 +2140,8 @@
       "prices": {
         "per_1m_input_tokens": 100
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-31"
     },
     {
       "id": "fish-audio/transcribe-1-pro",
@@ -1827,27 +2154,22 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "fish-audio/transcribe-2-pro:free",
+      "displayName": "Fish Audio: Transcribe 2 Pro (free)",
+      "kind": "transcription",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
       "id": "google/chirp-3",
       "displayName": "Google: Chirp 3",
       "kind": "transcription",
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 266.6666667
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "google/gemini-2.5-flash",
-      "displayName": "Google: Gemini 2.5 Flash",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 2.5,
-        "per_1m_cache_read_tokens": 0.03,
-        "per_1m_cache_write_tokens": 0.08333333333,
-        "per_1m_audio_input_tokens": 1,
-        "per_input_image": 3e-7
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -1865,7 +2187,8 @@
         "per_1m_audio_input_tokens": 1,
         "per_input_image": 3e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-03-15"
     },
     {
       "id": "google/gemini-2.5-flash-lite",
@@ -1894,32 +2217,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "google/gemini-2.5-pro",
-      "displayName": "Google: Gemini 2.5 Pro",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1.25,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.125,
-        "per_1m_cache_write_tokens": 0.375,
-        "per_1m_audio_input_tokens": 1.25,
-        "per_input_image": 0.00000125
-      },
-      "tiers": [
-        {
-          "minimumPromptTokens": 200000,
-          "prices": {
-            "per_1m_input_tokens": 2.5,
-            "per_1m_output_tokens": 15,
-            "per_1m_cache_read_tokens": 0.25,
-            "per_1m_audio_input_tokens": 2.5
-          }
-        }
-      ],
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "google/gemini-2.5-pro-preview",
       "displayName": "Google: Gemini 2.5 Pro Preview 06-05",
       "kind": "chat",
@@ -1943,7 +2240,8 @@
           }
         }
       ],
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "google/gemini-2.5-pro-tts",
@@ -2014,7 +2312,8 @@
         "per_1m_audio_input_tokens": 2,
         "per_input_image": 0.000002
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "google/gemini-3.1-flash-image",
@@ -2038,7 +2337,8 @@
         "per_1m_output_tokens": 3,
         "per_1m_image_output_tokens": 60
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "google/gemini-3.1-flash-lite",
@@ -2068,6 +2368,20 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "google/gemini-3.1-flash-lite-image:batch",
+      "displayName": "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.125,
+        "per_1m_output_tokens": 0.75,
+        "per_1m_cache_read_tokens": 0.0125,
+        "per_1m_cache_write_tokens": 0,
+        "per_1m_image_output_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "google/gemini-3.1-flash-lite-preview",
       "displayName": "Google: Gemini 3.1 Flash Lite Preview",
       "kind": "chat",
@@ -2080,7 +2394,8 @@
         "per_1m_audio_input_tokens": 0.5,
         "per_input_image": 2.5e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "google/gemini-3.1-flash-lite:batch",
@@ -2264,7 +2579,8 @@
         "per_1m_audio_input_tokens": 0.75,
         "per_input_image": 7.5e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-28"
     },
     {
       "id": "google/gemini-3.6-flash:batch",
@@ -2279,7 +2595,8 @@
         "per_1m_audio_input_tokens": 0.375,
         "per_input_image": 3.75e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-28"
     },
     {
       "id": "google/gemini-3.7-flash",
@@ -2294,7 +2611,8 @@
         "per_1m_audio_input_tokens": 0.75,
         "per_input_image": 7.5e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-28"
     },
     {
       "id": "google/gemini-3.7-flash:batch",
@@ -2309,7 +2627,8 @@
         "per_1m_audio_input_tokens": 0.375,
         "per_input_image": 3.75e-7
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-28"
     },
     {
       "id": "google/gemini-3.8-flash",
@@ -2369,12 +2688,11 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.1,
-        "per_1m_cache_write_tokens": 0.1875,
-        "per_1m_audio_input_tokens": 2,
-        "per_input_image": 0.000002
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_audio_input_tokens": 4,
+        "per_input_image": 0.000004
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2384,12 +2702,11 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 0.05,
-        "per_1m_cache_write_tokens": 0.1875,
-        "per_1m_audio_input_tokens": 1,
-        "per_input_image": 0.000001
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_audio_input_tokens": 2,
+        "per_input_image": 0.000002
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2399,12 +2716,11 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.1,
-        "per_1m_cache_write_tokens": 0.1875,
-        "per_1m_audio_input_tokens": 2,
-        "per_input_image": 0.000002
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_audio_input_tokens": 4,
+        "per_input_image": 0.000004
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2414,12 +2730,11 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 0.05,
-        "per_1m_cache_write_tokens": 0.1875,
-        "per_1m_audio_input_tokens": 1,
-        "per_input_image": 0.000001
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_audio_input_tokens": 2,
+        "per_input_image": 0.000002
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2432,7 +2747,6 @@
         "per_1m_input_tokens": 1.5,
         "per_1m_output_tokens": 7.5,
         "per_1m_cache_read_tokens": 0.075,
-        "per_1m_cache_write_tokens": 0.08333333333,
         "per_1m_audio_input_tokens": 1.5,
         "per_input_image": 0.0000015
       },
@@ -2447,7 +2761,6 @@
         "per_1m_input_tokens": 0.75,
         "per_1m_output_tokens": 3.75,
         "per_1m_cache_read_tokens": 0.0375,
-        "per_1m_cache_write_tokens": 0.08333333333,
         "per_1m_audio_input_tokens": 0.75,
         "per_input_image": 7.5e-7
       },
@@ -2462,7 +2775,6 @@
         "per_1m_input_tokens": 3,
         "per_1m_output_tokens": 15,
         "per_1m_cache_read_tokens": 0.15,
-        "per_1m_cache_write_tokens": 0.08333333333,
         "per_1m_audio_input_tokens": 3,
         "per_input_image": 0.000003
       },
@@ -2477,7 +2789,6 @@
         "per_1m_input_tokens": 1.5,
         "per_1m_output_tokens": 7.5,
         "per_1m_cache_read_tokens": 0.075,
-        "per_1m_cache_write_tokens": 0.08333333333,
         "per_1m_audio_input_tokens": 1.5,
         "per_input_image": 0.0000015
       },
@@ -2486,6 +2797,16 @@
     {
       "id": "google/gemini-decision-1",
       "displayName": "Google: Gemini Decision 1",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemini-decision-2",
+      "displayName": "Google: Gemini Decision 2",
       "kind": "other",
       "status": "verified",
       "prices": {
@@ -2550,6 +2871,34 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "google/gemini-helium",
+      "displayName": "Google: Gemini Helium",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_cache_read_tokens": 0.075,
+        "per_1m_audio_input_tokens": 1.5,
+        "per_input_image": 0.0000015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemini-helium:batch",
+      "displayName": "Google: Gemini Helium (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.0375,
+        "per_1m_audio_input_tokens": 0.75,
+        "per_input_image": 7.5e-7
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "google/gemini-nano-banana-2.1",
       "displayName": "Google: Nano Banana 2.1",
       "kind": "chat",
@@ -2558,6 +2907,46 @@
         "per_1m_input_tokens": 1.5,
         "per_1m_output_tokens": 7.5,
         "per_1m_image_output_tokens": 30
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemini-nano-banana-2.1:batch",
+      "displayName": "Google: Nano Banana 2.1 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075,
+        "per_1m_cache_write_tokens": 0,
+        "per_1m_image_output_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemini-nano-banana-3",
+      "displayName": "Google: Nano Banana 3",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_image_output_tokens": 30
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemini-nano-banana-3:batch",
+      "displayName": "Google: Nano Banana 3 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.75,
+        "per_1m_output_tokens": 3.75,
+        "per_1m_cache_read_tokens": 0.075,
+        "per_1m_cache_write_tokens": 0,
+        "per_1m_image_output_tokens": 15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2622,9 +3011,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.04,
-        "per_1m_output_tokens": 0.05,
-        "per_1m_cache_read_tokens": 0.02
+        "per_1m_input_tokens": 0.05,
+        "per_1m_output_tokens": 0.1
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2634,9 +3022,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.0765,
-        "per_1m_output_tokens": 0.255,
-        "per_1m_cache_read_tokens": 0.0425
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.225,
+        "per_1m_cache_read_tokens": 0.0375
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2649,6 +3037,18 @@
       "prices": {
         "per_1m_input_tokens": 0,
         "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "google/gemma-4-26b-a4b-it:tee",
+      "displayName": "Google: Gemma 4 26B A4B  (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.032,
+        "per_1m_output_tokens": 0.117,
+        "per_1m_cache_read_tokens": 0.00864
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2676,6 +3076,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "google/gemma-4-31b-it:tee",
+      "displayName": "Google: Gemma 4 31B (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.096,
+        "per_1m_output_tokens": 0.296,
+        "per_1m_cache_read_tokens": 0.05664
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "google/lyria-3-clip-preview",
       "displayName": "Google: Lyria 3 Clip Preview",
       "kind": "music",
@@ -2698,6 +3110,18 @@
       "sourceUrl": "https://openrouter.ai/google/lyria-3-pro-preview",
       "asOf": "2026-11-26",
       "notes": "Billed $0.08 per song (full-length) as listed by OpenRouter; no token price. Kind set to music because the price is not per token."
+    },
+    {
+      "id": "google/lyria-4",
+      "displayName": "Google: Lyria 4",
+      "kind": "music",
+      "status": "verified",
+      "prices": {
+        "per_request": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/google/lyria-4",
+      "asOf": "2026-12-24",
+      "notes": "Billed $0.10 per song (full-length) as listed by OpenRouter; no token price. Kind set to music because the price is not per token."
     },
     {
       "id": "google/veo-3.1",
@@ -2813,9 +3237,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 0.5,
-        "per_1m_cache_read_tokens": 0.2
+        "per_1m_input_tokens": 0.08,
+        "per_1m_output_tokens": 0.11
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2887,7 +3310,7 @@
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.07
+        "per_1m_input_tokens": 0.14
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2897,7 +3320,7 @@
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.042
+        "per_1m_input_tokens": 0.09
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -2906,10 +3329,10 @@
       "displayName": "HeyGen: HeyGen Video",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page and the public /api/v1/videos/models listing on 2026-11-26: they disagree (page \"from $0.01/second at 480p\", videos listing $0.02 at 480p, and 2K $0.05 versus $0.10), so the price is ambiguous.",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "heygen/heygen-voice-1",
@@ -2957,42 +3380,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "inclusionai/ling-3.0-flash",
-      "displayName": "inclusionAI: Ling 3.0 Flash",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.021,
-        "per_1m_output_tokens": 0.063,
-        "per_1m_cache_read_tokens": 0.0042
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "inclusionai/ling-3.0-flash-vl",
-      "displayName": "inclusionAI: Ling 3.0 Flash VL",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.06,
-        "per_1m_output_tokens": 0.18,
-        "per_1m_cache_read_tokens": 0.012
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "inclusionai/ling-3.0-tiny",
-      "displayName": "inclusionAI: Ling 3.0 Tiny",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.015,
-        "per_1m_output_tokens": 0.045,
-        "per_1m_cache_read_tokens": 0.003
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "inclusionai/ling-3.1-flash",
       "displayName": "inclusionAI: Ling 3.1 Flash",
       "kind": "chat",
@@ -3005,16 +3392,41 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "inclusionai/ling-3.2-flash:free",
-      "displayName": "inclusionAI: Ling 3.2 Flash (free)",
+      "id": "inclusionai/ling-3.2-air",
+      "displayName": "inclusionAI: Ling 3.2 Air",
       "kind": "chat",
       "status": "verified",
-      "free": true,
       "prices": {
-        "per_1m_input_tokens": 0,
-        "per_1m_output_tokens": 0
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 1,
+        "per_1m_cache_read_tokens": 0.05
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "inclusionai/ling-3.2-flash",
+      "displayName": "inclusionAI: Ling 3.2 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 0.9,
+        "per_1m_cache_read_tokens": 0.06
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "inclusionai/lingsante-3.1-air-vl",
+      "displayName": "inclusionAI: LingSante 3.1 Air VL",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.12,
+        "per_1m_output_tokens": 0.36,
+        "per_1m_cache_read_tokens": 0.024
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-10"
     },
     {
       "id": "inference-net/schematron-v2-small",
@@ -3071,12 +3483,53 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "inworld/inworld-stt-1.5",
+      "displayName": "Inworld: STT-1.5",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 27.7778
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "inworld/inworld-tts-2",
+      "displayName": "Inworld: TTS-2",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 20
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "inworld/inworld-tts-2-flash",
+      "displayName": "Inworld: TTS-2 Flash",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "jaredpalmer/kev-4b",
       "displayName": "Jared Palmer: Kev 4B",
       "kind": "other",
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.042
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "juice/juice-1",
+      "displayName": "MagicPath: Juice 1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3.2,
+        "per_1m_output_tokens": 17.6
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3138,6 +3591,27 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "langchain/raven-1:free",
+      "displayName": "LangChain: raven-1 (free)",
+      "kind": "other",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "levanto/sage2",
+      "displayName": "Levanto: Sage2",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "liquid/d1-ultra",
       "displayName": "LiquidAI: d1-ultra",
       "kind": "other",
@@ -3159,8 +3633,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "liquid/d1.2-ultra",
-      "displayName": "LiquidAI: d1.2-ultra",
+      "id": "liquid/d1.3",
+      "displayName": "LiquidAI: d1.3",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "liquid/d1.3-ultra",
+      "displayName": "LiquidAI: d1.3-ultra",
       "kind": "other",
       "status": "verified",
       "prices": {
@@ -3205,18 +3689,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "mancer/weaver",
-      "displayName": "Mancer: Weaver (alpha)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 0.5,
-        "per_1m_cache_read_tokens": 0.3
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "meta-llama/llama-3.1-70b-instruct",
       "displayName": "Meta: Llama 3.1 70B Instruct",
       "kind": "chat",
@@ -3256,9 +3728,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.71,
-        "per_1m_output_tokens": 0.71,
-        "per_1m_cache_read_tokens": 0.71
+        "per_1m_input_tokens": 0.59,
+        "per_1m_output_tokens": 0.79,
+        "per_1m_cache_read_tokens": 0.295
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3310,13 +3782,37 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "meta/muse-ember-1.1",
+      "displayName": "Meta: Muse Ember 1.1",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.07,
+        "per_1m_output_tokens": 0.35,
+        "per_1m_cache_read_tokens": 0.002
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "meta/muse-glimmer-1.5",
+      "displayName": "Meta: Muse Glimmer 1.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 1.2,
+        "per_1m_cache_read_tokens": 0.04
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "meta/muse-glimmer-30b",
       "displayName": "Meta: Muse Glimmer 30B",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.35,
-        "per_1m_output_tokens": 1.5,
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 1.2,
         "per_1m_cache_read_tokens": 0.04
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
@@ -3336,6 +3832,17 @@
     {
       "id": "meta/muse-image",
       "displayName": "Meta: Muse Image",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 2.395209581,
+        "per_1m_image_output_tokens": 2.395209581
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "meta/muse-image-2",
+      "displayName": "Meta: Muse Image 2",
       "kind": "image",
       "status": "verified",
       "prices": {
@@ -3369,18 +3876,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "meta/muse-spark-1.2-contributor",
-      "displayName": "Meta: Muse Spark 1.2 Contributor",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.002
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "meta/muse-spark-1.3",
       "displayName": "Meta: Muse Spark 1.3",
       "kind": "chat",
@@ -3389,18 +3884,6 @@
         "per_1m_input_tokens": 1.25,
         "per_1m_output_tokens": 4.25,
         "per_1m_cache_read_tokens": 0.15
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "meta/muse-spark-1.3-contributor",
-      "displayName": "Meta: Muse Spark 1.3 Contributor",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.002
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3415,6 +3898,16 @@
         "per_1m_cache_read_tokens": 0.15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "meta/muse-video-2",
+      "displayName": "Meta: Muse Video 2",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "meta/muse-voice-transcribe-1.0",
@@ -3439,30 +3932,14 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "microsoft/mai-image-2.5",
-      "displayName": "Microsoft AI: MAI-Image-2.5",
-      "kind": "image",
+      "id": "microsoft/azure-llm-speech",
+      "displayName": "Microsoft: Azure LLM Speech",
+      "kind": "transcription",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 5,
-        "per_1m_image_input_tokens": 47,
-        "per_1m_image_output_tokens": 47
+        "per_1m_input_tokens": 360000
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-27"
-    },
-    {
-      "id": "microsoft/mai-image-2.5-pro",
-      "displayName": "Microsoft AI: MAI-Image-2.5 Pro",
-      "kind": "image",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 5,
-        "per_1m_image_input_tokens": 108,
-        "per_1m_image_output_tokens": 108
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-27"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "microsoft/mai-image-2.6",
@@ -3513,19 +3990,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "microsoft/mai-transcribe-1.5",
-      "displayName": "Microsoft AI: MAI-Transcribe 1.5",
+      "id": "microsoft/mai-transcribe-2",
+      "displayName": "Microsoft AI: MAI-Transcribe 2",
       "kind": "transcription",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 360000
+        "per_1m_input_tokens": 100000
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-22"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "microsoft/mai-transcribe-2",
-      "displayName": "Microsoft AI: MAI-Transcribe 2",
+      "id": "microsoft/mai-transcribe-2.5",
+      "displayName": "Microsoft AI: MAI-Transcribe 2.5",
       "kind": "transcription",
       "status": "verified",
       "prices": {
@@ -3604,7 +4080,8 @@
         "per_1m_input_tokens": 0.07,
         "per_1m_output_tokens": 0.14
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-31"
     },
     {
       "id": "minimax/hailuo-2.3",
@@ -3735,6 +4212,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "minimax/minimax-m4",
+      "displayName": "MiniMax: MiniMax M4",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.8,
+        "per_1m_output_tokens": 3.1,
+        "per_1m_cache_read_tokens": 0.05
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "minimax/speech-2.8-hd",
       "displayName": "MiniMax: Speech 2.8 HD",
       "kind": "speech",
@@ -3764,7 +4253,21 @@
         "per_1m_output_tokens": 0.9,
         "per_1m_cache_read_tokens": 0.03
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-31"
+    },
+    {
+      "id": "mistralai/codestral-2508:batch",
+      "displayName": "Mistral: Codestral 2508 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.45,
+        "per_1m_cache_read_tokens": 0.015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-31"
     },
     {
       "id": "mistralai/codestral-embed-2505",
@@ -3773,18 +4276,6 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.15
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "mistralai/devstral-2512",
-      "displayName": "Mistral: Devstral 2 2512",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.4,
-        "per_1m_output_tokens": 2,
-        "per_1m_cache_read_tokens": 0.04
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3825,36 +4316,48 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "mistralai/ministral-8b-2512:batch",
+      "displayName": "Mistral: Ministral 3 8B 2512 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.075,
+        "per_1m_cache_read_tokens": 0.0075
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/mistral-5-flash",
+      "displayName": "Mistral: Mistral 5 Flash",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.084,
+        "per_1m_output_tokens": 0.24,
+        "per_1m_cache_read_tokens": 0.01
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/mistral-5-nano",
+      "displayName": "Mistral: Mistral 5 Nano",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.042,
+        "per_1m_output_tokens": 0.12,
+        "per_1m_cache_read_tokens": 0.005
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "mistralai/mistral-embed-2312",
       "displayName": "Mistral: Mistral Embed 2312",
       "kind": "embedding",
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.1
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "mistralai/mistral-large",
-      "displayName": "Mistral Large",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "mistralai/mistral-large-2407",
-      "displayName": "Mistral Large 2407",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.2
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3867,6 +4370,18 @@
         "per_1m_input_tokens": 0.5,
         "per_1m_output_tokens": 1.5,
         "per_1m_cache_read_tokens": 0.05
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/mistral-large-2512:batch",
+      "displayName": "Mistral: Mistral Large 3 2512 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.25,
+        "per_1m_output_tokens": 0.75,
+        "per_1m_cache_read_tokens": 0.025
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3891,8 +4406,7 @@
         "per_1m_input_tokens": 1.5,
         "per_1m_output_tokens": 7.5
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2027-01-31"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "mistralai/mistral-medium-3-5:batch",
@@ -3913,18 +4427,6 @@
       "prices": {
         "per_1m_input_tokens": 0.029,
         "per_1m_output_tokens": 0.03
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "mistralai/mistral-saba",
-      "displayName": "Mistral: Saba",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.2,
-        "per_1m_output_tokens": 0.6,
-        "per_1m_cache_read_tokens": 0.02
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -3952,6 +4454,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "mistralai/mistral-small-2603:batch",
+      "displayName": "Mistral: Mistral Small 4 (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.3,
+        "per_1m_cache_read_tokens": 0.0075
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "mistralai/mistral-small-3.1-24b-instruct",
       "displayName": "Mistral: Mistral Small 3.1 24B",
       "kind": "chat",
@@ -3970,18 +4484,6 @@
       "prices": {
         "per_1m_input_tokens": 0.075,
         "per_1m_output_tokens": 0.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "mistralai/mixtral-8x22b-instruct",
-      "displayName": "Mistral: Mixtral 8x22B Instruct",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.2
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4027,6 +4529,36 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "mistralai/voxtral-mini-transcribe-3-0:batch",
+      "displayName": "Mistral: Voxtral Mini Transcribe 3 (batch)",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 29.1667
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/voxtral-mini-transcribe-3-1",
+      "displayName": "Mistral: Voxtral Mini Transcribe 3.1",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 58.3333
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/voxtral-mini-transcribe-3-1:batch",
+      "displayName": "Mistral: Voxtral Mini Transcribe 3.1 (batch)",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 29.1667
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "mistralai/voxtral-mini-tts-2603",
       "displayName": "Mistral: Voxtral Mini TTS",
       "kind": "speech",
@@ -4039,6 +4571,16 @@
     {
       "id": "mistralai/voxtral-mini-tts-3-0",
       "displayName": "Mistral: Voxtral TTS 3",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 13
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/voxtral-mini-tts-3-1",
+      "displayName": "Mistral: Voxtral Mini TTS 3.1",
       "kind": "speech",
       "status": "verified",
       "prices": {
@@ -4080,6 +4622,36 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "mistralai/voxtral-small-transcribe-3-0:batch",
+      "displayName": "Mistral: Voxtral Small Transcribe 3 (batch)",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 33.3333
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/voxtral-small-transcribe-3-1",
+      "displayName": "Mistral: Voxtral Small Transcribe 3.1",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 66.6667
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "mistralai/voxtral-small-transcribe-3-1:batch",
+      "displayName": "Mistral: Voxtral Small Transcribe 3.1 (batch)",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 33.3333
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "mongodb/rerank-2.5",
       "displayName": "VoyageAI by MongoDB: rerank-2.5",
       "kind": "other",
@@ -4087,9 +4659,7 @@
       "prices": {
         "per_1m_input_tokens": 0.05
       },
-      "sourceUrl": "https://openrouter.ai/mongodb/rerank-2.5",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "mongodb/rerank-2.5-lite",
@@ -4099,9 +4669,7 @@
       "prices": {
         "per_1m_input_tokens": 0.02
       },
-      "sourceUrl": "https://openrouter.ai/mongodb/rerank-2.5-lite",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "mongodb/rerank-3",
@@ -4111,9 +4679,7 @@
       "prices": {
         "per_1m_input_tokens": 0.05
       },
-      "sourceUrl": "https://openrouter.ai/mongodb/rerank-3",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "mongodb/rerank-3-lite",
@@ -4123,9 +4689,7 @@
       "prices": {
         "per_1m_input_tokens": 0.02
       },
-      "sourceUrl": "https://openrouter.ai/mongodb/rerank-3-lite",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "mongodb/voyage-4",
@@ -4178,28 +4742,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "moondream/moondream3-preview",
-      "displayName": "Moondream: Moondream 3 Preview",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 2.5
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "moondream/moondream3.1-9b-a2b",
-      "displayName": "Moondream: Moondream 3.1",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 2.5
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "moondream/parakeet-ultra",
       "displayName": "Moondream: Parakeet Ultra",
       "kind": "transcription",
@@ -4215,11 +4757,12 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.5,
-        "per_1m_output_tokens": 2.5,
-        "per_1m_cache_read_tokens": 0.15
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 3,
+        "per_1m_cache_read_tokens": 0.1
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-26"
     },
     {
       "id": "moonshotai/kimi-k2.6",
@@ -4239,9 +4782,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.6,
-        "per_1m_output_tokens": 3,
-        "per_1m_cache_read_tokens": 0.12
+        "per_1m_input_tokens": 0.63,
+        "per_1m_output_tokens": 3.5,
+        "per_1m_cache_read_tokens": 0.15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4252,7 +4795,7 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.192,
-        "per_1m_output_tokens": 16,
+        "per_1m_output_tokens": 15.9,
         "per_1m_cache_read_tokens": 0.182
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
@@ -4263,9 +4806,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.2403,
-        "per_1m_output_tokens": 8.4023,
-        "per_1m_cache_read_tokens": 0.2
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 8,
+        "per_1m_cache_read_tokens": 0.15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4282,6 +4825,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "moonshotai/kimi-k3.1-pro:tee",
+      "displayName": "MoonshotAI: Kimi K3.1 Pro (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.4
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "moonshotai/kimi-k3:batch",
       "displayName": "MoonshotAI: Kimi K3 (batch)",
       "kind": "chat",
@@ -4294,6 +4849,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "moonshotai/kimi-k3:tee",
+      "displayName": "MoonshotAI: Kimi K3 (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.85,
+        "per_1m_output_tokens": 9.5,
+        "per_1m_cache_read_tokens": 0.140045
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "morph/morph-v3-fast",
       "displayName": "Morph: Morph V3 Fast",
       "kind": "chat",
@@ -4301,17 +4868,6 @@
       "prices": {
         "per_1m_input_tokens": 0.8,
         "per_1m_output_tokens": 1.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "morph/morph-v3-fast:batch",
-      "displayName": "Morph: Morph V3 Fast (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.4,
-        "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4334,6 +4890,16 @@
       "prices": {
         "per_1m_input_tokens": 0.45,
         "per_1m_output_tokens": 0.95
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "morph/prism",
+      "displayName": "Morph: Prism",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.042
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4361,8 +4927,8 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "nace-ai/drex-max",
-      "displayName": "Nace.AI: Drex Max",
+      "id": "nace-ai/drex-max-v2",
+      "displayName": "Nace.AI: Drex Max v2",
       "kind": "other",
       "status": "verified",
       "prices": {
@@ -4372,104 +4938,13 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "nace-ai/drex-max-finance",
-      "displayName": "Nace.AI: Drex Max Finance",
-      "kind": "other",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.06,
-        "per_1m_cache_read_tokens": 0.06
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nace-ai/drex-v1.5",
-      "displayName": "Nace.AI: Drex v1.5",
-      "kind": "other",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.04
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nace-ai/drex-v2.0",
-      "displayName": "Nace.AI: Drex v2.0",
-      "kind": "other",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.06
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nex-agi/nex-n2.5-mini",
-      "displayName": "Nex AGI: Nex-N2.5-Mini",
+      "id": "nex-agi/nex-ic",
+      "displayName": "Nex AGI: Nex-IC",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.025,
-        "per_1m_output_tokens": 0.1,
-        "per_1m_cache_read_tokens": 0.0025
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nex-agi/nex-n2.5-pro",
-      "displayName": "Nex AGI: Nex-N2.5-Pro",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.075,
-        "per_1m_output_tokens": 0.25,
-        "per_1m_cache_read_tokens": 0.015
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nex-agi/nex-n2.6",
-      "displayName": "Nex AGI: Nex-N2.6",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.12,
-        "per_1m_output_tokens": 0.4,
-        "per_1m_cache_read_tokens": 0.024
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nousresearch/hermes-4-405b",
-      "displayName": "Nous: Hermes 4 405B",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 3,
-        "per_1m_cache_read_tokens": 0.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nvidia/nemotron-3-embed-1b:free",
-      "displayName": "NVIDIA: Nemotron 3 Embed 1B (free)",
-      "kind": "embedding",
-      "status": "verified",
-      "free": true,
-      "prices": {
-        "per_1m_input_tokens": 0,
-        "per_1m_output_tokens": 0
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "nvidia/nemotron-3-nano-30b-a3b",
-      "displayName": "NVIDIA: Nemotron 3 Nano 30B A3B",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.06,
-        "per_1m_output_tokens": 0.24,
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 2.4,
         "per_1m_cache_read_tokens": 0.012
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
@@ -4503,9 +4978,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.5,
-        "per_1m_output_tokens": 2.2,
-        "per_1m_cache_read_tokens": 0.1
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 1.2,
+        "per_1m_cache_read_tokens": 0.06
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4527,21 +5002,40 @@
       "kind": "transcription",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 3.33
+        "per_1m_input_tokens": 3.325
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "nvidia/nemotron-3.5-content-safety",
-      "displayName": "NVIDIA: Nemotron 3.5 Content Safety",
-      "kind": "chat",
+      "id": "nvidia/nemotron-3.5-decision-8b",
+      "displayName": "NVIDIA: Nemotron 3.5 Decision 8B",
+      "kind": "other",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.2,
-        "per_1m_output_tokens": 0.2
+        "per_1m_input_tokens": 0.042
       },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "nvidia/nemotron-3.5-decision-8b:free",
+      "displayName": "NVIDIA: Nemotron 3.5 Decision 8B (free)",
+      "kind": "other",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-30"
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "nvidia/nemotron-3.5-embed-1b",
+      "displayName": "NVIDIA: Nemotron 3.5 Embed 1B",
+      "kind": "embedding",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.015,
+        "per_1m_image_input_tokens": 0.035
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "nvidia/nemotron-3.5-embed-1b:free",
@@ -4573,9 +5067,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.05,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.01
+        "per_1m_input_tokens": 0.025,
+        "per_1m_output_tokens": 0.1,
+        "per_1m_cache_read_tokens": 0.005
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4588,6 +5082,16 @@
       "prices": {
         "per_1m_input_tokens": 0,
         "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "nvidia/nemotron-3.5-rerank-8b",
+      "displayName": "NVIDIA: Nemotron 3.5 Rerank 8B",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.05
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4634,7 +5138,7 @@
       "kind": "transcription",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 16.6667
+        "per_1m_input_tokens": 16.6625
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4653,54 +5157,10 @@
       "displayName": "NVIDIA: Switchyard",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
-    },
-    {
-      "id": "openai/gpt-3.5-turbo-0613",
-      "displayName": "OpenAI: GPT-3.5 Turbo (older v0613)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-3.5-turbo-16k",
-      "displayName": "OpenAI: GPT-3.5 Turbo 16k",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 3,
-        "per_1m_output_tokens": 4
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-4",
-      "displayName": "OpenAI: GPT-4",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 30,
-        "per_1m_output_tokens": 60
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-4-turbo:batch",
-      "displayName": "OpenAI: GPT-4 Turbo (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 5,
-        "per_1m_output_tokens": 15
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openai/gpt-4.1",
@@ -4724,7 +5184,8 @@
         "per_1m_output_tokens": 1.6,
         "per_1m_cache_read_tokens": 0.1
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-14"
     },
     {
       "id": "openai/gpt-4.1-mini:batch",
@@ -4733,10 +5194,10 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.2,
-        "per_1m_output_tokens": 0.8,
-        "per_1m_cache_read_tokens": 0.05
+        "per_1m_output_tokens": 0.8
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-14"
     },
     {
       "id": "openai/gpt-4.1-nano",
@@ -4751,26 +5212,13 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "openai/gpt-4.1-nano:batch",
-      "displayName": "OpenAI: GPT-4.1 Nano (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.05,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.0125
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "openai/gpt-4.1:batch",
       "displayName": "OpenAI: GPT-4.1 (batch)",
       "kind": "chat",
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 4,
-        "per_1m_cache_read_tokens": 0.25
+        "per_1m_output_tokens": 4
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4795,7 +5243,8 @@
         "per_1m_input_tokens": 5,
         "per_1m_output_tokens": 15
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-13"
     },
     {
       "id": "openai/gpt-4o-2024-08-06",
@@ -4863,8 +5312,7 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 0.075,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.0375
+        "per_1m_output_tokens": 0.3
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4886,8 +5334,7 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 1.25,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 0.625
+        "per_1m_output_tokens": 5
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -4902,35 +5349,7 @@
         "per_1m_cache_read_tokens": 0.125
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-image",
-      "displayName": "OpenAI: GPT-5 Image",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 10,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 1.25,
-        "per_1m_image_output_tokens": 40
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-image-mini",
-      "displayName": "OpenAI: GPT-5 Image Mini",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2.5,
-        "per_1m_output_tokens": 2,
-        "per_1m_cache_read_tokens": 0.25,
-        "per_1m_image_output_tokens": 8
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-01"
+      "notes": "Listed expiration 2027-02-09"
     },
     {
       "id": "openai/gpt-5-mini",
@@ -4940,23 +5359,9 @@
       "prices": {
         "per_1m_input_tokens": 0.25,
         "per_1m_output_tokens": 2,
-        "per_1m_cache_read_tokens": 0.025
+        "per_1m_cache_read_tokens": 0.03
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-mini:batch",
-      "displayName": "OpenAI: GPT-5 Mini (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.125,
-        "per_1m_output_tokens": 1,
-        "per_1m_cache_read_tokens": 0.0125
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "openai/gpt-5-nano",
@@ -4966,47 +5371,10 @@
       "prices": {
         "per_1m_input_tokens": 0.05,
         "per_1m_output_tokens": 0.4,
-        "per_1m_cache_read_tokens": 0.005
+        "per_1m_cache_read_tokens": 0.01
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-nano:batch",
-      "displayName": "OpenAI: GPT-5 Nano (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.025,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.0025
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-pro",
-      "displayName": "OpenAI: GPT-5 Pro",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 15,
-        "per_1m_output_tokens": 120
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/gpt-5-pro:batch",
-      "displayName": "OpenAI: GPT-5 Pro (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 7.5,
-        "per_1m_output_tokens": 60
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
+      "notes": "Listed expiration 2027-02-09"
     },
     {
       "id": "openai/gpt-5.1",
@@ -5380,6 +5748,30 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-5.6-cyber",
+      "displayName": "OpenAI: GPT-5.6 Cyber",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 12.5,
+        "per_1m_output_tokens": 75,
+        "per_1m_cache_read_tokens": 1.25,
+        "per_1m_cache_write_tokens": 15.625
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272000,
+          "prices": {
+            "per_1m_input_tokens": 25,
+            "per_1m_output_tokens": 112.5,
+            "per_1m_cache_read_tokens": 2.5,
+            "per_1m_cache_write_tokens": 31.25
+          }
+        }
+      ],
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-5.6-luna",
       "displayName": "OpenAI: GPT-5.6 Luna",
       "kind": "chat",
@@ -5435,7 +5827,8 @@
       "prices": {
         "per_1m_input_tokens": 0.1,
         "per_1m_output_tokens": 0.6,
-        "per_1m_cache_read_tokens": 0.01
+        "per_1m_cache_read_tokens": 0.01,
+        "per_1m_cache_write_tokens": 0.125
       },
       "tiers": [
         {
@@ -5443,7 +5836,8 @@
           "prices": {
             "per_1m_input_tokens": 0.2,
             "per_1m_output_tokens": 0.9,
-            "per_1m_cache_read_tokens": 0.02
+            "per_1m_cache_read_tokens": 0.02,
+            "per_1m_cache_write_tokens": 0.25
           }
         }
       ],
@@ -5457,7 +5851,8 @@
       "prices": {
         "per_1m_input_tokens": 0.1,
         "per_1m_output_tokens": 0.6,
-        "per_1m_cache_read_tokens": 0.01
+        "per_1m_cache_read_tokens": 0.01,
+        "per_1m_cache_write_tokens": 0.125
       },
       "tiers": [
         {
@@ -5465,7 +5860,8 @@
           "prices": {
             "per_1m_input_tokens": 0.2,
             "per_1m_output_tokens": 0.9,
-            "per_1m_cache_read_tokens": 0.02
+            "per_1m_cache_read_tokens": 0.02,
+            "per_1m_cache_write_tokens": 0.25
           }
         }
       ],
@@ -5477,19 +5873,19 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 4,
-        "per_1m_output_tokens": 20,
-        "per_1m_cache_read_tokens": 0.4,
-        "per_1m_cache_write_tokens": 5
+        "per_1m_input_tokens": 5.5,
+        "per_1m_output_tokens": 33,
+        "per_1m_cache_read_tokens": 0.55,
+        "per_1m_cache_write_tokens": 6.875
       },
       "tiers": [
         {
           "minimumPromptTokens": 272000,
           "prices": {
-            "per_1m_input_tokens": 8,
-            "per_1m_output_tokens": 30,
-            "per_1m_cache_read_tokens": 0.8,
-            "per_1m_cache_write_tokens": 10
+            "per_1m_input_tokens": 11,
+            "per_1m_output_tokens": 49.5,
+            "per_1m_cache_read_tokens": 1.1,
+            "per_1m_cache_write_tokens": 13.75
           }
         }
       ],
@@ -5501,19 +5897,19 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 4,
-        "per_1m_output_tokens": 20,
-        "per_1m_cache_read_tokens": 0.4,
-        "per_1m_cache_write_tokens": 5
+        "per_1m_input_tokens": 5,
+        "per_1m_output_tokens": 30,
+        "per_1m_cache_read_tokens": 0.5,
+        "per_1m_cache_write_tokens": 6.25
       },
       "tiers": [
         {
           "minimumPromptTokens": 272000,
           "prices": {
-            "per_1m_input_tokens": 8,
-            "per_1m_output_tokens": 30,
-            "per_1m_cache_read_tokens": 0.8,
-            "per_1m_cache_write_tokens": 10
+            "per_1m_input_tokens": 10,
+            "per_1m_output_tokens": 45,
+            "per_1m_cache_read_tokens": 1,
+            "per_1m_cache_write_tokens": 12.5
           }
         }
       ],
@@ -5525,19 +5921,19 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.2,
-        "per_1m_cache_write_tokens": 2.5
+        "per_1m_input_tokens": 2.5,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 3.125
       },
       "tiers": [
         {
           "minimumPromptTokens": 272000,
           "prices": {
-            "per_1m_input_tokens": 4,
-            "per_1m_output_tokens": 15,
-            "per_1m_cache_read_tokens": 0.4,
-            "per_1m_cache_write_tokens": 5
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 22.5,
+            "per_1m_cache_read_tokens": 0.5,
+            "per_1m_cache_write_tokens": 6.25
           }
         }
       ],
@@ -5549,19 +5945,19 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.2,
-        "per_1m_cache_write_tokens": 2.5
+        "per_1m_input_tokens": 2.5,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 3.125
       },
       "tiers": [
         {
           "minimumPromptTokens": 272000,
           "prices": {
-            "per_1m_input_tokens": 4,
-            "per_1m_output_tokens": 15,
-            "per_1m_cache_read_tokens": 0.4,
-            "per_1m_cache_write_tokens": 5
+            "per_1m_input_tokens": 5,
+            "per_1m_output_tokens": 22.5,
+            "per_1m_cache_read_tokens": 0.5,
+            "per_1m_cache_write_tokens": 6.25
           }
         }
       ],
@@ -5623,7 +6019,8 @@
       "prices": {
         "per_1m_input_tokens": 1,
         "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.1
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 1.25
       },
       "tiers": [
         {
@@ -5631,7 +6028,8 @@
           "prices": {
             "per_1m_input_tokens": 2,
             "per_1m_output_tokens": 9,
-            "per_1m_cache_read_tokens": 0.2
+            "per_1m_cache_read_tokens": 0.2,
+            "per_1m_cache_write_tokens": 2.5
           }
         }
       ],
@@ -5645,7 +6043,8 @@
       "prices": {
         "per_1m_input_tokens": 1,
         "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.1
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 1.25
       },
       "tiers": [
         {
@@ -5653,24 +6052,12 @@
           "prices": {
             "per_1m_input_tokens": 2,
             "per_1m_output_tokens": 9,
-            "per_1m_cache_read_tokens": 0.2
+            "per_1m_cache_read_tokens": 0.2,
+            "per_1m_cache_write_tokens": 2.5
           }
         }
       ],
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-5:batch",
-      "displayName": "OpenAI: GPT-5 (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.625,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 0.0625
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
     },
     {
       "id": "openai/gpt-6-astra",
@@ -6261,6 +6648,30 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-6.2-cyber",
+      "displayName": "OpenAI: GPT-6.2 Cyber",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 40,
+        "per_1m_output_tokens": 200,
+        "per_1m_cache_read_tokens": 2,
+        "per_1m_cache_write_tokens": 50
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272000,
+          "prices": {
+            "per_1m_input_tokens": 80,
+            "per_1m_output_tokens": 300,
+            "per_1m_cache_read_tokens": 4,
+            "per_1m_cache_write_tokens": 100
+          }
+        }
+      ],
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-6.2-sol",
       "displayName": "OpenAI: GPT-6.2 Sol",
       "kind": "chat",
@@ -6357,6 +6768,54 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-6.3-astra",
+      "displayName": "OpenAI: GPT-6.3 Astra",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 8,
+        "per_1m_output_tokens": 40,
+        "per_1m_cache_read_tokens": 0.4,
+        "per_1m_cache_write_tokens": 10
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272000,
+          "prices": {
+            "per_1m_input_tokens": 16,
+            "per_1m_output_tokens": 60,
+            "per_1m_cache_read_tokens": 0.8,
+            "per_1m_cache_write_tokens": 20
+          }
+        }
+      ],
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "openai/gpt-6.3-astra:batch",
+      "displayName": "OpenAI: GPT-6.3 Astra (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 5
+      },
+      "tiers": [
+        {
+          "minimumPromptTokens": 272000,
+          "prices": {
+            "per_1m_input_tokens": 8,
+            "per_1m_output_tokens": 30,
+            "per_1m_cache_read_tokens": 0.4,
+            "per_1m_cache_write_tokens": 10
+          }
+        }
+      ],
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-audio",
       "displayName": "OpenAI: GPT Audio",
       "kind": "chat",
@@ -6367,7 +6826,8 @@
         "per_1m_audio_input_tokens": 32,
         "per_1m_audio_output_tokens": 64
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-20"
     },
     {
       "id": "openai/gpt-audio-mini",
@@ -6380,7 +6840,8 @@
         "per_1m_audio_input_tokens": 0.6,
         "per_1m_audio_output_tokens": 2.4
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-20"
     },
     {
       "id": "openai/gpt-chat-latest",
@@ -6393,33 +6854,6 @@
         "per_1m_cache_read_tokens": 0.5
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-image-1",
-      "displayName": "OpenAI: GPT Image 1",
-      "kind": "image",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 10,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 1.25,
-        "per_1m_image_output_tokens": 40
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/gpt-image-1-mini",
-      "displayName": "OpenAI: GPT Image 1 Mini",
-      "kind": "image",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2.5,
-        "per_1m_output_tokens": 2.5,
-        "per_1m_cache_read_tokens": 0.25,
-        "per_1m_image_output_tokens": 8
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-01"
     },
     {
       "id": "openai/gpt-image-2",
@@ -6449,6 +6883,20 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-image-2.5-flare:batch",
+      "displayName": "OpenAI: GPT Image 2.5 Flare (batch)",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 4,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 4,
+        "per_1m_image_output_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-image-2.5-sunburst",
       "displayName": "OpenAI: GPT Image 2.5 Sunburst",
       "kind": "image",
@@ -6458,6 +6906,20 @@
         "per_1m_output_tokens": 8,
         "per_1m_cache_read_tokens": 2,
         "per_1m_image_output_tokens": 30
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "openai/gpt-image-2.5-sunburst:batch",
+      "displayName": "OpenAI: GPT Image 2.5 Sunburst (batch)",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 4,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 4,
+        "per_1m_image_output_tokens": 15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -6476,6 +6938,20 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-image-2.6-flare:batch",
+      "displayName": "OpenAI: GPT Image 2.6 Flare (batch)",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 4,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_image_output_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-image-2.6-sunburst",
       "displayName": "OpenAI: GPT Image 2.6 Sunburst",
       "kind": "image",
@@ -6490,14 +6966,27 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "openai/gpt-image-2.6-sunburst:batch",
+      "displayName": "OpenAI: GPT Image 2.6 Sunburst (batch)",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 4,
+        "per_1m_cache_read_tokens": 1,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_image_output_tokens": 15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "openai/gpt-oss-120b",
       "displayName": "OpenAI: gpt-oss-120b",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.05,
-        "per_1m_output_tokens": 0.25,
-        "per_1m_cache_read_tokens": 0.05
+        "per_1m_input_tokens": 0.09,
+        "per_1m_output_tokens": 0.36
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -6541,9 +7030,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.075,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.0375
+        "per_1m_input_tokens": 0.17,
+        "per_1m_output_tokens": 0.36,
+        "per_1m_cache_read_tokens": 0.09
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -6554,68 +7043,6 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 75
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/o3",
-      "displayName": "OpenAI: o3",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 8,
-        "per_1m_cache_read_tokens": 0.5
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/o3-mini:batch",
-      "displayName": "OpenAI: o3 Mini (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.55,
-        "per_1m_output_tokens": 2.2,
-        "per_1m_cache_read_tokens": 0.275
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "openai/o3-pro",
-      "displayName": "OpenAI: o3 Pro",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 20,
-        "per_1m_output_tokens": 80
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/o3:batch",
-      "displayName": "OpenAI: o3 (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 4,
-        "per_1m_cache_read_tokens": 0.25
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-11"
-    },
-    {
-      "id": "openai/o4-mini:batch",
-      "displayName": "OpenAI: o4 Mini (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.55,
-        "per_1m_output_tokens": 2.2,
-        "per_1m_cache_read_tokens": 0.1375
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -6714,40 +7141,40 @@
       "displayName": "Auto Router",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openrouter/auto-beta",
       "displayName": "Auto Router (Beta)",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openrouter/auto-code",
       "displayName": "Auto Code",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openrouter/bodybuilder",
       "displayName": "Body Builder (beta)",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openrouter/free",
@@ -6766,20 +7193,20 @@
       "displayName": "OpenRouter: Fusion",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "openrouter/pareto-code",
       "displayName": "Pareto Code Router",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "parallel/decisions-fast",
@@ -6838,6 +7265,16 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "perplexity/guardian-1-decider",
+      "displayName": "Perplexity: Guardian 1 Decider",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "perplexity/pplx-decider-flash-v1.2",
       "displayName": "Perplexity: Decider Flash V1.2",
       "kind": "other",
@@ -6845,7 +7282,8 @@
       "prices": {
         "per_1m_input_tokens": 0.01
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
     },
     {
       "id": "perplexity/pplx-decider-flash-v1.3:free",
@@ -6981,6 +7419,30 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "prime-intellect/intellect-4",
+      "displayName": "Prime Intellect: INTELLECT-4",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.01
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "prime-intellect/intellect-4:free",
+      "displayName": "Prime Intellect: INTELLECT-4 (free)",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "prism-ml/ternary-bonsai-2-27b",
       "displayName": "PrismML: Ternary Bonsai 2 27B",
       "kind": "chat",
@@ -7043,6 +7505,60 @@
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 20
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen-audio-3.1-asr-flash",
+      "displayName": "Qwen: Qwen-Audio-3.1-ASR Flash",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.47
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen-audio-3.1-asr-flash-filetrans",
+      "displayName": "Qwen: Qwen-Audio-3.1-ASR Flash Filetrans",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.47
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen-audio-3.1-tts-flash",
+      "displayName": "Qwen: Qwen-Audio-3.1-TTS Flash",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.23,
+        "per_1m_output_tokens": 1.87
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen-audio-3.1-tts-next",
+      "displayName": "Qwen: Qwen-Audio-3.1-TTS Next",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.93,
+        "per_1m_output_tokens": 1.87
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen-audio-3.1-tts-plus",
+      "displayName": "Qwen: Qwen-Audio-3.1-TTS Plus",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 30
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7152,17 +7668,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "qwen/qwen3-235b-a22b-thinking-2507",
-      "displayName": "Qwen: Qwen3 235B A22B Thinking 2507",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.45,
-        "per_1m_output_tokens": 3.5
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "qwen/qwen3-30b-a3b",
       "displayName": "Qwen: Qwen3 30B A3B",
       "kind": "chat",
@@ -7234,8 +7739,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.07,
-        "per_1m_output_tokens": 0.28
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7310,9 +7815,8 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_output_tokens": 1.1,
-        "per_1m_cache_read_tokens": 0.07
+        "per_1m_input_tokens": 0.09,
+        "per_1m_output_tokens": 1.1
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7324,9 +7828,7 @@
       "prices": {
         "per_1m_input_tokens": 0.2
       },
-      "sourceUrl": "https://openrouter.ai/qwen/qwen3-reranker-0.6b",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "qwen/qwen3-reranker-8b",
@@ -7336,9 +7838,7 @@
       "prices": {
         "per_1m_input_tokens": 0.2
       },
-      "sourceUrl": "https://openrouter.ai/qwen/qwen3-reranker-8b",
-      "asOf": "2026-11-26",
-      "notes": "Reranker billed per million input tokens."
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "qwen/qwen3-tts-1.7b",
@@ -7408,12 +7908,24 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "qwen/qwen3.5-27b:tee",
+      "displayName": "Qwen: Qwen3.5-27B (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.225,
+        "per_1m_output_tokens": 1.88,
+        "per_1m_cache_read_tokens": 0.05625
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "qwen/qwen3.5-35b-a3b",
       "displayName": "Qwen: Qwen3.5-35B-A3B",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.14,
+        "per_1m_input_tokens": 0.15,
         "per_1m_output_tokens": 1,
         "per_1m_cache_read_tokens": 0.05
       },
@@ -7437,8 +7949,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.17,
-        "per_1m_output_tokens": 0.25
+        "per_1m_input_tokens": 0.085,
+        "per_1m_output_tokens": 0.125,
+        "per_1m_cache_read_tokens": 0.0765
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7501,8 +8014,21 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.32,
-        "per_1m_output_tokens": 3.2
+        "per_1m_input_tokens": 0.45,
+        "per_1m_output_tokens": 3.2,
+        "per_1m_cache_read_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen3.6-27b:tee",
+      "displayName": "Qwen: Qwen3.6 27B (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.31,
+        "per_1m_output_tokens": 3.04,
+        "per_1m_cache_read_tokens": 0.1178
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7512,9 +8038,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_output_tokens": 0.89,
-        "per_1m_cache_read_tokens": 0.035
+        "per_1m_input_tokens": 0.12,
+        "per_1m_output_tokens": 0.9,
+        "per_1m_cache_read_tokens": 0.108
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7653,7 +8179,8 @@
         "per_1m_output_tokens": 6,
         "per_1m_cache_read_tokens": 0.25
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-19"
     },
     {
       "id": "qwen/qwen3.8-27b",
@@ -7680,6 +8207,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "qwen/qwen3.8-27b:tee",
+      "displayName": "Qwen: Qwen3.8 27B (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.04,
+        "per_1m_output_tokens": 1.25,
+        "per_1m_cache_read_tokens": 0.01632
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "qwen/qwen3.8-flash",
       "displayName": "Qwen: Qwen3.8 Flash",
       "kind": "chat",
@@ -7687,7 +8226,8 @@
       "prices": {
         "per_1m_input_tokens": 0.15,
         "per_1m_output_tokens": 0.47,
-        "per_1m_cache_read_tokens": 0.016
+        "per_1m_cache_read_tokens": 0.016,
+        "per_1m_cache_write_tokens": 0.2
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7699,7 +8239,8 @@
       "prices": {
         "per_1m_input_tokens": 2,
         "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.25
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 2.5
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -7739,6 +8280,41 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "qwen/qwen4-35b-a3b",
+      "displayName": "Qwen: Qwen4 35B A3B",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02,
+        "per_1m_output_tokens": 0.15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b:batch",
+      "displayName": "Qwen: Qwen4 35B A3B (batch)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.03,
+        "per_1m_output_tokens": 0.18,
+        "per_1m_cache_read_tokens": 0.002
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "qwen/qwen4-35b-a3b:tee",
+      "displayName": "Qwen: Qwen4 35B A3B (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.029,
+        "per_1m_output_tokens": 0.175,
+        "per_1m_cache_read_tokens": 0.00145
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "qwen/qwen4-max",
       "displayName": "Qwen: Qwen4 Max",
       "kind": "chat",
@@ -7757,11 +8333,23 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.15,
-        "per_1m_output_tokens": 1.875,
-        "per_1m_cache_read_tokens": 0.0375
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.05
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "recraft/recraft-v2",
+      "displayName": "Recraft: Recraft V2",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 5.269461078,
+        "per_1m_image_output_tokens": 5.269461078
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-30"
     },
     {
       "id": "recraft/recraft-v3",
@@ -7896,19 +8484,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "recraft/recraft-v4.1-flash-v2:free",
-      "displayName": "Recraft: Recraft V4.1 Flash V2 (free)",
-      "kind": "image",
-      "status": "verified",
-      "free": true,
-      "prices": {
-        "per_image": 0
-      },
-      "sourceUrl": "https://openrouter.ai/recraft/recraft-v4.1-flash-v2:free",
-      "asOf": "2026-11-26",
-      "notes": "Free listing (\":free\" or \"free tier\" on OpenRouter, zero price on the public models API and the endpoints API); rate limited. The listing carries an expiration date of 2026-11-28."
-    },
-    {
       "id": "recraft/recraft-v4.1-pro",
       "displayName": "Recraft: Recraft V4.1 Pro",
       "kind": "image",
@@ -7964,8 +8539,19 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "recursive/flint-v1.0:free",
-      "displayName": "Recursive: Flint (free)",
+      "id": "recraft/remove-background",
+      "displayName": "Recraft: Remove Background",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 2.395209581,
+        "per_1m_image_output_tokens": 2.395209581
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "recursive/flint-v1.1:free",
+      "displayName": "Recursive: Flint 1.1 (free)",
       "kind": "chat",
       "status": "verified",
       "free": true,
@@ -7981,9 +8567,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.25,
-        "per_1m_output_tokens": 1,
-        "per_1m_cache_read_tokens": 0.05
+        "per_1m_input_tokens": 0.125,
+        "per_1m_output_tokens": 0.4,
+        "per_1m_cache_read_tokens": 0.015
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8028,6 +8614,26 @@
       "prices": {
         "per_1m_input_tokens": 1,
         "per_1m_output_tokens": 3
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "resembleai/chatterbox-multilingual",
+      "displayName": "Resemble AI: Chatterbox Multilingual",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "resembleai/chatterbox-turbo",
+      "displayName": "Resemble AI: Chatterbox Turbo",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8083,9 +8689,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.025
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 0.6,
+        "per_1m_cache_read_tokens": 0.02
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8175,9 +8781,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.95,
-        "per_1m_output_tokens": 4,
-        "per_1m_cache_read_tokens": 0.15
+        "per_1m_input_tokens": 1.9,
+        "per_1m_output_tokens": 6,
+        "per_1m_cache_read_tokens": 0.3
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8189,17 +8795,6 @@
       "prices": {
         "per_1m_input_tokens": 0.04,
         "per_1m_output_tokens": 0.05
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "sao10k/l3.1-euryale-70b",
-      "displayName": "Sao10K: Llama 3.1 Euryale 70B v2.2",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.85,
-        "per_1m_output_tokens": 0.85
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8218,20 +8813,32 @@
       "displayName": "ScaleDown: Extract",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: $0.04 per million input tokens and $0.00 per million output tokens. A non-free chat entry needs a positive output price in the catalog and the model is not listed as free, so the zero output price cannot be recorded.",
+      "unverifiedReason": "OpenRouter publishes no complete token price for this model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "scaledown/summarize",
       "displayName": "ScaleDown: Summarize",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: $0.04 per million input tokens and $0.00 per million output tokens. A non-free chat entry needs a positive output price in the catalog and the model is not listed as free, so the zero output price cannot be recorded.",
+      "unverifiedReason": "OpenRouter publishes no complete token price for this model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "scaledown/toolcall:free",
+      "displayName": "ScaleDown: Toolcall (free)",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "sentence-transformers/all-minilm-l12-v2",
@@ -8349,12 +8956,23 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "sourceful/riverflow-v2.7-pro",
+      "displayName": "Sourceful: Riverflow V2.7 Pro",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 31.13772455,
+        "per_1m_image_output_tokens": 31.13772455
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "speechify/simba-3.5",
       "displayName": "Speechify: Simba 3.5",
       "kind": "speech",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 11.25
+        "per_1m_input_tokens": 15
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8371,14 +8989,59 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "stepfun/step-5-preview",
-      "displayName": "StepFun: Step 5 Preview",
+      "id": "stepfun/step-5",
+      "displayName": "StepFun: Step 5",
       "kind": "chat",
       "status": "verified",
       "prices": {
         "per_1m_input_tokens": 1,
         "per_1m_output_tokens": 2.7,
         "per_1m_cache_read_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "stepfun/stepaudio-3-asr-max",
+      "displayName": "StepFun: StepAudio 3 ASR Max",
+      "kind": "transcription",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 166.7
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "stepfun/stepaudio-3-tts",
+      "displayName": "StepFun: StepAudio 3 TTS",
+      "kind": "speech",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 14
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "subquadratic/subq-savant-1.5",
+      "displayName": "Subquadratic: SubQ Savant 1.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.05,
+        "per_1m_output_tokens": 0.25,
+        "per_1m_cache_read_tokens": 0.005,
+        "per_1m_image_input_tokens": 0.1
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "subquadratic/subq-snap-1.3",
+      "displayName": "Subquadratic: SubQ Snap 1.3",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02,
+        "per_1m_cache_read_tokens": 0.02,
+        "per_1m_image_input_tokens": 0.04
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8401,6 +9064,16 @@
       "sourceUrl": "https://openrouter.ai/tbc/mischief-1",
       "asOf": "2026-11-26",
       "notes": "Per second of output video; base price is 480p."
+    },
+    {
+      "id": "tbc/mischief-2",
+      "displayName": "TBC: mischief 2",
+      "kind": "video",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "tencent/hy-image-v3.5-preview",
@@ -8458,18 +9131,6 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "tencent/hy3",
-      "displayName": "Tencent: Hy3",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.0825,
-        "per_1m_output_tokens": 0.33,
-        "per_1m_cache_read_tokens": 0.020625
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "tencent/hy4",
       "displayName": "Tencent: Hy4",
       "kind": "chat",
@@ -8487,21 +9148,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.035,
-        "per_1m_output_tokens": 0.1405,
-        "per_1m_cache_read_tokens": 0.0015
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "tencent/hy4-preview",
-      "displayName": "Tencent: Hy4 preview",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.7506,
-        "per_1m_output_tokens": 2.2509,
-        "per_1m_cache_read_tokens": 0.0378
+        "per_1m_input_tokens": 0.07,
+        "per_1m_output_tokens": 0.281,
+        "per_1m_cache_read_tokens": 0.003
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8566,9 +9215,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 4.05,
-        "per_1m_cache_read_tokens": 0.17
+        "per_1m_input_tokens": 1.2,
+        "per_1m_output_tokens": 5,
+        "per_1m_cache_read_tokens": 0.27
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8578,15 +9227,39 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.075,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.015
+        "per_1m_input_tokens": 0.06,
+        "per_1m_output_tokens": 0.24,
+        "per_1m_cache_read_tokens": 0.012
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "thinkingmachines/inkling-2-mini:tee",
+      "displayName": "Thinking Machines: Inkling 2 Mini (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.06,
+        "per_1m_output_tokens": 0.24,
+        "per_1m_cache_read_tokens": 0.02838
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
       "id": "thinkingmachines/inkling-2-small",
       "displayName": "Thinking Machines: Inkling 2 Small",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.15,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.03
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "thinkingmachines/inkling-2-small:tee",
+      "displayName": "Thinking Machines: Inkling 2 Small (TEE)",
       "kind": "chat",
       "status": "verified",
       "prices": {
@@ -8606,7 +9279,8 @@
         "per_1m_output_tokens": 1.2,
         "per_1m_cache_read_tokens": 0.1
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-24"
     },
     {
       "id": "thinkingmachines/inkling-small:batch",
@@ -8621,12 +9295,14 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "togethercomputer/tev1-4b-experimental",
-      "displayName": "Together: Tev1 4B Experimental",
-      "kind": "other",
+      "id": "tngtech/deepseek-r1t2-chimera",
+      "displayName": "TNG: DeepSeek R1T2 Chimera",
+      "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.042
+        "per_1m_input_tokens": 1,
+        "per_1m_output_tokens": 2.625,
+        "per_1m_cache_read_tokens": 0.02
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8651,65 +9327,24 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "typesafe/jev-1.16",
+      "displayName": "TypeSafe: Jev 1.16",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.021
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "typesafe/jev-router",
       "displayName": "TypeSafe: Jev Router",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Checked the OpenRouter model page on 2026-11-26: it states the model has no fixed price of its own and each request is billed at the price of the model that serves it, so there is no single price to record.",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
       "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "asOf": "2026-11-26"
-    },
-    {
-      "id": "unbiased/pareto-26.10",
-      "displayName": "Pareto 26.10",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.8,
-        "per_1m_output_tokens": 3.2,
-        "per_1m_cache_read_tokens": 0.03
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-25"
-    },
-    {
-      "id": "unbiased/pareto-26.10-preview",
-      "displayName": "Pareto 26.10 Preview",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.8,
-        "per_1m_output_tokens": 3.2,
-        "per_1m_cache_read_tokens": 0.03
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-25"
-    },
-    {
-      "id": "unbiased/pareto-26.9",
-      "displayName": "Pareto 26.9",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 2.5,
-        "per_1m_output_tokens": 7.5,
-        "per_1m_cache_read_tokens": 0.25
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-25"
-    },
-    {
-      "id": "undi95/remm-slerp-l2-13b",
-      "displayName": "ReMM SLERP 13B",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.3,
-        "per_1m_output_tokens": 0.5,
-        "per_1m_cache_read_tokens": 0.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "asOf": "2026-12-23"
     },
     {
       "id": "upstage/solar-decide",
@@ -8734,14 +9369,26 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "upstage/solar-mini4",
-      "displayName": "Upstage: Solar Mini 4",
+      "id": "upstage/solar-mini-4-5",
+      "displayName": "Upstage: Solar Mini 4.5",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.05,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.005
+        "per_1m_input_tokens": 0.03,
+        "per_1m_output_tokens": 0.12,
+        "per_1m_cache_read_tokens": 0.003
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "upstage/solar-pro-4-contributor",
+      "displayName": "Upstage: Solar Pro 4 Contributor",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.09,
+        "per_1m_output_tokens": 0.36,
+        "per_1m_cache_read_tokens": 0.018
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -8979,6 +9626,18 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "x-ai/grok-imagine-image-2.0:batch",
+      "displayName": "xAI: Grok Imagine Image 2.0 (batch)",
+      "kind": "image",
+      "status": "verified",
+      "prices": {
+        "per_1m_image_input_tokens": 9.580838323,
+        "per_1m_image_output_tokens": 9.580838323,
+        "per_input_image": 0.01
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "x-ai/grok-imagine-video",
       "displayName": "SpaceXSI: Grok Imagine Video",
       "kind": "video",
@@ -9091,9 +9750,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.15,
-        "per_1m_output_tokens": 0.42,
-        "per_1m_cache_read_tokens": 0.02
+        "per_1m_input_tokens": 0.5,
+        "per_1m_output_tokens": 1,
+        "per_1m_cache_read_tokens": 0.05
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9122,42 +9781,16 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "z-ai/glm-4.5",
-      "displayName": "Z.ai: GLM 4.5",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.6,
-        "per_1m_output_tokens": 2.2,
-        "per_1m_cache_read_tokens": 0.11
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-31"
-    },
-    {
       "id": "z-ai/glm-4.5-air",
       "displayName": "Z.ai: GLM 4.5 Air",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.13,
-        "per_1m_output_tokens": 0.85,
-        "per_1m_cache_read_tokens": 0.025
+        "per_1m_input_tokens": 0.2,
+        "per_1m_output_tokens": 1.1,
+        "per_1m_cache_read_tokens": 0.03
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "z-ai/glm-4.5v",
-      "displayName": "Z.ai: GLM 4.5V",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.6,
-        "per_1m_output_tokens": 1.8,
-        "per_1m_cache_read_tokens": 0.11
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-12-31"
     },
     {
       "id": "z-ai/glm-4.6",
@@ -9179,7 +9812,7 @@
       "prices": {
         "per_1m_input_tokens": 0.3,
         "per_1m_output_tokens": 0.9,
-        "per_1m_cache_read_tokens": 0.055
+        "per_1m_cache_read_tokens": 0.05
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9189,9 +9822,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.6,
-        "per_1m_output_tokens": 2.2,
-        "per_1m_cache_read_tokens": 0.11
+        "per_1m_input_tokens": 0.4,
+        "per_1m_output_tokens": 1.75,
+        "per_1m_cache_read_tokens": 0.08
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9212,21 +9845,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_output_tokens": 3.2,
-        "per_1m_cache_read_tokens": 0.2
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
-      "id": "z-ai/glm-5-turbo",
-      "displayName": "Z.ai: GLM 5 Turbo",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 1.2,
-        "per_1m_output_tokens": 4,
-        "per_1m_cache_read_tokens": 0.24
+        "per_1m_input_tokens": 0.6,
+        "per_1m_output_tokens": 1.92,
+        "per_1m_cache_read_tokens": 0.12
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9236,9 +9857,21 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 1.4,
-        "per_1m_output_tokens": 4.4,
-        "per_1m_cache_read_tokens": 0.26
+        "per_1m_input_tokens": 0.966,
+        "per_1m_output_tokens": 3.036,
+        "per_1m_cache_read_tokens": 0.1794
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "z-ai/glm-5.1:tee",
+      "displayName": "Z.ai: GLM 5.1 (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.25,
+        "per_1m_output_tokens": 4,
+        "per_1m_cache_read_tokens": 0.2
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9255,26 +9888,14 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
-      "id": "z-ai/glm-5.2:batch",
-      "displayName": "Z.ai: GLM 5.2 (batch)",
-      "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.322,
-        "per_1m_output_tokens": 0.989,
-        "per_1m_cache_read_tokens": 0.109
-      },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
-    },
-    {
       "id": "z-ai/glm-5.3",
       "displayName": "Z.ai: GLM 5.3",
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.0699,
-        "per_1m_output_tokens": 1.4,
-        "per_1m_cache_read_tokens": 0.0689
+        "per_1m_input_tokens": 0.0774,
+        "per_1m_output_tokens": 1.554,
+        "per_1m_cache_read_tokens": 0.0765
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9284,9 +9905,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.15,
-        "per_1m_output_tokens": 0.5,
-        "per_1m_cache_read_tokens": 0.03
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.25,
+        "per_1m_cache_read_tokens": 0.015
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9299,6 +9920,18 @@
         "per_1m_input_tokens": 0.023,
         "per_1m_output_tokens": 0.068,
         "per_1m_cache_read_tokens": 0.009
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "z-ai/glm-5.3-flash:tee",
+      "displayName": "Z.ai: GLM 5.3 Flash (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.08,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.012
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9347,6 +9980,43 @@
         "per_1m_input_tokens": 0.28,
         "per_1m_output_tokens": 1.249,
         "per_1m_cache_read_tokens": 0.061
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "z-ai/glm-5.3:free",
+      "displayName": "Z.ai: GLM 5.3 (free)",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-07"
+    },
+    {
+      "id": "z-ai/glm-5.3:tee",
+      "displayName": "Z.ai: GLM 5.3 (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.8,
+        "per_1m_output_tokens": 5.75,
+        "per_1m_cache_read_tokens": 0.45
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "z-ai/glm-5.4",
+      "displayName": "Z.ai: GLM 5.4",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9436,9 +10106,21 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.03,
-        "per_1m_output_tokens": 0.2,
-        "per_1m_cache_read_tokens": 0.001
+        "per_1m_input_tokens": 0.02,
+        "per_1m_output_tokens": 0.1,
+        "per_1m_cache_read_tokens": 0.018
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~deepseek/deepseek-flash-latest:tee",
+      "displayName": "DeepSeek: DeepSeek Flash Latest (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.55,
+        "per_1m_output_tokens": 1.4,
+        "per_1m_cache_read_tokens": 0.077
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9448,9 +10130,9 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.0999,
-        "per_1m_output_tokens": 5,
-        "per_1m_cache_read_tokens": 0.0999
+        "per_1m_input_tokens": 0.66,
+        "per_1m_output_tokens": 1.98,
+        "per_1m_cache_read_tokens": 0.022
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9460,9 +10142,33 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.047,
-        "per_1m_output_tokens": 0.3,
-        "per_1m_cache_read_tokens": 0.035
+        "per_1m_input_tokens": 0.06,
+        "per_1m_output_tokens": 0.18,
+        "per_1m_cache_read_tokens": 0.015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~google/gemini-carbon-latest",
+      "displayName": "Google: Gemini Carbon Latest",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_audio_input_tokens": 4,
+        "per_input_image": 0.000004
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~google/gemini-decision-latest",
+      "displayName": "Google: Gemini Decision Latest",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.1
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9475,9 +10181,36 @@
         "per_1m_input_tokens": 1.5,
         "per_1m_output_tokens": 7.5,
         "per_1m_cache_read_tokens": 0.075,
-        "per_1m_cache_write_tokens": 0.08333333333,
         "per_1m_audio_input_tokens": 1.5,
         "per_input_image": 0.0000015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~google/gemini-helium-latest",
+      "displayName": "Google: Gemini Helium Latest",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.5,
+        "per_1m_output_tokens": 7.5,
+        "per_1m_cache_read_tokens": 0.075,
+        "per_1m_audio_input_tokens": 1.5,
+        "per_input_image": 0.0000015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~google/gemini-neon-latest",
+      "displayName": "Google: Gemini Neon Latest",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 3,
+        "per_1m_output_tokens": 15,
+        "per_1m_cache_read_tokens": 0.15,
+        "per_1m_audio_input_tokens": 3,
+        "per_input_image": 0.000003
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9487,12 +10220,11 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_output_tokens": 10,
-        "per_1m_cache_read_tokens": 0.1,
-        "per_1m_cache_write_tokens": 0.1875,
-        "per_1m_audio_input_tokens": 2,
-        "per_input_image": 0.000002
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_audio_input_tokens": 4,
+        "per_input_image": 0.000004
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9522,9 +10254,45 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.1824,
-        "per_1m_output_tokens": 11.0055,
-        "per_1m_cache_read_tokens": 0.18
+        "per_1m_input_tokens": 0.192,
+        "per_1m_output_tokens": 15.9,
+        "per_1m_cache_read_tokens": 0.182
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~moonshotai/kimi-latest:tee",
+      "displayName": "MoonshotAI: Kimi Latest (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.85,
+        "per_1m_output_tokens": 9.5,
+        "per_1m_cache_read_tokens": 0.140045
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~moonshotai/kimi-pro-latest",
+      "displayName": "MoonshotAI: Kimi Pro Latest",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.3,
+        "per_1m_output_tokens": 8,
+        "per_1m_cache_read_tokens": 0.15
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~moonshotai/kimi-pro-latest:tee",
+      "displayName": "MoonshotAI: Kimi Pro Latest (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.4
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9637,6 +10405,16 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "~perplexity/guardian-decider-latest",
+      "displayName": "Perplexity: Guardian Decider Latest",
+      "kind": "other",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.02
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "~perplexity/pplx-decider-flash-latest",
       "displayName": "Perplexity: Decider Flash Latest",
       "kind": "other",
@@ -9644,7 +10422,18 @@
       "prices": {
         "per_1m_input_tokens": 0.01
       },
-      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2026-12-28"
+    },
+    {
+      "id": "~perplexity/pplx-decider-flash-latest:free",
+      "displayName": "Perplexity: Decider Flash Latest (free)",
+      "kind": "other",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
     },
     {
       "id": "~perplexity/pplx-decider-latest",
@@ -9657,12 +10446,34 @@
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
     {
+      "id": "~perplexity/pplx-decider-latest:free",
+      "displayName": "Perplexity: Decider Latest (free)",
+      "kind": "other",
+      "status": "unverified",
+      "unverifiedReason": "The OpenRouter models API lists no positive price for this model (it is billed per unit outside the token fields); not treated as free.",
+      "prices": {},
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "asOf": "2026-12-23"
+    },
+    {
+      "id": "~recursive/flint-latest:free",
+      "displayName": "Recursive: Flint Latest (free)",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
       "id": "~typesafe/jev-latest",
       "displayName": "TypeSafe: Jev Latest",
       "kind": "other",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.042
+        "per_1m_input_tokens": 0.021
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9670,14 +10481,11 @@
       "id": "~unbiased/pareto-latest",
       "displayName": "Pareto Latest",
       "kind": "chat",
-      "status": "verified",
-      "prices": {
-        "per_1m_input_tokens": 0.8,
-        "per_1m_output_tokens": 3.2,
-        "per_1m_cache_read_tokens": 0.03
-      },
+      "status": "unverified",
+      "unverifiedReason": "OpenRouter reports a variable price (router or auto-select model); the final price depends on the routed model.",
+      "prices": {},
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
-      "notes": "Listed expiration 2026-11-25"
+      "asOf": "2026-12-23"
     },
     {
       "id": "~x-ai/grok-latest",
@@ -9687,8 +10495,7 @@
       "prices": {
         "per_1m_input_tokens": 2,
         "per_1m_output_tokens": 6,
-        "per_1m_cache_read_tokens": 0.5,
-        "per_1m_cache_write_tokens": 0
+        "per_1m_cache_read_tokens": 0.5
       },
       "tiers": [
         {
@@ -9696,8 +10503,7 @@
           "prices": {
             "per_1m_input_tokens": 4,
             "per_1m_output_tokens": 12,
-            "per_1m_cache_read_tokens": 1,
-            "per_1m_cache_write_tokens": 0
+            "per_1m_cache_read_tokens": 1
           }
         }
       ],
@@ -9709,9 +10515,21 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.0356,
-        "per_1m_output_tokens": 0.0815,
-        "per_1m_cache_read_tokens": 0.03
+        "per_1m_input_tokens": 0.075,
+        "per_1m_output_tokens": 0.25,
+        "per_1m_cache_read_tokens": 0.015
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~z-ai/glm-flash-latest:tee",
+      "displayName": "Z.ai: GLM Flash Latest (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 0.08,
+        "per_1m_output_tokens": 0.5,
+        "per_1m_cache_read_tokens": 0.012
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     },
@@ -9721,9 +10539,34 @@
       "kind": "chat",
       "status": "verified",
       "prices": {
-        "per_1m_input_tokens": 0.0699,
-        "per_1m_output_tokens": 1.4,
-        "per_1m_cache_read_tokens": 0.0689
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
+    },
+    {
+      "id": "~z-ai/glm-latest:free",
+      "displayName": "Z.ai: GLM Latest (free)",
+      "kind": "chat",
+      "status": "verified",
+      "free": true,
+      "prices": {
+        "per_1m_input_tokens": 0,
+        "per_1m_output_tokens": 0
+      },
+      "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models",
+      "notes": "Listed expiration 2027-01-07"
+    },
+    {
+      "id": "~z-ai/glm-latest:tee",
+      "displayName": "Z.ai: GLM Latest (TEE)",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 1.8,
+        "per_1m_output_tokens": 5.75,
+        "per_1m_cache_read_tokens": 0.45
       },
       "sourceUrl": "https://openrouter.ai/docs/api/api-reference/models/get-models"
     }

@@ -3,6 +3,7 @@ import { Button, Tag } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { LariFormInput } from '../../design-system/components/LariForm';
 import './agentEditor.css';
+import { t } from '../../i18n';
 
 /**
  * A list of names (delegation targets, tools, tags) that can be long. It shows the first few as chips and "+N more";
@@ -13,7 +14,7 @@ export function AgentNameList({
   noun,
   previewCount = 8,
   initiallyExpanded = false,
-  emptyLabel = 'None',
+  emptyLabel = t('None'),
   className,
 }: {
   items: string[];
@@ -63,7 +64,7 @@ export function AgentNameList({
               aria-controls={regionId}
               onClick={() => setExpanded(true)}
             >
-              +{overflow} more
+              {t('+{total} more', { total: overflow })}
             </Button>
           </li>
         </ul>
@@ -77,8 +78,8 @@ export function AgentNameList({
         {items.length > previewCount && (
           <LariFormInput
             className="agent-name-list__search"
-            aria-label={`Search ${noun}`}
-            placeholder={`Search ${items.length} ${noun}`}
+            aria-label={t('Search {noun}', { noun })}
+            placeholder={t('Search {total} {noun}', { total: items.length, noun })}
             prefix={<SearchOutlined aria-hidden="true" />}
             allowClear
             value={query}
@@ -86,16 +87,18 @@ export function AgentNameList({
           />
         )}
         <span className="agent-name-list__count" role="status">
-          {needle ? `${visible.length} of ${items.length}` : `${items.length} ${noun}`}
+          {needle
+            ? t('{shown} of {total}', { shown: visible.length, total: items.length })
+            : t('{total} {noun}', { total: items.length, noun })}
         </span>
         {items.length > previewCount && !initiallyExpanded && (
           <Button size="small" type="link" aria-expanded onClick={() => { setExpanded(false); setQuery(''); }}>
-            Show fewer
+            {t('Show fewer')}
           </Button>
         )}
       </div>
       {visible.length === 0 ? (
-        <p className="agent-name-list__none">No {noun} match &ldquo;{query.trim()}&rdquo;.</p>
+        <p className="agent-name-list__none">{t('No {noun} match “{query}”.', { noun, query: query.trim() })}</p>
       ) : (
         <ul className="agent-name-list__chips agent-name-list__scroll" aria-label={noun} tabIndex={0}>
           {visible.map((item) => <li key={item}><Tag title={item}>{item}</Tag></li>)}

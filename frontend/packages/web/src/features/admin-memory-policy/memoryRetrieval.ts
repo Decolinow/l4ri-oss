@@ -4,6 +4,7 @@ import type {
   MemoryTierKind,
   MemoryTierWeights,
 } from '../../types';
+import { msg, t } from '../../i18n';
 
 /**
  * The retrieval settings of a memory policy (strategy, candidate counts, floor, tier weights, rerank, auto-inject), shared by the tenant
@@ -16,9 +17,9 @@ export type TierKey = 'fulltext' | 'vector' | 'graph';
 export const TIER_KEYS: TierKey[] = ['fulltext', 'vector', 'graph'];
 
 export const TIER_LABELS: Record<TierKey, string> = {
-  fulltext: 'Full text',
-  vector: 'Vector',
-  graph: 'Graph',
+  fulltext: msg('Full text'),
+  vector: msg('Vector'),
+  graph: msg('Graph'),
 };
 
 /** The limits the server enforces; the ranking GET reports them in `limits`, these are the values it ships with. */
@@ -65,54 +66,54 @@ export interface StrategyInfo {
 export const STRATEGIES: StrategyInfo[] = [
   {
     value: 'ScoreMerge',
-    label: 'Score merge (default)',
+    label: msg('Score merge (default)'),
     requiresVector: false,
     requiresGraph: false,
     usesTierWeights: false,
     usesRrfK: false,
     usesRecencyImportance: false,
-    help: 'Keeps the best raw score of each memory across the tiers. Ignores the tier weights, the recency half-life and the importance weight. The scores of two tiers are on different scales, so prefer reciprocal rank fusion or weighted fusion when two tiers are active.',
+    help: msg('Keeps the best raw score of each memory across the tiers. Ignores the tier weights and the recency half-life; the importance weight puts important memories first. The scores of two tiers are on different scales, so prefer reciprocal rank fusion or weighted fusion when two tiers are active.'),
   },
   {
     value: 'RecencyImportance',
-    label: 'Recency + importance',
+    label: msg('Recency + importance'),
     requiresVector: false,
     requiresGraph: false,
     usesTierWeights: false,
     usesRrfK: false,
     usesRecencyImportance: true,
-    help: 'Score merge, then boosts recent and important memories using the recency half-life and the importance weight below. Ignores the tier weights.',
+    help: msg('Score merge, then boosts recent and important memories using the recency half-life and the importance weight below. Ignores the tier weights.'),
   },
   {
     value: 'WeightedFusion',
-    label: 'Weighted fusion',
+    label: msg('Weighted fusion'),
     requiresVector: true,
     requiresGraph: false,
     usesTierWeights: true,
     usesRrfK: false,
     usesRecencyImportance: false,
-    help: 'The weighted average of the score of a memory in every tier searched (0 in a tier that did not find it), with the tier weights (defaults: vector 0.6, full text 0.3, graph 0.1). A tier with weight 0 is left out.',
+    help: msg('The weighted average of the score of a memory in every tier searched (0 in a tier that did not find it), with the tier weights (defaults: vector 0.6, full text 0.3, graph 0.1). A tier with weight 0 is left out.'),
   },
   {
     value: 'ReciprocalRankFusion',
-    label: 'Reciprocal rank fusion',
+    label: msg('Reciprocal rank fusion'),
     requiresVector: true,
     requiresGraph: false,
     usesTierWeights: true,
     usesRrfK: true,
     usesRecencyImportance: false,
-    help: 'Combines the rank of a memory in each tier, not its score: the sum over the tiers of weight / (k + rank). Uses the tier weights (default 1 each) and the RRF k below. A tier with weight 0 is left out.',
+    help: msg('Combines the rank of a memory in each tier, not its score: the sum over the tiers of weight / (k + rank). Uses the tier weights (default 1 each) and the RRF k below. A tier with weight 0 is left out.'),
   },
   {
     value: 'GraphBoosted',
-    label: 'Graph-boosted',
+    label: msg('Graph-boosted'),
     requiresVector: false,
     // It runs on the memory graph recall of the host, not on a graph storage module, so it is always on offer.
     requiresGraph: false,
     usesTierWeights: false,
     usesRrfK: false,
     usesRecencyImportance: false,
-    help: 'Score merge, plus a boost for the memories linked to the entities of the query through the memory graph recall. Needs the graph recall to be on in the host; when it is off the search degrades to score merge (logged, counted and shown in the audit). It adds no model call: only the graph lookup.',
+    help: msg('Score merge, plus a boost for the memories linked to the entities of the query through the memory graph recall. Needs the graph recall to be on in the server; when it is off the search degrades to score merge (logged, counted and shown in the audit). It adds no model call: only the graph lookup.'),
   },
 ];
 
@@ -163,7 +164,7 @@ export const toRetrievalDraft = (source: RetrievalFields | null | undefined): Re
   finalTopK: source?.finalTopK !== undefined ? String(source.finalTopK) : '5',
   minScore: text(source?.minScore),
   recencyHalfLifeHours: source?.recencyHalfLifeHours !== undefined ? String(source.recencyHalfLifeHours) : '0',
-  importanceWeight: source?.importanceWeight !== undefined ? String(source.importanceWeight) : '0',
+  importanceWeight: source?.importanceWeight !== undefined ? String(source.importanceWeight) : '0.1',
   tierWeights: {
     fulltext: text(source?.tierWeights?.fulltext),
     vector: text(source?.tierWeights?.vector),
@@ -239,46 +240,46 @@ export function validateRetrieval(
   const errors: RetrievalErrors = {};
 
   if (options.requireTiers && (!options.activeTiers || options.activeTiers.length === 0)) {
-    errors.activeTiers = 'ActiveTiers must list at least one tier.';
+    errors.activeTiers = t('ActiveTiers must list at least one tier.');
   }
 
   const topK = toNumber(draft.topKPerBackend);
   if (!isInteger(topK) || topK < 1 || topK > limits.maxTopKPerBackend) {
-    errors.topKPerBackend = `TopKPerBackend must be between 1 and ${limits.maxTopKPerBackend}.`;
+    errors.topKPerBackend = t('TopKPerBackend must be between 1 and {max}.', { max: limits.maxTopKPerBackend });
   }
   const finalTopK = toNumber(draft.finalTopK);
   if (!isInteger(finalTopK) || finalTopK < 1 || finalTopK > limits.maxFinalTopK) {
-    errors.finalTopK = `FinalTopK must be between 1 and ${limits.maxFinalTopK}.`;
+    errors.finalTopK = t('FinalTopK must be between 1 and {max}.', { max: limits.maxFinalTopK });
   }
   if (!isBlank(draft.minScore)) {
     const minScore = Number(draft.minScore);
-    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 1) errors.minScore = 'MinScore must be between 0 and 1 when provided.';
+    if (!Number.isFinite(minScore) || minScore < 0 || minScore > 1) errors.minScore = t('MinScore must be between 0 and 1 when provided.');
   }
   if (!isBlank(draft.recencyHalfLifeHours)) {
     const halfLife = Number(draft.recencyHalfLifeHours);
-    if (!Number.isFinite(halfLife) || halfLife < 0) errors.recencyHalfLifeHours = 'RecencyHalfLifeHours must not be negative.';
+    if (!Number.isFinite(halfLife) || halfLife < 0) errors.recencyHalfLifeHours = t('RecencyHalfLifeHours must not be negative.');
   }
   if (!isBlank(draft.importanceWeight)) {
     const weight = Number(draft.importanceWeight);
-    if (!Number.isFinite(weight) || weight < 0 || weight > 1) errors.importanceWeight = 'ImportanceWeight must be between 0 and 1.';
+    if (!Number.isFinite(weight) || weight < 0 || weight > 1) errors.importanceWeight = t('ImportanceWeight must be between 0 and 1.');
   }
   // Checked whatever the switch says: a stored value the form hides would still be refused by the server.
   if (!isBlank(draft.autoInjectTokenBudget)) {
     const budget = Number(draft.autoInjectTokenBudget);
     if (!isInteger(budget) || budget < 1 || budget > limits.maxAutoInjectTokenBudget) {
-      errors.autoInjectTokenBudget = `AutoInjectTokenBudget must be between 1 and ${limits.maxAutoInjectTokenBudget} tokens when provided.`;
+      errors.autoInjectTokenBudget = t('AutoInjectTokenBudget must be between 1 and {max} tokens when provided.', { max: limits.maxAutoInjectTokenBudget });
     }
   }
   if (!isBlank(draft.rrfK)) {
     const rrfK = Number(draft.rrfK);
     if (!isInteger(rrfK) || rrfK < limits.minRrfK || rrfK > limits.maxRrfK) {
-      errors.rrfK = `RrfK must be between ${limits.minRrfK} and ${limits.maxRrfK}.`;
+      errors.rrfK = t('RrfK must be between {min} and {max}.', { min: limits.minRrfK, max: limits.maxRrfK });
     }
   }
   if (!isBlank(draft.rerankCandidates)) {
     const candidates = Number(draft.rerankCandidates);
     if (!isInteger(candidates) || candidates < 1 || candidates > limits.maxRerankCandidates) {
-      errors.rerankCandidates = `RerankCandidates must be between 1 and ${limits.maxRerankCandidates}.`;
+      errors.rerankCandidates = t('RerankCandidates must be between 1 and {max}.', { max: limits.maxRerankCandidates });
     }
   }
 
@@ -287,7 +288,7 @@ export function validateRetrieval(
     if (isBlank(raw)) continue;
     const weight = Number(raw);
     if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
-      errors.tierWeights = `The TierWeights value of '${key}' must be between 0 and 1.`;
+      errors.tierWeights = t("The TierWeights value of '{key}' must be between 0 and 1.", { key });
       break;
     }
   }
@@ -298,15 +299,15 @@ export function validateRetrieval(
       const active = options.activeTiers.map(tierKeyOf);
       // A tier without a weight takes its default, which is positive.
       const anyPositive = active.some((key) => isBlank(draft.tierWeights[key]) || Number(draft.tierWeights[key]) > 0);
-      if (!anyPositive) errors.tierWeights = 'TierWeights must give at least one active tier a weight above 0.';
+      if (!anyPositive) errors.tierWeights = t('TierWeights must give at least one active tier a weight above 0.');
     }
   }
 
   if (draft.rerankModelId.trim() && options.registeredClients) {
     const wanted = draft.rerankModelId.trim();
     if (!options.registeredClients.some((name) => name.toLowerCase() === wanted.toLowerCase())) {
-      const known = options.registeredClients.length === 0 ? 'none' : options.registeredClients.join(', ');
-      errors.rerankModelId = `RerankModelId '${wanted}' is not a registered chat client. Registered clients: ${known}.`;
+      const known = options.registeredClients.length === 0 ? t('none') : options.registeredClients.join(', ');
+      errors.rerankModelId = t("RerankModelId '{name}' is not a registered chat client. Registered clients: {clients}.", { name: wanted, clients: known });
     }
   }
 
@@ -330,5 +331,5 @@ export const hasErrors = (errors: RetrievalErrors) => Object.keys(errors).length
 
 /** A short description of the value in effect for a knob and where it comes from. */
 export function describeEffective(value: number | string, source: 'policy' | 'default'): string {
-  return `In effect: ${value} (${source === 'policy' ? 'set in this policy' : 'default'})`;
+  return source === 'policy' ? t('In effect: {value} (set in this policy)', { value }) : t('In effect: {value} (default)', { value });
 }

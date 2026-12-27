@@ -49,15 +49,15 @@ Privacy: masked (placeholders replace every detected value before the model sees
 File                           Format  Chunks  Candidates  Note
 -----------------------------  ------  ------  ----------  --------------
 customer-record.txt            TXT     1       7
-incident-report.pdf            PDF     3       5
+incident-report.pdf            PDF     2       5
 integration-notes.md           MD      2       5
 occupational-health-note.docx  DOCX    1       4
 payroll-export.xlsx            XLSX    2       7
 scan-attachment.docx           DOCX    1       2           OCR text added
 
 == Step 2: Review each chunk with the agent
-Reviewed 10 chunks; 0 had no candidates and were skipped (report_finding needs a candidate id).
-Estimated cost: 0.003453 USD (illustrative prices).
+Reviewed 9 chunks; 0 had no candidates and were skipped (report_finding needs a candidate id).
+Estimated cost: 0.002735 USD (illustrative prices).
 
 == Step 3: Report
 Findings: 26 (critical 2, high 2, medium 10, low 12).

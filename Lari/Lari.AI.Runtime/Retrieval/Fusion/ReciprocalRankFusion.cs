@@ -57,6 +57,9 @@ public sealed class ReciprocalRankFusion : IFusionStrategy
                 return new RankedResult(kvp.Key, content, kvp.Value, Name, metadata);
             })
             .OrderByDescending(r => r.Score)
+            // Equal scores: by text before id, because ingesting the same text again gives its chunks new ids.
+            .ThenBy(r => r.Content, StringComparer.Ordinal)
+            .ThenBy(r => r.Id, StringComparer.Ordinal)
             .Take(topK)
             .ToArray();
 

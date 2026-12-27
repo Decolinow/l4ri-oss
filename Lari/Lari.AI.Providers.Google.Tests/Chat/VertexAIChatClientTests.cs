@@ -424,7 +424,7 @@ public sealed class VertexAIChatClientTests
             {
                 ResponseId = "resp-1",
                 ModelVersion = "gemini-1.5-pro",
-                Candidates = { new Candidate { Content = new Content { Parts = { new Part { Text = "The answer." } } } } }
+                Candidates = { new Candidate { FinishReason = Candidate.Types.FinishReason.Stop, Content = new Content { Parts = { new Part { Text = "The answer." } } } } }
             }
         };
 
@@ -579,6 +579,33 @@ public sealed class VertexAIChatClientTests
                 cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(LariErrorCategory.ContextLimitExceeded, exception.Category);
+    }
+
+    [Theory]
+    [InlineData("Unable to submit request because the input token count is 40000 but model only supports up to 32768.", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("The input token count (1200000) exceeds the maximum number of tokens allowed (1048575).", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("Unable to submit request because it has a maxOutputTokens value of 100000 but the supported range is from 1 (inclusive) to 65537 (exclusive).", LariErrorCategory.InvalidRequest)]
+    [InlineData("Cached content is not supported in this context.", LariErrorCategory.InvalidRequest)]
+    public async Task GetResponseAsync_InvalidArgument_TellsOverflowFromOtherRefusals(string detail, LariErrorCategory expected)
+    {
+        var client = new Mock<PredictionServiceClient>();
+        client
+            .Setup(c => c.GenerateContentAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RpcException(new Status(StatusCode.InvalidArgument, detail)));
+
+        var chat = new VertexAIChatClient(new VertexAIOptions
+        {
+            ProjectId = "project-1",
+            Location = "us-central1",
+            ModelId = "gemini-1.5-pro"
+        }, client: client.Object, modelClient: new Mock<ModelServiceClient>().Object);
+
+        var exception = await Assert.ThrowsAsync<LariException>(() =>
+            chat.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Oi")],
+                cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(expected, exception.Category);
     }
 
     [Fact]

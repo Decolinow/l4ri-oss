@@ -129,7 +129,7 @@ public sealed class RunRagMemoryMetricsTests
     {
         using var meter = new Meter("run-activity-test-" + Guid.NewGuid());
         using var metrics = new RunActivityMetrics(
-            _ => ValueTask.FromResult<RunActivityCounts?>(new RunActivityCounts(1, 2, 30, 4, 3)),
+            _ => ValueTask.FromResult<RunActivityCounts?>(new RunActivityCounts(1, 2, 30, 4, 3) { WaitingForInput = 5 }),
             new FakeTime(DateTimeOffset.UnixEpoch.AddYears(60)),
             meter);
         var before = new List<Sample>();
@@ -141,8 +141,8 @@ public sealed class RunRagMemoryMetricsTests
         using (var listener = Listen(seen, meter)) listener.RecordObservableInstruments();
 
         var active = seen.Where(s => s.Name == "lari.runs.active").ToList();
-        Assert.Equal(["created", "queued", "running", "waitingforapproval"], active.Select(s => s.Tags["state"]).ToArray());
-        Assert.Equal([1d, 2d, 30d, 4d], active.Select(s => s.Value).ToArray());
+        Assert.Equal(["created", "queued", "running", "waitingforapproval", "waitingforinput"], active.Select(s => s.Tags["state"]).ToArray());
+        Assert.Equal([1d, 2d, 30d, 4d, 5d], active.Select(s => s.Value).ToArray());
         Assert.Equal(3, seen.Single(s => s.Name == "lari.approval.pending").Value);
         Assert.Empty(seen.Single(s => s.Name == "lari.approval.pending").Tags);
     }
@@ -205,6 +205,7 @@ public sealed class RunRagMemoryMetricsTests
     {
         Assert.Equal("budget_exceeded", RunFailureReasons.FromException(new LariException(LariErrorCategory.BudgetExceeded, "x")));
         Assert.Equal("provider_error", RunFailureReasons.FromException(new LariException(LariErrorCategory.ProviderQuotaExceeded, "x")));
+        Assert.Equal("provider_error", RunFailureReasons.FromException(new LariException(LariErrorCategory.ContentFiltered, "x")));
         Assert.Equal("provider_error", RunFailureReasons.FromException(new LariException(LariErrorCategory.RateLimited, "x")));
         Assert.Equal("tool_error", RunFailureReasons.FromException(new LariException(LariErrorCategory.ToolFailed, "x")));
         Assert.Equal("timeout", RunFailureReasons.FromException(new LariException(LariErrorCategory.ToolTimedOut, "x")));

@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Lari.AI.Core.Identity.Caching;
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Runtime.Identity.Caching;
 using Lari.AI.Runtime.Modules.Application;
@@ -91,6 +92,34 @@ public sealed class AccessCacheWiringTests
         var after = await resolver.ResolveAsync("t", "u1", TestContext.Current.CancellationToken);
         Assert.DoesNotContain("Operator", after!.Roles);
         Assert.Contains("Viewer", after.Roles);
+    }
+
+    [Fact]
+    public void RedisModeReadsThePreviousKeysFromConfigurationUnlessTheyAreGiven()
+    {
+        const string oldSecret = "the-retired-secret-of-at-least-32-characters";
+        const string newSecret = "the-current-secret-of-at-least-32-characters";
+        var access = new EffectiveAccess("u1", "t1", "u1@x", "U One", "u1", [], [], [], ["runs.execute"]);
+        var sealedUnderOld = new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(oldSecret)).Seal("t1", "u1", 1, access);
+
+        foreach (var fromConfiguration in new[] { true, false })
+        {
+            var services = HostWithStores();
+            services.AddSingleton<IAccessCacheBackend, ProcessAccessCacheBackend>();
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection([new("LARI_ENCRYPTION_PREVIOUS_KEYS", $" {oldSecret} , ")]).Build());
+            if (fromConfiguration)
+            {
+                services.AddLariAccessCache(new AccessCacheOptions(), AccessCacheMode.Redis, newSecret);
+            }
+            else
+            {
+                services.AddLariAccessCache(new AccessCacheOptions(), AccessCacheMode.Redis, newSecret, [oldSecret]);
+            }
+
+            using var provider = services.BuildServiceProvider();
+            Assert.NotNull(provider.GetRequiredService<AccessCacheCoordinator>().Codec.TryOpen("t1", "u1", 1, sealedUnderOld, out _));
+        }
     }
 
     [Fact]

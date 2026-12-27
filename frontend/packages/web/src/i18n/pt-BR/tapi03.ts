@@ -1,0 +1,25 @@
+import type { LariMessages } from '..';
+
+export const ptBrTapi03: LariMessages = {
+  'Search price (embeddings)': 'Preço de busca (embeddings)',
+  'What it costs to index and search documents and memories, per 1 million tokens. An adjustment holds for every organization of the server.': 'Quanto custa indexar e buscar documentos e memórias, por 1 milhão de tokens. O ajuste vale para todas as empresas do servidor.',
+  'Failed to load the search prices.': 'Não foi possível carregar os preços de busca.',
+  'There is already an adjustment for this provider and model. Change that one.': 'Já existe um ajuste para este provedor e modelo. Altere o existente.',
+  'Failed to save the price.': 'Não foi possível salvar o preço.',
+  'Search price saved. It holds for the next call.': 'Preço de busca salvo. Vale a partir da próxima chamada.',
+  'The price was saved, but the list could not be reloaded. Refresh the page.': 'O preço foi salvo, mas a lista não pôde ser recarregada. Atualize a página.',
+  'Adjustment removed: the table price holds again.': 'Ajuste removido: volta a valer o preço de tabela.',
+  'The list prices of {providers} are old. Check them with the provider.': 'Os preços de tabela de {providers} estão antigos. Confira no provedor.',
+  'Adjust another model': 'Ajustar outro modelo',
+  'No search model has a price yet.': 'Nenhum modelo de busca tem preço ainda.',
+  'Change price': 'Alterar preço',
+  'Adjust price': 'Ajustar preço',
+  'Remove adjustment': 'Remover ajuste',
+  'Remove this adjustment?': 'Remover este ajuste?',
+  '{provider} / {model} goes back to its table price. Without one, its cost becomes unknown.': '{provider} / {model} volta ao preço de tabela. Sem preço de tabela, o custo fica desconhecido.',
+  'Price in force': 'Preço em vigor',
+  'Search price': 'Preço de busca',
+  'Price per 1M tokens': 'Preço por 1 milhão de tokens',
+  'Save price': 'Salvar preço',
+  'Price': 'Preço',
+};

@@ -1,0 +1,279 @@
+/* ------------------------------------------------------------------------------------------------
+   Design review pass: one rhythm, one label and hint style, one callout, one empty state.
+   Spacing steps follow lariSpacing in tokens.ts (4, 8, 12, 16, 24, 32).
+   ------------------------------------------------------------------------------------------------ */
+:root {
+  --lari-space-1: 4px;
+  --lari-space-2: 8px;
+  --lari-space-3: 12px;
+  --lari-space-4: 16px;
+  --lari-space-5: 24px;
+  --lari-space-6: 32px;
+  /* The smallest tap target of an action on a phone (WCAG 2.5.5 and the platform guidelines). */
+  --lari-touch-target: 44px;
+  /* The longest comfortable line of explanatory text (hints, alert bodies, empty states). */
+  --lari-measure: 72ch;
+  --lari-measure-narrow: 56ch;
+}
+
+/* A field: a regular 14 px label (bold is for section titles), a 6 px gap to the control and a 12 px quiet hint. */
+.lari-form-field .ant-form-item-label > label {
+  color: var(--ant-color-text);
+  font-size: var(--font-size-body);
+  font-weight: 400;
+}
+
+.lari-form-field .ant-form-item-explain,
+.lari-form-field .ant-form-item-extra {
+  min-height: 0;
+  max-width: var(--lari-measure);
+  padding-top: 6px;
+  padding-bottom: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: var(--font-size-caption);
+  line-height: 1.5;
+}
+
+.lari-form-field .ant-form-item-explain-error {
+  color: var(--ant-color-error-text, var(--ant-color-error));
+}
+
+.lari-form-grid {
+  row-gap: 0;
+}
+
+/* A setting with a switch: the switch sits next to its words, never at the far end of a wide row. */
+.lari-setting-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lari-space-3);
+}
+
+.lari-setting-toggle > .ant-switch {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.lari-setting-toggle__text {
+  display: flex;
+  min-width: 0;
+  max-width: var(--lari-measure);
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lari-setting-toggle__title {
+  color: var(--ant-color-text);
+  cursor: pointer;
+}
+
+.lari-setting-toggle__description {
+  font-size: var(--font-size-caption);
+}
+
+/* The load-more control of a paged list keeps a 44 px touch target. */
+.lari-load-more {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.lari-not-found-state {
+  margin-bottom: var(--lari-space-4, 16px);
+}
+
+/* Empty states and callouts read at a comfortable line length. */
+.lari-empty-state__text {
+  max-width: var(--lari-measure-narrow);
+  margin-inline: auto;
+}
+
+.lari-alert .ant-alert-title,
+.lari-alert .ant-alert-description {
+  max-width: var(--lari-measure);
+}
+
+/* The quiet callout: a note that explains, with no status colour, on the subtle surface of the theme. */
+.lari-alert--note.ant-alert {
+  color: var(--ant-color-text-secondary);
+  background: var(--ant-color-fill-quaternary);
+  border-color: var(--ant-color-border-secondary);
+}
+
+.lari-alert--note.ant-alert .ant-alert-icon {
+  color: var(--ant-color-text-tertiary);
+}
+
+/* The heading is its own line in every tone: beside the text it ran into the first sentence. */
+.lari-alert .lari-alert__heading {
+  display: block;
+  font-weight: 600;
+}
+
+.lari-alert--note .lari-alert__heading {
+  display: block;
+  color: var(--ant-color-text);
+}
+
+/* Dialog titles and group legends: a 16 px dialog title, 14 px semibold legends. */
+.ant-modal .ant-modal-title {
+  font-size: var(--ant-font-size-lg, 16px);
+  font-weight: 600;
+}
+
+.pricing-fieldset legend,
+.choice-group legend {
+  font-size: var(--font-size-body);
+}
+
+/* Numeric columns: right aligned, tabular figures, so digits line up. */
+.lari-data-table__cell--number {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.lari-data-table__cell--money {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row action that shows its icon and its name (a decision: Approve, Deny). */
+.lari-row-actions__button--labelled.ant-btn {
+  gap: var(--lari-space-1);
+  padding-inline: var(--lari-space-2);
+}
+
+/* A code block shows its first lines and opens on demand; the toggle is a quiet link under the block. */
+.lari-code-block__toggle.ant-btn {
+  width: 100%;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.code-block pre.lari-code-block__pre--collapsed,
+.lari-code-block pre.lari-code-block__pre--collapsed {
+  max-height: calc(12 * 1.55em + 22px);
+  overflow: hidden;
+}
+
+.code-block pre.lari-code-block__pre--expanded,
+.lari-code-block pre.lari-code-block__pre--expanded {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+/* A status tag that names a category or a kind: neutral, never a colour of its own. */
+.lari-status-tag[data-tone='neutral'].ant-tag {
+  color: var(--ant-color-text-secondary);
+}
+
+/* A module setting the host owns: plain read-only text, never an input that looks editable. */
+.lari-readonly-value {
+  display: block;
+  color: var(--ant-color-text);
+}
+
+.lari-module-param__label {
+  color: var(--ant-color-text);
+  font-weight: 400;
+}
+
+.lari-module-param__hint {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+/* Machine text (configuration keys, ids) sits in a closed disclosure under the sentence that says what to do. */
+.lari-technical-details {
+  margin-top: var(--lari-space-1);
+  font-size: var(--font-size-caption);
+}
+
+.lari-technical-details > summary {
+  width: fit-content;
+  color: var(--ant-color-text-secondary);
+  cursor: pointer;
+}
+
+.lari-technical-details > summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary-text, var(--brand-700));
+  outline-offset: 2px;
+}
+
+.lari-technical-details__body {
+  padding-top: var(--lari-space-1);
+  color: var(--ant-color-text-secondary);
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Design review round 2: tables, section titles, copy chips, line length.
+   ------------------------------------------------------------------------------------------------ */
+
+/* The pinned Actions column is opaque (rows never show through it) and casts a soft edge only while content scrolls under it. */
+.lari-data-table .ant-table-cell-fix-right,
+.lari-data-table .ant-table-tbody > tr > td.ant-table-cell-fix-right {
+  background: var(--ant-color-bg-container);
+}
+
+.lari-data-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: var(--ant-table-row-hover-bg, var(--ant-color-fill-quaternary));
+}
+
+.lari-data-table .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: var(--ant-table-header-bg, var(--ant-color-fill-quaternary));
+}
+
+.lari-data-table__cell--actions {
+  min-width: 92px;
+  overflow: visible;
+}
+
+/* A sorted column keeps the header fill of its neighbours; the arrow alone says it is sorted. */
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-sort,
+.ant-table-wrapper .ant-table-thead > tr > th.ant-table-column-has-sorters:hover {
+  background: var(--ant-table-header-bg, var(--ant-color-fill-quaternary));
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td.ant-table-column-sort {
+  background: transparent;
+}
+
+/* A section title inside a form is a 14 px semibold legend, the same size as a fieldset legend. */
+.lari-form-section__title.ant-typography {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lari-form-section__header {
+  max-width: var(--lari-measure);
+}
+
+/* Raw identifiers: a monospace chip that never breaks inside the token. */
+.lari-copy-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--lari-space-1);
+}
+
+.lari-copy-chip__value {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ant-color-fill-tertiary);
+  border-radius: var(--lari-radius-sm);
+}
+
+/* Explanatory text never runs wider than a comfortable line. */
+.lari-admin-note,
+.lari-admin-note > *,
+.lari-page-header__description,
+.ant-modal-body > .ant-typography-secondary,
+.ant-drawer-body > .ant-typography-secondary {
+  max-width: var(--lari-measure);
+}
+

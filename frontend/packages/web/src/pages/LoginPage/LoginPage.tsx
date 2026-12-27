@@ -25,6 +25,9 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { LariFormField as FormField, LariFormGrid as FormGrid } from '../../design-system/components/LariForm';
+import { ForgotPasswordForm } from './ForgotPasswordForm';
+import { TurnstileChallenge } from './TurnstileChallenge';
+import { t } from '../../i18n';
 
 type AuthMode = 'login' | 'register';
 
@@ -40,6 +43,7 @@ export default function LoginPage() {
     refreshAuthStatus,
     authStatus,
     error,
+    humanChallenge,
   } = useAuth();
   // The wordmark is white in the dark-theme asset; the light-theme asset keeps it readable on a white card.
   const brandLogo = useOptionalLariTheme()?.mode === 'dark' ? logo : logoLight;
@@ -53,8 +57,14 @@ export default function LoginPage() {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
+  const [isRecovering, setIsRecovering] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [bootstrapCode, setBootstrapCode] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  // Each answer is accepted once: a new attempt draws the widget again.
+  const [challengeRound, setChallengeRound] = useState(0);
   // Registration can only ever be shown while the server reports it as
   // enabled — if that flag flips off (or a stale `mode` was already
   // 'register'), fall back to 'login' without needing a syncing effect.
@@ -75,45 +85,65 @@ export default function LoginPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setValidationError(null);
+    setNotice(null);
 
     const normalizedTenantId = effectiveTenantId.trim();
     const normalizedIdentifier = identifier.trim();
     const normalizedUserName = userName.trim();
     const normalizedDisplayName = displayName.trim();
     if (!normalizedTenantId) {
-      setValidationError('Enter a tenant before continuing.');
+      setValidationError(t('Enter an organization before continuing.'));
       return;
     }
     if (requiresProfileFields && normalizedUserName.length < 3) {
-      setValidationError('Username must contain at least 3 characters.');
+      setValidationError(t('Username must contain at least 3 characters.'));
       return;
     }
     if (requiresProfileFields && !normalizedDisplayName) {
-      setValidationError('Enter your display name.');
+      setValidationError(t('Enter your display name.'));
+      return;
+    }
+    if (!requiresProfileFields && !password) {
+      setValidationError(t('Enter your password.'));
       return;
     }
     if (!requiresProfileFields && !normalizedIdentifier) {
-      setValidationError('Enter your username or email.');
+      setValidationError(t('Enter your username or email.'));
       return;
     }
-    if (password.length < 8) {
-      setValidationError('Password must contain at least 8 characters.');
+    if (requiresProfileFields && !/^[^\s@]+@[^\s@]+$/.test(email.trim())) {
+      setValidationError(t('Enter a valid email address.'));
+      return;
+    }
+    // The length rule is for choosing a password; a sign-in sends whatever the account has.
+    if (requiresProfileFields && password.length < 10) {
+      setValidationError(t('Password must contain at least 10 characters.'));
+      return;
+    }
+    if (authStatus.requiresBootstrap && authStatus.bootstrapCodeRequired && !bootstrapCode.trim()) {
+      setValidationError(t('Enter the setup code.'));
       return;
     }
 
     setIsSubmitting(true);
     try {
       if (authStatus.requiresBootstrap) {
-        await bootstrap(normalizedTenantId, normalizedUserName, email.trim(), normalizedDisplayName, password);
+        await bootstrap(normalizedTenantId, normalizedUserName, email.trim(), normalizedDisplayName, password, bootstrapCode.trim() || undefined);
       } else if (effectiveMode === 'register') {
-        await register(normalizedTenantId, normalizedUserName, email.trim(), normalizedDisplayName, password);
+        if (await register(normalizedTenantId, normalizedUserName, email.trim(), normalizedDisplayName, password)) {
+          setMode('login');
+          setIdentifier(email.trim());
+          setPassword('');
+          setNotice(t('If this email was not registered yet, the account was created. Sign in to continue.'));
+        }
       } else {
-        await login(normalizedTenantId, normalizedIdentifier, password);
+        await login(normalizedTenantId, normalizedIdentifier, password, challengeToken ?? undefined);
       }
     } catch {
       // AuthContext exposes the reader-facing error.
     } finally {
       setIsSubmitting(false);
+      setChallengeRound((round) => round + 1);
     }
   };
 
@@ -140,17 +170,19 @@ export default function LoginPage() {
                 <form onSubmit={submitMfa}>
                   <Flex vertical gap="middle">
                     <Image src={brandLogo} alt="Lari.AI" preview={false} width={64} />
-                    <Typography.Text type="secondary">Two-factor verification</Typography.Text>
-                    <Typography.Title level={1}>Confirm your identity</Typography.Title>
+                    <Typography.Text type="secondary">{t('Two-factor verification')}</Typography.Text>
+                    <Typography.Title level={1}>{t('Confirm your identity')}</Typography.Title>
                     <Typography.Paragraph>
-                      Enter the 6-digit code from your authenticator app, or a recovery code.
+                      {t('Enter the 6-digit code from your authenticator app, or a recovery code.')}
                     </Typography.Paragraph>
-                    <FormGrid columns={1}><FormField label="Code" required><Input
-                        aria-label="MFA code"
+                    <FormGrid columns={1}><FormField label={t('Code')} required><Input
+                        aria-label={t('MFA code')}
                         value={mfaCode}
                         onChange={(event) => setMfaCode(event.target.value.trim())}
                         placeholder="123456"
-                        inputMode="numeric"
+                        // Recovery codes have letters: a numeric keypad would keep a phone from typing them.
+                        autoCapitalize="characters"
+                        spellCheck={false}
                         autoComplete="one-time-code"
                         autoFocus
                         required
@@ -159,21 +191,21 @@ export default function LoginPage() {
                     <Button
                       htmlType="submit"
                       type="primary"
-                      icon={<ArrowRightOutlined />}
+                      icon={<ArrowRightOutlined aria-hidden />}
                       loading={isSubmitting}
                       disabled={!mfaCode}
                     >
-                      Confirm
+                      {t('Confirm')}
                     </Button>
                     <Button
                       type="link"
-                      icon={<ArrowLeftOutlined />}
+                      icon={<ArrowLeftOutlined aria-hidden />}
                       onClick={() => {
                         setMfaCode('');
                         cancelMfaChallenge();
                       }}
                     >
-                      Back to login
+                      {t('Back to login')}
                     </Button>
                   </Flex>
                 </form>
@@ -185,11 +217,33 @@ export default function LoginPage() {
     );
   }
 
+  if (isRecovering && authStatus.passwordRecoveryEnabled) {
+    return (
+      <Layout>
+        <Layout.Content>
+          <Row justify="center" align="middle" className="lari-u-min-height-100vh lari-u-padding-24px-12px lari-u-margin-left-0 lari-u-margin-right-0">
+            <Col xs={24} sm={18} md={12} lg={9} xl={7}>
+              <Card className="login-card">
+                <ForgotPasswordForm
+                  tenantId={effectiveTenantId}
+                  onTenantChange={setTenantId}
+                  askTenant={!isSingleTenant}
+                  initialIdentifier={identifier}
+                  onBack={() => setIsRecovering(false)}
+                />
+              </Card>
+            </Col>
+          </Row>
+        </Layout.Content>
+      </Layout>
+    );
+  }
+
   const title = authStatus.requiresBootstrap
-    ? 'Create the administrator'
+    ? t('Create the administrator')
     : effectiveMode === 'register'
-      ? 'Create your account'
-      : 'Welcome back';
+      ? t('Create your account')
+      : t('Welcome back');
 
   return (
     <Layout>
@@ -197,32 +251,34 @@ export default function LoginPage() {
         <Row justify="center" align="middle" className="lari-u-min-height-100vh lari-u-padding-24px-12px lari-u-margin-left-0 lari-u-margin-right-0">
           <Col xs={24} sm={18} md={12} lg={9} xl={7}>
             <Card className="login-card">
-              <form onSubmit={submit}>
+              <form onSubmit={submit} noValidate>
                 <Flex vertical gap="middle">
                   <Image src={brandLogo} alt="Lari.AI" preview={false} width={72} />
                   <Space>
-                    <UserOutlined />
+                    <UserOutlined aria-hidden />
                     <Typography.Text type="secondary">
                       {authStatus.requiresBootstrap
-                        ? 'Initial setup'
+                        ? t('Initial setup')
                         : effectiveMode === 'register'
-                          ? 'New access'
-                          : 'Workspace access'}
+                          ? t('New access')
+                          : t('Workspace access')}
                     </Typography.Text>
                   </Space>
                   <Typography.Title level={1}>{title}</Typography.Title>
                   <Typography.Paragraph>
                     {authStatus.requiresBootstrap
-                      ? 'This is the first access. Register the account responsible for this environment.'
+                      ? t('This is the first access. Register the account responsible for this environment.')
                       : effectiveMode === 'register'
-                        ? 'Your access will receive the default permissions set by the administrator.'
-                        : 'Use your username, email, or a connected provider to continue.'}
+                        ? t('Your access will receive the default permissions set by the administrator.')
+                        : authStatus.googleAuthenticationEnabled || authStatus.gitHubAuthenticationEnabled
+                          ? t('Use your username, email, or a connected provider to continue.')
+                          : t('Sign in with your username or email.')}
                   </Typography.Paragraph>
 
                   <FormGrid columns={1}>
                   {!isSingleTenant && (
-                    <FormField label="Tenant" required><Input
-                        aria-label="Tenant"
+                    <FormField label={t('Organization')} required><Input
+                        aria-label={t('Organization')}
                         value={tenantId}
                         onChange={(event) => setTenantId(event.target.value)}
                         placeholder="tenant-id"
@@ -233,45 +289,69 @@ export default function LoginPage() {
 
                   {requiresProfileFields ? (
                     <>
-                      <FormField label="Username" required><Input aria-label="Username" value={userName} onChange={(event) => setUserName(event.target.value)} placeholder="your.username" autoComplete="username" minLength={3} maxLength={32} required /></FormField>
-                      <FormField label="Display name" required><Input aria-label="Display name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} required /></FormField>
-                      <FormField label="Email" required><Input aria-label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" maxLength={254} required /></FormField>
+                      <FormField label={t('Username')} required><Input aria-label={t('Username')} value={userName} onChange={(event) => setUserName(event.target.value)} placeholder={t('your.username')} autoComplete="username" minLength={3} maxLength={32} required /></FormField>
+                      <FormField label={t('Display name')} required><Input aria-label={t('Display name')} value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder={t('Your name')} autoComplete="name" maxLength={120} required /></FormField>
+                      <FormField label={t('Email')} required><Input aria-label={t('Email')} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('you@company.com')} autoComplete="email" maxLength={254} required /></FormField>
                     </>
                   ) : (
-                    <FormField label="Username or email" required><Input aria-label="Username or email" value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder="your.username" autoComplete="username" maxLength={254} required /></FormField>
+                    <FormField label={t('Username or email')} required><Input aria-label={t('Username or email')} value={identifier} onChange={(event) => setIdentifier(event.target.value)} placeholder={t('your.username')} autoComplete="username" maxLength={254} required /></FormField>
                   )}
 
-                  <FormField label="Password" required hint={requiresProfileFields ? 'Use at least 8 characters.' : undefined}><Input.Password
-                      aria-label="Password"
+                  <FormField label={t('Password')} required hint={requiresProfileFields ? t('Use at least 10 characters.') : undefined}><Input.Password
+                      aria-label={t('Password')}
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
-                      placeholder="At least 8 characters"
+                      placeholder={requiresProfileFields ? t('At least 10 characters') : undefined}
                       autoComplete={requiresProfileFields ? 'new-password' : 'current-password'}
-                      minLength={8}
+                      minLength={requiresProfileFields ? 10 : undefined}
                       required
                     /></FormField>
+                  {authStatus.requiresBootstrap && authStatus.bootstrapCodeRequired && (
+                    <FormField label={t('Setup code')} required hint={t('The code kept in the secrets of this installation.')}><Input.Password
+                        aria-label={t('Setup code')}
+                        value={bootstrapCode}
+                        onChange={(event) => setBootstrapCode(event.target.value)}
+                        autoComplete="off"
+                        required
+                      /></FormField>
+                  )}
                   </FormGrid>
 
+                  {!requiresProfileFields && authStatus.passwordRecoveryEnabled && (
+                    <Flex justify="end">
+                      <Button type="link" onClick={() => { setValidationError(null); setIsRecovering(true); }}>{t('Forgot your password?')}</Button>
+                    </Flex>
+                  )}
+
+                  {!requiresProfileFields && !authStatus.passwordRecoveryEnabled && (
+                    <Typography.Text type="secondary">{t('Forgot your password? Ask your administrator.')}</Typography.Text>
+                  )}
+
+                  {!requiresProfileFields && humanChallenge && (
+                    <TurnstileChallenge key={challengeRound} siteKey={humanChallenge.siteKey} onToken={setChallengeToken} />
+                  )}
+
+                  {notice && <Alert type="info" showIcon role="status" title={notice} />}
                   {(validationError || error) && <Alert type="error" showIcon title={validationError || error} />}
 
-                  <Button htmlType="submit" type="primary" icon={<ArrowRightOutlined />} loading={isSubmitting}>
+                  <Button htmlType="submit" type="primary" icon={<ArrowRightOutlined aria-hidden />} loading={isSubmitting}>
                     {authStatus.requiresBootstrap
-                      ? 'Create administrator account'
+                      ? t('Create administrator account')
                       : effectiveMode === 'register'
-                        ? 'Create my account'
-                        : 'Sign in to Lari.AI'}
+                        ? t('Create my account')
+                        : t('Sign in to Lari.AI')}
                   </Button>
 
                   {!authStatus.requiresBootstrap
                     && (authStatus.googleAuthenticationEnabled || authStatus.gitHubAuthenticationEnabled) && (
                     <>
-                      <Divider plain>or continue with</Divider>
+                      <Divider plain>{t('or continue with')}</Divider>
                       <Space orientation="vertical" className="lari-u-width-100-percent">
                         {authStatus.googleAuthenticationEnabled && (
-                          <Button block icon={<GoogleOutlined />} onClick={() => startExternalLogin('google', effectiveTenantId)}>Google</Button>
+                          <Button block icon={<GoogleOutlined aria-hidden />} onClick={() => startExternalLogin('google', effectiveTenantId)}>Google</Button>
                         )}
                         {authStatus.gitHubAuthenticationEnabled && (
-                          <Button block icon={<GithubOutlined />} onClick={() => startExternalLogin('github', effectiveTenantId)}>GitHub</Button>
+                          <Button block icon={<GithubOutlined aria-hidden />} onClick={() => startExternalLogin('github', effectiveTenantId)}>GitHub</Button>
                         )}
                       </Space>
                     </>
@@ -279,7 +359,7 @@ export default function LoginPage() {
 
                   {!authStatus.requiresBootstrap && authStatus.passwordRegistrationEnabled && (
                     <Button type="link" onClick={() => setMode((current) => current === 'login' ? 'register' : 'login')}>
-                      {effectiveMode === 'login' ? "Don't have access yet? Create an account" : 'Already have an account? Sign in'}
+                      {effectiveMode === 'login' ? t("Don't have access yet? Create an account") : t('Already have an account? Sign in')}
                     </Button>
                   )}
                 </Flex>

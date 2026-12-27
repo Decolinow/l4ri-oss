@@ -60,6 +60,29 @@ public sealed class WhatsAppCloudApiClientTests
         Assert.Equal("Bearer token-123", captured.Headers.Authorization!.ToString());
     }
 
+    [Theory]
+    [InlineData("15551234567", "to", "recipient")]
+    [InlineData("US.13491208655302741918", "recipient", "to")]
+    [InlineData("US.ENT.11815799212886844830", "recipient", "to")]
+    public async Task SendTextAsync_AddressesABusinessScopedUserIdAsRecipient(string id, string field, string absent)
+    {
+        string? body = null;
+        var handler = new StubHttpMessageHandler(async request =>
+        {
+            body = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"messages":[{"id":"wamid.out"}]}""", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        await CreateClient(handler).SendTextAsync(id, "Hello", replyToMessageId: null, CancellationToken.None);
+
+        using var json = JsonDocument.Parse(body!);
+        Assert.Equal(id, json.RootElement.GetProperty(field).GetString());
+        Assert.False(json.RootElement.TryGetProperty(absent, out _));
+    }
+
     [Fact]
     public async Task SendTextAsync_SendsReplyContextWhenProvided()
     {
@@ -409,7 +432,7 @@ public sealed class WhatsAppCloudApiClientTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":1234,"id":"media-9"}""",
+                    """{"url":"https://graph.facebook.com/v23.0/dl/abc","mime_type":"image/jpeg","file_size":"1234","id":"media-9"}""",
                     Encoding.UTF8,
                     "application/json"),
             });
@@ -422,7 +445,7 @@ public sealed class WhatsAppCloudApiClientTests
         Assert.Equal("image/jpeg", info.MimeType);
         Assert.Equal(1234, info.FileSizeBytes);
         Assert.Equal(
-            "https://graph.facebook.com/v23.0/1234/media/media-9",
+            "https://graph.facebook.com/v23.0/media-9?phone_number_id=1234",
             captured!.RequestUri!.ToString());
         Assert.Equal("Bearer token-123", captured.Headers.Authorization!.ToString());
     }

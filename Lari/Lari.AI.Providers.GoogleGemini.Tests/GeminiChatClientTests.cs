@@ -141,6 +141,27 @@ public sealed class GeminiChatClientTests
     }
 
     [Fact]
+    public async Task AStreamThatBreaksStillReportsTheUsageItHadReceived_MarkedPartial()
+    {
+        var handler = GeminiTestSupport.Script(_ => Sse(
+            Answer("{\"text\":\"partial\"}", finish: "FINISH_REASON_UNSPECIFIED", usage: Usage),
+            "{\"error\":{\"code\":503,\"message\":\"The model is overloaded.\",\"status\":\"UNAVAILABLE\"}}"));
+        var updates = new List<ChatResponseUpdate>();
+
+        await Assert.ThrowsAsync<LariException>(async () =>
+        {
+            await foreach (var update in NewChat(handler).GetStreamingResponseAsync([User("hi")], cancellationToken: TestContext.Current.CancellationToken))
+            {
+                updates.Add(update);
+            }
+        });
+
+        var reported = Assert.Single(updates, u => u.Contents.OfType<UsageContent>().Any());
+        Assert.True(reported.AdditionalProperties!.ContainsKey("lari.usage.partial"));
+        Assert.Equal(60, reported.Contents.OfType<UsageContent>().Single().Details.InputTokenCount);
+    }
+
+    [Fact]
     public async Task ParallelToolCallsAndThoughtSignaturesRoundTripAcrossTurns()
     {
         var calls = "{\"functionCall\":{\"name\":\"get_weather\",\"args\":{\"city\":\"Paris\"},\"id\":\"srv-1\"},\"thoughtSignature\":\"SIG-A\"},"
@@ -423,11 +444,36 @@ public sealed class GeminiChatClientTests
     }
 
     [Fact]
+    public async Task AnUnknownModelIsNamedAndNotRetryable()
+    {
+        var handler = GeminiTestSupport.Script(_ => Json(
+            "{\"error\":{\"code\":404,\"message\":\"models/gemini-does-not-exist is not found for API version v1beta.\",\"status\":\"NOT_FOUND\"}}",
+            HttpStatusCode.NotFound));
+
+        var failure = await Assert.ThrowsAsync<LariException>(() => NewChat(handler).GetResponseAsync([User("x")]));
+
+        Assert.Contains("gemini-does-not-exist", failure.Message, StringComparison.Ordinal);
+        Assert.False(failure.IsRetryable);
+    }
+
+    [Fact]
     public async Task AContextOverflowIsAContextLimitFailure()
     {
         var handler = GeminiTestSupport.Script(_ => Json(
             "{\"error\":{\"code\":400,\"message\":\"The input token count exceeds the maximum number of tokens allowed 1048576.\",\"status\":\"INVALID_ARGUMENT\"}}",
             HttpStatusCode.BadRequest));
+
+        var failure = await Assert.ThrowsAsync<LariException>(() => NewChat(handler).GetResponseAsync([User("x")]));
+
+        Assert.Equal(LariErrorCategory.ContextLimitExceeded, failure.Category);
+    }
+
+    [Fact]
+    public async Task AnOversizedContextAnsweredAsAServerErrorIsAContextLimitFailure()
+    {
+        var handler = GeminiTestSupport.Script(_ => Json(
+            "{\"error\":{\"code\":500,\"message\":\"Your input context is too long.\",\"status\":\"INTERNAL\"}}",
+            HttpStatusCode.InternalServerError));
 
         var failure = await Assert.ThrowsAsync<LariException>(() => NewChat(handler).GetResponseAsync([User("x")]));
 

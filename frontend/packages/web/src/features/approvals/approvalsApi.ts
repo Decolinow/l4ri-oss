@@ -1,3 +1,6 @@
+import type { ApprovalChange, ApprovalRequirement } from '../../types/chat';
+import { t, msg } from '../../i18n';
+
 /** Shapes and helpers of the approvals inbox API (`/api/lari/approvals`). */
 
 export interface PendingApproval {
@@ -12,11 +15,45 @@ export interface PendingApproval {
   /** `tool` for a model tool call, `cli` for an operation an external CLI agent asked to run. */
   kind: 'tool' | 'cli';
   argumentsSummary?: string | null;
+  /** The full arguments, redacted by the runtime (`***` is a hidden value); null when the tool does not share them. */
+  arguments?: Record<string, unknown> | null;
+  /** True when the runtime cut a value of `arguments` to fit. */
+  argumentsTruncated?: boolean;
+  /** Paths of the cut values (`sections[2].instruction`). */
+  argumentsTruncatedFields?: string[] | null;
   requestedBy: string;
+  /** The name kept for who asked, also after the account is gone. */
+  requestedByName?: string | null;
   requestedAt: string;
   expiresAt?: string | null;
   requiresPrivilege: boolean;
   canApprove: boolean;
+  /** The caller lacks a permission of the tool's area: the arguments and the request are not given. */
+  missingAccess?: boolean;
+  /** The caller holds the permission but asked for this, so another person has to approve it. */
+  requiresAnotherPerson?: boolean;
+  /** Nobody else could approve: the caller may, with an authenticator code and a reason. */
+  canSelfApproveWithCode?: boolean;
+  approvalRequirement?: ApprovalRequirement | null;
+  /** The message that originated the call; null when the run has none. */
+  request?: string | null;
+  /** What the call changes in the stored record, before and after. */
+  changes?: ApprovalChange[] | null;
+  /** What the call would make, when the server can preview the tool. */
+  preview?: ApprovalPreview | null;
+  /** The server previews this tool but could not show it to this reader. */
+  previewUnavailable?: boolean;
+}
+
+export interface ApprovalPreview {
+  subject?: string | null;
+  version?: number | null;
+  brandId?: string | null;
+  lines: string[];
+  seconds?: number | null;
+  estimatedMinutes?: number | null;
+  /** What the call names no longer exists. */
+  missing: boolean;
 }
 
 export interface DecidedApproval {
@@ -29,10 +66,16 @@ export interface DecidedApproval {
   risk?: string | null;
   argumentsSummary?: string | null;
   requestedBy?: string | null;
+  requestedByName?: string | null;
   decision: 'approved' | 'rejected';
   decidedBy?: string | null;
+  decidedByName?: string | null;
   decidedAt: string;
   reason?: string | null;
+  /** The channel the decision arrived through; absent for one taken on a screen. */
+  decidedVia?: string | null;
+  /** The channel the request was sent through; absent when it was only shown on screens. */
+  sentVia?: string | null;
 }
 
 export interface ApprovalPage<T> {
@@ -61,6 +104,14 @@ export function isAlreadyDecidedMessage(message: string | undefined): boolean {
   return !message || /already|no longer|not awaiting|not waiting|not pending|expire|decided/i.test(message);
 }
 
+/** Why the person may not approve a call: they asked for it themselves, or they lack the permission. */
+export function approveBlockedText(call: { requiresAnotherPerson?: boolean; missingAccess?: boolean }): string {
+  if (call.missingAccess) return t('This action needs a permission of its area that your account does not have, so you cannot see or approve it. You can deny it.');
+  return call.requiresAnotherPerson
+    ? t('You asked for this, so another person has to approve it. You can deny it.')
+    : t('Only an Administrator or Operator profile, or someone with “Approve privileged tools”, can approve this action. Ask one of them, or deny it.');
+}
+
 /**
  * The sentence shown when a decision could not be recorded. The statuses are the ones of the run-level approval endpoints:
  * 403 a privileged tool without the privileged approval permission, 404 a run that is gone or not the user's, 409 a call
@@ -69,24 +120,24 @@ export function isAlreadyDecidedMessage(message: string | undefined): boolean {
 export function decisionFailureMessage(status: number, serverMessage: string | undefined, action: 'approve' | 'deny'): string {
   switch (status) {
     case 403:
-      return 'Approving this tool needs the privileged-approval permission. Ask an administrator, or deny the call.';
+      return t('Only an Administrator or Operator profile, or someone with “Approve privileged tools”, can approve this action. Ask one of them, or deny it.');
     case 404:
-      return 'This approval is no longer available to you: the run was removed, or it belongs to another user or workspace.';
+      return t('This approval is no longer available to you: the run was removed, or it belongs to another user or workspace.');
     case 409:
-      if (serverMessage && /expire/i.test(serverMessage)) return 'This approval expired before it was decided, so the run was ended.';
+      if (serverMessage && /expire/i.test(serverMessage)) return t('This approval expired before it was decided, so the run was ended.');
       // A 409 is also the refusal of a rule (the requester of a run may not approve its privileged call): show the server's
       // own sentence then, and the "already decided" wording only when that is what the server says (or says nothing).
       return serverMessage && !isAlreadyDecidedMessage(serverMessage)
         ? serverMessage
-        : 'Someone already decided this call, or the run is no longer waiting. The list has been refreshed.';
+        : t('Someone already decided this call, or the run is no longer waiting. The list has been refreshed.');
     case 401:
-      return 'Your session has expired. Sign in again to continue.';
+      return t('Your session has expired. Sign in again to continue.');
     default:
-      return serverMessage || `Could not ${action === 'approve' ? 'approve' : 'deny'} the tool call (${status}).`;
+      return serverMessage || (action === 'approve' ? t('Could not approve the tool call ({status}).', { status }) : t('Could not deny the tool call ({status}).', { status }));
   }
 }
 
-export type FollowedRunState = 'continuing' | 'completed' | 'failed' | 'cancelled' | 'waiting' | 'unknown';
+export type FollowedRunState = 'continuing' | 'completed' | 'failed' | 'cancelled' | 'waiting' | 'asking' | 'unknown';
 
 interface WireEvent {
   type?: unknown;
@@ -103,8 +154,8 @@ export interface FollowedRunOutcome {
 
 /** Events that end a run without a `RunFailed`: the runtime finishes the run on a lone budget or context-limit event. */
 const LIMIT_REASONS: Readonly<Record<string, string>> = {
-  BudgetExceeded: 'The run stopped because a budget limit was reached.',
-  ContextLimitExceeded: 'The run stopped because the context limit was reached.',
+  BudgetExceeded: msg('The run stopped because a budget limit was reached.'),
+  ContextLimitExceeded: msg('The run stopped because the context limit was reached.'),
 };
 
 /**
@@ -130,11 +181,13 @@ export function followedRunOutcome(events: readonly WireEvent[], decidedCallId: 
   if (limit) {
     const base = LIMIT_REASONS[limit.type as string];
     const detail = messageOf(limit);
-    return { state: 'failed', reason: detail ? `${base} ${detail}` : base };
+    return { state: 'failed', reason: detail ? `${t(base)} ${detail}` : t(base) };
   }
   if (after.some((event) => event.type === 'RunCancelled')) return { state: 'cancelled' };
   if (after.some((event) => event.type === 'RunCompleted')) return { state: 'completed' };
   if (after.some((event) => event.type === 'ApprovalRequested')) return { state: 'waiting' };
+  const count = (type: string) => after.filter((event) => event.type === type).length;
+  if (count('UserQuestionAsked') > count('UserQuestionAnswered')) return { state: 'asking' };
   return { state: 'continuing' };
 }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { LariFormSelect as FormSelect } from '../../design-system/components';
+import { t } from '../../i18n';
 
 /**
  * Names of headers and environment variables that carry a credential. Mirrors the server's detection so the form warns
@@ -46,12 +47,12 @@ export function SecretKeySelect({
     <FormSelect
       aria-label={label}
       value={value}
-      placeholder={options.length === 0 ? 'No secrets yet' : allowEmpty ? 'No secret' : 'Choose a secret'}
+      placeholder={options.length === 0 ? t('No secrets yet') : allowEmpty ? t('No secret') : t('Choose a secret')}
       allowClear={allowEmpty}
       onChange={(event) => onChange(event.target.value)}
     >
       {options.map((key) => (
-        <option key={key} value={key}>{secretKeys.includes(key) ? key : `${key} (not found)`}</option>
+        <option key={key} value={key}>{secretKeys.includes(key) ? key : t('{key} (not found)', { key })}</option>
       ))}
     </FormSelect>
   );
@@ -61,9 +62,9 @@ export function SecretKeySelect({
 export function SecretsHint() {
   return (
     <>
-      The value is read when the call is made and never shown here.
+      {t('The value is read when the call is made and never shown here.')}
       {' '}
-      <a href="/admin/secrets">Create or change secrets in Secrets</a>.
+      <a href="/admin/secrets">{t('Create or change secrets in Secrets')}</a>.
     </>
   );
 }

@@ -62,6 +62,20 @@ public sealed class MongoGenerationUsageStore(IMongoDatabase database) : IGenera
         }
     }
 
+    /// <inheritdoc />
+    /// <remarks>Writes the replacements (each is idempotent by its key), then deletes the unpriced row by id and tenant.</remarks>
+    public async ValueTask<bool> ReplaceUnpricedAsync(
+        string tenantId, Guid unpricedId, IReadOnlyList<GenerationUsageRecord> replacements, CancellationToken cancellationToken = default)
+    {
+        var exists = await _records
+            .Find(r => r.Id == unpricedId && r.TenantId == tenantId && r.Unpriced)
+            .AnyAsync(cancellationToken);
+        if (!exists) return false;
+        foreach (var replacement in replacements) await RecordAsync(replacement, cancellationToken);
+        var deleted = await _records.DeleteOneAsync(r => r.Id == unpricedId && r.TenantId == tenantId && r.Unpriced, cancellationToken);
+        return deleted.DeletedCount > 0;
+    }
+
     /// <inheritdoc/>
     /// <remarks>Oldest first by timestamp, capped at <paramref name="limit"/>; the optional user, provider and time bounds are inclusive.</remarks>
     public async ValueTask<IReadOnlyList<GenerationUsageRecord>> ListAsync(
@@ -73,6 +87,12 @@ public sealed class MongoGenerationUsageStore(IMongoDatabase database) : IGenera
         int limit = 5_000,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
         var filter = Builders<GenerationUsageRecord>.Filter.Eq(r => r.TenantId, tenantId);
         if (userId is not null) filter &= Builders<GenerationUsageRecord>.Filter.Eq(r => r.UserId, userId);
         if (providerName is not null) filter &= Builders<GenerationUsageRecord>.Filter.Eq(r => r.LineItem.ProviderName, providerName);
@@ -195,7 +215,18 @@ public sealed class MongoGenerationUsageStore(IMongoDatabase database) : IGenera
             .Project(r => r.Id)
             .Limit(limit)
             .ToListAsync(cancellationToken);
+        return await DeleteByIdsAsync(tenantId, ids, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc/>
+    /// <remarks>One delete of the tenant's rows with these ids; an empty list sends nothing.</remarks>
+    public async ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
         if (ids.Count == 0) return 0;
+        var builder = Builders<GenerationUsageRecord>.Filter;
         var result = await _records.DeleteManyAsync(builder.Eq(r => r.TenantId, tenantId) & builder.In(r => r.Id, ids), cancellationToken);
         return (int)result.DeletedCount;
     }

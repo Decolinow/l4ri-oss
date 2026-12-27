@@ -24,8 +24,8 @@ services:
       # For Amazon Bedrock with AWS keys or a role, and for Vertex, set LARI_CLI_KEY_FALLBACK= (empty) so the key stays empty; the Bedrock API key is LARI_CLI_API_KEY.
       Runtime__CliAgents__Profiles__0__Connections__0__ApiKey: ${LARI_CLI_API_KEY:-${ANTHROPIC_API_KEY:-${LARI_CLI_KEY_FALLBACK-provider:anthropic}}}
       Runtime__CliAgents__Profiles__0__Connections__0__BaseUrl: ${LARI_CLI_BASE_URL:-}
-      # Use the model id of the provider: claude-sonnet-5-5 (Anthropic), us.anthropic.claude-sonnet-4-6 (Bedrock), claude-sonnet-4-6 (Vertex).
-      Runtime__CliAgents__Profiles__0__Connections__0__Models__0: ${LARI_CLAUDE_MODEL:-claude-sonnet-5-5}
+      # Use the model id of the provider: claude-sonnet-5-6 (Anthropic), us.anthropic.claude-sonnet-4-6 (Bedrock), claude-sonnet-4-6 (Vertex).
+      Runtime__CliAgents__Profiles__0__Connections__0__Models__0: ${LARI_CLAUDE_MODEL:-claude-sonnet-5-6}
       # Typed workspace tools and attachments (docs/runtime/cli-agents.md#typed-workspace-operations): off by default. scripts/local-stack.sh --cli-workspace
       # sets LARI_CLI_WORKSPACE_ENABLED=true. They are what lets a CLI agent read an attached file and ask for an approval (a write).
       Runtime__CliAgents__Profiles__0__Workspace__Enabled: ${LARI_CLI_WORKSPACE_ENABLED:-false}

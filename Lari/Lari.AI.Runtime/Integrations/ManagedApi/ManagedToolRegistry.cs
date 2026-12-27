@@ -126,6 +126,7 @@ public sealed class ManagedToolRegistry : IToolRegistry
             RequiredRoles = tool.RequiredRoles,
             RequiredPermissions = tool.RequiredPermissions,
             IsParallelSafe = false,
+            FromMcpServer = true,
             Annotation = tool.Annotation,
             ExecutionMode = tool.ExecutionMode,
             // The server's own schema, unchanged, so nested objects, enums and array items reach the model.

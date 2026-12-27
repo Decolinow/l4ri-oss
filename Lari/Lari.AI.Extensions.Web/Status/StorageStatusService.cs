@@ -132,8 +132,9 @@ public sealed class StorageStatusService(
     }
 
     /// <summary>
-    /// The install-wide cards as they were last collected, without collecting anything: <c>null</c> when no caller with the platform
-    /// permission has opened the Storage view yet, when the build failed, or when the figures are older than twice the cache time.
+    /// The install-wide cards as they were last collected, without collecting anything: <c>null</c> when nothing has collected them yet
+    /// (neither a caller with the platform permission nor the metrics of the stores), when the build failed, or when the figures are older
+    /// than twice the cache time.
     /// The metrics of the stores (<c>lari.store.size_bytes</c>, <c>lari.store.objects</c>) read this and never cause a collection.
     /// </summary>
     public IReadOnlyList<StorageSourceView>? PeekHostSources()
@@ -148,6 +149,13 @@ public sealed class StorageStatusService(
         var part = cached.Value.Value.Result;
         return clock.GetUtcNow() - part.CollectedAt <= TimeSpan.FromSeconds(options.StorageCacheSeconds * 2L) ? part.Sources : null;
     }
+
+    internal TimeProvider Clock => clock;
+
+    internal TimeSpan HostCachePeriod => TimeSpan.FromSeconds(options.StorageCacheSeconds);
+
+    /// <summary>Collects the install-wide cards, or joins the collection the cache already holds.</summary>
+    internal Task CollectHostSourcesAsync(CancellationToken cancellationToken) => PartAsync(HostKey, CollectHostAsync, cancellationToken);
 
     private static string TenantKey(string tenantId) => "tenant:" + tenantId;
 

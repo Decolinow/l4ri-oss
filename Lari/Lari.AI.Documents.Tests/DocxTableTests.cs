@@ -37,6 +37,17 @@ public sealed class DocxTableTests
     }
 
     [Fact]
+    public async Task AGridSpanOfMillionsOfColumnsIsCappedToTheMaximumTableWidth()
+    {
+        var table = await TableOf(Table(
+            Row(Cell("Wide", span: 2_000_000_000), Cell("After")),
+            Row(Cell("a"), Cell("b"))));
+
+        Assert.Equal(256, table.Headers.Count);
+        Assert.Equal("Wide", table.Headers[0]);
+    }
+
+    [Fact]
     public async Task VerticallyMergedCells_RepeatTheValueOfTheCellThatOpenedTheMerge()
     {
         var table = await TableOf(Table(

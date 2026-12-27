@@ -4,7 +4,9 @@
 // ratio read 0 percent while nothing was ingested. Node alone: the JSON is read from the chart, no Grafana and no Prometheus (the live side is the
 // observability suite of the real tests). Helpers: scripts/real-tests/lib/dashboard-queries.mjs.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { recordingGroups } from '../observability/dashboards/rules.mjs';
 import { exprOf, findPanel, isFiniteSample, loadDashboards, sampleValues, splitGuardedRatio, substitute, withEmptyNumerator } from '../real-tests/lib/dashboard-queries.mjs';
 
 const dashboards = loadDashboards();
@@ -144,4 +146,33 @@ test('the Rightsizing table shows the suggested requests and limits next to the 
   for (const suggested of ['Suggested CPU request', 'Suggested CPU limit', 'Suggested memory request', 'Suggested memory limit']) {
     assert.ok(at(suggested) >= 0 && at(suggested) < at('CPU request'), `${suggested} must come before the Kubernetes-only CPU request column`);
   }
+});
+
+// Whether a selector keeps a series with this `service` label: every matcher on `service` must accept it, as in PromQL (regexes are anchored).
+function keepsService(selector, value) {
+  return [...selector.matchAll(/(?<![\w])service(=~|!~|!=|=)"([^"]*)"/g)].every(([, operator, pattern]) => {
+    const text = pattern.replace('$service', '.*');
+    const hit = operator.endsWith('~') ? new RegExp(`^(?:${text})$`).test(value) : text === value;
+    return operator.startsWith('!') ? !hit : hit;
+  });
+}
+
+test('the infrastructure scrape job of the kubelet is not listed as a service: recording rules, service variable and container panels', () => {
+  // With a Prometheus Operator, a cAdvisor series without a container keeps the name of the scrape target in `service`.
+  const rules = recordingGroups.flatMap((group) => group.rules).flatMap((rule) => [...rule.expr.matchAll(/(?<![\w])container_[a-z_]+(\{[^}]*\})/g)].map((match) => [rule.record, match[1]]));
+  const variables = dashboards.filter(({ uid }) => ['lari-infra', 'lari-rightsizing'].includes(uid))
+    .map(({ uid }) => [`${uid} service variable`, JSON.parse(readFileSync(new URL(`../../helm/l4ri-app/files/observability/grafana/dashboards/${uid}.json`, import.meta.url), 'utf8'))
+      .templating.list.find((variable) => variable.name === 'service').definition]);
+  const panels = everyPanel.flatMap((entry) => exprs(entry.panel).flatMap((expr) => [...expr.matchAll(/container_[a-z_]+(\{[^}]*\$service[^}]*\})/g)].map((match) => [label(entry), match[1]])));
+  assert.ok(rules.length >= 7 && variables.length === 2 && panels.length >= 5);
+  for (const [where, selector] of [...rules, ...variables, ...panels]) {
+    for (const job of ['lari-prometheus-kubelet', 'kube-prometheus-stack-kubelet', 'kubelet']) assert.equal(keepsService(selector, job), false, `${where} lists ${job}: ${selector}`);
+    for (const service of ['api', 'mongodb']) assert.equal(keepsService(selector, service), true, `${where} drops ${service}: ${selector}`);
+  }
+});
+
+test('the container filesystem panel says why it is empty on Kubernetes, where the kubelet publishes no usage per container', () => {
+  const panel = findPanel(dashboards, 'lari-infra', 515);
+  assert.equal(panel.title, 'Container filesystem usage');
+  assert.match(panel.fieldConfig.defaults.noValue ?? '', /kubelet/i);
 });

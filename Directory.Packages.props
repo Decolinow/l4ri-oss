@@ -3,11 +3,14 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.ML.Tokenizers" Version="2.0.0" />
 
     <PackageVersion Include="Lari.AI.Core" Version="$(LariCorePackageVersion)" Condition="'$(LariUseCorePackage)' == 'true'" />
     <PackageVersion Include="Lari.AI.Runtime" Version="$(LariRuntimePackageVersion)" Condition="'$(LariUseRuntimePackage)' == 'true'" />
     <PackageVersion Include="Lari.AI.Documents" Version="$(LariDocumentsPackageVersion)" Condition="'$(LariUseDocumentsPackage)' == 'true'" />
     <PackageVersion Include="Lari.AI.Ocr.Tesseract" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Imaging.Magick" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Storage" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Storage.Local" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Storage.Aws.S3" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
@@ -15,6 +18,7 @@
     <PackageVersion Include="Lari.AI.Storage.Google.Gcs" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.VectorStorage.InMemory" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.Amazon" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.LocalGuard" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.Google" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.GoogleGemini" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.OpenAI" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
@@ -22,10 +26,12 @@
     <PackageVersion Include="Lari.AI.Providers.Pollinations" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.ElevenLabs" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.Fal" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.TypeSafe" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.ComfyUi" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.HeyGen" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.MuseTalk" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.VoiceStudio" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Providers.LocalSpeech" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.Runway" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.Anthropic" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Providers.ZAI" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
@@ -52,9 +58,12 @@
     <PackageVersion Include="Lari.AI.Channels" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Channels.Email" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Channels.Grpc" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels.Telegram" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Channels.WhatsApp" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Channels.WhatsApp.Simulator" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Social" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Social.LinkedIn" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <PackageVersion Include="Lari.AI.Social.Threads" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Social.Meta" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Social.TikTok" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
     <PackageVersion Include="Lari.AI.Social.X" Version="$(LariModulePackageVersion)" Condition="'$(LariUseModulePackages)' == 'true'" />
@@ -116,6 +125,7 @@
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.14.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.14.0" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="Magick.NET-Q8-AnyCPU" Version="15.1.0" />
     <PackageVersion Include="Tesseract" Version="5.2.0" />
     <PackageVersion Include="Testcontainers.Azurite" Version="4.14.0" />
     <PackageVersion Include="Testcontainers.Neo4j" Version="4.14.0" />

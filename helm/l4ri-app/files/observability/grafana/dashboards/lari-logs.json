@@ -1121,7 +1121,7 @@
                         "uid": "${DS_TEMPO}"
                      },
                      "limit": 20,
-                     "query": "{ name = \"AgentRun\" && status = error && span.lari.agent.name =~ \"$agent\" }",
+                     "query": "{ name =~ \"AgentRun|invoke_agent .*\" && status = error && span.lari.agent.name =~ \"$agent\" }",
                      "queryType": "traceql",
                      "refId": "A",
                      "tableType": "traces"
@@ -1316,7 +1316,7 @@
                         "uid": "${DS_TEMPO}"
                      },
                      "limit": 20,
-                     "query": "{ name = \"ToolCall\" && status = error } | select(span.lari.tool.name)",
+                     "query": "{ name =~ \"ToolCall|execute_tool .*\" && status = error } | select(span.lari.tool.name)",
                      "queryType": "traceql",
                      "refId": "A",
                      "tableType": "traces"

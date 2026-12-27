@@ -3,6 +3,7 @@
 // Static analysis of the sources (no host, no network, node built-ins only). See lib/coverage.mjs for what "called" and "mentioned" mean.
 //   node scripts/real-tests/coverage-map.mjs                  a table per area, then the totals
 //   node scripts/real-tests/coverage-map.mjs --routes         also every route with its status and the scenario files that call it
+//   node scripts/real-tests/coverage-map.mjs --scenarios-dir <dir> --api-doc <file.md>   add another repository's scenarios and route tables
 //   node scripts/real-tests/coverage-map.mjs --json           the whole map as JSON
 //   node scripts/real-tests/coverage-map.mjs --root <dir>     read scripts/real-tests and docs/api from another checkout (for example `git archive develop` output)
 import { readFileSync, readdirSync } from 'node:fs';
@@ -14,8 +15,11 @@ import { areaOf, countStatuses, mapCoverage, parseDocumentedRoutes } from './lib
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The harness sources whose calls count: the scenarios and the libraries they use, as [{ name, source }]. Names are the file names. */
-export function harnessFiles(root) {
+export function harnessFiles(root, scenarioDirs = []) {
   const files = [];
+  for (const directory of scenarioDirs) {
+    for (const name of readdirSync(directory).filter((entry) => entry.endsWith('.mjs') && !entry.endsWith('.test.mjs')).sort()) files.push({ name: name.replace(/\.mjs$/, ''), source: readFileSync(join(directory, name), 'utf8') });
+  }
   for (const folder of ['scenarios', 'lib']) {
     const directory = join(root, 'scripts', 'real-tests', folder);
     for (const name of readdirSync(directory).filter((entry) => entry.endsWith('.mjs')).sort()) files.push({ name: folder === 'lib' ? `lib/${name}` : name.replace(/\.mjs$/, ''), source: readFileSync(join(directory, name), 'utf8') });
@@ -23,9 +27,11 @@ export function harnessFiles(root) {
   return files;
 }
 
-export function buildMap(root) {
-  const routes = parseDocumentedRoutes(readFileSync(join(root, 'docs', 'api', 'index.md'), 'utf8'));
-  return mapCoverage(routes, harnessFiles(root));
+/** `scenarioDirs` and `apiDocs` add the scenarios and the documented routes of another repository (OC-1). */
+export function buildMap(root, { scenarioDirs = [], apiDocs = [] } = {}) {
+  const documents = [join(root, 'docs', 'api', 'index.md'), ...apiDocs];
+  const routes = [...new Map(documents.flatMap((file) => parseDocumentedRoutes(readFileSync(file, 'utf8'))).map((route) => [route.key, route])).values()];
+  return mapCoverage(routes, harnessFiles(root, scenarioDirs));
 }
 
 /** Routes grouped by area with their counts. */
@@ -40,9 +46,9 @@ export function byArea(mapped) {
 }
 
 function main() {
-  const { values } = parseArgs({ options: { root: { type: 'string' }, json: { type: 'boolean', default: false }, routes: { type: 'boolean', default: false } } });
+  const { values } = parseArgs({ options: { root: { type: 'string' }, json: { type: 'boolean', default: false }, routes: { type: 'boolean', default: false }, 'scenarios-dir': { type: 'string', multiple: true }, 'api-doc': { type: 'string', multiple: true } } });
   const root = values.root ? resolve(values.root) : resolve(here, '..', '..');
-  const mapped = buildMap(root);
+  const mapped = buildMap(root, { scenarioDirs: values['scenarios-dir'], apiDocs: values['api-doc'] });
   if (values.json) {
     console.log(JSON.stringify({ totals: countStatuses(mapped), routes: mapped.map(({ key, heading, status, called, mentioned }) => ({ route: key, heading, status, called, mentioned })) }, null, 2));
     return;

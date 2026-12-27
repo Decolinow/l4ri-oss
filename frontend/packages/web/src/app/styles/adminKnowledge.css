@@ -1,0 +1,113 @@
+/* ---- round 2: memory-skills-prompts-graph ---- */
+/*
+ * Memory policies and user memories, Skills, Prompts and the Graph explorer
+ * (src/features/admin-memory-policy, admin-skills, admin-prompts). Plain CSS, tokens only, light and dark through
+ * the theme variables. The lead merges this fragment into App.css.
+ */
+
+/* ---- Memory ---------------------------------------------------------------------------------------------------- */
+
+/* A toggle, a field or a group of them inside one form section: even vertical rhythm, no per-control margins. */
+.memory-policy__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-4);
+}
+
+/* The active tiers as one line of tags with a label (no comma between them); it wraps on a narrow screen. */
+.memory-tier-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+  font-size: var(--font-size-caption);
+}
+
+.memory-tier-summary__label {
+  color: var(--ant-color-text-secondary);
+}
+
+.memory-tier-summary .ant-tag {
+  margin-inline-end: 0;
+}
+
+/* User memories: the rarer filters sit in one even row of three under "More filters". */
+.user-memories__more-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--lari-space-4);
+  padding: var(--lari-space-3) var(--lari-space-4) 0;
+  background: var(--ant-color-fill-quaternary);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--lari-radius-md);
+}
+
+@media (max-width: 768px) {
+  .user-memories__more-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Skills and prompts ---------------------------------------------------------------------------------------- */
+
+/* The name of a catalog entry with its "Built-in" tag on one line. */
+.catalog-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.catalog-title-row .ant-tag {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+}
+
+/* The tools a skill grants as neutral chips; the rest are one "+N" chip with the names in its tooltip. */
+.catalog-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A long tool name shortens with an ellipsis (the full name is the tooltip) instead of running under the row actions. */
+.catalog-chips .ant-tag {
+  max-width: 100%;
+  margin-inline-end: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-import-results {
+  margin: 0;
+  padding-inline-start: var(--lari-space-4);
+}
+
+/* ---- Graph explorer -------------------------------------------------------------------------------------------- */
+
+/* The entity types as filter chips with their counts. */
+.graph-type-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2);
+}
+
+/* Search and the type select share one row; the select keeps a fixed share. */
+.graph-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 11rem);
+  gap: var(--lari-space-2);
+  align-items: center;
+}
+
+@media (max-width: 480px) {
+  .graph-search-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Labels sit under their node on a halo of the card colour, so a line that passes behind never strikes through the text. */

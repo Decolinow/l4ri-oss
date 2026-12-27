@@ -213,12 +213,35 @@ internal sealed class GeminiModelCatalog(GeminiOptions options, GeminiRequestSen
     }
 
     private static IReadOnlyList<LariModelInfo> Fallback(IReadOnlyList<string> ids)
-        => ids.Select(id => new LariModelInfo(id, id, Description: "Static list: the model list of the Gemini API could not be read.")).ToList();
+        => ids.Select(id => new LariModelInfo(
+            id, id, Description: "Static list: the model list of the Gemini API could not be read.", Capabilities: ImageInputOf(id))).ToList();
+
+    // Every Gemini generation model reads images; the list does not say so, and says nothing about the other families.
+    private static IReadOnlyDictionary<string, bool>? ImageInputOf(string id)
+        => id.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase) && !id.Contains("embedding", StringComparison.OrdinalIgnoreCase)
+            ? new Dictionary<string, bool> { ["image_input"] = true }
+            : null;
 
     private static LariModelInfo ToInfo(GeminiCatalogModel model)
         => new(model.Id, string.IsNullOrWhiteSpace(model.DisplayName) ? model.Id : model.DisplayName, model.Description,
             model.InputTokenLimit,
-            Capabilities: model.Thinking is { } thinking ? new Dictionary<string, bool> { ["reasoning"] = thinking } : null);
+            Capabilities: CapabilitiesOf(model));
+
+    private static IReadOnlyDictionary<string, bool>? CapabilitiesOf(GeminiCatalogModel model)
+    {
+        var capabilities = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (model.Thinking is { } thinking)
+        {
+            capabilities["reasoning"] = thinking;
+        }
+
+        if (ImageInputOf(model.Id) is not null)
+        {
+            capabilities["image_input"] = true;
+        }
+
+        return capabilities.Count > 0 ? capabilities : null;
+    }
 
     private async Task<IReadOnlyList<GeminiCatalogModel>> FetchAsync(CancellationToken cancellationToken)
     {

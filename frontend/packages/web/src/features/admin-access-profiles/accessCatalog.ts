@@ -1,4 +1,5 @@
 import { permissionLabel } from '../admin/accessControl';
+import { t } from '../../i18n';
 import type { AccessProfile, AccessProfileRef, PermissionArea, PermissionCatalogEntry, PermissionCatalogue } from '../../types';
 
 /** Pure helpers over the permission catalogue and a profile's permission list; nothing here touches React. */
@@ -26,7 +27,16 @@ export function orderedAreas(catalogue: PermissionCatalogue | null | undefined):
  * permission, otherwise the id read as words (`permissionLabel`).
  */
 export function catalogueLabel(index: ReadonlyMap<string, PermissionCatalogEntry>, id: string): string {
-  return index.get(key(id))?.label ?? permissionLabel(id);
+  const label = index.get(key(id))?.label;
+  return label ? t(label) : permissionLabel(id);
+}
+
+/** The catalogue's description in the reader's language; a tool permission's sentence names the tools, so it is rebuilt. */
+export function catalogueDescription(entry: PermissionCatalogEntry): string {
+  const tools = entry.source === 'tool' ? entry.declaredBy ?? [] : [];
+  if (tools.length === 0) return entry.description ? t(entry.description) : '';
+  const names = `${tools.slice(0, 3).join(', ')}${tools.length > 3 ? ', ...' : ''}`;
+  return tools.length === 1 ? t('Required by the tool {names}.', { names }) : t('Required by the tools {names}.', { names });
 }
 
 /** Only a permission a tool or a module declared carries a source tag; the platform's own are the baseline. */
@@ -44,7 +54,7 @@ export function unknownPermissionIds(index: ReadonlyMap<string, PermissionCatalo
 export function matchesPermissionQuery(entry: PermissionCatalogEntry, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return `${entry.label} ${entry.id} ${entry.description ?? ''}`.toLowerCase().includes(needle);
+  return `${entry.label} ${t(entry.label)} ${entry.id} ${entry.description ?? ''} ${catalogueDescription(entry)}`.toLowerCase().includes(needle);
 }
 
 export type AreaSelectionState = 'none' | 'some' | 'all';

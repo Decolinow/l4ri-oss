@@ -47,13 +47,13 @@ public interface IRagDocumentPreviewService
     /// have expired, and its fingerprint (file bytes + chunking config) must
     /// match exactly what was previewed — otherwise the save must never
     /// silently index different content/chunks than what the admin reviewed.
-    /// On success, returns the extracted text to index and the preview
+    /// On success, returns the extracted text to index with its page spans and the preview
     /// cannot be consumed again (whether this call succeeds or fails).
     /// Throws <see cref="RagPreviewNotFoundException"/>,
     /// <see cref="RagPreviewExpiredException"/>, or
     /// <see cref="RagPreviewMismatchException"/>.
     /// </summary>
-    ValueTask<string> ConsumePreviewAsync(
+    ValueTask<RagPreviewContent> ConsumePreviewAsync(
         string tenantId,
         Guid collectionId,
         Guid previewId,
@@ -61,6 +61,13 @@ public interface IRagDocumentPreviewService
         ChunkingOptions chunkingOptions,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>The content a consumed preview hands to the save: the extracted text and where each page lies in it.</summary>
+/// <param name="Text">The full extracted text, not the truncated copy the preview response shows.</param>
+/// <param name="PageSpans">Where each page lies in <paramref name="Text"/>; <c>null</c> when the source has no pages.</param>
+public sealed record RagPreviewContent(
+    string Text,
+    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null);
 
 /// <summary>
 /// A cached preview plus the (server-only) extracted text it was built from,
@@ -73,7 +80,8 @@ public sealed record RagDocumentPreviewCacheEntry(
     RagDocumentPreview Preview,
     string ExtractedText,
     Guid CollectionId,
-    string Fingerprint);
+    string Fingerprint,
+    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null);
 
 /// <summary>
 /// Ephemeral storage for <see cref="RagDocumentPreviewCacheEntry"/>, keyed by

@@ -19,6 +19,66 @@ public abstract class MemoryBackendContractTests : IAsyncLifetime
 
     protected virtual ValueTask DisposeBackendAsync() => ValueTask.CompletedTask;
 
+    /// <summary>Whether the backend looks up a memory by its content; the full-text tiers do.</summary>
+    protected virtual bool SupportsContentLookup => false;
+
+    /// <summary>Whether the backend keeps one memory per content of a user; the database full-text tiers do.</summary>
+    protected virtual bool RefusesDuplicateContent => false;
+
+    [Fact]
+    public async Task ParallelSavesOfTheSameContent_StoreOneMemory()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(RefusesDuplicateContent, "The backend does not keep contents unique.");
+        var (tenant, user) = NewOwner();
+        // The first write creates the schema.
+        await backend.SaveAsync(Memory(Id("first"), "zephyr basalt", tenant, user), Ct);
+
+        var refused = 0;
+        await Task.WhenAll(Enumerable.Range(0, 32).Select(index => Task.Run(async () =>
+        {
+            try
+            {
+                await backend.SaveAsync(Memory(Id($"m{index}"), index % 2 == 0 ? "Zephyr quartz" : " zephyr  QUARTZ ", tenant, user), Ct);
+            }
+            catch (DuplicateMemoryException)
+            {
+                Interlocked.Increment(ref refused);
+            }
+        }, Ct)));
+
+        Assert.Equal(31, refused);
+        Assert.Equal(2, (await backend.SearchAsync(tenant, user, "zephyr", null, 50, Ct)).Count);
+    }
+
+    [Fact]
+    public async Task EditingAMemoryIntoTheContentOfAnother_IsStored()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(RefusesDuplicateContent, "The backend does not keep contents unique.");
+        var (tenant, user) = NewOwner();
+        await backend.SaveAsync(Memory(Id("m1"), "zephyr quartz", tenant, user), Ct);
+        await backend.SaveAsync(Memory(Id("m2"), "zephyr basalt", tenant, user), Ct);
+
+        await backend.SaveAsync(Memory(Id("m2"), "zephyr quartz", tenant, user), Ct);
+
+        Assert.All(await backend.SearchAsync(tenant, user, "zephyr", null, 5, Ct), hit => Assert.Equal("zephyr quartz", hit.Content));
+    }
+
+    [Fact]
+    public async Task FindByContent_MatchesTheWholeContentOfTheOwnerOnly()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(SupportsContentLookup, "The backend does not look up by content.");
+        var (tenant, user) = NewOwner();
+        await backend.SaveAsync(Memory(Id("m1"), "Zephyr  quartz (v1.0)\nnotes", tenant, user), Ct);
+
+        Assert.Equal(Id("m1"), (await backend.FindByContentAsync(tenant, user, " zephyr QUARTZ (v1.0) notes ", Ct))?.Id);
+        Assert.Null(await backend.FindByContentAsync(tenant, user, "zephyr quartz", Ct));
+        Assert.Null(await backend.FindByContentAsync(tenant, user, "zephyr quartz (v1x0) notes", Ct));
+        Assert.Null(await backend.FindByContentAsync(tenant, $"other-{user}", "zephyr quartz (v1.0) notes", Ct));
+    }
+
     public async ValueTask InitializeAsync() => _backend = await CreateBackendAsync();
 
     public ValueTask DisposeAsync() => DisposeBackendAsync();
@@ -262,6 +322,60 @@ public abstract class MemoryBackendContractTests : IAsyncLifetime
     public void BackendName_IsNotEmpty()
     {
         Assert.False(string.IsNullOrWhiteSpace(RequireBackend().BackendName));
+    }
+
+    [Fact]
+    public async Task APrivateMemory_IsReturnedToItsAgentOnly()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(backend.SupportsAgentScope, "The backend does not keep memories private to an agent.");
+        var (tenant, user) = NewOwner();
+        await backend.SaveAsync(Memory(Id("shared"), "zephyr basalt", tenant, user), Ct);
+        await backend.SaveAsync(Memory(Id("mine"), "zephyr quartz", tenant, user) with { AgentScope = "agent-a" }, Ct);
+        await backend.SaveAsync(Memory(Id("theirs"), "zephyr obsidian", tenant, user) with { AgentScope = "agent-b" }, Ct);
+
+        var own = await backend.SearchVisibleAsync(tenant, user, "zephyr", null, 10, "agent-a", Ct);
+        Assert.Equal([Id("mine"), Id("shared")], own.Select(hit => hit.Id).Order(StringComparer.Ordinal));
+        Assert.Equal("agent-a", own.Single(hit => hit.Id == Id("mine")).AgentScope);
+        Assert.Null(own.Single(hit => hit.Id == Id("shared")).AgentScope);
+        // Also within one session.
+        Assert.DoesNotContain(
+            await backend.SearchVisibleAsync(tenant, user, "zephyr", "s1", 10, "agent-a", Ct), hit => hit.Id == Id("theirs"));
+        // Who names no agent, or an unknown one, sees the shared memory only.
+        Assert.Equal([Id("shared")], (await backend.SearchAsync(tenant, user, "zephyr", null, 10, Ct)).Select(hit => hit.Id));
+        Assert.Equal([Id("shared")], (await backend.SearchVisibleAsync(tenant, user, "zephyr", null, 10, null, Ct)).Select(hit => hit.Id));
+        Assert.Equal([Id("shared")], (await backend.SearchVisibleAsync(tenant, user, "zephyr", null, 10, "agent-c", Ct)).Select(hit => hit.Id));
+    }
+
+    [Fact]
+    public async Task APrivateMemory_IsFoundByContentForItsAgentOnly_AndEachAgentMayKeepTheSameFact()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(backend.SupportsAgentScope && SupportsContentLookup, "The backend does not look up private memories by content.");
+        var (tenant, user) = NewOwner();
+        await backend.SaveAsync(Memory(Id("a"), "zephyr quartz", tenant, user) with { AgentScope = "agent-a" }, Ct);
+        await backend.SaveAsync(Memory(Id("b"), "zephyr quartz", tenant, user) with { AgentScope = "agent-b" }, Ct);
+
+        Assert.Equal(Id("a"), (await backend.FindVisibleByContentAsync(tenant, user, "zephyr quartz", "agent-a", Ct))?.Id);
+        Assert.Null(await backend.FindByContentAsync(tenant, user, "zephyr quartz", Ct));
+        Assert.Null(await backend.FindVisibleByContentAsync(tenant, user, "zephyr quartz", "agent-c", Ct));
+    }
+
+    [Fact]
+    public async Task ErasingAUser_RemovesThePrivateMemoriesToo()
+    {
+        var backend = RequireBackend();
+        Assert.SkipUnless(backend.SupportsAgentScope, "The backend does not keep memories private to an agent.");
+        var (tenant, user) = NewOwner();
+        await backend.SaveAsync(Memory(Id("one"), "zephyr quartz", tenant, user) with { AgentScope = "agent-a" }, Ct);
+        await backend.SaveAsync(Memory(Id("two"), "zephyr basalt", tenant, user) with { AgentScope = "agent-a" }, Ct);
+
+        Assert.True(await backend.DeleteAsync(tenant, user, Id("one"), Ct));
+        await backend.DeleteAllForUserAsync(tenant, user, Ct);
+
+        // A backend that cannot erase by owner keeps the second one for the per-memory delete.
+        await backend.DeleteAsync(tenant, user, Id("two"), Ct);
+        Assert.Empty(await backend.SearchVisibleAsync(tenant, user, "zephyr", null, 10, "agent-a", Ct));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

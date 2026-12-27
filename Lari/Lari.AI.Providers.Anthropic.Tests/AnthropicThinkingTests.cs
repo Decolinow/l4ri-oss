@@ -158,15 +158,29 @@ public sealed class AnthropicThinkingTests
         Assert.Equal("DONE", body.RootElement.GetProperty("stop_sequences")[0].GetString());
     }
 
-    [Fact]
-    public async Task CurrentApiVersionRejectsRemovedSamplingParametersClearly()
+    // A sampling setting never fails a request: it is left out where the API version or the model refuses it.
+    [Theory]
+    [InlineData(AnthropicOptions.DefaultApiVersion, "claude-haiku-4-5", false)]
+    [InlineData(AnthropicOptions.LegacySamplingApiVersion, "claude-haiku-4-5", true)]
+    [InlineData(AnthropicOptions.LegacySamplingApiVersion, "claude-haiku-5-5", false)]
+    [InlineData(AnthropicOptions.LegacySamplingApiVersion, "claude-sonnet-5-5", false)]
+    [InlineData(AnthropicOptions.LegacySamplingApiVersion, "claude-opus-4-7", false)]
+    public async Task SamplingParametersAreDroppedWhereTheyAreRefused(string apiVersion, string model, bool sent)
     {
-        using var client = Client(new Handler(HttpStatusCode.OK, "{}"), budget: null);
-        var error = await Assert.ThrowsAsync<LariException>(() => client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "Hi")], new ChatOptions { TopP = 0.8f }, TestContext.Current.CancellationToken));
+        var handler = new Handler(HttpStatusCode.OK,
+            """{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}""");
+        using var client = Client(handler, budget: null, apiVersion: apiVersion);
 
-        Assert.Equal(LariErrorCategory.InvalidRequest, error.Category);
-        Assert.Contains("no longer supports", error.Message);
+        var response = await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Hi")],
+            new ChatOptions { ModelId = model, Temperature = 0.2f, TopP = 0.8f },
+            TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(handler.Body!);
+        Assert.Equal(sent, body.RootElement.TryGetProperty("temperature", out _));
+        Assert.Equal(sent, body.RootElement.TryGetProperty("top_p", out _));
+        Assert.Equal("ok", response.Text);
+        Assert.Equal(!sent, response.AdditionalProperties?.ContainsKey("lari.anthropic.sampling_dropped") == true);
     }
 
     private sealed class Handler(HttpStatusCode status, string content) : HttpMessageHandler

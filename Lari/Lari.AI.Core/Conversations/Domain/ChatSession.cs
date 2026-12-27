@@ -16,6 +16,44 @@ public sealed record ChatSession(
     DateTimeOffset CreatedAt,
     string? UserId = null)
 {
+    /// <summary>When the owner pinned the session to the top of their list; <c>null</c> when it is not pinned.</summary>
+    public DateTimeOffset? PinnedAt { get; init; }
+    /// <summary>When the owner archived the session, which leaves it out of their list; <c>null</c> when it is not archived.</summary>
+    public DateTimeOffset? ArchivedAt { get; init; }
+
+    /// <summary>
+    /// The session with the list state changed: <c>null</c> leaves a flag as it is. Archiving unpins and pinning unarchives, so a
+    /// session is never both; a flag that is already set keeps its date.
+    /// </summary>
+    /// <param name="pinned">Pin or unpin.</param>
+    /// <param name="archived">Archive or restore.</param>
+    /// <param name="now">The date recorded for a flag that becomes set.</param>
+    public ChatSession WithListState(bool? pinned, bool? archived, DateTimeOffset now)
+    {
+        var pinnedAt = pinned switch { true => PinnedAt ?? now, false => null, null => PinnedAt };
+        var archivedAt = archived switch { true => ArchivedAt ?? now, false => null, null => ArchivedAt };
+        if (archived == true) pinnedAt = null;
+        else if (pinned == true) archivedAt = null;
+        return this with { PinnedAt = pinnedAt, ArchivedAt = archivedAt };
+    }
+
+    /// <summary>
+    /// The owner's rating of answers, keyed by the run id (<c>N</c> format), valued <c>up</c> or <c>down</c>. Change it only through <see cref="Ports.IChatSessionStore.SetAnswerFeedbackAsync"/>.
+    /// </summary>
+    public Dictionary<string, string> AnswerFeedback { get; init; } = new();
+
+    /// <summary>The rating of the answer of <paramref name="runId"/>, or <c>null</c> when it has none.</summary>
+    public string? FeedbackFor(Guid runId) => AnswerFeedback.GetValueOrDefault(runId.ToString("N"));
+
+    /// <summary>The session with the answer of <paramref name="runId"/> rated, or with its rating removed for <c>null</c>.</summary>
+    public ChatSession WithAnswerFeedback(Guid runId, string? rating)
+    {
+        var ratings = new Dictionary<string, string>(AnswerFeedback);
+        if (rating is null) ratings.Remove(runId.ToString("N"));
+        else ratings[runId.ToString("N")] = rating;
+        return this with { AnswerFeedback = ratings };
+    }
+
     /// <summary>Title of the session; <c>null</c> until one is set.</summary>
     public string? Title { get; init; }
     /// <summary>The agent the session uses by default; <c>null</c> for none.</summary>
@@ -51,4 +89,14 @@ public sealed record ChatSession(
     /// a whole-session upsert can lose a concurrent activation.
     /// </summary>
     public List<SessionSkillActivation> ActiveSkills { get; init; } = new();
+}
+
+/// <summary>The values a rating of an answer takes.</summary>
+public static class AnswerFeedback
+{
+    /// <summary>A good answer.</summary>
+    public const string Up = "up";
+
+    /// <summary>A bad answer.</summary>
+    public const string Down = "down";
 }

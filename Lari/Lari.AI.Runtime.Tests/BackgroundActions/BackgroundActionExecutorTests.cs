@@ -498,6 +498,63 @@ public class BackgroundActionExecutorTests
         Assert.Equal(2, done.Attempts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellingARunningAction_StopsTheTool_AndEndsItCancelled(bool retrySafe)
+    {
+        var h = new BackgroundHarness();
+        h.AddTool("slow", retrySafe ? ToolRisk.ReadOnly : ToolRisk.Write, requiresApproval: false);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Invoker.Handlers["slow"] = async (ctx, token) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(TimeSpan.FromSeconds(8), token);
+            return new ToolInvocationResult(ctx.ToolUseId, "not stopped");
+        };
+        var (action, _) = await h.RequestAsync("slow", """{"to":"x"}""");
+        var running = h.Executor.ProcessAvailableAsync(Ct);
+        await started.Task;
+
+        var cancel = await h.Service.CancelAsync(BackgroundHarness.Tenant, action.Id, "admin", "changed my mind", Ct);
+        await running;
+
+        Assert.Equal(BackgroundActionDecisionOutcome.Ok, cancel.Outcome);
+        var done = await h.ReloadAsync(action);
+        Assert.Equal(BackgroundActionStatus.Cancelled, done.Status);
+        Assert.Equal("admin", done.DecidedBy);
+        Assert.Equal("changed my mind", done.DecisionReason);
+        Assert.Null(done.ProtectedArguments);
+        Assert.Equal(1, h.Invoker.CountFor("slow"));
+        Assert.Contains(await h.EventsOfAsync(action.RunId), e => e.Type == AgentRunEventType.BackgroundActionCancelled);
+    }
+
+    [Fact]
+    public async Task AToolThatFinishesDespiteACancellation_KeepsItsRealOutcome()
+    {
+        var h = new BackgroundHarness();
+        h.AddTool("stubborn", ToolRisk.Write, requiresApproval: false);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Invoker.Handlers["stubborn"] = async (ctx, _) =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return new ToolInvocationResult(ctx.ToolUseId, "sent anyway");
+        };
+        var (action, _) = await h.RequestAsync("stubborn", """{"to":"x"}""");
+        var running = h.Executor.ProcessAvailableAsync(Ct);
+        await started.Task;
+
+        await h.Service.CancelAsync(BackgroundHarness.Tenant, action.Id, "admin", null, Ct);
+        release.SetResult();
+        await running;
+
+        var done = await h.ReloadAsync(action);
+        Assert.Equal(BackgroundActionStatus.Succeeded, done.Status);
+        Assert.Equal("sent anyway", done.Result);
+    }
+
     [Fact]
     public async Task ASlowToolKeepsItsLeaseByRenewingIt_SoNobodyTreatsItAsInterrupted()
     {

@@ -30,7 +30,8 @@ public static class MemoryPolicyMapping
             config.TierWeights,
             config.RrfK,
             config.RerankCandidates,
-            config.AutoInjectUsePreviousMessage);
+            config.AutoInjectUsePreviousMessage,
+            config.AutoInjectMinScore);
 
     /// <summary>Copies every ranking field of <paramref name="policy"/> into <paramref name="config"/>; the active tiers stay as they are.</summary>
     public static MemoryConfig WithRanking(this MemoryConfig config, MemoryRankingPolicy policy)
@@ -49,7 +50,8 @@ public static class MemoryPolicyMapping
             TierWeights = policy.TierWeights,
             RrfK = policy.RrfK,
             RerankCandidates = policy.RerankCandidates,
-            AutoInjectUsePreviousMessage = policy.AutoInjectUsePreviousMessage
+            AutoInjectUsePreviousMessage = policy.AutoInjectUsePreviousMessage,
+            AutoInjectMinScore = policy.AutoInjectMinScore
         };
 
     /// <summary>The configuration a ranking policy describes (active tiers: full text only unless given).</summary>

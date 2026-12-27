@@ -47,11 +47,20 @@ internal sealed class FlakyStorage(IObjectStorage inner, int failOnPut = 0) : IO
 
     public string ProviderName => inner.ProviderName;
 
-    public Task<string> PutAsync(StoredObject obj, CancellationToken cancellationToken = default)
-        => Count() ? inner.PutAsync(obj, cancellationToken) : throw new IOException("The provider is down.");
+    /// <summary>Runs before each put with the key about to be stored (to look at the storage at that moment).</summary>
+    public Func<string, Task>? BeforePut { get; set; }
 
-    public Task<string> PutAsync(Stream content, string key, string contentType, long sizeBytes, string? fileName = null, CancellationToken cancellationToken = default)
-        => Count() ? inner.PutAsync(content, key, contentType, sizeBytes, fileName, cancellationToken) : throw new IOException("The provider is down.");
+    public async Task<string> PutAsync(StoredObject obj, CancellationToken cancellationToken = default)
+    {
+        if (BeforePut is { } hook) await hook(obj.Key);
+        return Count() ? await inner.PutAsync(obj, cancellationToken) : throw new IOException("The provider is down.");
+    }
+
+    public async Task<string> PutAsync(Stream content, string key, string contentType, long sizeBytes, string? fileName = null, CancellationToken cancellationToken = default)
+    {
+        if (BeforePut is { } hook) await hook(key);
+        return Count() ? await inner.PutAsync(content, key, contentType, sizeBytes, fileName, cancellationToken) : throw new IOException("The provider is down.");
+    }
 
     private bool Count()
     {

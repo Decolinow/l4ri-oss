@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using Lari.AI.Core.Identity.Domain;
+using Lari.AI.Runtime.Identity.Authorization;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Conversations.Domain;
 using Lari.AI.Core.Providers.Ports;
@@ -65,11 +67,14 @@ public sealed class LargeInputRuntimeTests
                 ? Reply("Done.")
                 : Call("parent-1", "delegate_to_reader", new Dictionary<string, object?> { ["task"] = $"Read lines 3 to 4 of {notice.Path} and report them." });
         });
+        var access = new Shared.AccessFixture();
+        await access.SeedAsync("tenant-a", "user-a", permissions: [LariPermissions.ToolsExecute], cancellationToken: TestContext.Current.CancellationToken);
         var runtime = new InMemoryAgentRuntime(
             agentRegistry: registry,
             chatClientProvider: new Provider(client),
             toolRegistry: tools,
             runStore: new InMemoryRunStore(),
+            authorizationService: new DefaultAuthorizationService(access.Resolver),
             toolExposurePolicy: new AllowAllPolicy());
 
         var events = await runtime.RunAsync(

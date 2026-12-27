@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Lari.AI.Channels.Domain;
 using Lari.AI.Channels.WhatsApp.Configuration;
 using Microsoft.Extensions.Options;
@@ -13,12 +14,15 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure;
 /// (<c>POST /{GraphApiVersion}/{PhoneNumberId}/messages</c>). Version comes
 /// from <see cref="WhatsAppOptions.GraphApiVersion"/> so deprecations are a
 /// config change, not a code change.
+/// A recipient that is a business-scoped user id (the contact's phone is unknown) is sent in <c>recipient</c> instead of <c>to</c>,
+/// see https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/.
 /// </summary>
-public sealed class WhatsAppCloudApiClient
+public sealed partial class WhatsAppCloudApiClient
 {
     private static readonly JsonSerializerOptions ResponseJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
     };
 
     private readonly HttpClient _httpClient;
@@ -33,8 +37,18 @@ public sealed class WhatsAppCloudApiClient
         _options = options.Value;
     }
 
+    /// <summary>A client over the same connection that calls as the given number.</summary>
+    internal WhatsAppCloudApiClient For(WhatsAppAccount account)
+        => new(_httpClient, Options.Create(new WhatsAppOptions
+        {
+            GraphApiVersion = account.GraphApiVersion ?? _options.GraphApiVersion,
+            PhoneNumberId = account.PhoneNumberId,
+            AccessToken = account.AccessToken,
+            DefaultTemplateLanguage = _options.DefaultTemplateLanguage
+        }));
+
     /// <summary>Sends a free-form text message (link previews disabled).</summary>
-    /// <param name="recipient">Recipient WhatsApp id (phone number).</param>
+    /// <param name="recipient">Recipient phone number, or business-scoped user id when the phone is unknown.</param>
     /// <param name="text">Message body.</param>
     /// <param name="replyToMessageId">Provider id of the message being replied to, or <c>null</c>.</param>
     /// <param name="cancellationToken">Token to cancel the request.</param>
@@ -46,23 +60,11 @@ public sealed class WhatsAppCloudApiClient
         string? replyToMessageId,
         CancellationToken cancellationToken)
     {
-        object payload = new
+        var payload = Envelope(recipient, replyToMessageId, "text");
+        payload["text"] = new
         {
-            messaging_product = "whatsapp",
-            recipient_type = "individual",
-            to = recipient,
-            context = replyToMessageId is null
-                ? null
-                : new
-                {
-                    message_id = replyToMessageId
-                },
-            type = "text",
-            text = new
-            {
-                preview_url = false,
-                body = text
-            }
+            preview_url = false,
+            body = text
         };
 
         return await SendAsync(payload, cancellationToken);
@@ -99,20 +101,8 @@ public sealed class WhatsAppCloudApiClient
             media["caption"] = caption;
         }
 
-        object payload = new Dictionary<string, object?>
-        {
-            ["messaging_product"] = "whatsapp",
-            ["recipient_type"] = "individual",
-            ["to"] = recipient,
-            ["context"] = replyToMessageId is null
-                ? null
-                : new
-                {
-                    message_id = replyToMessageId
-                },
-            ["type"] = graphType,
-            [graphType] = media,
-        };
+        var payload = Envelope(recipient, replyToMessageId, graphType);
+        payload[graphType] = media;
 
         return await SendAsync(payload, cancellationToken);
     }
@@ -161,7 +151,6 @@ public sealed class WhatsAppCloudApiClient
             ["name"] = templateName,
             ["language"] = new
             {
-                policy = "deterministic",
                 code = string.IsNullOrWhiteSpace(language) ? _options.DefaultTemplateLanguage : language,
             },
         };
@@ -194,20 +183,8 @@ public sealed class WhatsAppCloudApiClient
             template["components"] = components.ToArray();
         }
 
-        object payload = new Dictionary<string, object?>
-        {
-            ["messaging_product"] = "whatsapp",
-            ["recipient_type"] = "individual",
-            ["to"] = recipient,
-            ["context"] = replyToMessageId is null
-                ? null
-                : new
-                {
-                    message_id = replyToMessageId
-                },
-            ["type"] = "template",
-            ["template"] = template,
-        };
+        var payload = Envelope(recipient, replyToMessageId, "template");
+        payload["template"] = template;
 
         return await SendAsync(payload, cancellationToken);
     }
@@ -215,8 +192,9 @@ public sealed class WhatsAppCloudApiClient
     /// <summary>
     /// Sends an interactive button message.
     /// <paramref name="bodyText"/> becomes the interactive body and
-    /// <paramref name="buttons"/> the reply buttons (1..3, per Meta limits).
+    /// <paramref name="buttons"/> the reply buttons.
     /// </summary>
+    /// <exception cref="ArgumentException">The message breaks a Meta limit (see <see cref="WhatsAppInteractiveLimits"/>); nothing is sent.</exception>
     public async Task<WhatsAppSendResponse> SendInteractiveAsync(
         string recipient,
         string bodyText,
@@ -224,55 +202,177 @@ public sealed class WhatsAppCloudApiClient
         string? replyToMessageId,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(bodyText))
-        {
-            throw new ArgumentException("An interactive body text is required.", nameof(bodyText));
-        }
+        ThrowIfInvalid(WhatsAppInteractiveLimits.CheckButtons(bodyText, buttons), nameof(buttons));
 
-        if (buttons is null || buttons.Count is < 1 or > 3)
-        {
-            throw new ArgumentException(
-                "Interactive button messages require 1 to 3 buttons.",
-                nameof(buttons));
-        }
+        return await SendInteractivePayloadAsync(
+            recipient,
+            "button",
+            bodyText,
+            new
+            {
+                buttons = buttons
+                    .Select(b => (object)new
+                    {
+                        type = "reply",
+                        reply = new
+                        {
+                            id = b.Id,
+                            title = b.Title
+                        }
+                    })
+                    .ToArray(),
+            },
+            replyToMessageId,
+            cancellationToken);
+    }
 
-        object payload = new Dictionary<string, object?>
+    /// <summary>Sends an interactive list message (one section).</summary>
+    /// <exception cref="ArgumentException">The message breaks a Meta limit (see <see cref="WhatsAppInteractiveLimits"/>); nothing is sent.</exception>
+    public async Task<WhatsAppSendResponse> SendListAsync(
+        string recipient,
+        string bodyText,
+        ChannelInteractiveList list,
+        string? replyToMessageId,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfInvalid(WhatsAppInteractiveLimits.CheckList(bodyText, list), nameof(list));
+
+        var section = new Dictionary<string, object?>
+        {
+            ["rows"] = list.Rows
+                .Select(row =>
+                {
+                    var item = new Dictionary<string, object?> { ["id"] = row.Id, ["title"] = row.Title };
+                    if (!string.IsNullOrWhiteSpace(row.Description))
+                    {
+                        item["description"] = row.Description;
+                    }
+
+                    return item;
+                })
+                .ToArray(),
+        };
+        section["title"] = string.IsNullOrWhiteSpace(list.SectionTitle) ? list.ButtonText : list.SectionTitle;
+
+        return await SendInteractivePayloadAsync(
+            recipient,
+            "list",
+            bodyText,
+            new { button = list.ButtonText, sections = new[] { section } },
+            replyToMessageId,
+            cancellationToken);
+    }
+
+    /// <summary>Sends an interactive message with one button that opens a web address (<c>cta_url</c>).</summary>
+    /// <exception cref="ArgumentException">The message breaks a Meta limit (see <see cref="WhatsAppInteractiveLimits"/>); nothing is sent.</exception>
+    public async Task<WhatsAppSendResponse> SendLinkAsync(
+        string recipient,
+        string bodyText,
+        ChannelInteractiveLink link,
+        string? replyToMessageId,
+        CancellationToken cancellationToken)
+    {
+        ThrowIfInvalid(WhatsAppInteractiveLimits.CheckLink(bodyText, link), nameof(link));
+
+        return await SendInteractivePayloadAsync(
+            recipient,
+            "cta_url",
+            bodyText,
+            new { name = "cta_url", parameters = new { display_text = link.Title, url = link.Url } },
+            replyToMessageId,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the value is a business-scoped user id: a country code, a period and up to 128 letters or digits, with <c>ENT.</c>
+    /// before them for a parent id. A phone number has no letters or periods.
+    /// </summary>
+    public static bool IsBusinessScopedUserId(string recipient) => BusinessScopedUserIdPattern().IsMatch(recipient);
+
+    [GeneratedRegex(@"^[A-Z]{2}\.(ENT\.)?[A-Za-z0-9]{1,128}\z")]
+    private static partial Regex BusinessScopedUserIdPattern();
+
+    private static Dictionary<string, object?> Envelope(string recipient, string? replyToMessageId, string type)
+        => new()
         {
             ["messaging_product"] = "whatsapp",
             ["recipient_type"] = "individual",
-            ["to"] = recipient,
+            [IsBusinessScopedUserId(recipient) ? "recipient" : "to"] = recipient,
             ["context"] = replyToMessageId is null
                 ? null
                 : new
                 {
                     message_id = replyToMessageId
                 },
-            ["type"] = "interactive",
-            ["interactive"] = new Dictionary<string, object?>
+            ["type"] = type,
+        };
+
+    private static void ThrowIfInvalid(string? problem, string parameterName)
+    {
+        if (problem is not null)
+        {
+            throw new ArgumentException(problem, parameterName);
+        }
+    }
+
+    private async Task<WhatsAppSendResponse> SendInteractivePayloadAsync(
+        string recipient,
+        string interactiveType,
+        string bodyText,
+        object action,
+        string? replyToMessageId,
+        CancellationToken cancellationToken)
+    {
+        var payload = Envelope(recipient, replyToMessageId, "interactive");
+        payload["interactive"] = new Dictionary<string, object?>
+        {
+            ["type"] = interactiveType,
+            ["body"] = new
             {
-                ["type"] = "button",
-                ["body"] = new
-                {
-                    text = bodyText
-                },
-                ["action"] = new
-                {
-                    buttons = buttons
-                        .Select(b => (object)new
-                        {
-                            type = "reply",
-                            reply = new
-                            {
-                                id = b.Id,
-                                title = b.Title
-                            }
-                        })
-                        .ToArray(),
-                },
+                text = bodyText
             },
+            ["action"] = action,
         };
 
         return await SendAsync(payload, cancellationToken);
+    }
+
+    /// <summary>Uploads a media file and returns its media id, which a media message then refers to.</summary>
+    /// <exception cref="WhatsAppCloudApiException">The API returned a non-success status.</exception>
+    public async Task<string> UploadMediaAsync(
+        byte[] content,
+        string mimeType,
+        string fileName,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var endpoint =
+            $"{GraphApiVersion.Require(_options.GraphApiVersion)}/" +
+            $"{_options.PhoneNumberId}/media";
+
+        using var file = new ByteArrayContent(content);
+        file.Headers.ContentType = MediaTypeHeaderValue.Parse(mimeType);
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("whatsapp"), "messaging_product" },
+            { new StringContent(mimeType), "type" },
+            { file, "file", fileName }
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = form };
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", _options.AccessToken);
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new WhatsAppCloudApiException(response.StatusCode, responseBody);
+        }
+
+        using var document = JsonDocument.Parse(responseBody);
+        return document.RootElement.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } mediaId
+            ? mediaId
+            : throw new InvalidOperationException("Invalid WhatsApp media upload response.");
     }
 
     /// <summary>
@@ -289,7 +389,7 @@ public sealed class WhatsAppCloudApiClient
 
         var endpoint =
             $"{GraphApiVersion.Require(_options.GraphApiVersion)}/" +
-            $"{_options.PhoneNumberId}/media/{mediaId}";
+            $"{mediaId}?phone_number_id={_options.PhoneNumberId}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.Authorization =

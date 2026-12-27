@@ -576,6 +576,19 @@ public class AgentRuntimeTests
     }
 
     [Fact]
+    public async Task RunAsync_WhenAParallelPlanExceedsTheParallelLimit_RunsEveryToolInBatches()
+    {
+        var (registry, agent) = CreateRegisteredAgent();
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry,
+            runtimeLimits: RuntimeLimits.Default with { MaxParallelToolCalls = 2 });
+
+        var events = await RunToListAsync(runtime, Request(agent, "tool-parallel:alpha,beta,gamma,delta,epsilon") with { ExecutionMode = AgentRunExecutionMode.Deterministic });
+
+        Assert.Equal(["alpha", "beta", "gamma", "delta", "epsilon"], CompletedToolUseIds(events));
+    }
+
+    [Fact]
     public async Task RunAsync_WithRunStoreAndEventBus_StoresAndPublishesRunLifecycle()
     {
         var runStore = new InMemoryRunStore();

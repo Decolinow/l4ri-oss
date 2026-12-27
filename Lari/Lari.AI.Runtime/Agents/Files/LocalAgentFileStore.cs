@@ -140,6 +140,38 @@ public sealed class LocalAgentFileStore : IAgentFileStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<AgentFileReference>> ListSessionAsync(
+        string tenantId,
+        string userId,
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return [];
+        }
+
+        var directory = GetSessionDirectory(tenantId, userId, sessionId);
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        var files = new List<AgentFileReference>();
+        foreach (var path in Directory.EnumerateFiles(directory, "*" + MetadataExtension))
+        {
+            // FindAsync applies the same checks as a read by id, so only files that can be opened are listed.
+            var fileId = Path.GetFileName(path)[..^MetadataExtension.Length];
+            if (await FindAsync(fileId, tenantId, userId, sessionId, cancellationToken) is { } located)
+            {
+                files.Add(located.Reference);
+            }
+        }
+
+        return [.. files.OrderBy(file => file.UploadedAt)];
+    }
+
+    /// <inheritdoc />
     public async Task<AgentFileReference?> AttachToSessionAsync(
         string fileId,
         string tenantId,
@@ -170,39 +202,31 @@ public sealed class LocalAgentFileStore : IAgentFileStore
             return located.Reference;
         }
 
-        Directory.CreateDirectory(targetDirectory);
-        var sourceDataPath = GetSafeDataPath(located.Directory, located.Reference);
-        var targetDataPath = GetSafeDataPath(targetDirectory, located.Reference);
-        var sourceReadablePath = GetReadableDataPath(located.Directory, located.Reference.FileId);
-        var targetReadablePath = GetReadableDataPath(targetDirectory, located.Reference.FileId);
-
-        File.Move(sourceDataPath, targetDataPath, overwrite: true);
-        if (File.Exists(sourceReadablePath))
-        {
-            File.Move(sourceReadablePath, targetReadablePath, overwrite: true);
-        }
-
         var sessionRoot = _workspaceDirectory.GetSessionDirectory(
             tenantId,
             userId,
             sessionId);
-        var attached = located.Reference with
-        {
-            RelativePath = ToRelativePath(targetDataPath, sessionRoot),
-            ReadablePath = File.Exists(targetReadablePath)
-                ? ToRelativePath(targetReadablePath, sessionRoot)
-                : null
-        };
-        var targetMetadataPath = GetMetadataPath(targetDirectory, attached.FileId);
-        await WriteMetadataAsync(targetMetadataPath, attached, cancellationToken);
+        return await MoveAsync(located, targetDirectory, sessionRoot, cancellationToken);
+    }
 
-        var sourceMetadataPath = GetMetadataPath(located.Directory, attached.FileId);
-        if (File.Exists(sourceMetadataPath))
+    /// <inheritdoc />
+    public async Task<AgentFileReference?> DetachFromSessionAsync(
+        string fileId,
+        string tenantId,
+        string userId,
+        string sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
         {
-            File.Delete(sourceMetadataPath);
+            throw new ArgumentException("A session id is required.", nameof(sessionId));
         }
 
-        return attached;
+        // Only the session's own directory is searched: a file the session does not hold is left where it is.
+        var located = await FindAsync(fileId, tenantId, userId, sessionId, cancellationToken);
+        return located is null
+            ? null
+            : await MoveAsync(located, GetStagingDirectory(tenantId, userId), _workspaceDirectory.RootDirectory, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -295,6 +319,36 @@ public sealed class LocalAgentFileStore : IAgentFileStore
 
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> ReadTextAsync(
+        string fileId,
+        string tenantId,
+        string userId,
+        int maxCharacters,
+        CancellationToken cancellationToken = default,
+        string? sessionId = null)
+    {
+        var located = await FindAsync(fileId, tenantId, userId, sessionId, cancellationToken);
+        if (located is null)
+        {
+            return null;
+        }
+
+        var readablePath = GetReadableDataPath(located.Directory, located.Reference.FileId);
+        if (!File.Exists(readablePath))
+        {
+            if (!AgentFileText.IsTextual(located.Reference.ContentType, located.Reference.FileName))
+            {
+                return null;
+            }
+
+            readablePath = GetSafeDataPath(located.Directory, located.Reference);
+        }
+
+        await using var stream = new FileStream(readablePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return await AgentFileText.ReadAsync(stream, maxCharacters, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -429,6 +483,44 @@ public sealed class LocalAgentFileStore : IAgentFileStore
         AgentFileReference Reference,
         string Directory,
         string ReferenceRoot);
+
+    // Moves the data, the readable text and the metadata; paths in the reference are relative to referenceRoot.
+    private async Task<AgentFileReference> MoveAsync(
+        LocatedFile located,
+        string targetDirectory,
+        string referenceRoot,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(targetDirectory);
+        var sourceDataPath = GetSafeDataPath(located.Directory, located.Reference);
+        var targetDataPath = GetSafeDataPath(targetDirectory, located.Reference);
+        var sourceReadablePath = GetReadableDataPath(located.Directory, located.Reference.FileId);
+        var targetReadablePath = GetReadableDataPath(targetDirectory, located.Reference.FileId);
+
+        File.Move(sourceDataPath, targetDataPath, overwrite: true);
+        if (File.Exists(sourceReadablePath))
+        {
+            File.Move(sourceReadablePath, targetReadablePath, overwrite: true);
+        }
+
+        var moved = located.Reference with
+        {
+            RelativePath = ToRelativePath(targetDataPath, referenceRoot),
+            ReadablePath = File.Exists(targetReadablePath)
+                ? ToRelativePath(targetReadablePath, referenceRoot)
+                : null
+        };
+        var targetMetadataPath = GetMetadataPath(targetDirectory, moved.FileId);
+        await WriteMetadataAsync(targetMetadataPath, moved, cancellationToken);
+
+        var sourceMetadataPath = GetMetadataPath(located.Directory, moved.FileId);
+        if (File.Exists(sourceMetadataPath))
+        {
+            File.Delete(sourceMetadataPath);
+        }
+
+        return moved;
+    }
 
     private async Task<LocatedFile?> FindAsync(
         string fileId,

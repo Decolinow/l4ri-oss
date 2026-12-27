@@ -67,8 +67,8 @@ describe('memoryGraphPolicy', () => {
 
   it('describes what serves a pass and where the choice comes from', () => {
     expect(describeTarget({ provider: 'anthropic', model: 'claude-small', source: 'policy' })).toBe('anthropic · claude-small (memory policy)');
-    expect(describeTarget({ provider: 'openai', model: null, source: 'host' })).toBe('openai (host setting)');
-    expect(describeTarget({ provider: null, model: null, source: 'tenant-default' })).toBe('the provider default (default provider of the tenant)');
+    expect(describeTarget({ provider: 'openai', model: null, source: 'host' })).toBe('openai (server setting)');
+    expect(describeTarget({ provider: null, model: null, source: 'tenant-default' })).toBe('the provider default (default provider of the organization)');
     expect(describeTarget(null)).toBe('not known');
   });
 });

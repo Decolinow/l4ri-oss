@@ -16,9 +16,9 @@ namespace Lari.AI.Runtime.Billing.Application;
 /// </remarks>
 public sealed class UsageReportAccumulator
 {
-    private readonly record struct Totals(long Tokens, decimal Cost, long CacheRead, long CacheWrite)
+    private readonly record struct Totals(long Tokens, decimal Cost, long CacheRead, long CacheWrite, long Input = 0)
     {
-        public Totals Add(UsageMeasures m) => new(Tokens + m.Tokens, Cost + m.Cost, CacheRead + m.CacheReadTokens, CacheWrite + m.CacheWriteTokens);
+        public Totals Add(UsageMeasures m) => new(Tokens + m.Tokens, Cost + m.Cost, CacheRead + m.CacheReadTokens, CacheWrite + m.CacheWriteTokens, Input + m.InputTokens);
     }
 
     private readonly record struct Supporting(long Tokens, decimal Cost, long Calls, long Estimated, long Unpriced)
@@ -62,8 +62,51 @@ public sealed class UsageReportAccumulator
         foreach (var row in rows) Add(row);
     }
 
+    /// <summary>Adds the rolled days: each view goes to its own part of the report, so nothing is counted twice.</summary>
+    public void Add(UsageRollupMergedRows merged)
+    {
+        foreach (var row in merged.Totals) AddTotals(row);
+        foreach (var row in merged.Daily) AddDaily(row);
+    }
+
     /// <summary>Adds one row to the totals.</summary>
     public void Add(UsageRollupRow row)
+    {
+        AddTotals(row);
+        AddDaily(row);
+    }
+
+    private void AddDaily(UsageRollupRow row)
+    {
+        var m = row.Measures;
+        switch (row.Kind)
+        {
+            case UsageRollupKind.Ledger when row.Purpose != (int)EmbeddingUsagePurpose.GenerationUnpriced:
+            {
+                var day = _byDay.GetValueOrDefault(row.Day);
+                _byDay[row.Day] = (day.Sessions, day.Totals.Add(m));
+                break;
+            }
+
+            case UsageRollupKind.Generation when !IsUnpricedOnly(m):
+            {
+                var day = _byDay.GetValueOrDefault(row.Day);
+                _byDay[row.Day] = (day.Sessions, day.Totals with { Cost = day.Totals.Cost + m.Cost });
+                break;
+            }
+
+            case UsageRollupKind.SessionsStarted:
+            {
+                var day = _byDay.GetValueOrDefault(row.Day);
+                _byDay[row.Day] = (day.Sessions + m.Sessions, day.Totals);
+                break;
+            }
+        }
+    }
+
+    private static bool IsUnpricedOnly(UsageMeasures m) => m.UnpricedCalls > 0 && m.UnpricedCalls >= m.Calls;
+
+    private void AddTotals(UsageRollupRow row)
     {
         Rows++;
         switch (row.Kind)
@@ -129,9 +172,6 @@ public sealed class UsageReportAccumulator
         _unavailable += m.UnavailableCalls;
         AddCurrency(row.Currency, m.Cost);
 
-        var day = _byDay.GetValueOrDefault(row.Day);
-        _byDay[row.Day] = (day.Sessions, day.Totals.Add(m));
-
         var agent = Get(_byAgent, row.AgentId);
         var user = Get(_byUser, row.UserId);
         var model = Get(_byModel, (OrUnknown(row.Provider), OrUnknown(row.Model)));
@@ -166,7 +206,7 @@ public sealed class UsageReportAccumulator
     {
         var m = row.Measures;
         var unpriced = m.UnpricedCalls;
-        if (unpriced > 0 && unpriced >= m.Calls)
+        if (IsUnpricedOnly(m))
         {
             // Generation calls without a price: counted per kind, provider and model, never as a cost (the same as the legacy ledger rows).
             var unpricedKey = (OrUnknown(row.Operation), (string?)null, OrUnknown(row.Provider), row.Model, UsageRollupRow.DefaultCurrency);
@@ -178,8 +218,6 @@ public sealed class UsageReportAccumulator
         _generationCost += m.Cost;
         AddCurrency(row.Currency, m.Cost);
 
-        var day = _byDay.GetValueOrDefault(row.Day);
-        _byDay[row.Day] = (day.Sessions, day.Totals with { Cost = day.Totals.Cost + m.Cost });
         var agent = Get(_byAgent, row.AgentId);
         agent.Other = agent.Other with { Cost = agent.Other.Cost + m.Cost };
         var user = Get(_byUser, row.UserId);
@@ -197,8 +235,6 @@ public sealed class UsageReportAccumulator
     {
         var count = row.Measures.Sessions;
         _sessions += count;
-        var day = _byDay.GetValueOrDefault(row.Day);
-        _byDay[row.Day] = (day.Sessions + count, day.Totals);
         Get(_byAgent, row.AgentId).Sessions += count;
         Get(_byUser, row.UserId).Sessions += count;
     }
@@ -219,7 +255,10 @@ public sealed class UsageReportAccumulator
                 return new AgentUsageSummary(
                     OrNull(pair.Key), (int)b.Sessions, b.Chat.Tokens + b.Other.Tokens, b.Chat.Cost + b.Other.Cost,
                     b.Chat.CacheRead + b.Other.CacheRead, b.Chat.CacheWrite + b.Other.CacheWrite)
-                { Supporting = b.Supporting.ToUsage() };
+                {
+                    Supporting = b.Supporting.ToUsage(),
+                    PromptTokens = b.Chat.Input + b.Chat.CacheRead + b.Chat.CacheWrite + b.Other.Input + b.Other.CacheRead + b.Other.CacheWrite
+                };
             })
             .OrderByDescending(summary => summary.TotalCost)
             .ThenByDescending(summary => summary.TotalTokens)

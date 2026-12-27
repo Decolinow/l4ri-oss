@@ -108,9 +108,9 @@ export const scenes = {
   async 'rag-graph-tab'({ browser }) {
     const p = await open(browser, '/admin/rag', { height: 1100 }); await tab(p, 'Graph', 1500);
     await p.getByText('Loading collection').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
-    await p.locator(ROW).filter({ visible: true }).first().click(); await p.waitForTimeout(1500); await p.getByText('Loading document').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
+    await p.getByText('docs/core/agents-and-runs.md', { exact: true }).first().click(); await p.waitForTimeout(1500); await p.getByText('Loading document').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
     await fit(p, { max: 1800 }); await shot(p, 'rag-graph-tab');
-    await p.locator(ROW).filter({ visible: true }).nth(14).click().catch(() => {}); await p.waitForTimeout(2500);
+    await p.locator('tbody tr, li.lari-dt-row').filter({ visible: true, hasText: /Agents & Runs >/ }).first().click(); await p.waitForTimeout(2500);
     await shot(p, 'rag-graph-chunk-drawer'); await p.context().close();
   },
   async 'rag-document-editor'({ browser }) {

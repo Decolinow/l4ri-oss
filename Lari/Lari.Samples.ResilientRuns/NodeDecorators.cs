@@ -10,6 +10,9 @@ namespace Lari.Samples.ResilientRuns;
 /// </summary>
 internal sealed class NodeRunStore(IRunStore inner, NodeProbe probe) : IRunStore
 {
+    public ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+        => inner.ForgetActorNameAsync(tenantId, userId, cancellationToken);
+
     public ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         probe.StateWrite(nameof(CreateAsync));
@@ -73,6 +76,9 @@ internal sealed class NodeRunStore(IRunStore inner, NodeProbe probe) : IRunStore
         return inner.UpdateStateAsync(runId, state, cancellationToken, expectedFrom);
     }
 
+    public ValueTask SetBrandAsync(AgentRunId runId, string brandId, CancellationToken cancellationToken = default)
+        => inner.SetBrandAsync(runId, brandId, cancellationToken);
+
     public ValueTask SetExecutionConfigurationAsync(
         AgentRunId runId, AgentRunExecutionMode executionMode, string? resolvedChatClientName, string? resolvedModelId,
         CancellationToken cancellationToken = default)
@@ -93,6 +99,19 @@ internal sealed class NodeRunStore(IRunStore inner, NodeProbe probe) : IRunStore
         return inner.RecordHeartbeatAsync(runId, heartbeatAt, cancellationToken);
     }
 
+    public bool SupportsUserQuestions => inner.SupportsUserQuestions;
+
+    public ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        UserQuestionResponse response,
+        CancellationToken cancellationToken = default)
+    {
+        probe.StateWrite(nameof(TryRecordUserQuestionResponseAsync));
+        return inner.TryRecordUserQuestionResponseAsync(runId, tenantId, toolCallId, response, cancellationToken);
+    }
+
     public ValueTask<bool> TryDecideToolCallAsync(
         AgentRunId runId, string tenantId, string toolCallId, bool approved, string? reason = null,
         CancellationToken cancellationToken = default)
@@ -100,6 +119,18 @@ internal sealed class NodeRunStore(IRunStore inner, NodeProbe probe) : IRunStore
         probe.StateWrite(nameof(TryDecideToolCallAsync));
         return inner.TryDecideToolCallAsync(runId, tenantId, toolCallId, approved, reason, cancellationToken);
     }
+
+    public ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId, string tenantId, string toolCallId, ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+    {
+        probe.StateWrite(nameof(TryDecideToolCallAsync));
+        return inner.TryRecordToolCallDecisionAsync(runId, tenantId, toolCallId, decision, cancellationToken);
+    }
+
+    public ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId, string tenantId, IReadOnlyList<string> ceiling, CancellationToken cancellationToken = default)
+        => inner.TryNarrowPermissionCeilingAsync(runId, tenantId, ceiling, cancellationToken);
 
     public ValueTask<IReadOnlyList<AgentRun>> ListStaleByStateAsync(
         AgentRunState state, DateTimeOffset heartbeatBefore, AgentRunId? afterRunId, int limit,

@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readAppStyles } from '../../appStyles.mjs';
 
 const read = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../../src', file), 'utf8').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
-const css = read('app/App.css');
+const css = readAppStyles().replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
 const tabsCss = read('design-system/components/LariTabs.css');
 
 const TOUCH = '@media (pointer: coarse), (max-width: 768px) {';
@@ -54,6 +55,33 @@ describe('shared 44 px touch targets at tablet widths', () => {
     const body = group.slice(group.indexOf('{'), group.indexOf('}'));
     expect(body).toMatch(/min-width:\s*var\(--lari-touch-target\)/);
     expect(body).toMatch(/height:\s*var\(--lari-touch-target\)/);
+  });
+
+  it('the account button and the Rename and Delete buttons of a conversation row', () => {
+    const body = rule(shared, ['.user-menu__trigger,', '  .session-item__rename,', '  .session-item__delete'].join('\n'));
+    expect(body).toMatch(/min-width:\s*var\(--lari-touch-target\)/);
+    expect(body).toMatch(/min-height:\s*var\(--lari-touch-target\)/);
+    expect(rule(shared, ['.session-item__rename,', '  .session-item__delete'].join('\n'))).toMatch(/opacity:\s*1/);
+  });
+
+  it('breadcrumb links of the page header', () => {
+    const body = rule(shared, '.lari-page-header__breadcrumb a');
+    expect(body).toMatch(/min-width:\s*var\(--lari-touch-target\)/);
+    expect(body).toMatch(/min-height:\s*var\(--lari-touch-target\)/);
+  });
+
+  it('small buttons (Copy, Full, Review, Open parent run) and the labelled actions of a row', () => {
+    const body = rule(shared, ['.ant-btn.ant-btn-sm,', '  .lari-row-actions .ant-btn'].join('\n'));
+    expect(body).toMatch(/min-height:\s*var\(--lari-touch-target\)/);
+    const icon = rule(shared, ['.ant-btn.ant-btn-sm,', '  .lari-row-actions .ant-btn.ant-btn-icon-only'].join('\n'));
+    expect(icon).toMatch(/min-width:\s*var\(--lari-touch-target\)/);
+  });
+
+  it('a switch keeps its look and gets a 44 px square of hit area around it', () => {
+    const body = rule(shared, '.ant-switch::after');
+    expect(body).toMatch(/height:\s*var\(--lari-touch-target\)/);
+    expect(body).toMatch(/width:\s*max\(100%,\s*var\(--lari-touch-target\)\)/);
+    expect(body).toMatch(/position:\s*absolute/);
   });
 
   it('number-input steppers are 44 x 44 px buttons side by side', () => {

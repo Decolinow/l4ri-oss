@@ -13,8 +13,10 @@ The packages do not own the application's public HTTP API, screens, credential s
 | Package | Function | Registration | Guide |
 | --- | --- | --- | --- |
 | `Lari.AI.Channels` | Shared channel ports, domain types and the composite outbound sender. | Register implementations from the selected adapters. | This page |
+| `Lari.AI.Channels.Alexa` | Alexa custom skill answered by voice, off by default (module `alexa`). | `AddAlexaSkill()` and `MapAlexaSkill()` | [Alexa](alexa.md) |
 | `Lari.AI.Channels.Email` | Governed outbound email through the SendGrid Mail Send API (module `email`). | `AddEmail(configuration)` | [Email](email.md) |
 | `Lari.AI.Channels.Grpc` | Agent execution and endpoint discovery over gRPC (module `grpc`). | `AddGrpcChannel(configuration)` and `MapGrpcChannel()` | [gRPC](grpc.md) |
+| `Lari.AI.Channels.Telegram` | Telegram Bot API text messages and approval buttons, off by default (module `telegram`). | `AddTelegram()` and `MapTelegramWebhook()` | [Telegram](telegram.md) |
 | `Lari.AI.Channels.WhatsApp` | WhatsApp Cloud API webhooks, inbox processing, outbound messages and status handling (module `whatsapp`). | `AddWhatsApp(configuration)` and `MapWhatsAppWebhooks()` | [WhatsApp](whatsapp.md) |
 
 `Lari.AI.Channels` references only `Lari.AI.Core`; the adapters reference `Lari.AI.Core`, `Lari.AI.Channels` and (for WhatsApp media and stored payloads) `Lari.AI.Storage`. The gRPC adapter references Core only. No Channels project references a Social project. Email and gRPC need no Storage implementation; WhatsApp needs one for media downloads and for the `blob` store mode. The admin modules list shows these modules under the category `Channels`.
@@ -24,6 +26,7 @@ The packages do not own the application's public HTTP API, screens, credential s
 | Adapter | Direction | Content | Account routing | Status lookup | Opt-in live suite |
 | --- | --- | --- | --- | --- | --- |
 | Email | outbound | text | no | no | yes |
+| Telegram | inbound and outbound | text, buttons | no | no | no |
 | gRPC | request/response and stream | agent runs | n/a (token selects tenant) | n/a | no |
 | WhatsApp | inbound and outbound | text, media, templates, buttons | no | delivery status | yes |
 
@@ -52,9 +55,32 @@ Adapters read values from `Modules:{module}:{parameter}` and fall back to a `{MO
 | --- | --- | --- |
 | `email` | [Email](email.md) | `Provider`, `ApiBaseUrl`, `ApiKey`, `FromAddress`, `FromName`, `DefaultSubject`, `MaxMessageCharacters`, `RequestTimeoutSeconds` |
 | `grpc` | [gRPC](grpc.md) | `Enabled`, `ServerName`, `MaxReceiveMessageSize`, `MaxSendMessageSize`, `EnableStreaming`, `ServiceTokens` (list; no environment fallback) |
+| `telegram` | [Telegram](telegram.md) | `Enabled`, `BotToken`, `WebhookUrl`, `WebhookSecret`, `TenantId`, `RouterAgentId`, timeouts |
 | `whatsapp` | [WhatsApp](whatsapp.md) | Graph version, tokens and secrets, ids, handoff, retry, batch, timing, message and size keys, `StoreMode` |
 
 Numeric tuning keys are range-checked when the options are first used: a present but malformed or out-of-range value (for example `MaxMessageCharacters` of Email) fails options validation with a message that names the key and never carries a credential; a key that is absent keeps its default. Each adapter page lists its keys, defaults and ranges. The configuration is host-owned: choose how credentials are rotated. The adapters must not accept an arbitrary endpoint or secret selected by an agent request.
+
+## Approving by reply
+
+A paused tool call can be approved or rejected by replying on a channel. It is off by default; the [Telegram](telegram.md) adapter is the one that uses it. An adapter calls `ChannelApprovalCoordinator.TryOfferAsync` when a run pauses and `ChannelApprovalReplyHandler.TryHandleAsync` before an inbound message starts a run, and a host registers both with `AddLariChannelApprovals`.
+
+It needs all of these; otherwise the channel keeps asking the person to use the console:
+
+- `Enabled`, the tenant in `Tenants` and the tool in `Tools` (both lists are empty by default);
+- an `IApprovalPromptRenderer` for the tool that can show everything the approval does;
+- a tool that is neither destructive nor privileged, has no approval statements and does not hide its arguments;
+- an active link from the sender to a user, made at `/api/admin/channels/sender-links`, and that user being the requester or holding `lari.runs.manage_all`;
+- a configured `IChannelOutboundSender`.
+
+A prompt is decided once, only by that sender, only by a whole-message yes or no (or its button), only while the window is open and only if the arguments are unchanged. Where a second person is required, the requester can reject but not approve. Decisions go through the same path and audit as the console, with the channel, prompt and message ids and never the text. The answer of the resumed run is not sent back to the channel yet.
+
+`GET /api/admin/channels/sender-links` lists the links; `POST` takes `{ channel, channelAccountId, senderId, userId }` (`201`, `400`, `409` when the sender has an active link); `DELETE /{id}` revokes (`204`, `404`).
+
+### A number registered by an administrator
+
+A sender link made by an administrator (on the WhatsApp screen, in **New user**, or with the route above) works at once: the phone sends no
+confirmation code. Check the number before saving, because whoever holds a wrong one can talk and approve as that person, within what the number is
+allowed to do. A host that sends link notices can tell the person (`ChannelLinkNoticeKind.Registered`). Not yet proven with a real phone.
 
 ## Tests and external setup
 

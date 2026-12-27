@@ -107,6 +107,123 @@ public sealed class PrefixStabilityTests
         Assert.Contains(after[0].Messages, message => message.Contains("Anything else?", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task NextTurnOfTheSession_AfterAMemoryQuotedByASearchMemoryResultWasDeleted_DoesNotResendTheStoredToolResult()
+    {
+        var store = new InMemoryChatStore();
+        var audit = new InMemoryMemoryAuditStore();
+        var sessionId = Guid.NewGuid();
+        await audit.RecordAsync(
+            new MemoryAuditEntry(Guid.NewGuid(), TenantId, UserId, MemoryAuditAction.Write, "The user's pet is called Rex", DateTimeOffset.UtcNow) { MemoryId = "id-pet" },
+            TestContext.Current.CancellationToken);
+        await RunAsync(delegation: false, store, sessionId, "Reconcile the statement.", auditStore: audit, recallNothing: true);
+
+        // An earlier search_memory call of the session, with the memory text in its stored result.
+        var quoted = JsonSerializer.Serialize(new { found = true, memories = new[] { new { memoryId = "id-pet", content = "The user's pet is called Rex" } } });
+        var now = DateTimeOffset.UtcNow;
+        await store.AddAsync(
+            new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.User, now) { TenantId = TenantId, Content = "What is my pet called?" },
+            TestContext.Current.CancellationToken);
+        await store.AddAsync(
+            new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.Assistant, now.AddSeconds(1))
+            {
+                TenantId = TenantId,
+                AIContents = [new FunctionCallContent("call-mem", "search_memory", new Dictionary<string, object?> { ["query"] = "pet" })]
+            },
+            TestContext.Current.CancellationToken);
+        await store.AddAsync(
+            new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.Tool, now.AddSeconds(2))
+            {
+                TenantId = TenantId,
+                AIContents = [new FunctionResultContent("call-mem", quoted)]
+            },
+            TestContext.Current.CancellationToken);
+        await store.AddAsync(
+            new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.Assistant, now.AddSeconds(3)) { TenantId = TenantId, Content = "Your pet is called Rex." },
+            TestContext.Current.CancellationToken);
+
+        var kept = await RunAsync(delegation: false, store, sessionId, "And the next one?", finalOnly: true, auditStore: audit, recallNothing: true);
+        Assert.Contains(kept[0].Messages, message => message.Contains("\"memoryId\":\"id-pet\"", StringComparison.Ordinal));
+
+        await audit.MarkDeletedAsync(TenantId, "id-pet", DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var after = await RunAsync(delegation: false, store, sessionId, "Anything else?", finalOnly: true, auditStore: audit, recallNothing: true);
+
+        Assert.DoesNotContain(after[0].Messages, message => message.Contains("\"memoryId\":\"id-pet\"", StringComparison.Ordinal));
+        Assert.Contains(after[0].Messages, message => message.Contains(MemoryToolResultTombstone.Placeholder, StringComparison.Ordinal));
+        Assert.Contains(after[0].Messages, message => message.Contains("Anything else?", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PrefixStability_ClientThatWithholdsTools_DeclaresSkillToolsUpFrontAndKeepsTheSignedReasoning()
+    {
+        var rounds = await RunAsync(delegation: true, deferredTools: true);
+
+        Assert.Equal(3, rounds.Count);
+        AssertAppendOnly(rounds);
+        // The list never changes, the skill tool included: it is declared and withheld from the first round.
+        Assert.All(rounds, round => Assert.Equal(rounds[0].Tools, round.Tools));
+        Assert.True(Assert.Single(rounds[0].Tools, tool => tool.Name == "search_invoices").Deferred);
+        // Reading the skill cleared nothing.
+        Assert.Contains(rounds[2].Messages, message => message.Contains("sig-1", StringComparison.Ordinal));
+        Assert.Contains(rounds[2].Messages, message => message.Contains("sig-2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PrefixStability_WithToolSearch_AppendsTheSkillToolWithheldOnlyAfterTheSkillIsRead()
+    {
+        var rounds = await RunAsync(delegation: false, deferredTools: true, toolSearch: true);
+
+        Assert.Equal(3, rounds.Count);
+        AssertAppendOnly(rounds);
+        // Tool search must not find it before the skill is read.
+        Assert.DoesNotContain(rounds[0].Tools, tool => tool.Name == "search_invoices");
+        Assert.True(rounds[1].Tools[^1] is { Name: "search_invoices", Deferred: true });
+        Assert.Equal(rounds[0].Tools, rounds[1].Tools.Take(rounds[0].Tools.Count));
+        Assert.Equal(rounds[1].Tools, rounds[2].Tools);
+        // Appending a withheld tool cleared nothing.
+        Assert.Contains(rounds[1].Messages, message => message.Contains("sig-1", StringComparison.Ordinal));
+        Assert.Contains(rounds[2].Messages, message => message.Contains("sig-1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RecallAsToolResult_EveryRoundAndTheNextTurnExtendThePreviousOne_AndTheBlockIsOnlyAToolResult()
+    {
+        var store = new InMemoryChatStore();
+        var sessionId = Guid.NewGuid();
+        var first = await RunAsync(delegation: false, store, sessionId, "Reconcile the statement.", recallAsToolResult: true);
+        var second = await RunAsync(delegation: false, store, sessionId, "And the next one?", finalOnly: true, recallNothing: true, recallAsToolResult: true);
+
+        AssertAppendOnly(first);
+        // Declared from the first round.
+        Assert.Contains("recall_memory", first[0].Tools.Select(tool => tool.Name));
+        var block = Assert.Single(first[0].Messages, message => message.Contains("Example Bank", StringComparison.Ordinal));
+        Assert.StartsWith("tool|result:recall_", block, StringComparison.Ordinal);
+        Assert.Equal(block, first[0].Messages[^1]);
+        Assert.Contains(":recall_memory:", first[0].Messages[^2], StringComparison.Ordinal);
+
+        static string Unsigned(string message) => System.Text.RegularExpressions.Regex.Replace(message, @"sig-\d+", string.Empty);
+        var last = first[^1];
+        Assert.Equal(last.Messages.Select(Unsigned).ToList(), second[0].Messages.Take(last.Messages.Count).Select(Unsigned).ToList());
+    }
+
+    [Fact]
+    public async Task RecallAsToolResult_AfterTheMemoryWasDeleted_DropsTheCallAndTheResult()
+    {
+        var store = new InMemoryChatStore();
+        var audit = new InMemoryMemoryAuditStore();
+        var sessionId = Guid.NewGuid();
+        await audit.RecordAsync(
+            new MemoryAuditEntry(Guid.NewGuid(), TenantId, UserId, MemoryAuditAction.Write, "The user's bank is Example Bank", DateTimeOffset.UtcNow) { MemoryId = "id-1" },
+            TestContext.Current.CancellationToken);
+        await RunAsync(delegation: false, store, sessionId, "Reconcile the statement.", auditStore: audit, recallAsToolResult: true);
+
+        await audit.MarkDeletedAsync(TenantId, "id-1", DateTimeOffset.UtcNow, TestContext.Current.CancellationToken);
+        var after = await RunAsync(delegation: false, store, sessionId, "Anything else?", finalOnly: true, auditStore: audit, recallNothing: true, recallAsToolResult: true);
+
+        Assert.DoesNotContain(after[0].Messages, message => message.Contains("Example Bank", StringComparison.Ordinal));
+        Assert.DoesNotContain(after[0].Messages, message => message.Contains(":recall_memory:", StringComparison.Ordinal));
+    }
+
     private static void AssertAppendOnly(IReadOnlyList<Round> rounds)
     {
         for (var i = 1; i < rounds.Count; i++)
@@ -125,7 +242,19 @@ public sealed class PrefixStabilityTests
         }
     }
 
-    private sealed record ToolSnapshot(string Name, string Description, string Schema);
+    private sealed record ToolSnapshot(string Name, string Description, string Schema, bool Deferred);
+
+    [Fact]
+    public async Task ServerCompaction_IsAskedOnEveryRoundAndKeepsTheSignedReasoning()
+    {
+        var triggers = new List<object?>();
+
+        var rounds = await RunAsync(delegation: false, deferredTools: true, compactionTriggers: triggers);
+
+        Assert.Equal(3, rounds.Count);
+        Assert.All(triggers, trigger => Assert.IsType<int>(trigger));
+        Assert.Contains(rounds[2].Messages, message => message.Contains("sig-1", StringComparison.Ordinal));
+    }
 
     private sealed record Round(string System, IReadOnlyList<ToolSnapshot> Tools, IReadOnlyList<string> Messages);
 
@@ -136,7 +265,11 @@ public sealed class PrefixStabilityTests
         string input = "Reconcile the statement.",
         bool finalOnly = false,
         IMemoryAuditStore? auditStore = null,
-        bool recallNothing = false)
+        bool recallNothing = false,
+        bool deferredTools = false,
+        List<object?>? compactionTriggers = null,
+        bool recallAsToolResult = false,
+        bool toolSearch = false)
     {
         var skill = new SkillDefinition
         {
@@ -159,7 +292,8 @@ public sealed class PrefixStabilityTests
             autoDelegateToAllAgents: delegation) with
         {
             TenantId = TenantId,
-            Tools = [new ToolDescriptor("lookup_note", "Looks a note up.", [])]
+            Tools = [new ToolDescriptor("lookup_note", "Looks a note up.", []) { FromMcpServer = toolSearch }],
+            ToolExposureMode = toolSearch ? ToolExposureMode.Deferred : null
         };
         var agents = new List<AgentDefinition> { agent };
         if (delegation)
@@ -196,21 +330,36 @@ public sealed class PrefixStabilityTests
             ]
             :
             [
-                () => Call("call-read", SkillTools.ReadSkillToolName, new Dictionary<string, object?> { ["key"] = skill.Key }, "sig-1"),
+                () => Compacting(compactionTriggers, Call("call-read", SkillTools.ReadSkillToolName, new Dictionary<string, object?> { ["key"] = skill.Key }, "sig-1")),
                 () => Call("call-search", "search_invoices", new Dictionary<string, object?>(), "sig-2"),
                 () => Final("Reconciled."),
             ]);
         var client = new Mock<IChatClient>();
+        if (deferredTools)
+        {
+            client
+                .Setup(candidate => candidate.GetService(typeof(Func<string?, bool>), "lari.tools.deferred"))
+                .Returns((object)(Func<string?, bool>)(_ => true));
+        }
+
+        if (compactionTriggers is not null)
+        {
+            client
+                .Setup(candidate => candidate.GetService(typeof(Func<string?, bool>), "lari.context.server_edits"))
+                .Returns((object)(Func<string?, bool>)(_ => true));
+        }
+
         client
             .Setup(candidate => candidate.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
             .Returns((IEnumerable<ChatMessage> messages, ChatOptions options, CancellationToken _) =>
             {
                 // The runtime mutates its message list after the call, so the request is serialised now.
                 var list = messages.ToList();
+                compactionTriggers?.Add(options.AdditionalProperties?.GetValueOrDefault("lari.context.server_compaction"));
                 rounds.Add(new Round(
                     string.Join("\n", list.Where(m => m.Role == ChatRole.System).Select(m => m.Text)),
                     (options.Tools ?? []).OfType<AIFunction>()
-                        .Select(f => new ToolSnapshot(f.Name, f.Description, f.JsonSchema.GetRawText()))
+                        .Select(f => new ToolSnapshot(f.Name, f.Description, f.JsonSchema.GetRawText(), f.AdditionalProperties.ContainsKey("lari.tool.defer_loading")))
                         .ToList(),
                     list.Where(m => m.Role != ChatRole.System).Select(Serialize).ToList()));
                 return ToStream(responses.Dequeue()());
@@ -224,10 +373,15 @@ public sealed class PrefixStabilityTests
             skillCatalog: skillCatalog,
             skillActivationStore: skillActivationStore,
             authorizationService: new DefaultAuthorizationService(access.Resolver),
-            memoryContextInjector: new MemoryContextInjector(memoryService.Object, rankingPolicyStore: rankingStore, auditStore: auditStore),
+            memoryContextInjector: new MemoryContextInjector(memoryService.Object, rankingPolicyStore: rankingStore, auditStore: auditStore)
+            {
+                RecallsAsToolResult = recallAsToolResult
+            },
             messageStore: store,
             sessionStore: null,
-            runtimeLimits: RuntimeLimits.Default with { MaxAutoDelegationTargets = 20 });
+            runtimeLimits: RuntimeLimits.Default with { MaxAutoDelegationTargets = 20 },
+            contextOptions: toolSearch ? new RuntimeContextOptions { DeferredToolsMinimum = 1 }
+                : compactionTriggers is null ? null : new RuntimeContextOptions { Strategy = CompactionStrategy.ServerCompaction });
 
         var request = new AgentRunRequest(agent.Id, input) { TenantId = TenantId, UserId = UserId };
         if (sessionId is { } session)
@@ -238,6 +392,19 @@ public sealed class PrefixStabilityTests
         await runtime.RunAsync(request, TestContext.Current.CancellationToken)
             .ToListAsync(TestContext.Current.CancellationToken);
         return rounds;
+    }
+
+    private static ChatResponse Compacting(List<object?>? enabled, ChatResponse response)
+    {
+        if (enabled is not null)
+        {
+            response.Messages[0].Contents.Insert(0, new TextReasoningContent(string.Empty)
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary { ["lari.context.compaction"] = "{}" }
+            });
+        }
+
+        return response;
     }
 
     private static string Serialize(ChatMessage message)

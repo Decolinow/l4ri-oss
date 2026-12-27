@@ -81,6 +81,44 @@ public sealed class StoragePreferencesAdminControllerTests
         Assert.Equal("storage-other", stored!.ProviderName);
     }
 
+    [Theory]
+    [InlineData("Not Kebab")]
+    [InlineData("trailing-")]
+    [InlineData("a_b")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public async Task Put_UsageThatIsNotAShortKebabCaseName_ReturnsBadRequest(string usage)
+    {
+        var store = new InMemoryStoragePreferenceStore();
+        var controller = CreateController(
+            store,
+            new InMemoryModuleRegistry([new ModuleDescriptor("storage-other", ModuleCategory.Storage, "Other Storage")]),
+            Registry("storage-other"));
+
+        var result = await controller.Put(usage, new UpdateStoragePreferenceRequest("storage-other"), TestContext.Current.CancellationToken);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(await store.ListAsync("default", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Put_BeyondThePreferenceLimit_RefusesNewUsagesButStillUpdatesExistingOnes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new InMemoryStoragePreferenceStore();
+        var controller = CreateController(
+            store,
+            new InMemoryModuleRegistry([new ModuleDescriptor("storage-other", ModuleCategory.Storage, "Other Storage")]),
+            Registry("storage-other"));
+        var request = new UpdateStoragePreferenceRequest("storage-other");
+        for (var index = 0; index < 100; index++)
+        {
+            Assert.IsType<OkObjectResult>(await controller.Put($"usage-{index}", request, ct));
+        }
+
+        Assert.IsType<BadRequestObjectResult>(await controller.Put("one-more", request, ct));
+        Assert.IsType<OkObjectResult>(await controller.Put("usage-0", request, ct));
+    }
+
     [Fact]
     public async Task Put_UnknownProvider_ReturnsBadRequest()
     {
@@ -241,7 +279,7 @@ public sealed class StoragePreferencesAdminControllerTests
         var rows = await UsagesAsync(controller);
 
         Assert.Equal(
-            ["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "social-media", "tool-output", "usage-export"],
+            ["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "rag-sources", "social-media", "tool-output", "usage-export", "user-media"],
             rows.Select(r => r.GetProperty("usage").GetString()));
         Assert.All(rows, r =>
         {
@@ -264,7 +302,7 @@ public sealed class StoragePreferencesAdminControllerTests
         });
         var byUsage = rows.ToDictionary(r => r.GetProperty("usage").GetString()!);
         Assert.Equal(
-            ["channel-media", "channel-store", "generated-media", "social-media", "usage-export"],
+            ["channel-media", "channel-store", "generated-media", "rag-sources", "social-media", "usage-export", "user-media"],
             rows.Where(r => r.GetProperty("configurable").GetBoolean()).Select(r => r.GetProperty("usage").GetString()));
         Assert.True(byUsage["channel-media"].GetProperty("deprecatedAlias").GetBoolean());
         Assert.False(byUsage["social-media"].GetProperty("deprecatedAlias").GetBoolean());
@@ -411,7 +449,7 @@ public sealed class StoragePreferencesAdminControllerTests
 
         var rows = await UsagesAsync(controller);
 
-        Assert.Equal(["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "invoice-archive", "reports", "social-media", "tool-output", "usage-export"], rows.Select(r => r.GetProperty("usage").GetString()));
+        Assert.Equal(["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "generated-media", "invoice-archive", "rag-sources", "reports", "social-media", "tool-output", "usage-export", "user-media"], rows.Select(r => r.GetProperty("usage").GetString()));
         var byUsage = rows.ToDictionary(r => r.GetProperty("usage").GetString()!);
         Assert.Equal("binding", byUsage["reports"].GetProperty("source").GetString());
         Assert.Equal("storage-azure", byUsage["reports"].GetProperty("provider").GetString());
@@ -431,7 +469,7 @@ public sealed class StoragePreferencesAdminControllerTests
         var rows = await UsagesAsync(CreateController(store, new InMemoryModuleRegistry([]), Registry()));
         var byUsage = rows.ToDictionary(r => r.GetProperty("usage").GetString()!);
 
-        Assert.Equal(["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "exports", "generated-media", "social-media", "tool-output", "usage-export"], rows.Select(r => r.GetProperty("usage").GetString()));
+        Assert.Equal(["agent-files", "channel-media", "channel-store", "cli-sessions", "cli-workspace", "exports", "generated-media", "rag-sources", "social-media", "tool-output", "usage-export", "user-media"], rows.Select(r => r.GetProperty("usage").GetString()));
         Assert.Equal("preference", byUsage["exports"].GetProperty("source").GetString());
         Assert.True(byUsage["exports"].GetProperty("hasPreference").GetBoolean());
         Assert.Equal("known", byUsage["social-media"].GetProperty("source").GetString());

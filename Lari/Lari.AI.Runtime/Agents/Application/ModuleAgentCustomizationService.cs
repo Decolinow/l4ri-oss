@@ -22,6 +22,18 @@ public sealed class ModuleAgentCustomizationService(
             .SelectMany(handler => handler.GetDefaultAgents(tenantId))
             .ToArray();
 
+    /// <summary>The same as <see cref="GetDefaults"/>, for handlers whose defaults need a lookup.</summary>
+    public async ValueTask<IReadOnlyList<AgentDefinition>> GetDefaultsAsync(string tenantId, CancellationToken cancellationToken = default)
+    {
+        var defaults = new List<AgentDefinition>();
+        foreach (var handler in _activationHandlers)
+        {
+            defaults.AddRange(await handler.GetDefaultAgentsAsync(tenantId, cancellationToken));
+        }
+
+        return defaults;
+    }
+
     /// <summary>Returns the default the agent derives from (same owner module and name), or <c>null</c>.</summary>
     public AgentDefinition? FindDefault(
         AgentDefinition agent,

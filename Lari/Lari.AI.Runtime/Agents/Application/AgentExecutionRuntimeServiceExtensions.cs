@@ -1,3 +1,4 @@
+using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Runtime.Agents.Execution;
 using Lari.AI.Core.Billing.Ports;
@@ -65,11 +66,12 @@ public static class AgentExecutionRuntimeServiceExtensions
         if (!Enum.TryParse<ToolExposureMode>(exposureModeValue, ignoreCase: true, out var toolExposureMode))
         {
             throw new InvalidOperationException(
-                $"Runtime:Tools:ExposureMode must be '{ToolExposureMode.Always}' or '{ToolExposureMode.PermittedOnly}'.");
+                $"Runtime:Tools:ExposureMode must be '{ToolExposureMode.Always}', '{ToolExposureMode.PermittedOnly}' or '{ToolExposureMode.Deferred}'.");
         }
 
         services.AddLariAccessProfiles();
         services.TryAddSingleton<IAgentAccessPolicy, DefaultAgentAccessPolicy>();
+        services.TryAddSingleton<Lari.AI.Core.Runs.Domain.RunChannelMarks>();
 
         var defaultLimits = RuntimeLimits.Default;
         services.TryAddSingleton(new RuntimeLimits(
@@ -84,7 +86,19 @@ public static class AgentExecutionRuntimeServiceExtensions
             MaxContextCompactionRetries: limitsConfiguration.GetValue(nameof(RuntimeLimits.MaxContextCompactionRetries), defaultLimits.MaxContextCompactionRetries),
             MaxPausedTranscriptBytes: limitsConfiguration.GetValue(nameof(RuntimeLimits.MaxPausedTranscriptBytes), defaultLimits.MaxPausedTranscriptBytes),
             ModelStreamIdleTimeout: limitsConfiguration.GetValue(nameof(RuntimeLimits.ModelStreamIdleTimeout), defaultLimits.ModelStreamIdleTimeout),
-            MaxActiveSkillsPerConversation: limitsConfiguration.GetValue(nameof(RuntimeLimits.MaxActiveSkillsPerConversation), defaultLimits.MaxActiveSkillsPerConversation)));
+            MaxActiveSkillsPerConversation: limitsConfiguration.GetValue(nameof(RuntimeLimits.MaxActiveSkillsPerConversation), defaultLimits.MaxActiveSkillsPerConversation),
+            // Tree-wide limits: absent (the default) means no cap beyond the per-run counts above.
+            MaxRootIterations: limitsConfiguration.GetValue<int?>(nameof(RuntimeLimits.MaxRootIterations), null),
+            MaxRootToolCalls: limitsConfiguration.GetValue<int?>(nameof(RuntimeLimits.MaxRootToolCalls), null),
+            MaxPaidToolCallsPerRun: limitsConfiguration.GetValue<int?>(nameof(RuntimeLimits.MaxPaidToolCallsPerRun), null),
+                        MaxParallelDelegations: limitsConfiguration.GetValue(nameof(RuntimeLimits.MaxParallelDelegations), defaultLimits.MaxParallelDelegations))
+        {
+            MaxRunCostUsd = ReadRunCostCeiling(limitsConfiguration),
+            FallbackOnRefusal = limitsConfiguration.GetValue(nameof(RuntimeLimits.FallbackOnRefusal), defaultLimits.FallbackOnRefusal),
+            ModelCallRetries = limitsConfiguration.GetValue(nameof(RuntimeLimits.ModelCallRetries), defaultLimits.ModelCallRetries),
+            ModelCallRetryDelay = limitsConfiguration.GetValue(nameof(RuntimeLimits.ModelCallRetryDelay), defaultLimits.ModelCallRetryDelay),
+            OutputDeltaCoalesceInterval = limitsConfiguration.GetValue(nameof(RuntimeLimits.OutputDeltaCoalesceInterval), defaultLimits.OutputDeltaCoalesceInterval)
+        });
 
         var globalStrategy = ReadStrategy(contextConfiguration, "Runtime:Context") ?? CompactionStrategy.Extractive;
         var globalSummarizationClient = ReadClientName(contextConfiguration);
@@ -101,6 +115,7 @@ public static class AgentExecutionRuntimeServiceExtensions
                 section => section.Key,
                 section => new RuntimeModelContextOptions
                 {
+                    SupportsImages = section.GetValue<bool?>("SupportsImages"),
                     MaxInputTokens = section.GetValue<int?>("MaxInputTokens"),
                     ReservedOutputTokens = section.GetValue<int?>("ReservedOutputTokens"),
                     MaxHistoryTokens = section.GetValue<int?>("MaxHistoryTokens"),
@@ -119,18 +134,35 @@ public static class AgentExecutionRuntimeServiceExtensions
                 StringComparer.OrdinalIgnoreCase);
         services.TryAddSingleton(new RuntimeContextOptions
         {
-            MaxInputTokens = contextConfiguration.GetValue("MaxInputTokens", 12_000),
-            ReservedOutputTokens = contextConfiguration.GetValue("ReservedOutputTokens", 2_000),
-            MaxHistoryTokens = contextConfiguration.GetValue("MaxHistoryTokens", 6_000),
-            MaxHistoryMessages = contextConfiguration.GetValue("MaxHistoryMessages", 50),
-            MaxSummaryTokens = contextConfiguration.GetValue("MaxSummaryTokens", 600),
+            MaxInputTokens = contextConfiguration.GetValue("MaxInputTokens", 0),
+            DefaultTimeContext = contextConfiguration.GetValue("DefaultTimeContext", AgentTimeContext.None),
+            UnknownModelContextTokens = contextConfiguration.GetValue("UnknownModelContextTokens", 32_000),
+            SummarizeHistory = contextConfiguration.GetValue("SummarizeHistory", true),
+            AttachmentContextRatio = contextConfiguration.GetValue("AttachmentContextRatio", 0.50d),
+            MaxImagesPerRequest = contextConfiguration.GetValue("MaxImagesPerRequest", 8),
+            MaxImageBytes = contextConfiguration.GetValue("MaxImageBytes", 5L * 1024 * 1024),
+            HistorySummaryTriggerRatio = contextConfiguration.GetValue("HistorySummaryTriggerRatio", 0.80d),
+            HistoryKeepRatio = contextConfiguration.GetValue("HistoryKeepRatio", 0.30d),
+            HistorySummaryBackgroundRatio = contextConfiguration.GetValue("HistorySummaryBackgroundRatio", 0.65d),
+            HistorySummaryTokens = contextConfiguration.GetValue("HistorySummaryTokens", 2_000),
+            HistorySummaryTimeout = TimeSpan.FromSeconds(contextConfiguration.GetValue("HistorySummaryTimeoutSeconds", 120)),
+            SectionedSummaries = contextConfiguration.GetValue("SectionedSummaries", false),
+            UnifiedSummaries = contextConfiguration.GetValue("UnifiedSummaries", false),
+            ReservedOutputTokens = contextConfiguration.GetValue("ReservedOutputTokens", 0),
+            MaxHistoryTokens = contextConfiguration.GetValue("MaxHistoryTokens", 0),
+            MaxHistoryMessages = contextConfiguration.GetValue("MaxHistoryMessages", 0),
+            MaxSummaryTokens = contextConfiguration.GetValue("MaxSummaryTokens", 1_500),
+            MaxSummaryPasses = contextConfiguration.GetValue("MaxSummaryPasses", 1),
             MaxToolResponseCharacters = contextConfiguration.GetValue("MaxToolResponseCharacters", 16_000),
             ToolExposureMode = toolExposureMode,
+            DeferredToolsMinimum = toolsConfiguration.GetValue("DeferredToolsMinimum", 10),
             DefaultCharactersPerToken = contextConfiguration.GetValue("DefaultCharactersPerToken", 4d),
+            CalibrateFromUsage = contextConfiguration.GetValue("CalibrateFromUsage", false),
             CompactionTriggerRatio = globalTriggerRatio,
             CompactionTargetRatio = ReadTargetRatio(contextConfiguration, "Runtime:Context", globalTriggerRatio) ?? 0.60d,
             Strategy = globalStrategy,
             SummarizationChatClientName = globalSummarizationClient,
+            ServerCompactionTriggerTokens = contextConfiguration.GetValue<int?>("ServerCompactionTriggerTokens"),
             ModelProfiles = modelContextProfiles
         });
 
@@ -138,6 +170,16 @@ public static class AgentExecutionRuntimeServiceExtensions
             TimeSpan.FromHours(Math.Max(1d, toolsConfiguration.GetValue("UploadRetentionHours", 24d))),
             TimeSpan.FromHours(Math.Max(1d, toolsConfiguration.GetValue("OutputRetentionHours", 24d))));
         services.TryAddSingleton(toolRetention);
+        var imageAnalysisConfiguration = toolsConfiguration.GetSection("ImageAnalysis");
+        var imageAnalysisDefaults = new Lari.AI.Runtime.Tools.BuiltIn.ImageAnalysisToolOptions();
+        services.TryAddSingleton(new Lari.AI.Runtime.Tools.BuiltIn.ImageAnalysisToolOptions
+        {
+            MaxImagesPerCall = imageAnalysisConfiguration.GetValue("MaxImagesPerCall", imageAnalysisDefaults.MaxImagesPerCall),
+            MaxImageBytes = imageAnalysisConfiguration.GetValue("MaxImageBytes", imageAnalysisDefaults.MaxImageBytes),
+            MaxTotalBytes = imageAnalysisConfiguration.GetValue("MaxTotalBytes", imageAnalysisDefaults.MaxTotalBytes),
+            MaxOutputTokens = imageAnalysisConfiguration.GetValue<int?>("MaxOutputTokens", imageAnalysisDefaults.MaxOutputTokens),
+            AllowedContentTypes = imageAnalysisConfiguration.GetSection("AllowedContentTypes").Get<string[]>() ?? imageAnalysisDefaults.AllowedContentTypes
+        }.Normalized());
         services.TryAddSingleton<DefaultToolOutputMaterializer>(provider =>
             new DefaultToolOutputMaterializer(
                 provider.GetRequiredService<IAgentWorkspaceDirectory>().RootDirectory,
@@ -178,6 +220,18 @@ public static class AgentExecutionRuntimeServiceExtensions
             ServiceDescriptor.Singleton<IHostedService, Lari.AI.Runtime.Runs.Application.RunArtifactCleanupService>());
         var stepStoreCleanup = RunStepStoreCleanupOptions.FromConfiguration(configuration);
         services.TryAddSingleton(stepStoreCleanup);
+        var historyRetention = RunHistoryRetentionOptions.FromConfiguration(configuration);
+        services.TryAddSingleton(historyRetention);
+        // Deleting a conversation removes the run steps, checkpoints, artifact records, events and runs of that conversation.
+        services.TryAddSingleton<Lari.AI.Runtime.Runs.Application.RunSessionCleanup>();
+        services.TryAddSingleton<Lari.AI.Core.Privacy.IDataSubjectEraser, Lari.AI.Runtime.Privacy.DataSubjectEraser>();
+        services.TryAddSingleton<Lari.AI.Runtime.Runs.Application.ConversationRetention>();
+        if (historyRetention.Enabled)
+        {
+            // On by default (180 days): conversations, finished runs and run events hold the conversation text and tool results.
+            services.TryAddEnumerable(
+                ServiceDescriptor.Singleton<IHostedService, RunHistoryRetentionService>());
+        }
         services.TryAddSingleton(BillingOptions.FromConfiguration(configuration));
         // Model-call spans and metrics: one instance, so provider and model label caps hold across the runtime, the usage recorder and the generation clients.
         var modelTelemetryOptions = Lari.AI.Runtime.Observability.Application.ModelCallTelemetryOptions.FromConfiguration(configuration);
@@ -223,8 +277,52 @@ public static class AgentExecutionRuntimeServiceExtensions
                         ?.CreateLogger<DefaultAgentProviderResolver>());
         });
 
+        var userQuestionsConfiguration = configuration.GetSection("Lari:UserQuestions");
+        var defaultUserQuestions = new UserQuestionOptions();
+        services.TryAddSingleton(new UserQuestionOptions
+        {
+            Enabled = userQuestionsConfiguration.GetValue("Enabled", defaultUserQuestions.Enabled),
+            MaxPerRun = userQuestionsConfiguration.GetValue("MaxPerRun", defaultUserQuestions.MaxPerRun),
+            TimeoutMinutes = userQuestionsConfiguration.GetValue("TimeoutMinutes", defaultUserQuestions.TimeoutMinutes)
+        });
+        var toolApprovalsConfiguration = configuration.GetSection("Lari:ToolApprovals");
+        services.TryAddSingleton(new ToolApprovalOptions
+        {
+            TimeoutMinutes = toolApprovalsConfiguration.GetValue("TimeoutMinutes", new ToolApprovalOptions().TimeoutMinutes),
+            SecondPersonTenants = toolApprovalsConfiguration.GetSection("SecondPersonTenants").GetChildren()
+                .Select(child => child.Value?.Trim()).OfType<string>().Where(value => value.Length > 0).ToArray(),
+            BackupApprovers = toolApprovalsConfiguration.GetSection("BackupApprovers").GetChildren()
+                .Where(child => !string.IsNullOrWhiteSpace(child.Value))
+                .ToDictionary(child => child.Key, child => child.Value!.Trim(), StringComparer.OrdinalIgnoreCase)
+        });
+        // On SIGTERM: refuses new runs, lets the running ones finish for a configurable time, then cancels what is left.
+        services.TryAddSingleton(new Lari.AI.Runtime.Runs.Application.RunDrainOptions
+        {
+            ShutdownDrainSeconds = Math.Max(0, configuration.GetValue(
+                "Lari:Runs:ShutdownDrainSeconds", new Lari.AI.Runtime.Runs.Application.RunDrainOptions().ShutdownDrainSeconds))
+        });
+        services.TryAddSingleton<Lari.AI.Runtime.Runs.Application.RunDrainTracker>();
+        // Built by a factory: only a host starts hosted services, so a container without a host (a console program) still validates.
+        services.AddHostedService(provider => ActivatorUtilities.CreateInstance<Lari.AI.Runtime.Runs.Application.RunDrainService>(provider));
+        // Ends the runs whose tool approval nobody decided in time.
+        services.AddHostedService(provider => new Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService(
+            provider.GetRequiredService<IRunStore>(),
+            provider,
+            provider.GetRequiredService<ToolApprovalOptions>(),
+            provider.GetRequiredService<ILogger<Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService>>(),
+            provider.GetService<TimeProvider>()));
+        // Expires the questions nobody answered in time; it does nothing with a run store that cannot record questions.
+        services.AddHostedService(provider => new Lari.AI.Runtime.Runs.Application.UserQuestionExpiryService(
+            provider.GetRequiredService<IRunStore>(),
+            provider,
+            provider.GetRequiredService<ILogger<Lari.AI.Runtime.Runs.Application.UserQuestionExpiryService>>(),
+            provider.GetService<TimeProvider>()));
+
         services.TryAddSingleton<IAgentRuntime>(provider =>
             new InMemoryAgentRuntime(
+                promptCatalog: provider.GetService<Lari.AI.Core.Prompts.Ports.IPromptCatalog>(),
+                userQuestionOptions: provider.GetRequiredService<UserQuestionOptions>(),
+                toolApprovalOptions: provider.GetRequiredService<ToolApprovalOptions>(),
                 agentRegistry: provider.GetRequiredService<IAgentRegistry>(),
                 chatClientProvider: provider.GetRequiredService<IChatClientProvider>(),
                 runStore: provider.GetRequiredService<IRunStore>(),
@@ -240,6 +338,11 @@ public static class AgentExecutionRuntimeServiceExtensions
                 pricingService: provider.GetService<IPricingService>(),
                 costCalculator: provider.GetService<ICostCalculator>(),
                 budgetService: provider.GetService<IBudgetService>(),
+                runSpendGate: provider.GetService<IRunSpendGate>(),
+                userAccess: provider.GetService<Lari.AI.Core.Identity.Ports.IUserAccessStore>(),
+                userQuestionGuards: provider.GetServices<Lari.AI.Core.Runs.Ports.IUserQuestionGuard>(),
+                approvalChangeSources: provider.GetServices<Lari.AI.Core.Tools.Ports.IApprovalChangeSource>(),
+                approvalPreviewSources: provider.GetServices<Lari.AI.Core.Tools.Ports.IApprovalPreviewSource>(),
                 hookService: provider.GetService<IHookService>(),
                 placeholderSubstitutionService: provider.GetService<IPlaceholderTextSubstitutionService>(),
                 memoryContextInjector: provider.GetService<IMemoryContextInjector>(),
@@ -247,6 +350,8 @@ public static class AgentExecutionRuntimeServiceExtensions
                 logger: provider.GetService<ILogger<InMemoryAgentRuntime>>(),
                 runEventStore: provider.GetService<IAgentRunEventStore>(),
                 sequenceAllocator: provider.GetService<IRunEventSequenceAllocator>(),
+                noticeLocalizer: provider.GetService<IRuntimeNoticeLocalizer>(),
+                userPreferences: provider.GetService<Lari.AI.Core.Identity.Ports.IUserPreferencesStore>(),
                 contextOptions: provider.GetRequiredService<RuntimeContextOptions>(),
                 toolExposurePolicy: provider.GetRequiredService<IToolExposurePolicy>(),
                 toolOutputMaterializer: provider.GetRequiredService<IToolOutputMaterializer>(),
@@ -255,6 +360,11 @@ public static class AgentExecutionRuntimeServiceExtensions
                 skillActivationStore: provider.GetRequiredService<ISkillActivationStore>(),
                 executionBackends: provider.GetServices<IAgentExecutionBackend>(),
                 modelCallUsageRecorder: provider.GetService<IModelCallUsageRecorder>(),
+                userMediaContent: provider.GetService<Lari.AI.Core.UserMedia.Ports.IUserMediaContentReader>(),
+                systemSettings: provider.GetService<Lari.AI.Core.Identity.Ports.ISystemSettingsStore>(),
+                imageAnalysis: provider.GetService<Lari.AI.Core.UserMedia.Ports.IImageAnalysisService>(),
+                modelAvailability: provider.GetService<Lari.AI.Core.Providers.Ports.IModelAvailabilityService>(),
+                agentFileStore: provider.GetService<Lari.AI.Runtime.Agents.Files.IAgentFileStore>(),
                 continuationDispatcher: provider.GetService<IRunContinuationDispatcher>(),
                 toolCallPipeline: provider.GetService<IToolCallPipeline>(),
                 billingOptions: provider.GetService<BillingOptions>(),
@@ -266,7 +376,14 @@ public static class AgentExecutionRuntimeServiceExtensions
                 backgroundActions: provider.GetService<Lari.AI.Runtime.BackgroundActions.IBackgroundActionService>(),
                 largeInputStore: provider.GetService<ILargeInputStore>(),
                 modelTelemetry: provider.GetRequiredService<Lari.AI.Runtime.Observability.Application.ModelCallTelemetry>(),
-                defaultAgentProviderResolver: provider.GetService<IDefaultAgentProviderResolver>()));
+                defaultAgentProviderResolver: provider.GetService<IDefaultAgentProviderResolver>(),
+                webhookPublisher: provider.GetService<Lari.AI.Runtime.Webhooks.RunWebhookPublisher>(),
+                guardrails: provider.GetService<Lari.AI.Core.Guardrails.Ports.IGuardrailEvaluator>(),
+                runChannels: provider.GetService<Lari.AI.Core.Runs.Domain.RunChannelMarks>(),
+                outcomeEvaluator: provider.GetService<Lari.AI.Core.Agents.Ports.IOutcomeEvaluator>(),
+                workPlans: provider.GetService<Lari.AI.Core.Plans.Ports.IWorkPlanStore>(),
+                ragCatalog: provider.GetService<Lari.AI.Core.Retrieval.Ports.IRagCatalogStore>(),
+                turnFactsProviders: provider.GetServices<Lari.AI.Core.Conversations.Ports.ITurnFactsProvider>()));
 
         // Background (detached) tool actions: store, service, executor. A durable store registered by the host wins over the in-memory one.
         Lari.AI.Runtime.BackgroundActions.BackgroundActionServiceExtensions.AddLariBackgroundActions(services, configuration);
@@ -277,7 +394,52 @@ public static class AgentExecutionRuntimeServiceExtensions
             provider.GetService<IAgentRunEventStore>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<ILogger<Lari.AI.Runtime.Runs.Application.ApprovalDecisionNotifier>>(),
-            sequenceAllocator: provider.GetService<IRunEventSequenceAllocator>()));
+            sequenceAllocator: provider.GetService<IRunEventSequenceAllocator>(),
+            runStore: provider.GetService<IRunStore>()));
+
+        // Approving by a channel reply: the stores a durable adapter replaces, and the decision path shared with the console.
+        services.TryAddSingleton<Lari.AI.Core.ChannelApprovals.IChannelApprovalPromptStore, Lari.AI.Runtime.ChannelApprovals.InMemoryChannelApprovalPromptStore>();
+        services.TryAddSingleton<Lari.AI.Core.ChannelApprovals.IChannelSenderLinkStore, Lari.AI.Runtime.ChannelApprovals.InMemoryChannelSenderLinkStore>();
+        services.TryAddSingleton<IDecidedRunResumer>(provider => new Lari.AI.Runtime.Runs.Application.OrchestratorDecidedRunResumer(
+            provider.GetRequiredService<Lari.AI.Runtime.Runs.Orchestration.IAgentRunOrchestrator>(),
+            provider.GetService<Lari.AI.Runtime.Runs.Application.RunDrainTracker>(),
+            provider.GetService<ILogger<Lari.AI.Runtime.Runs.Application.OrchestratorDecidedRunResumer>>()));
+        // Transient: the observers come from the channel modules, which may depend on this service.
+        services.TryAddTransient<IToolDecisionService>(provider => new Lari.AI.Runtime.Runs.Application.ToolDecisionService(
+            provider.GetRequiredService<IAgentRuntime>(),
+            provider.GetRequiredService<IRunStore>(),
+            provider.GetRequiredService<IDecidedRunResumer>(),
+            provider.GetService<IToolRegistry>(),
+            provider.GetService<Lari.AI.Core.Identity.Ports.ISecurityAuditStore>(),
+            provider.GetService<Lari.AI.Runtime.Runs.Application.ApprovalDecisionNotifier>(),
+            provider.GetServices<IToolDecisionObserver>(),
+            provider.GetService<ILogger<Lari.AI.Runtime.Runs.Application.ToolDecisionService>>(),
+            accessChecks: provider.GetServices<Lari.AI.Core.Tools.Ports.IApprovalAccessCheck>()));
+
+        // Read-only run media references depend only on IRunStore, so every host (in-memory or durable) gets them.
+        services.TryAddSingleton<Lari.AI.Core.UserMedia.Ports.IRunMediaReferences, RunStoreMediaReferences>();
+
+        // The vision call behind analyze_image and the automatic description of attached images.
+        services.TryAddSingleton<Lari.AI.Core.UserMedia.Ports.IImageAnalysisService>(provider => new Lari.AI.Runtime.UserMedia.Application.ImageAnalysisService(
+            provider.GetRequiredService<IChatClientProvider>(),
+            provider.GetService<Lari.AI.Core.Identity.Ports.ISystemSettingsStore>(),
+            provider.GetService<IPricingService>(),
+            provider.GetService<ICostCalculator>(),
+            provider.GetService<RuntimeContextOptions>(),
+            provider.GetService<ILogger<Lari.AI.Runtime.UserMedia.Application.ImageAnalysisService>>(),
+            provider.GetService<IModelCallUsageRecorder>(),
+            provider.GetService<Lari.AI.Runtime.Observability.Application.ModelCallTelemetry>()?.Labels,
+            provider.GetService<Lari.AI.Runtime.Tools.BuiltIn.ImageAnalysisToolOptions>()));
+
+        // Reads the document images the local OCR engine read poorly; only asked when a host composes an OCR engine.
+        services.TryAddSingleton<Lari.AI.Core.Documents.Ports.IOcrFallbackService>(provider => new Lari.AI.Runtime.UserMedia.Application.VisionOcrFallbackService(
+            provider.GetRequiredService<Lari.AI.Core.UserMedia.Ports.IImageAnalysisService>(),
+            provider.GetService<IConfiguration>()?["DefaultAgent:ChatClientName"],
+            provider.GetService<IConfiguration>()?["DefaultAgent:ModelId"],
+            provider.GetService<ILogger<Lari.AI.Runtime.UserMedia.Application.VisionOcrFallbackService>>()));
+
+        services.TryAddSingleton<Lari.AI.Core.Providers.Ports.IModelAvailabilityService>(provider =>
+            new Lari.AI.Runtime.Providers.Application.ModelAvailabilityService(provider.GetRequiredService<IChatClientProvider>()));
 
         return services;
     }
@@ -300,7 +462,7 @@ public static class AgentExecutionRuntimeServiceExtensions
         }
 
         throw new InvalidOperationException(
-            $"{path}:Strategy must be '{nameof(CompactionStrategy.Extractive)}' or '{nameof(CompactionStrategy.Summarized)}'.");
+            $"{path}:Strategy must be {string.Join(" or ", Enum.GetNames<CompactionStrategy>().Select(name => $"'{name}'"))}.");
     }
 
     private static CompactionStrategy? ReadModelStrategy(
@@ -320,6 +482,12 @@ public static class AgentExecutionRuntimeServiceExtensions
 
         return strategy;
     }
+
+    // "none" turns the ceiling off; an absent or empty value keeps the default.
+    private static decimal? ReadRunCostCeiling(IConfiguration limits)
+        => string.Equals(limits[nameof(RuntimeLimits.MaxRunCostUsd)]?.Trim(), "none", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : limits.GetValue<decimal?>(nameof(RuntimeLimits.MaxRunCostUsd), null) ?? RuntimeLimits.DefaultMaxRunCostUsd;
 
     private static string? ReadClientName(IConfiguration section)
     {

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import './LariLoader.css';
+import { t } from '../../i18n';
 
 /**
  * The one loading indicator of the application: the Lari mark (the rounded square with the "L"
@@ -100,7 +101,7 @@ export function LariMark({ className }: { className?: string }) {
 export function LariLoader({
   variant = 'page',
   label,
-  hiddenLabel = 'Loading',
+  hiddenLabel = t('Loading'),
   delayMs = DEFAULT_LOADER_DELAY_MS,
   className,
 }: LariLoaderProps) {
@@ -147,7 +148,7 @@ export interface LariSkeletonProps {
 }
 
 /** Cheap placeholder bars for a table or card body while its data loads. */
-export function LariSkeleton({ rows = 4, label = 'Loading', className }: LariSkeletonProps) {
+export function LariSkeleton({ rows = 4, label = t('Loading'), className }: LariSkeletonProps) {
   return (
     <div className={['lari-skeleton', className ?? ''].filter(Boolean).join(' ')} role="status" aria-busy="true" aria-live="polite">
       <span className="sr-only">{label}</span>

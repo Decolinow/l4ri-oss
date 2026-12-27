@@ -60,7 +60,7 @@ public sealed class ParserOptionsRegistrationTests
         services.AddLariDocumentServices();
         using var provider = services.BuildServiceProvider();
 
-        Assert.Equal(4, provider.GetServices<Lari.AI.Core.Documents.Ports.IDocumentParser>().Count());
+        Assert.Equal(7, provider.GetServices<Lari.AI.Core.Documents.Ports.IDocumentParser>().Count());
         Assert.NotNull(provider.GetRequiredService<DocumentParserFactory>());
     }
 }

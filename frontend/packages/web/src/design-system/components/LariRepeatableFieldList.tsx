@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { Button, Flex, Space } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { t } from '../../i18n';
 
 export interface LariRepeatableFieldListProps<T> {
   items: T[];
@@ -28,8 +29,8 @@ export function LariRepeatableFieldList<T>({
   onChange,
   renderItem,
   createItem,
-  addLabel = 'Add',
-  removeLabel = 'Remove',
+  addLabel = t('Add'),
+  removeLabel = t('Remove'),
   className,
 }: LariRepeatableFieldListProps<T>) {
   return (

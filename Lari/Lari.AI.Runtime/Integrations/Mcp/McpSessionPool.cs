@@ -10,7 +10,14 @@ namespace Lari.AI.Runtime.Integrations.Mcp;
 /// <param name="TenantId">The tenant that owns the server.</param>
 /// <param name="ServerId">The server record.</param>
 /// <param name="LaunchFingerprint">A hash of the command, arguments, working directory and environment after substitution.</param>
-public sealed record McpSessionKey(string TenantId, Guid ServerId, string LaunchFingerprint);
+public sealed record McpSessionKey(string TenantId, Guid ServerId, string LaunchFingerprint)
+{
+    /// <summary>
+    /// Whose credential the session carries, for a server where each user has their own connection; empty for a session every
+    /// user of the tenant may use.
+    /// </summary>
+    public string Subject { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// Keeps started MCP clients between calls so a server is not launched for every tool call and a server that holds state

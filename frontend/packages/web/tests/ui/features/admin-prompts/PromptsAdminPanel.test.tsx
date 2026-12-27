@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import PromptsAdminPanel from '../../../../dist/features/admin-prompts/PromptsAdminPanel.js';
@@ -95,12 +95,14 @@ describe('PromptsAdminPanel', () => {
     global.fetch = mockFetch([returnsPrompt, builtIn], () => undefined) as unknown as typeof fetch;
     const { container } = render(<AuthProvider><PromptsAdminPanel onNotice={() => undefined} onError={() => undefined} /></AuthProvider>);
 
+    // The list opens on the enabled entries; a disabled one is under "All".
+    fireEvent.click(await screen.findByRole('button', { name: /^All/ }));
     await screen.findByText('House tone');
     expect(container.querySelector('.catalog-title-row')).not.toBeNull();
     expect(screen.getByText('Built-in')).toBeInTheDocument();
-    expect(screen.getByText('Enabled')).toBeInTheDocument();
-    expect(screen.getByText('Disabled')).toBeInTheDocument();
-    const edit = screen.getByRole('button', { name: 'Edit core.tone' });
+    expect(within(document.querySelector('.lari-dt-rows') as HTMLElement).getByText('Enabled')).toBeInTheDocument();
+    expect(within(document.querySelector('.lari-dt-rows') as HTMLElement).getByText('Disabled')).toBeInTheDocument();
+    const edit = screen.getByRole('button', { name: 'Edit House tone' });
     expect(edit).toHaveAttribute('aria-disabled', 'true');
     expect(edit).toHaveAccessibleDescription('Built-in prompts are shared and cannot be edited.');
 

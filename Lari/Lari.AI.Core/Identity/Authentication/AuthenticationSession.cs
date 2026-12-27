@@ -13,4 +13,14 @@ public sealed record AuthenticationSession(
     string UserId,
     string TenantId,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt)
+{
+    /// <summary>The browser or program that last used the session, as it named itself; <c>null</c> until it is seen.</summary>
+    public string? UserAgent { get; init; }
+
+    /// <summary>The network it was last used from, with the end of the address hidden; <c>null</c> until it is seen.</summary>
+    public string? Network { get; init; }
+
+    /// <summary>When it was last used, to within a few minutes; <c>null</c> until it is seen.</summary>
+    public DateTimeOffset? LastSeenAt { get; init; }
+}

@@ -98,6 +98,73 @@ public sealed class RedisBusHardeningTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LongRun_ReconnectGetsTheRetainedTailInOrderAndNothingNewerIsLost()
+    {
+        var bus = NewBus(Redis, o => o.RunStreamMaxLength = 1_000);
+        var runId = AgentRunId.Create();
+        for (var i = 1; i <= 4_999; i++)
+        {
+            await bus.PublishAsync(Event(runId, AgentRunEventType.OutputDeltaProduced, i), Ct);
+        }
+
+        await bus.PublishAsync(Event(runId, AgentRunEventType.RunCompleted, 5_000), Ct);
+
+        // A subscriber that is only slightly behind gets everything after its sequence.
+        var recent = await ReadAllAsync(bus, runId, afterSequence: 4_900);
+        Assert.Equal(Enumerable.Range(4_901, 100).Select(i => (long)i), recent.Select(e => e.Sequence));
+
+        // A subscriber that is far behind is told first that the live stream no longer starts where it needs, then gets the retained
+        // tail, in order and ending at the terminal event: the head of the run is no longer in the live stream, so it is the durable
+        // event store that serves it.
+        var everything = await ReadAllAsync(bus, runId, afterSequence: 0);
+        var signal = Assert.Single(everything, e => e.Type == AgentRunEventType.HistoryReloadRequired);
+        Assert.Same(everything[0], signal);
+        var all = everything.Skip(1).ToList();
+        Assert.True(all.Count >= 1_000 && all.Count < 5_000, $"retained {all.Count}");
+        Assert.Equal(all.Select(e => e.Sequence).OrderBy(x => x), all.Select(e => e.Sequence));
+        Assert.Equal(5_000, all[^1].Sequence);
+        Assert.Equal(all.Count, all.Select(e => e.EventId).Distinct().Count());
+        // The signal names the highest sequence that is no longer in the live stream: the one just before the oldest retained.
+        Assert.Equal(all[0].Sequence - 1, signal.Sequence);
+
+        // A subscriber that already has what was trimmed is not told anything.
+        var covered = await ReadAllAsync(bus, runId, afterSequence: signal.Sequence);
+        Assert.DoesNotContain(covered, e => e.Type == AgentRunEventType.HistoryReloadRequired);
+        Assert.Equal(all.Select(e => e.Sequence), covered.Select(e => e.Sequence));
+    }
+
+    [Fact]
+    public async Task ARunThatWasNeverTrimmed_SignalsNothingToAnySubscriber()
+    {
+        var bus = NewBus(Redis, o => o.RunStreamMaxLength = 1_000);
+        var runId = AgentRunId.Create();
+        for (var i = 1; i <= 300; i++)
+        {
+            await bus.PublishAsync(Event(runId, AgentRunEventType.OutputDeltaProduced, i), Ct);
+        }
+
+        await bus.PublishAsync(Event(runId, AgentRunEventType.RunCompleted, 301), Ct);
+
+        var all = await ReadAllAsync(bus, runId, afterSequence: 0);
+        Assert.Equal(301, all.Count);
+        Assert.DoesNotContain(all, e => e.Type == AgentRunEventType.HistoryReloadRequired);
+        Assert.False(await Redis.GetDatabase().KeyExistsAsync($"lari:run:dropped:{runId}"));
+    }
+
+    private static async Task<List<AgentRunEvent>> ReadAllAsync(RedisRunEventBus bus, AgentRunId runId, long afterSequence)
+    {
+        var events = new List<AgentRunEvent>();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        await foreach (var runEvent in bus.SubscribeAsync(runId, afterSequence, cts.Token))
+        {
+            events.Add(runEvent);
+        }
+
+        return events;
+    }
+
+    [Fact]
     public async Task FeedKeepsUnacknowledgedEntriesUpToTheHardCap()
     {
         var bus = NewBus(Redis, o => { o.FeedPartitions = 1; o.AllRunsStreamMaxLength = 1_000; o.FeedHardMaxLength = 10_000; });

@@ -9,6 +9,7 @@ using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Runtime.Integrations.Mcp;
 using Lari.AI.Runtime.Integrations;
+using Lari.AI.Runtime.Security;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
@@ -21,11 +22,10 @@ namespace Lari.AI.Runtime.Integrations.ManagedApi;
 /// <summary>Invokes the managed API tools and MCP tools of the integration catalog.</summary>
 public sealed class ManagedToolInvoker : IToolInvoker
 {
-    // Hard cap on bytes read from an API tool's response. This transport
-    // safety limit is distinct from the runtime's line-based tool-output
-    // materializer and prevents a remote endpoint from forcing unbounded
-    // memory use despite ResponseHeadersRead.
-    private const int MaxResponseBytes = 256_000;
+    // Hard cap on bytes read from an API tool's response (ManagedApiToolOptions.MaxResponseBytes). This transport
+    // safety limit is distinct from the runtime's tool-output materializer and prevents a remote endpoint from forcing
+    // unbounded memory use despite ResponseHeadersRead. A response over it is marked truncated in the result.
+    private readonly int _maxResponseBytes;
 
     // MCP tool descriptors have no configurable per-tool timeout (unlike
     // ApiToolRecord.TimeoutSeconds), so a hung stdio server otherwise blocks
@@ -44,25 +44,27 @@ public sealed class ManagedToolInvoker : IToolInvoker
     private readonly McpRemoteClientFactory? _mcpRemote;
 
     /// <summary>
-    /// Creates the invoker over the catalog and the HTTP client; the other dependencies are optional.
+    /// Creates the invoker over the catalog and the guarded outbound clients; the other dependencies are optional.
     /// </summary>
     public ManagedToolInvoker(
         IIntegrationCatalogStore catalog,
-        HttpClient httpClient,
+        OutboundHttpClients outboundHttp,
         IPlaceholderTextSubstitutionService? placeholders = null,
         TimeSpan? mcpCallTimeout = null,
         McpCommandAllowlist? mcpCommandAllowlist = null,
         McpSessionPool? mcpSessionPool = null,
         IntegrationSecrets? secrets = null,
         IntegrationCredentialMigrator? credentialMigrator = null,
-        McpRemoteClientFactory? mcpRemote = null)
+        McpRemoteClientFactory? mcpRemote = null,
+        ManagedApiToolOptions? apiToolOptions = null)
     {
+        _maxResponseBytes = (apiToolOptions ?? new ManagedApiToolOptions()).MaxResponseBytes;
         _mcpRemote = mcpRemote;
         _secrets = secrets;
         _credentialMigrator = credentialMigrator;
         _mcpSessionPool = mcpSessionPool;
         _catalog = catalog;
-        _httpClient = httpClient;
+        _httpClient = outboundHttp.ApiTools;
         _placeholders = placeholders;
         _mcpCallTimeout = mcpCallTimeout ?? DefaultMcpCallTimeout;
         _mcpCommandAllowlist = mcpCommandAllowlist ?? McpCommandAllowlist.Empty;
@@ -120,6 +122,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
         // Resolve placeholders in Endpoint, Headers and Body (Secrets support)
         var resolutionContext = new PlaceholderResolutionContext
         {
+            PermissionCeiling = context.PermissionCeiling,
             TenantId = context.TenantId,
             RunId = context.RunId,
             AgentId = AgentId.Create(),
@@ -204,16 +207,10 @@ public sealed class ManagedToolInvoker : IToolInvoker
             request,
             HttpCompletionOption.ResponseHeadersRead,
             timeout.Token);
-        var content = await ReadBoundedContentAsync(response.Content, timeout.Token);
+        var (content, truncated) = await ReadBoundedContentAsync(response.Content, _maxResponseBytes, timeout.Token);
         return new ToolInvocationResult(
             context.ToolUseId,
-            JsonSerializer.Serialize(new
-            {
-                status = (int)response.StatusCode,
-                success = response.IsSuccessStatusCode,
-                contentType = response.Content.Headers.ContentType?.ToString(),
-                body = content
-            }),
+            BuildApiResponse(response, content, truncated),
             IsError: !response.IsSuccessStatusCode)
         {
             ErrorCode = response.IsSuccessStatusCode ? null : ToolErrorCodes.ToolError,
@@ -342,6 +339,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
 
         var resolutionContext = new PlaceholderResolutionContext
         {
+            PermissionCeiling = context.PermissionCeiling,
             TenantId = context.TenantId,
             RunId = context.RunId,
             AgentId = AgentId.Create(),
@@ -401,7 +399,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
             {
                 return ToResult(
                     context,
-                    await lease.Client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), timeout.Token));
+                    await lease.Client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), IdentityMeta(server, context), timeout.Token));
             }
             catch
             {
@@ -422,7 +420,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
         await client.InitializeAsync(timeout.Token);
         return ToResult(
             context,
-            await client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), timeout.Token));
+            await client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), IdentityMeta(server, context), timeout.Token));
     }
 
     /// <summary>
@@ -443,7 +441,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
 
         async Task<IMcpClient> CreateAsync(CancellationToken token)
         {
-            var created = remote.Create(server, context.TenantId);
+            var created = remote.Create(server, context.TenantId, context.UserId);
             try
             {
                 await created.InitializeAsync(token);
@@ -461,17 +459,25 @@ public sealed class ManagedToolInvoker : IToolInvoker
             using var client = await CreateAsync(cancellationToken);
             return ToResult(
                 context,
-                await client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), cancellationToken));
+                await client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), IdentityMeta(server, context), cancellationToken));
         }
 
+        // A per-user server gets a session per user, and none without a user: the pooled client carries that user's credential.
+        var subject = Mcp.OAuth.McpOAuthTokenService.IsPerUser(server)
+            ? Mcp.OAuth.McpOAuthTokenService.SubjectFor(server, context.TenantId, context.UserId)
+                ?? throw Mcp.OAuth.McpOAuthAuthorizationRequiredException.For(server, again: false)
+            : string.Empty;
         var key = new McpSessionKey(
-            context.TenantId, server.Id, await remote.FingerprintAsync(server, context.TenantId, cancellationToken));
+            context.TenantId, server.Id, await remote.FingerprintAsync(server, context.TenantId, context.UserId, cancellationToken))
+        {
+            Subject = subject
+        };
         await using var lease = await _mcpSessionPool.RentAsync(key, CreateAsync, cancellationToken);
         try
         {
             return ToResult(
                 context,
-                await lease.Client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), cancellationToken));
+                await lease.Client.CallToolAsync(tool.SourceName, ParseArguments(context.Arguments), IdentityMeta(server, context), cancellationToken));
         }
         catch
         {
@@ -480,6 +486,22 @@ public sealed class ManagedToolInvoker : IToolInvoker
             throw;
         }
     }
+
+    // The identity of the caller, only for a server that asked for it. Ids and the approval only: never a token or a secret.
+    private static System.Text.Json.Nodes.JsonObject? IdentityMeta(McpServerRecord server, ToolInvocationContext context)
+        => server.SendCallerIdentity
+            ? new McpCallIdentity(
+                context.TenantId,
+                context.UserId,
+                context.RunId.Value.ToString(),
+                context.RootRunId?.Value.ToString() ?? string.Empty,
+                context.SessionId,
+                context.ToolUseId)
+            {
+                ApprovalGranted = context.ApprovalGranted,
+                ApprovedBy = context.ApprovedBy ?? string.Empty
+            }.ToMeta()
+            : null;
 
     private static ToolInvocationResult ToResult(ToolInvocationContext context, McpToolCallResult result)
         => new(
@@ -542,19 +564,48 @@ public sealed class ManagedToolInvoker : IToolInvoker
         return resolved;
     }
 
-    private static async Task<string> ReadBoundedContentAsync(
+    private string BuildApiResponse(HttpResponseMessage response, string content, bool truncated)
+    {
+        var envelope = new JsonObject
+        {
+            ["status"] = (int)response.StatusCode,
+            ["success"] = response.IsSuccessStatusCode,
+            ["contentType"] = response.Content.Headers.ContentType?.ToString(),
+        };
+        if (truncated)
+        {
+            envelope["truncated"] = true;
+            envelope["truncationNote"] = $"The response was larger than {_maxResponseBytes} bytes and only the first {_maxResponseBytes} bytes are in body, so body may end in the middle of a document. Ask the API for less data (a filter, a smaller page size or a page cursor).";
+        }
+
+        envelope["body"] = content;
+        return envelope.ToJsonString();
+    }
+
+    private static async Task<(string Content, bool Truncated)> ReadBoundedContentAsync(
         HttpContent content,
+        int maxResponseBytes,
         CancellationToken cancellationToken)
     {
         await using var stream = await content.ReadAsStreamAsync(cancellationToken);
         using var buffer = new MemoryStream();
         var chunk = new byte[8_192];
         int read;
-        while (buffer.Length < MaxResponseBytes
-            && (read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+        var truncated = false;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
         {
-            var remaining = (int)Math.Min(read, MaxResponseBytes - buffer.Length);
-            buffer.Write(chunk, 0, remaining);
+            var remaining = (int)Math.Min(read, maxResponseBytes - buffer.Length);
+            if (remaining > 0)
+            {
+                buffer.Write(chunk, 0, remaining);
+            }
+
+            if (remaining < read)
+            {
+                // Bytes beyond the limit exist: the body is cut, and the result says so.
+                truncated = true;
+                break;
+            }
         }
 
         var encoding = Encoding.UTF8;
@@ -572,7 +623,7 @@ public sealed class ManagedToolInvoker : IToolInvoker
             }
         }
 
-        return encoding.GetString(buffer.ToArray());
+        return (encoding.GetString(buffer.ToArray()), truncated);
     }
 
     /// <summary>

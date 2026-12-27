@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, afterEach, expect, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import BudgetProgressPanel from '../../../../dist/features/admin-budgets/BudgetProgressPanel.js';
@@ -76,7 +76,7 @@ function mockFetchFor(report: unknown) {
 describe('BudgetProgressPanel', () => {
   const originalFetch = global.fetch;
   const agents = [
-    { id: 'agent-1', name: 'Support Bot', versionId: 'v1', description: '', systemPrompt: '', chatClientName: '', modelId: '', temperature: null, topP: null, topK: null, maxOutputTokens: null, isEnabled: true, toolNames: [], delegationTargetIds: [], knowledgeBases: [], tags: [], tenantId: 'default', createdAt: '', isShared: false, risk: 0, requiresApproval: false, requiredRoles: [], requiredProfiles: [] },
+    { id: 'agent-1', name: 'Support Bot', versionId: 'v1', description: '', systemPrompt: '', chatClientName: '', modelId: '', temperature: null, topP: null, topK: null, maxOutputTokens: null, isEnabled: true, toolNames: [], delegationTargetIds: [], knowledgeBases: [], tags: [], tenantId: 'default', createdAt: '', isShared: false, risk: 'ReadOnly', requiresApproval: false, requiredRoles: [], requiredProfiles: [] },
   ];
 
   afterEach(() => {
@@ -95,7 +95,7 @@ describe('BudgetProgressPanel', () => {
     );
 
     expect(await screen.findByText('Live budget progress')).toBeInTheDocument();
-    expect(screen.getByText('Tenant')).toBeInTheDocument();
+    expect(screen.getByText('Organization')).toBeInTheDocument();
     expect(screen.getByText('user-1')).toBeInTheDocument();
     expect(screen.getByText('Monthly · August 2026')).toBeInTheDocument();
     expect(screen.getByText('Weekly · from Aug 3')).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('BudgetProgressPanel', () => {
     );
 
     expect(await screen.findByText('Agent: Support Bot')).toBeInTheDocument();
-    expect(screen.queryByText('Tenant')).not.toBeInTheDocument();
+    expect(screen.queryByText('Organization')).not.toBeInTheDocument();
     expect(screen.getByText('Next call blocked')).toBeInTheDocument();
     expect(screen.getByText(/Next call blocked: estimated 1,200 tokens > remaining 200/)).toBeInTheDocument();
     expect(screen.getByText('200 tokens remaining')).toBeInTheDocument();
@@ -380,8 +380,8 @@ describe('BudgetProgressPanel', () => {
       </AuthProvider>
     );
 
-    expect(await screen.findByText('Tenant monthly, 1,000,000 tokens')).toBeInTheDocument();
-    expect(screen.getByText('User ada weekly, $5.00')).toBeInTheDocument();
+    expect(await screen.findByText('Organization monthly, 1,000,000 tokens')).toBeInTheDocument();
+    expect(screen.getByText('User ada weekly, US$ 5.00')).toBeInTheDocument();
     expect(screen.getByText('Agent unknown agent 3f2a9c1d daily, 5,000 tokens')).toBeInTheDocument();
     expect(screen.getByText('Agent: unknown agent 3f2a9c1d')).toBeInTheDocument();
     expect(screen.getByText('unknown user 8c4e1b7a')).toBeInTheDocument();
@@ -389,24 +389,26 @@ describe('BudgetProgressPanel', () => {
     expect(document.body.textContent).not.toContain(bareUser);
   });
 
-  it('refetches the report when the refresh button is clicked', async () => {
+  it('reads the report again when the budgets change, with no refresh button', async () => {
     const fetchMock = mockFetchFor(baseReport);
     global.fetch = fetchMock as unknown as typeof fetch;
-
-    render(
+    const panel = (signal: number) => (
       <AuthProvider>
-        <BudgetProgressPanel onError={() => undefined} />
+        <BudgetProgressPanel refreshSignal={signal} onError={() => undefined} />
       </AuthProvider>
     );
+
+    const view = render(panel(0));
 
     await screen.findByText('Live budget progress');
     const progressCalls = () => fetchMock.mock.calls.filter(
       ([input]) => String(input).includes('/api/admin/budgets/progress')
     );
     expect(progressCalls()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Refresh/i })).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
+      view.rerender(panel(1));
     });
 
     await waitFor(() => expect(progressCalls()).toHaveLength(2));

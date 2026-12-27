@@ -66,6 +66,7 @@ spec:
       annotations:
         checksum/config: {{ $collectorConfig | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

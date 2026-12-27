@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Tools.Domain;
 
 namespace Lari.AI.Core.Integrations.Domain;
@@ -20,7 +21,7 @@ namespace Lari.AI.Core.Integrations.Domain;
 /// <param name="Risk">Risk class of the tool.</param>
 /// <param name="RequiresApproval">Whether a call needs an approval.</param>
 /// <param name="RequiredRoles">Roles of which the caller needs at least one; empty for none.</param>
-/// <param name="RequiredPermissions">Permissions the caller needs; empty for none.</param>
+/// <param name="RequiredPermissions">Permissions the caller needs. An empty list reads as <c>lari.tools.execute</c> unless <c>NoPermissionRequired</c> is set.</param>
 /// <param name="TimeoutSeconds">Seconds to wait for the API to answer.</param>
 /// <param name="CreatedAt">When the tool was created.</param>
 /// <param name="UpdatedAt">When the tool was last updated.</param>
@@ -45,6 +46,20 @@ public sealed record ApiToolRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
+    private readonly IReadOnlyList<string> _requiredPermissions = RequiredPermissions;
+
+    /// <summary>Permissions the caller needs. An empty list reads as <c>lari.tools.execute</c> unless <see cref="NoPermissionRequired"/> is set, so a tool saved without a choice, or before this default existed, is not open to every caller.</summary>
+    public IReadOnlyList<string> RequiredPermissions
+    {
+        get => _requiredPermissions is { Count: > 0 } || NoPermissionRequired
+            ? _requiredPermissions ?? []
+            : ToolPermissionDefaults.ManagedTool;
+        init => _requiredPermissions = value;
+    }
+
+    /// <summary>True when an administrator saved an explicit empty permission list: any caller, a chat-only user included, can then call the tool.</summary>
+    public bool NoPermissionRequired { get; init; }
+
     /// <summary>The managed credential of the tool; <c>null</c> (a tool saved before this existed) means none.</summary>
     public ApiToolAuthentication? Authentication { get; init; }
 

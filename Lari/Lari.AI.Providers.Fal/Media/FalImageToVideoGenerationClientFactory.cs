@@ -61,6 +61,7 @@ public sealed class FalImageToVideoGenerationClientFactory(
             MaxPollAttempts = ModuleConfigReader.Positive(config, "MaxPollAttempts", 200),
             StartTimeoutSeconds = ModuleConfigReader.Positive(config, "StartTimeoutSeconds", 600),
             TimeoutSeconds = ModuleConfigReader.Positive(config, "TimeoutSeconds", 900),
+            MaxRetryAfterSeconds = ModuleConfigReader.Positive(config, "MaxRetryAfterSeconds", 60),
             MaxDurationSeconds = ModuleConfigReader.Positive(config, "MaxDurationSeconds", 10),
             DownloadHostAllowlist = SafeMediaHostPolicy.Narrow(
                 operatorHosts ?? FalOptions.DefaultDownloadHostAllowlist,

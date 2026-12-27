@@ -1,0 +1,117 @@
+.preferences-page__layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--lari-page-gap);
+}
+
+.preferences-page__index {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.preferences-page__index .ant-btn {
+  justify-content: flex-start;
+}
+
+.preferences-page__content,
+.preferences-page__list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-page-gap);
+}
+
+.preferences-page__list {
+  gap: 8px;
+}
+
+.preferences-page__list-item {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+  color: var(--ant-color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.preferences-page__list-value {
+  margin-left: auto;
+  color: var(--ant-color-text-secondary);
+}
+
+.preferences-page__back {
+  align-self: flex-start;
+  padding-left: 0;
+}
+
+.preferences-page__group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--lari-page-gap);
+  scroll-margin-top: 16px;
+}
+
+.preferences-page__group-title {
+  margin: 8px 0 0;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* 16 px between the hint of a field and the label of the next one. */
+.preferences-page .preferences-page__form {
+  gap: var(--lari-space-4, 16px);
+}
+
+.preferences-page__form .ant-form-item {
+  margin-bottom: 0;
+}
+
+.preferences-memories {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preferences-memories li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.preferences-memories li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.preferences-memories small {
+  display: block;
+  color: var(--ant-color-text-secondary);
+}
+
+/* Notices: one subtitle per place, and every switch in the same column on the right. */
+.whatsapp-link__notices > legend {
+  margin-bottom: var(--lari-space-2);
+  font-weight: 600;
+}
+
+.whatsapp-link__notices > .lari-switch-row,
+.whatsapp-link__notices > .whatsapp-link__choice {
+  width: 100%;
+  max-width: 420px;
+}

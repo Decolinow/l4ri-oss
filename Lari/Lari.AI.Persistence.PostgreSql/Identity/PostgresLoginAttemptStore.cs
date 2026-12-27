@@ -115,6 +115,57 @@ public sealed class PostgresLoginAttemptStore : PostgresStoreBase, ILoginAttempt
     }
 
     /// <inheritdoc />
+    /// <remarks>One upsert with <c>RETURNING</c>; the row lock serializes concurrent failures. A locked row is left unchanged.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is null or empty.</exception>
+    public async ValueTask<LoginAttemptIncrement> IncrementAsync(
+        string key,
+        int maxAttempts,
+        TimeSpan lockoutDuration,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var now = _timeProvider.GetUtcNow();
+        var lockUntil = now.Add(lockoutDuration);
+        var idleExpiry = now.Add(_entryLifetime);
+        var lockedExpiry = lockUntil > idleExpiry ? lockUntil : idleExpiry;
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using (var command = new NpgsqlCommand(
+            """
+            INSERT INTO lari_login_attempts AS a (attempt_key, failure_count, locked_until, expires_at)
+            VALUES (@key, 1,
+                CASE WHEN 1 >= @max THEN @lock ELSE NULL END,
+                CASE WHEN 1 >= @max THEN @lockedExpiry ELSE @idleExpiry END)
+            ON CONFLICT (attempt_key) DO UPDATE
+            SET failure_count = CASE WHEN a.expires_at <= @now THEN 1 ELSE a.failure_count + 1 END,
+                locked_until = CASE WHEN (CASE WHEN a.expires_at <= @now THEN 1 ELSE a.failure_count + 1 END) >= @max THEN @lock ELSE NULL END,
+                expires_at = CASE WHEN (CASE WHEN a.expires_at <= @now THEN 1 ELSE a.failure_count + 1 END) >= @max THEN @lockedExpiry ELSE @idleExpiry END
+            WHERE a.locked_until IS NULL OR a.locked_until <= @now
+            RETURNING failure_count, locked_until
+            """,
+            connection))
+        {
+            command.Parameters.AddWithValue("key", key);
+            command.Parameters.AddWithValue("max", maxAttempts);
+            command.Parameters.Add(PostgresSql.Timestamp("now", now));
+            command.Parameters.Add(PostgresSql.Timestamp("lock", lockUntil));
+            command.Parameters.Add(PostgresSql.Timestamp("lockedExpiry", lockedExpiry));
+            command.Parameters.Add(PostgresSql.Timestamp("idleExpiry", idleExpiry));
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                return new LoginAttemptIncrement(
+                    new LoginAttemptState(reader.GetInt32(0), PostgresSql.ReadNullableTimestamp(reader, 1)),
+                    AlreadyLocked: false);
+            }
+        }
+
+        // No row came back: the key is locked.
+        var current = await GetAsync(key, cancellationToken);
+        return new LoginAttemptIncrement(current ?? new LoginAttemptState(maxAttempts, lockUntil), AlreadyLocked: true);
+    }
+
+    /// <inheritdoc />
     /// <exception cref="ArgumentException"><paramref name="key"/> is null or empty.</exception>
     public async ValueTask ResetAsync(string key, CancellationToken cancellationToken = default)
     {

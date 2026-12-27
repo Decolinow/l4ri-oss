@@ -1,0 +1,170 @@
+/* ---- round 2: rag ---- */
+/*
+ * RAG (knowledge) admin: src/features/admin-rag. Plain CSS, tokens only, light and dark through the theme variables.
+ * The lead merges this fragment into App.css.
+ *
+ * Dead after this change, to delete from App.css: .rag-hero (and its dark rule, `.rag-hero > div`, `.rag-hero__actions`),
+ * .rag-search, .rag-documents, .rag-section-heading, .rag-content-grid, .rag-empty-state, .rag-chunk-preview__stale and
+ * `.rag-document-editor .agent-editor__footer small`, `.rag-workspace .entity-table__title` (max-width and wrapping rules)
+ * and the `.eyebrow` use of this page (the class itself is still used elsewhere).
+ */
+
+/* ---- Workspace --------------------------------------------------------------------------------------------------- */
+
+/* Documents on the left, the editor (or its empty state) on the right; one column on a narrow screen. */
+.rag-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--lari-space-4);
+}
+
+@media (max-width: 1100px) {
+  .rag-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rag-collection-card,
+.rag-search-card,
+.rag-documents-card,
+.rag-document-editor {
+  min-width: 0;
+}
+
+/* The empty right panel is a quiet block as tall as a short list, not a stretched form. */
+.rag-document-editor--idle .ant-card-body {
+  display: flex;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+}
+
+/* One column: an empty panel would be a screen of nothing after the list, so it waits for a document. */
+@media (max-width: 1100px) {
+  .rag-document-editor--idle {
+    display: none;
+  }
+}
+
+/* ---- Test search ------------------------------------------------------------------------------------------------- */
+
+/* The ways a passage was found sit together on the left, not spread across the card. */
+.rag-results article > div.rag-results__sources {
+  justify-content: flex-start;
+}
+
+.rag-search__row {
+  align-items: center;
+}
+
+.rag-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rag-search__hint {
+  display: block;
+  margin-top: var(--lari-space-2);
+  font-size: var(--font-size-caption);
+}
+
+/* ---- Document list and editor ------------------------------------------------------------------------------------ */
+
+.rag-document-editor__note {
+  max-width: var(--lari-measure);
+  font-size: var(--font-size-caption);
+}
+
+/* The importance slider follows the brand colour in both themes. */
+.rag-importance.ant-slider .ant-slider-track {
+  background: var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider .ant-slider-rail {
+  background: var(--ant-color-fill-secondary);
+}
+
+.rag-importance.ant-slider .ant-slider-handle::after {
+  background: var(--ant-color-bg-container);
+  box-shadow: 0 0 0 2px var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider:hover .ant-slider-track {
+  background: var(--ant-color-primary-hover);
+}
+
+.rag-importance.ant-slider .ant-slider-dot-active {
+  border-color: var(--ant-color-primary);
+}
+
+.rag-importance.ant-slider .ant-slider-mark-text {
+  font-size: var(--font-size-caption);
+  color: var(--ant-color-text-secondary);
+}
+
+/* ---- Drop zone ---------------------------------------------------------------------------------------------------- */
+
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag {
+  background: var(--ant-color-fill-quaternary);
+  border: 1px dashed var(--ant-color-border);
+  border-radius: var(--ant-border-radius-lg, 8px);
+}
+
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag:hover,
+.rag-dropzone.ant-upload-wrapper .ant-upload-drag.ant-upload-drag-hover {
+  border-color: var(--ant-color-primary);
+}
+
+.rag-dropzone__icon {
+  margin: 0 0 var(--lari-space-1);
+  color: var(--ant-color-primary);
+  font-size: var(--lari-font-7);
+  line-height: 1;
+}
+
+.rag-dropzone__title {
+  margin: 0;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-label);
+}
+
+/* ---- Embedding module select ------------------------------------------------------------------------------------- */
+
+/* The popup keeps a gap under the control and is wide enough for a module name; it is not a search box. */
+.rag-embedding-select-popup {
+  min-width: 260px;
+  margin-top: var(--lari-space-1);
+}
+
+/* ---- Chunk preview and metadata suggestions ---------------------------------------------------------------------- */
+
+.rag-chunk-preview__warnings {
+  max-width: var(--lari-measure);
+  margin: 0;
+  padding-inline-start: var(--lari-space-4);
+}
+
+.rag-suggestions__text {
+  max-width: var(--lari-measure);
+}
+
+.rag-metadata-suggestions__disclaimer {
+  max-width: var(--lari-measure);
+}
+
+/* ---- Graph tab ---------------------------------------------------------------------------------------------------- */
+
+.rag-graph-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.rag-graph-document-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

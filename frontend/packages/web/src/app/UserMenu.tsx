@@ -3,14 +3,16 @@ import { Dropdown } from 'antd';
 import type { MenuProps } from 'antd';
 import { Building2, ChevronDown, Home, LogOut, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from './AuthContext';
+import { useFrontendHost } from './frontend/frontendHostContext';
 import { getInitials } from '../utils/formatting';
+import { msg, t } from '../i18n';
 
 export interface UserMenuProps {
   /** Opens the Preferences screen. */
   onOpenPreferences: () => void;
   /** Present only when the user may open the administration area. */
   onOpenAdmin?: () => void;
-  /** Present on page layouts, where the chat is the home screen. */
+  /** Present where the screen has somewhere else to call home. */
   onOpenHome?: () => void;
 }
 
@@ -19,9 +21,17 @@ export interface UserMenuProps {
  * when allowed) and Sign out. Used by the chat header and by the page header so the account is always in the same place.
  */
 export function UserMenu({ onOpenPreferences, onOpenAdmin, onOpenHome }: UserMenuProps) {
-  const { profile, logout } = useAuth();
+  const { profile, logout, availableTenants } = useAuth();
+  const host = useFrontendHost();
+  const homeLabel = host.navigation?.homeLabel ?? msg('Back to home');
   const [open, setOpen] = React.useState(false);
-  const name = profile?.displayName || profile?.userName || 'Account';
+  // The menu is about the screen it was opened on: a route change (a browser back, a link elsewhere) closes it.
+  React.useEffect(() => { setOpen(false); }, [host.path]);
+  const name = profile?.displayName || profile?.userName || t('Account');
+
+  // The company's name, never its internal code; roles in the person's language.
+  const tenantName = availableTenants?.find((tenant) => tenant.tenantId === profile?.tenantId)?.displayName || profile?.tenantId;
+  const identity = [tenantName === 'default' ? undefined : tenantName, profile?.roles?.map((role) => t(role)).join(' · ')].filter(Boolean).join(' · ');
 
   const items: MenuProps['items'] = [
     {
@@ -32,16 +42,16 @@ export function UserMenu({ onOpenPreferences, onOpenAdmin, onOpenHome }: UserMen
         <span className="user-menu__identity">
           <strong>{name}</strong>
           {profile?.email && <small>{profile.email}</small>}
-          <small>{[profile?.tenantId, profile?.roles?.join(' · ')].filter(Boolean).join(' · ')}</small>
+          <small>{identity}</small>
         </span>
       ),
     },
     { type: 'divider' },
-    ...(onOpenHome ? [{ key: 'home', icon: <Home size={15} />, label: 'Back to home', onClick: onOpenHome }] : []),
-    { key: 'preferences', icon: <SlidersHorizontal size={15} />, label: 'Preferences', onClick: onOpenPreferences },
-    ...(onOpenAdmin ? [{ key: 'administration', icon: <Building2 size={15} />, label: 'Administration', onClick: onOpenAdmin }] : []),
+    ...(onOpenHome ? [{ key: 'home', icon: <Home size={15} />, label: t(homeLabel), onClick: onOpenHome }] : []),
+    { key: 'preferences', icon: <SlidersHorizontal size={15} />, label: t('Preferences'), onClick: onOpenPreferences },
+    ...(onOpenAdmin ? [{ key: 'administration', icon: <Building2 size={15} />, label: t('Administration'), onClick: onOpenAdmin }] : []),
     { type: 'divider' },
-    { key: 'sign-out', icon: <LogOut size={15} />, label: 'Sign out', onClick: () => void logout() },
+    { key: 'sign-out', icon: <LogOut size={15} />, label: t('Sign out'), onClick: () => void logout() },
   ];
 
   return (
@@ -51,12 +61,12 @@ export function UserMenu({ onOpenPreferences, onOpenAdmin, onOpenHome }: UserMen
       placement="bottomRight"
       open={open}
       onOpenChange={setOpen}
-      overlayClassName="user-menu__dropdown"
+      classNames={{ root: 'user-menu__dropdown' }}
     >
       <button
         type="button"
         className="user-menu__trigger"
-        aria-label={`Account menu for ${name}`}
+        aria-label={t('Account menu for {name}', { name })}
         aria-haspopup="menu"
         aria-expanded={open}
       >

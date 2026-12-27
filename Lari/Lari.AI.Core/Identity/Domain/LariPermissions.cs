@@ -30,8 +30,26 @@ public static class LariPermissions
     /// <summary>Approve, reject, resume, cancel and subscribe to runs owned by someone else (REST and hub), and the approvals inboxes.</summary>
     public const string RunsManageAll = "lari.runs.manage_all";
 
+    /// <summary>Repeat one of the caller's own runs from one of its steps.</summary>
+    public const string RunsFork = "lari.runs.fork";
+
+    /// <summary>See one's own work plans. Plans of other users need <see cref="RunsReadAll"/> too.</summary>
+    public const string PlansRead = "lari.plans.read";
+
+    /// <summary>Create, edit, pause and cancel work plans and mark their tasks done.</summary>
+    public const string PlansManage = "lari.plans.manage";
+
+    /// <summary>Approve or reject a work plan before it spends.</summary>
+    public const string PlansApprove = "lari.plans.approve";
+
+    /// <summary>Set the organization's work plan limits and approval mode.</summary>
+    public const string PlansSettings = "lari.plans.settings";
+
     /// <summary>Read and delete another user's memories (<c>/api/lari/memories?userId=</c>).</summary>
     public const string MemoriesManageAll = "lari.memories.manage_all";
+
+    /// <summary>List and delete the generated and uploaded media of another user (<c>/api/admin/media?userId=</c>). Every use is audited.</summary>
+    public const string MediaManageAll = "lari.media.manage_all";
 
     /// <summary>
     /// Read the memory graph and the memory detail of another user (<c>/api/admin/memory/graph</c>), read-only: unlike
@@ -45,7 +63,10 @@ public static class LariPermissions
     /// <summary>Use the built-in <c>delete_file</c> and <c>move</c> tools.</summary>
     public const string ToolsFilesManage = "lari.tools.files.manage";
 
-    /// <summary>RAG collections and policies, memory policies and ranking, the graph explorer.</summary>
+    /// <summary>
+    /// RAG collections and policies, memory policies and ranking, the graph explorer. It also allows downloading the source file
+    /// of any document of the tenant when downloads are allowed and the document is not reference only.
+    /// </summary>
     public const string KnowledgeManage = "lari.knowledge.manage";
 
     /// <summary>Managed API tools, MCP servers and their OAuth sign-in.</summary>
@@ -62,6 +83,11 @@ public static class LariPermissions
 
     /// <summary>Create, list and delete the tenant's secrets.</summary>
     public const string SecretsManage = "lari.secrets.manage";
+
+    /// <summary>Configure the channels of the tenant (<c>api/admin/channels/whatsapp</c>).</summary>
+    public const string ChannelsManage = "lari.channels.manage";
+    /// <summary>Use the WhatsApp simulator: fake phones, simulated messages and attack commands.</summary>
+    public const string ChannelsSimulate = "lari.channels.simulate";
 
     /// <summary>Read the tenant part of the system status (<c>GET /api/admin/system/*</c>).</summary>
     public const string StatusView = "lari.status.view";

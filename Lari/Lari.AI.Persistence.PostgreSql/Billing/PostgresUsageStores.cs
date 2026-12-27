@@ -1,4 +1,4 @@
-using Lari.AI.Core.Billing.Domain;
+﻿using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Persistence.PostgreSql.Shared;
 using Npgsql;
@@ -17,7 +17,7 @@ public sealed class PostgresEmbeddingUsageStore : PostgresStoreBase, IEmbeddingU
             recorded_at TIMESTAMPTZ NOT NULL,
             data JSONB NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS ix_lari_embedding_usage_tenant ON lari_embedding_usage (tenant_id, recorded_at);
+        DROP INDEX IF EXISTS ix_lari_embedding_usage_tenant;
         CREATE INDEX IF NOT EXISTS ix_lari_embedding_usage_page ON lari_embedding_usage (tenant_id, recorded_at, id);
         """;
 
@@ -75,6 +75,32 @@ public sealed class PostgresEmbeddingUsageStore : PostgresStoreBase, IEmbeddingU
         while (await reader.ReadAsync(cancellationToken)) records.Add(Deserialize<EmbeddingUsageRecord>(reader.GetString(0)));
         return records;
     }
+
+    /// <inheritdoc />
+    /// <remarks>Rows of the tenant whose <c>BrandId</c> equals <paramref name="brandId"/> exactly (read from the stored document, so a row written before the field existed has none and never matches), oldest first.</remarks>
+    public async ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListByBrandAsync(
+        string tenantId, string brandId, DateTimeOffset? since = null, DateTimeOffset? until = null,
+        int limit = 5000, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(ListByBrandSql, connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("brand", brandId);
+        command.Parameters.AddWithValue("since", (object?)since?.UtcDateTime ?? DBNull.Value);
+        command.Parameters.AddWithValue("until", (object?)until?.UtcDateTime ?? DBNull.Value);
+        command.Parameters.AddWithValue("limit", limit);
+        var records = new List<EmbeddingUsageRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) records.Add(Deserialize<EmbeddingUsageRecord>(reader.GetString(0)));
+        return records;
+    }
+
+    /// <summary>The statement of <see cref="ListByBrandAsync"/>.</summary>
+    internal const string ListByBrandSql =
+        "SELECT data FROM lari_embedding_usage WHERE tenant_id = @tenant AND data->>'BrandId' = @brand "
+        + "AND (@since::timestamptz IS NULL OR recorded_at >= @since::timestamptz) "
+        + "AND (@until::timestamptz IS NULL OR recorded_at <= @until::timestamptz) ORDER BY recorded_at LIMIT @limit";
 
     /// <summary>The statement of <see cref="SumCostByRunAsync"/>: the time window first (served by the tenant and time index), then the runs.</summary>
     internal const string RunCostSql =
@@ -225,26 +251,84 @@ public sealed class PostgresEmbeddingUsageStore : PostgresStoreBase, IEmbeddingU
         return new UsageAggregateResult(UsageRollupFold.Ordered(rows), Truncated: false);
     }
 
+    private static readonly string ReconciliationSql = $"""
+        SELECT COALESCE(NULLIF(btrim(data->>'RootRunId'), ''), NULLIF(btrim(data->>'RunId'), ''), '') AS run_key,
+               (data->>'Purpose')::int                                                               AS purpose,
+               {CurrencyExpression}                                                                  AS currency,
+               COALESCE(sum((data->>'Cost')::numeric), 0)                                            AS cost,
+               count(*)                                                                              AS calls,
+               count(*) FILTER (WHERE data->>'Cost' IS NULL)                                         AS unpriced_calls
+        FROM lari_embedding_usage
+        WHERE tenant_id = @tenant AND recorded_at >= @from AND recorded_at < @to
+        GROUP BY 1, 2, 3
+        """;
+
     /// <inheritdoc />
-    /// <remarks>Totals of tokens and cost per user, agent and currency over the window (<paramref name="untilExclusive"/> is exclusive); entries whose purpose is <c>GenerationUnpriced</c> are left out, and blank user or agent become <c>null</c>.</remarks>
-    public async ValueTask<IReadOnlyList<UsageLedgerTotal>> SumAsync(
-        string tenantId, DateTimeOffset? since = null, DateTimeOffset? untilExclusive = null,
+    /// <remarks>The grouping runs in the database, so <paramref name="maxRows"/> is not applied and the result is never marked truncated.</remarks>
+    public async ValueTask<UsageReconciliationAggregate> AggregateForReconciliationAsync(
+        string tenantId, DateTimeOffset since, DateTimeOffset untilExclusive, long maxRows = 5_000_000,
         CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(
-            $"""
-            SELECT {string.Format(NoneIfBlank, "user_id")}, {string.Format(NoneIfBlank, "agent_id")}, {CurrencyExpression},
-                   COALESCE(sum((data->>'Tokens')::bigint), 0), COALESCE(sum((data->>'Cost')::numeric), 0)
-            FROM lari_embedding_usage
-            WHERE tenant_id = @tenant
-              AND (@since::timestamptz IS NULL OR recorded_at >= @since::timestamptz)
-              AND (@to::timestamptz IS NULL OR recorded_at < @to::timestamptz)
-              AND (data->>'Purpose')::int <> @generationUnpriced
-            GROUP BY 1, 2, 3
-            """,
-            connection);
+        await using var command = new NpgsqlCommand(ReconciliationSql, connection);
         command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("from", since.UtcDateTime);
+        command.Parameters.AddWithValue("to", untilExclusive.UtcDateTime);
+        var rows = new List<UsageReconciliationRow>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add(new UsageReconciliationRow(
+                reader.GetString(0), (EmbeddingUsagePurpose)reader.GetInt32(1), reader.GetString(2), reader.GetDecimal(3),
+                reader.GetInt64(4), reader.GetInt64(5)));
+        }
+
+        return new UsageReconciliationAggregate(UsageReconciliationFold.Ordered(rows), Truncated: false);
+    }
+
+    private static string BuildSumSql(string predicate) => $"""
+        SELECT {string.Format(NoneIfBlank, "user_id")}, {string.Format(NoneIfBlank, "agent_id")}, {CurrencyExpression},
+               COALESCE(sum((data->>'Tokens')::bigint), 0), COALESCE(sum((data->>'Cost')::numeric), 0),
+               COALESCE(sum((data->>'CacheReadTokens')::bigint), 0), COALESCE(sum((data->>'CacheWriteTokens')::bigint), 0)
+        FROM lari_embedding_usage
+        WHERE tenant_id = @tenant
+          AND (@since::timestamptz IS NULL OR recorded_at >= @since::timestamptz)
+          AND (@to::timestamptz IS NULL OR recorded_at < @to::timestamptz)
+          AND (data->>'Purpose')::int <> @generationUnpriced{predicate}
+        GROUP BY 1, 2, 3
+        """;
+
+    /// <summary>The statement of <see cref="SumAsync"/>.</summary>
+    internal static readonly string SumSql = BuildSumSql(string.Empty);
+
+    /// <summary>The statement of <see cref="SumByBrandAsync"/>: <see cref="SumSql"/> narrowed to one brand.</summary>
+    internal static readonly string SumByBrandSql = BuildSumSql(" AND data->>'BrandId' = @brand");
+
+    /// <inheritdoc />
+    /// <remarks>Totals of tokens and cost per user, agent and currency over the window (<paramref name="untilExclusive"/> is exclusive); entries whose purpose is <c>GenerationUnpriced</c> are left out, and blank user or agent become <c>null</c>.</remarks>
+    public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumAsync(
+        string tenantId, DateTimeOffset? since = null, DateTimeOffset? untilExclusive = null,
+        CancellationToken cancellationToken = default)
+        => SumMatchingAsync(SumSql, tenantId, null, since, untilExclusive, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>The <see cref="SumAsync"/> totals of the entries whose <c>BrandId</c> equals <paramref name="brandId"/> exactly (compared as written, like <see cref="ListByBrandAsync"/>).</remarks>
+    public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumByBrandAsync(
+        string tenantId, string brandId, DateTimeOffset? since = null, DateTimeOffset? untilExclusive = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        return SumMatchingAsync(SumByBrandSql, tenantId, brandId, since, untilExclusive, cancellationToken);
+    }
+
+    private async ValueTask<IReadOnlyList<UsageLedgerTotal>> SumMatchingAsync(
+        string sql, string tenantId, string? brandId, DateTimeOffset? since, DateTimeOffset? untilExclusive,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        if (brandId is not null) command.Parameters.AddWithValue("brand", brandId);
         command.Parameters.AddWithValue("since", (object?)since?.UtcDateTime ?? DBNull.Value);
         command.Parameters.AddWithValue("to", (object?)untilExclusive?.UtcDateTime ?? DBNull.Value);
         command.Parameters.AddWithValue("generationUnpriced", (int)EmbeddingUsagePurpose.GenerationUnpriced);
@@ -255,7 +339,8 @@ public sealed class PostgresEmbeddingUsageStore : PostgresStoreBase, IEmbeddingU
             var user = reader.GetString(0);
             var agent = reader.GetString(1);
             totals.Add(new UsageLedgerTotal(
-                user.Length == 0 ? null : user, agent.Length == 0 ? null : agent, reader.GetString(2), reader.GetInt64(3), reader.GetDecimal(4)));
+                user.Length == 0 ? null : user, agent.Length == 0 ? null : agent, reader.GetString(2), reader.GetInt64(3), reader.GetDecimal(4),
+                reader.GetInt64(5), reader.GetInt64(6)));
         }
 
         return totals;
@@ -351,6 +436,21 @@ public sealed class PostgresEmbeddingUsageStore : PostgresStoreBase, IEmbeddingU
         command.Parameters.AddWithValue("limit", limit);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    /// <inheritdoc />
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc />
+    /// <remarks>One delete of the tenant's entries with these ids; an empty list runs no statement.</remarks>
+    public async ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("DELETE FROM lari_embedding_usage WHERE tenant_id = @tenant AND id = ANY(@ids)", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("ids", ids.ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }
 
 /// <summary>Durable <see cref="IGenerationUsageStore"/>: an append-only ledger with the filter columns indexed.</summary>
@@ -363,11 +463,13 @@ public sealed class PostgresGenerationUsageStore : PostgresStoreBase, IGeneratio
             user_id TEXT NULL,
             provider TEXT NULL,
             recorded_at TIMESTAMPTZ NOT NULL,
-            data JSONB NOT NULL
+            data JSONB NOT NULL,
+            variant TEXT NULL
         );
-        CREATE INDEX IF NOT EXISTS ix_lari_generation_usage_tenant ON lari_generation_usage (tenant_id, recorded_at);
+        DROP INDEX IF EXISTS ix_lari_generation_usage_tenant;
         CREATE INDEX IF NOT EXISTS ix_lari_generation_usage_page ON lari_generation_usage (tenant_id, recorded_at, id);
         ALTER TABLE lari_generation_usage ADD COLUMN IF NOT EXISTS idempotency_key TEXT NULL;
+        ALTER TABLE lari_generation_usage ADD COLUMN IF NOT EXISTS variant TEXT NULL;
         CREATE UNIQUE INDEX IF NOT EXISTS ux_lari_generation_usage_idem ON lari_generation_usage (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
         """;
 
@@ -386,7 +488,7 @@ public sealed class PostgresGenerationUsageStore : PostgresStoreBase, IGeneratio
         if (string.IsNullOrWhiteSpace(record.IdempotencyKey)) record = record with { IdempotencyKey = null };
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "INSERT INTO lari_generation_usage (id, tenant_id, user_id, provider, recorded_at, data, idempotency_key) VALUES (@id, @tenant, @user, @provider, @at, @data, @idem) "
+            "INSERT INTO lari_generation_usage (id, tenant_id, user_id, provider, recorded_at, data, idempotency_key, variant) VALUES (@id, @tenant, @user, @provider, @at, @data, @idem, @variant) "
             // No conflict target: the clause covers both the primary key and the (tenant, idempotency key) index.
             + "ON CONFLICT DO NOTHING",
             connection);
@@ -396,10 +498,50 @@ public sealed class PostgresGenerationUsageStore : PostgresStoreBase, IGeneratio
         command.Parameters.AddWithValue("provider", (object?)record.LineItem.ProviderName ?? DBNull.Value);
         command.Parameters.AddWithValue("at", record.Timestamp.UtcDateTime);
         command.Parameters.AddWithValue("idem", (object?)record.IdempotencyKey ?? DBNull.Value);
+        command.Parameters.AddWithValue("variant", (object?)record.Variant ?? DBNull.Value);
         var data = JsonbParameter(Serialize(record));
         data.ParameterName = "data";
         command.Parameters.Add(data);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>One transaction: the unpriced row is deleted (by id, tenant and the unpriced flag) and, only when it existed, the replacements are inserted (a replay is a no-op).</remarks>
+    public async ValueTask<bool> ReplaceUnpricedAsync(
+        string tenantId, Guid unpricedId, IReadOnlyList<GenerationUsageRecord> replacements, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var delete = new NpgsqlCommand(
+            "DELETE FROM lari_generation_usage WHERE id = @id AND tenant_id = @tenant AND data->>'Unpriced' = 'true'", connection, transaction))
+        {
+            delete.Parameters.AddWithValue("id", unpricedId);
+            delete.Parameters.AddWithValue("tenant", tenantId);
+            if (await delete.ExecuteNonQueryAsync(cancellationToken) == 0) return false;
+        }
+
+        foreach (var original in replacements)
+        {
+            var record = original.Timestamp == default ? original with { Timestamp = DateTimeOffset.UtcNow } : original;
+            if (string.IsNullOrWhiteSpace(record.IdempotencyKey)) record = record with { IdempotencyKey = null };
+            await using var insert = new NpgsqlCommand(
+                "INSERT INTO lari_generation_usage (id, tenant_id, user_id, provider, recorded_at, data, idempotency_key, variant) VALUES (@id, @tenant, @user, @provider, @at, @data, @idem, @variant) ON CONFLICT DO NOTHING",
+                connection, transaction);
+            insert.Parameters.AddWithValue("id", record.Id);
+            insert.Parameters.AddWithValue("tenant", record.TenantId);
+            insert.Parameters.AddWithValue("user", (object?)record.UserId ?? DBNull.Value);
+            insert.Parameters.AddWithValue("provider", (object?)record.LineItem.ProviderName ?? DBNull.Value);
+            insert.Parameters.AddWithValue("at", record.Timestamp.UtcDateTime);
+            insert.Parameters.AddWithValue("idem", (object?)record.IdempotencyKey ?? DBNull.Value);
+            insert.Parameters.AddWithValue("variant", (object?)record.Variant ?? DBNull.Value);
+            var data = JsonbParameter(Serialize(record));
+            data.ParameterName = "data";
+            insert.Parameters.Add(data);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     /// <inheritdoc />
@@ -594,6 +736,21 @@ public sealed class PostgresGenerationUsageStore : PostgresStoreBase, IGeneratio
         command.Parameters.AddWithValue("limit", limit);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
+
+    /// <inheritdoc />
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc />
+    /// <remarks>One delete of the tenant's entries with these ids; an empty list runs no statement.</remarks>
+    public async ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("DELETE FROM lari_generation_usage WHERE tenant_id = @tenant AND id = ANY(@ids)", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("ids", ids.ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }
 
 /// <summary>
@@ -716,4 +873,206 @@ public sealed class PostgresEmbeddingPricingOverrideStore : PostgresStoreBase, I
         command.Parameters.AddWithValue("id", id);
         return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
+}
+
+/// <summary>Durable <see cref="IGenerationJobLedger"/>: one row per submitted generation job, keyed by tenant, provider and the provider's request id.</summary>
+public sealed class PostgresGenerationJobLedger : PostgresStoreBase, IGenerationJobLedger
+{
+    private const string CreateTableSql = """
+        CREATE TABLE IF NOT EXISTS lari_generation_jobs (
+            tenant_id TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            model_id TEXT NULL,
+            input_images INT NULL,
+            submitted_at TIMESTAMPTZ NOT NULL,
+            state INT NOT NULL DEFAULT 0,
+            fetched_at TIMESTAMPTZ NULL,
+            quantity NUMERIC NULL,
+            provider_data TEXT NULL,
+            provider_data_iv TEXT NULL,
+            expires_at TIMESTAMPTZ NULL,
+            variant TEXT NULL,
+            PRIMARY KEY (tenant_id, provider, request_id)
+        );
+        ALTER TABLE lari_generation_jobs ADD COLUMN IF NOT EXISTS quantity NUMERIC NULL;
+        ALTER TABLE lari_generation_jobs ADD COLUMN IF NOT EXISTS provider_data TEXT NULL;
+        ALTER TABLE lari_generation_jobs ADD COLUMN IF NOT EXISTS provider_data_iv TEXT NULL;
+        ALTER TABLE lari_generation_jobs ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NULL;
+        ALTER TABLE lari_generation_jobs ADD COLUMN IF NOT EXISTS variant TEXT NULL;
+        CREATE INDEX IF NOT EXISTS ix_lari_generation_jobs_pending ON lari_generation_jobs (tenant_id, state, submitted_at);
+        CREATE INDEX IF NOT EXISTS ix_lari_generation_jobs_stale ON lari_generation_jobs (state, submitted_at);
+        CREATE INDEX IF NOT EXISTS ix_lari_generation_jobs_expiry ON lari_generation_jobs (expires_at) WHERE provider_data IS NOT NULL;
+        """;
+
+    private const string Columns =
+        "tenant_id, provider, request_id, kind, model_id, input_images, submitted_at, state, fetched_at, quantity, provider_data, provider_data_iv, expires_at, variant";
+
+    /// <summary>Creates the store over the given data source; the <c>lari_generation_jobs</c> table is created on first use.</summary>
+    /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
+    public PostgresGenerationJobLedger(NpgsqlDataSource dataSource) : base(dataSource, CreateTableSql) { }
+
+    /// <inheritdoc />
+    /// <remarks><c>ON CONFLICT DO NOTHING</c>: a second registration of the same job leaves the first record.</remarks>
+    public async ValueTask RegisterAsync(GenerationJobRecord job, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO lari_generation_jobs (" + Columns + ") "
+            + "VALUES (@tenant, @provider, @request, @kind, @model, @inputs, @submitted, @state, @fetched, @quantity, @data, @iv, @expires, @variant) ON CONFLICT DO NOTHING",
+            connection);
+        command.Parameters.AddWithValue("tenant", job.TenantId);
+        command.Parameters.AddWithValue("provider", job.ProviderName);
+        command.Parameters.AddWithValue("request", job.ProviderRequestId);
+        command.Parameters.AddWithValue("kind", job.Kind);
+        command.Parameters.AddWithValue("model", (object?)job.ModelId ?? DBNull.Value);
+        command.Parameters.AddWithValue("inputs", (object?)job.InputImages ?? DBNull.Value);
+        command.Parameters.AddWithValue("submitted", job.SubmittedAt.UtcDateTime);
+        command.Parameters.AddWithValue("state", (int)job.State);
+        command.Parameters.AddWithValue("fetched", (object?)job.FetchedAt?.UtcDateTime ?? DBNull.Value);
+        command.Parameters.AddWithValue("quantity", (object?)job.Quantity ?? DBNull.Value);
+        command.Parameters.AddWithValue("data", (object?)job.ProtectedProviderData ?? DBNull.Value);
+        command.Parameters.AddWithValue("iv", (object?)job.ProviderDataIv ?? DBNull.Value);
+        command.Parameters.AddWithValue("expires", (object?)job.ExpiresAt?.UtcDateTime ?? DBNull.Value);
+        command.Parameters.AddWithValue("variant", (object?)job.Variant ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<GenerationJobRecord?> GetAsync(
+        string tenantId, string providerName, string providerRequestId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT " + Columns + " FROM lari_generation_jobs "
+            + "WHERE tenant_id = @tenant AND provider = @provider AND request_id = @request",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("provider", providerName);
+        command.Parameters.AddWithValue("request", providerRequestId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> MarkFetchedAsync(
+        string tenantId, string providerName, string providerRequestId, DateTimeOffset fetchedAt, CancellationToken cancellationToken = default)
+        => CloseAsync(tenantId, providerName, providerRequestId, GenerationJobLedgerState.Fetched, fetchedAt, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>Only a pending job changes; the encrypted provider data is cleared with the state.</remarks>
+    public async ValueTask<bool> CloseAsync(
+        string tenantId, string providerName, string providerRequestId, GenerationJobLedgerState state, DateTimeOffset closedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(state, GenerationJobLedgerState.Pending);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_generation_jobs SET state = @state, fetched_at = @fetched, provider_data = NULL, provider_data_iv = NULL "
+            + "WHERE tenant_id = @tenant AND provider = @provider AND request_id = @request AND state = @pending",
+            connection);
+        command.Parameters.AddWithValue("state", (int)state);
+        command.Parameters.AddWithValue("fetched", closedAt.UtcDateTime);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("provider", providerName);
+        command.Parameters.AddWithValue("request", providerRequestId);
+        command.Parameters.AddWithValue("pending", (int)GenerationJobLedgerState.Pending);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) > 0)
+        {
+            return true;
+        }
+
+        // Nothing was pending: the job is either already closed (still a success) or unknown.
+        await using var exists = new NpgsqlCommand(
+            "SELECT 1 FROM lari_generation_jobs WHERE tenant_id = @tenant AND provider = @provider AND request_id = @request", connection);
+        exists.Parameters.AddWithValue("tenant", tenantId);
+        exists.Parameters.AddWithValue("provider", providerName);
+        exists.Parameters.AddWithValue("request", providerRequestId);
+        return await exists.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<GenerationJobRecord>> ListStalePendingAsync(
+        DateTimeOffset submittedBefore, int limit, CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0) return [];
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT " + Columns + " FROM lari_generation_jobs WHERE state = @state AND submitted_at < @before ORDER BY submitted_at LIMIT @limit",
+            connection);
+        command.Parameters.AddWithValue("state", (int)GenerationJobLedgerState.Pending);
+        command.Parameters.AddWithValue("before", submittedBefore.UtcDateTime);
+        command.Parameters.AddWithValue("limit", limit);
+        var jobs = new List<GenerationJobRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) jobs.Add(Read(reader));
+        return jobs;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> ReplaceProviderDataAsync(
+        string tenantId, string providerName, string providerRequestId, string expectedCipherText, string cipherText, string iv,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_generation_jobs SET provider_data = @data, provider_data_iv = @iv "
+            + "WHERE tenant_id = @tenant AND provider = @provider AND request_id = @request AND state = @pending AND provider_data = @expected",
+            connection);
+        command.Parameters.AddWithValue("data", cipherText);
+        command.Parameters.AddWithValue("iv", iv);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("provider", providerName);
+        command.Parameters.AddWithValue("request", providerRequestId);
+        command.Parameters.AddWithValue("pending", (int)GenerationJobLedgerState.Pending);
+        command.Parameters.AddWithValue("expected", expectedCipherText);
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> ClearExpiredProviderDataAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_generation_jobs SET provider_data = NULL, provider_data_iv = NULL WHERE expires_at <= @now AND provider_data IS NOT NULL",
+            connection);
+        command.Parameters.AddWithValue("now", now.UtcDateTime);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<GenerationJobRecord>> ListPendingAsync(
+        string tenantId, DateTimeOffset submittedBefore, int limit, CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0) return [];
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT " + Columns + " FROM lari_generation_jobs "
+            + "WHERE tenant_id = @tenant AND state = @state AND submitted_at < @before ORDER BY submitted_at LIMIT @limit",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("state", (int)GenerationJobLedgerState.Pending);
+        command.Parameters.AddWithValue("before", submittedBefore.UtcDateTime);
+        command.Parameters.AddWithValue("limit", limit);
+        var jobs = new List<GenerationJobRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) jobs.Add(Read(reader));
+        return jobs;
+    }
+
+    private static GenerationJobRecord Read(NpgsqlDataReader reader)
+        => new GenerationJobRecord(
+            reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetInt32(5),
+            new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc)),
+            (GenerationJobLedgerState)reader.GetInt32(7),
+            reader.IsDBNull(8) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc)),
+            reader.IsDBNull(9) ? null : reader.GetDecimal(9),
+            reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11),
+            reader.IsDBNull(12) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(12), DateTimeKind.Utc)),
+            reader.IsDBNull(13) ? null : reader.GetString(13))
+            .WithoutExpiredProviderData(DateTimeOffset.UtcNow);
 }

@@ -199,6 +199,24 @@ public sealed class RagAdminControllerChunkingPolicyTests
     }
 
     [Fact]
+    public async Task Upload_AfterAPreview_KeepsTheSamePageSpansAsADirectUpload()
+    {
+        var fixture = await Fixture.CreateAsync();
+
+        await fixture.Controller.UploadDocument(
+            CollectionId, new UploadRagDocumentRequest { File = File(), Title = "t" }, Ct);
+        await fixture.Controller.UploadDocument(
+            CollectionId,
+            new UploadRagDocumentRequest { File = File(), Title = "t", PreviewId = Guid.NewGuid() },
+            Ct);
+
+        var direct = fixture.AddedCommands[0];
+        var previewed = fixture.AddedCommands[1];
+        Assert.NotNull(direct.PageSpans);
+        Assert.Equal(direct.PageSpans, previewed.PageSpans);
+    }
+
+    [Fact]
     public async Task Upload_WithAPreviewMadeUnderADifferentPolicy_AnswersConflictPreviewMismatch()
     {
         var fixture = await Fixture.CreateAsync();
@@ -275,6 +293,8 @@ public sealed class RagAdminControllerChunkingPolicyTests
         public List<ChunkingOptions> ConsumedOptions { get; } = [];
         public List<ChunkingOptions> ImportOptions { get; } = [];
         public Exception? ConsumeThrows { get; set; }
+        public List<SaveRagDocumentCommand> AddedCommands { get; } = [];
+        public IReadOnlyList<SourceSpan> PageSpans { get; } = [new SourceSpan(1, 0, 5), new SourceSpan(2, 5, 9)];
 
         public static Task<Fixture> CreateAsync()
         {
@@ -301,7 +321,7 @@ public sealed class RagAdminControllerChunkingPolicyTests
             extractor
                 .Setup(service => service.ExtractAsync(
                     It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new DocumentContent("some content"));
+                .ReturnsAsync(new DocumentContent("some content") { PageSpans = PageSpans });
 
             var preview = new Mock<IRagDocumentPreviewService>();
             preview
@@ -323,7 +343,7 @@ public sealed class RagAdminControllerChunkingPolicyTests
                     }
 
                     ConsumedOptions.Add(options);
-                    return ValueTask.FromResult("previewed content");
+                    return ValueTask.FromResult(new RagPreviewContent("previewed content", PageSpans));
                 });
 
             var management = new Mock<IRagManagementService>();
@@ -332,7 +352,11 @@ public sealed class RagAdminControllerChunkingPolicyTests
                     It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SaveRagDocumentCommand>(),
                     It.IsAny<ChunkingOptions?>(), It.IsAny<CancellationToken>()))
                 .Callback<Guid, string, SaveRagDocumentCommand, ChunkingOptions?, CancellationToken>(
-                    (_, _, _, options, _) => AddedOptions.Add(options))
+                    (_, _, command, options, _) =>
+                    {
+                        AddedOptions.Add(options);
+                        AddedCommands.Add(command);
+                    })
                 .Returns(ValueTask.FromResult(new RagDocumentRecord(
                     Guid.NewGuid(), "tenant-a", CollectionId, "t", string.Empty, [], 3, "a.txt", "text/plain", "c",
                     RagDocumentStatus.Ready, [], null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)));

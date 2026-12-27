@@ -47,6 +47,16 @@ public sealed class BuiltInToolAnnotationTests
     }
 
     [Fact]
+    public void AnalyzeImagesLabelNamesTheNumberOfImagesNotAComparison()
+    {
+        var annotation = ProductionTools().Single(tool => tool.Attribute.Name == "analyze_images").Attribute.Annotation;
+
+        Assert.DoesNotContain("Comparing", annotation, StringComparison.Ordinal);
+        Assert.Equal("Analyzing images (2)", ToolAnnotationRules.Render(annotation, new Dictionary<string, object?> { ["imageIds"] = new[] { "a", "b" } }));
+        Assert.Equal("Analyzing images (1)", ToolAnnotationRules.Render(annotation, new Dictionary<string, object?> { ["imageIds"] = new[] { "a" } }));
+    }
+
+    [Fact]
     public void EveryAnnotationPlaceholderNamesAParameterOfItsMethod()
     {
         var broken = ProductionTools()
@@ -54,7 +64,7 @@ public sealed class BuiltInToolAnnotationTests
                 tool.Method,
                 Unknown: ToolAnnotationRules.PlaceholderNames(tool.Attribute.Annotation)
                     .Where(name => tool.Method.GetParameters().All(parameter =>
-                        !string.Equals(parameter.Name, name, StringComparison.Ordinal)))
+                        !string.Equals(parameter.Name, name.Split('.')[0], StringComparison.Ordinal)))
                     .ToList()))
             .Where(entry => entry.Unknown.Count > 0)
             .Select(entry => $"{entry.Method.DeclaringType!.FullName}.{entry.Method.Name}: {string.Join(", ", entry.Unknown)}")

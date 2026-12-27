@@ -107,6 +107,8 @@ internal sealed class AccessL1Cache(int maxEntries, TimeProvider clock)
 /// The MAC covers the context (tenant, cache key, epoch) with length prefixes, so a value cannot be moved to another tenant, user or
 /// epoch, and is checked in constant time. A value that does not verify (or verifies but says something else than the request asked) is
 /// a miss. The key is derived (HKDF-SHA256, a fixed context) from the host's secret-encryption key material, which every replica has.
+/// A value is always sealed with the current key; it is also accepted when it verifies under one of the previous keys (derived from
+/// <c>LARI_ENCRYPTION_PREVIOUS_KEYS</c>), so rotating the key does not turn every cached value into a forgery until the cache expires.
 /// </summary>
 public sealed class AccessCacheValueCodec
 {
@@ -114,19 +116,32 @@ public sealed class AccessCacheValueCodec
     private static readonly byte[] KeyInfo = "lari-acp-cache"u8.ToArray();
     private static readonly byte[] MacContext = "lari-acp-cache-value-v1"u8.ToArray();
     private readonly byte[] _key;
+    private readonly byte[][] _previousKeys;
 
     /// <summary>
     /// Creates the codec from the MAC key. Throws <see cref="ArgumentException"/> when the key is shorter than 16 bytes.
     /// </summary>
     public AccessCacheValueCodec(byte[] key)
+        : this(key, [])
+    {
+    }
+
+    /// <summary>
+    /// Creates the codec from the MAC key that seals and the retired keys that are still accepted when a value is opened.
+    /// Throws <see cref="ArgumentException"/> when a key is shorter than 16 bytes.
+    /// </summary>
+    public AccessCacheValueCodec(byte[] key, IEnumerable<byte[]> previousKeys)
     {
         ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(previousKeys);
         if (key.Length < 16)
         {
             throw new ArgumentException("The access cache MAC key is too short.", nameof(key));
         }
 
         _key = key;
+        _previousKeys = previousKeys.Select(previous =>
+            previous is { Length: >= 16 } ? previous : throw new ArgumentException("A previous access cache MAC key is too short.", nameof(previousKeys))).ToArray();
     }
 
     /// <summary>Derives the MAC key from the host's secret-encryption key material (<c>LARI_ENCRYPTION_KEY</c>).</summary>
@@ -140,7 +155,7 @@ public sealed class AccessCacheValueCodec
     public string Seal(string tenantId, string userKey, long epoch, EffectiveAccess access)
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(access);
-        var mac = Mac(tenantId, userKey, epoch, payload);
+        var mac = Mac(_key, tenantId, userKey, epoch, payload);
         return Version + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture) + "." + ToBase64Url(mac) + "." + ToBase64Url(payload);
     }
 
@@ -170,7 +185,7 @@ public sealed class AccessCacheValueCodec
 
             var mac = FromBase64Url(parts[1]);
             var payload = FromBase64Url(parts[2]);
-            if (!CryptographicOperations.FixedTimeEquals(mac, Mac(tenantId, userKey, epoch, payload)))
+            if (!VerifiesUnderAnyKey(mac, tenantId, userKey, epoch, payload))
             {
                 return null;
             }
@@ -192,9 +207,21 @@ public sealed class AccessCacheValueCodec
         }
     }
 
-    private byte[] Mac(string tenantId, string userKey, long epoch, byte[] payload)
+    // Every configured key is checked, without an early exit, so the time taken does not say which key a value verified under.
+    private bool VerifiesUnderAnyKey(byte[] mac, string tenantId, string userKey, long epoch, byte[] payload)
     {
-        using var hmac = new HMACSHA256(_key);
+        var verified = CryptographicOperations.FixedTimeEquals(mac, Mac(_key, tenantId, userKey, epoch, payload));
+        foreach (var previous in _previousKeys)
+        {
+            verified |= CryptographicOperations.FixedTimeEquals(mac, Mac(previous, tenantId, userKey, epoch, payload));
+        }
+
+        return verified;
+    }
+
+    private static byte[] Mac(byte[] key, string tenantId, string userKey, long epoch, byte[] payload)
+    {
+        using var hmac = new HMACSHA256(key);
         Append(hmac, MacContext);
         Append(hmac, Encoding.UTF8.GetBytes(tenantId));
         Append(hmac, Encoding.UTF8.GetBytes(userKey));

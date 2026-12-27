@@ -23,13 +23,23 @@ public sealed class PermissionRequirement(string permission) : IAuthorizationReq
     public string Permission { get; } = permission;
 }
 
+/// <summary>
+/// Marks a <c>GET</c> that <c>lari.agents.manage</c> also opens: what an agent points to, read only. It changes no other method.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class AgentManagersMayReadAttribute : Attribute;
+
 /// <summary>Satisfies a <see cref="PermissionRequirement"/> from the <c>lari:permission</c> claims the bearer handler emitted from the effective access.</summary>
 public sealed class PermissionAuthorizationHandler : AuthorizationHandler<PermissionRequirement>
 {
     /// <summary>Succeeds the requirement when the user has a <c>lari:permission</c> claim equal to the required id (case-insensitive); otherwise leaves it unsatisfied.</summary>
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
     {
-        if (LariAuthorization.Has(context.User, requirement.Permission))
+        if (LariAuthorization.Has(context.User, requirement.Permission)
+            || (context.Resource is HttpContext http
+                && HttpMethods.IsGet(http.Request.Method)
+                && http.GetEndpoint()?.Metadata.GetMetadata<AgentManagersMayReadAttribute>() is not null
+                && LariAuthorization.Has(context.User, LariPermissions.AgentsManage)))
         {
             context.Succeed(requirement);
         }
@@ -78,7 +88,9 @@ public sealed class PermissionRequiredResultHandler : IAuthorizationMiddlewareRe
             await context.Response.WriteAsync(
                 JsonSerializer.Serialize(new
                 {
-                    message = $"This action requires the permission '{missing.Permission}'.",
+                    message = Lari.AI.Extensions.Web.Localization.PortugueseErrorCatalog.PrefersPortuguese(context.Request)
+                        ? $"Esta ação exige a permissão '{missing.Permission}'."
+                        : $"This action requires the permission '{missing.Permission}'.",
                     code = "permission_required",
                     permission = missing.Permission
                 }, new JsonSerializerOptions(JsonSerializerDefaults.Web)),

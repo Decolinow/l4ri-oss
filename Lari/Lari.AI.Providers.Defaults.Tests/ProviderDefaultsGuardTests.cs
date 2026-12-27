@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Lari.AI.Core.Billing.Catalog;
 using Lari.AI.Core.Modules.Domain;
 using Microsoft.Extensions.Configuration;
@@ -90,6 +90,7 @@ public sealed class ProviderDefaultsGuardTests
         [("openai-media", "ImageModel")] = Catalog("image"),
         [("openai-speech", "Model")] = Catalog("speech"),
         [("openai-speech", "DefaultVoiceId")] = NoCatalog("a voice name, not a priced model"),
+        [("openai-transcription", "Model")] = Catalog("transcription"),
 
         [("elevenlabs-media", "ModelId")] = Catalog("speech"),
         [("elevenlabs-media", "DesignModelId")] = Catalog("voice"),
@@ -104,8 +105,13 @@ public sealed class ProviderDefaultsGuardTests
 
         [("voicestudio-media", "ModelId")] = NoCatalog("tts-1 is VoiceStudio's alias for its active local engine, not the OpenAI model"),
 
+        [("local-speech", "DefaultVoice")] = NoCatalog("a voice of the local service, not a priced model"),
+
         [("comfyui-media", "WorkflowTemplate")] = NoDefault("the user's own ComfyUI workflow; there is no generic one"),
         [("comfyui-media", "ImageToImageWorkflowTemplate")] = NoDefault("the user's own ComfyUI workflow"),
+        [("comfyui-media", "WorkflowTemplateId")] = NoDefault("an optional label for the user's own workflow"),
+        [("comfyui-media", "MultiReferenceWorkflowTemplate")] = NoDefault("the user's own ComfyUI workflow"),
+        [("comfyui-media", "InpaintWorkflowTemplate")] = NoDefault("the user's own ComfyUI workflow"),
         [("comfyui-media", "Checkpoint")] = NoDefault("a checkpoint file that exists only on the user's ComfyUI host"),
     };
 
@@ -166,6 +172,7 @@ public sealed class ProviderDefaultsGuardTests
         services.AddGoogleMediaGeneration();
         services.AddGoogleGemini();
         services.AddOpenAISpeech();
+        services.AddOpenAITranscription();
         services.AddOpenAIMediaGeneration();
         services.AddElevenLabs();
         services.AddHeyGen();
@@ -173,6 +180,7 @@ public sealed class ProviderDefaultsGuardTests
         services.AddRunwayMediaGeneration();
         services.AddMuseTalk();
         services.AddVoiceStudio();
+        services.AddLocalSpeech();
         services.AddComfyUi();
         return services.BuildServiceProvider().GetServices<ModuleDescriptor>().ToList();
     }

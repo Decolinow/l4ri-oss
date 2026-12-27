@@ -4,6 +4,7 @@ import { Fragment, ReactNode } from 'react';
 import type { ColumnPlan, ResolvedColumn } from './columnPlan';
 import { DetailList, FieldValue, RowActionsZone, RowTitle, useRowToggle } from './DataTableRows';
 import type { LariDataTableColumn, RowContext } from './types';
+import { t } from '../../../i18n';
 
 type Resolved<T> = ResolvedColumn<LariDataTableColumn<T>>;
 
@@ -49,13 +50,14 @@ export function DataTableTable<T>({
   const detailed = [...plan.demoted, ...detailColumns].sort((left, right) => left.index - right.index);
   const hasToggleColumn = detailed.length > 0 || Boolean(ctx.expandedRow);
   const columnCount = plan.visible.length + (hasBuiltInActions ? 1 : 0) + actionColumns.length + (hasToggleColumn ? 1 : 0);
-  const firstVisible = plan.visible[0];
+  // The title is the column marked as such, wherever it stands.
+  const titleEntry = plan.visible.find((entry) => entry.role === 'title');
 
   return (
     <table className="lari-dt-table" aria-label={ariaLabel}>
       <thead>
         <tr>
-          {hasToggleColumn ? <th scope="col" className="lari-dt-table__toggle-cell"><span className="sr-only">Details</span></th> : null}
+          {hasToggleColumn ? <th scope="col" className="lari-dt-table__toggle-cell"><span className="sr-only">{t('Details')}</span></th> : null}
           {plan.visible.map((entry) => {
             const { column } = entry;
             const key = columnKeyOf(column);
@@ -71,8 +73,8 @@ export function DataTableTable<T>({
                   <button type="button" className="lari-dt-sort" onClick={() => onSort(key)}>
                     <span>{column.header}</span>
                     <span className="lari-dt-sort__icons" aria-hidden="true">
-                      <CaretUpOutlined className={sorted === 'ascend' ? 'lari-dt-sort__icon lari-dt-sort__icon--on' : 'lari-dt-sort__icon'} />
-                      <CaretDownOutlined className={sorted === 'descend' ? 'lari-dt-sort__icon lari-dt-sort__icon--on' : 'lari-dt-sort__icon'} />
+                      <CaretUpOutlined aria-hidden className={sorted === 'ascend' ? 'lari-dt-sort__icon lari-dt-sort__icon--on' : 'lari-dt-sort__icon'} />
+                      <CaretDownOutlined aria-hidden className={sorted === 'descend' ? 'lari-dt-sort__icon lari-dt-sort__icon--on' : 'lari-dt-sort__icon'} />
                     </span>
                   </button>
                 ) : column.header}
@@ -80,7 +82,7 @@ export function DataTableTable<T>({
             );
           })}
           {actionColumns.map((entry) => <th key={columnKeyOf(entry.column)} scope="col" className="lari-data-table__cell--actions">{entry.column.header}</th>)}
-          {hasBuiltInActions ? <th scope="col" className="lari-data-table__cell--actions">Actions</th> : null}
+          {hasBuiltInActions ? <th scope="col" className="lari-data-table__cell--actions">{t('Actions')}</th> : null}
         </tr>
       </thead>
       <tbody>
@@ -106,11 +108,13 @@ export function DataTableTable<T>({
                         type="text"
                         size="small"
                         className="lari-dt-toggle"
-                        icon={<RightOutlined className={expanded ? 'lari-dt-toggle__icon lari-dt-toggle__icon--open' : 'lari-dt-toggle__icon'} />}
+                        icon={<RightOutlined aria-hidden className={expanded ? 'lari-dt-toggle__icon lari-dt-toggle__icon--open' : 'lari-dt-toggle__icon'} />}
                         aria-expanded={expanded}
                         aria-controls={expanded ? detailId : undefined}
-                        aria-label={`${expanded ? 'Hide' : 'Show'} details${name ? ` of ${name}` : ''}`}
-                        title={expanded ? 'Hide details' : 'Show details'}
+                        aria-label={name
+  ? (expanded ? t('Hide details of {name}', { name }) : t('Show details of {name}', { name }))
+  : (expanded ? t('Hide details') : t('Show details'))}
+                        title={expanded ? t('Hide details') : t('Show details')}
                         onClick={() => toggles.toggle(key)}
                       />
                     ) : null}
@@ -118,7 +122,7 @@ export function DataTableTable<T>({
                 ) : null}
                 {plan.visible.map((entry) => {
                   const content = entry.column.render(item);
-                  const isTitle = entry === firstVisible && entry.role === 'title';
+                  const isTitle = entry === titleEntry;
                   return (
                     <td key={columnKeyOf(entry.column)} className={cellClass(entry.column)}>
                       {isTitle && ctx.open ? <RowTitle item={item} ctx={ctx} fallback={content} /> : <FieldValue>{content}</FieldValue>}

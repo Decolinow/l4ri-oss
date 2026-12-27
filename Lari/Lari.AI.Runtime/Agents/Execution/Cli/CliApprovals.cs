@@ -85,6 +85,10 @@ public sealed class InMemoryCliApprovalStore(TimeProvider? clock = null) : ICliA
     }
 
     /// <inheritdoc />
+    public ValueTask<CliApprovalRecord?> GetAsync(Guid id, string tenantId, CancellationToken cancellationToken)
+        => ValueTask.FromResult(_records.TryGetValue(id, out var record) && record.TenantId == tenantId ? Effective(record) : null);
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<CliApprovalRecord>> ListAsync(string tenantId, string? userId, CancellationToken cancellationToken)
     {
         IReadOnlyList<CliApprovalRecord> list = _records.Values

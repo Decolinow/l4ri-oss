@@ -102,7 +102,7 @@ public sealed class ExternalAuthControllerTests
         Assert.IsType<UnauthorizedObjectResult>(result);
         Assert.Equal(1, codes.RedemptionCalls);
         Assert.Equal(
-            PasswordAuthenticationService.HashToken("raw-one-time-code"),
+            PasswordAuthenticationService.ExternalSignInCodeKey("raw-one-time-code"),
             codes.LastRedeemedHash);
     }
 

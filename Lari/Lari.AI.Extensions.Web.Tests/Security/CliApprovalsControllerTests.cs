@@ -18,11 +18,11 @@ namespace Lari.AI.Extensions.Web.Tests.Security;
 
 public sealed class CliApprovalsControllerTests
 {
-    private static CliApprovalsController Controller(ICliApprovalStore? store, string tenant, string user, bool admin = false)
+    private static CliApprovalsController Controller(ICliApprovalStore? store, string tenant, string user, bool admin = false, ToolApprovalOptions? approvalOptions = null)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user), new(LariClaimTypes.TenantId, tenant) };
         if (admin) claims.AddRange(TestAccess.Administrator());
-        return new CliApprovalsController(store)
+        return new CliApprovalsController(store, approvalOptions: approvalOptions)
         {
             ControllerContext = new ControllerContext
             {
@@ -67,6 +67,61 @@ public sealed class CliApprovalsControllerTests
         var admin = Controller(store, "t", "boss", admin: true);
         Assert.IsType<OkObjectResult>(await admin.Reject(theirs, CancellationToken.None));
         Assert.IsType<NotFoundResult>(await admin.Approve(foreign, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task WhenTheTenantRequiresASecondPerson_TheRequesterMayRejectButNotApprove()
+    {
+        var store = new InMemoryCliApprovalStore();
+        var id = await Pending(store, "t", "u1");
+        var approvals = new ToolApprovalOptions { SecondPersonTenants = ["t"] };
+
+        Assert.IsType<ConflictObjectResult>(await Controller(store, "t", "u1", approvalOptions: approvals).Approve(id, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await Controller(store, "t", "boss", admin: true, approvalOptions: approvals).Approve(id, CancellationToken.None));
+
+        var second = await Pending(store, "t", "u1");
+        Assert.IsType<OkObjectResult>(await Controller(store, "t", "u1", approvalOptions: approvals).Reject(second, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ADecisionFindsTheRequestByIdWithoutListing()
+    {
+        var inner = new InMemoryCliApprovalStore();
+        var id = await Pending(inner, "t", "u1");
+        var theirs = await Pending(inner, "t", "u2");
+        var store = new NoListStore(inner);
+        var member = Controller(store, "t", "u1");
+
+        Assert.IsType<NotFoundResult>(await member.Approve(theirs, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await member.Approve(id, CancellationToken.None));
+        Assert.Equal(0, store.Lists);
+    }
+
+    private sealed class NoListStore(ICliApprovalStore inner) : ICliApprovalStore
+    {
+        public int Lists { get; private set; }
+
+        public ValueTask<CliApprovalRecord> RequestAsync(string tenantId, string userId, string sessionKey, string operation, string argumentsHash,
+            string summary, TimeSpan timeToLive, CancellationToken cancellationToken, Guid? runId = null)
+            => inner.RequestAsync(tenantId, userId, sessionKey, operation, argumentsHash, summary, timeToLive, cancellationToken, runId);
+
+        public ValueTask<bool> TryConsumeAsync(string tenantId, string userId, string sessionKey, string operation, string argumentsHash, CancellationToken cancellationToken)
+            => inner.TryConsumeAsync(tenantId, userId, sessionKey, operation, argumentsHash, cancellationToken);
+
+        public ValueTask<CliApprovalRecord?> DecideAsync(Guid id, string tenantId, bool approve, string decidedBy, CancellationToken cancellationToken)
+            => inner.DecideAsync(id, tenantId, approve, decidedBy, cancellationToken);
+
+        public ValueTask<CliApprovalRecord?> RevokeAsync(Guid id, string tenantId, string revokedBy, CancellationToken cancellationToken)
+            => inner.RevokeAsync(id, tenantId, revokedBy, cancellationToken);
+
+        public ValueTask<CliApprovalRecord?> GetAsync(Guid id, string tenantId, CancellationToken cancellationToken)
+            => inner.GetAsync(id, tenantId, cancellationToken);
+
+        public ValueTask<IReadOnlyList<CliApprovalRecord>> ListAsync(string tenantId, string? userId, CancellationToken cancellationToken)
+        {
+            Lists++;
+            return inner.ListAsync(tenantId, userId, cancellationToken);
+        }
     }
 
     [Fact]

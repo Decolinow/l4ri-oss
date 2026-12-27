@@ -91,8 +91,13 @@ public sealed class InMemoryToolRegistry : IToolRegistry
                 Annotation = lariToolAttr?.Annotation,
                 Risk = lariToolAttr?.Risk ?? ToolRisk.ReadOnly,
                 RequiresApproval = lariToolAttr?.RequiresApproval ?? false,
+                ApprovalRequirement = RequirementOf(lariToolAttr, toolName),
                 ExecutionMode = lariToolAttr?.ExecutionMode ?? ToolExecutionMode.Inline,
                 IsIdempotent = lariToolAttr?.Idempotent ?? false,
+                IsPolling = lariToolAttr?.Polling ?? false,
+                HideApprovalArguments = lariToolAttr?.HideApprovalArguments ?? false,
+                Strict = lariToolAttr?.Strict ?? false,
+                AllowCodeCalls = lariToolAttr?.AllowCodeCalls ?? false,
                 RequiredRoles = lariToolAttr?.RequiredRoles ?? Array.Empty<string>(),
                 RequiredPermissions = lariToolAttr?.RequiredPermissions ?? Array.Empty<string>(),
                 OwnerModule = moduleName,
@@ -144,8 +149,13 @@ public sealed class InMemoryToolRegistry : IToolRegistry
             Annotation = t.Annotation,
             Risk = t.Risk,
             RequiresApproval = t.RequiresApproval,
+            ApprovalRequirement = t.ApprovalRequirement,
             ExecutionMode = t.ExecutionMode,
             IsIdempotent = t.IsIdempotent,
+            IsPolling = t.IsPolling,
+            HideApprovalArguments = t.HideApprovalArguments,
+            Strict = t.Strict,
+            AllowCodeCalls = t.AllowCodeCalls,
             RequiredRoles = t.RequiredRoles,
             RequiredPermissions = t.RequiredPermissions,
             OwnerModule = t.OwnerModule,
@@ -155,6 +165,28 @@ public sealed class InMemoryToolRegistry : IToolRegistry
             MaxOutputLines = t.MaxOutputLines,
             MaxOutputCharacters = t.MaxOutputCharacters
         };
+
+    private static ApprovalRequirement? RequirementOf(LariToolAttribute? attribute, string toolName)
+    {
+        if (attribute?.ApprovalRequirement is not { } sourceType)
+        {
+            return null;
+        }
+
+        var requirement = (Activator.CreateInstance(sourceType) as IApprovalRequirementSource)?.Requirement;
+        if (requirement is not { Fields.Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                $"Tool '{toolName}': {sourceType.Name} must implement IApprovalRequirementSource and declare at least one field.");
+        }
+
+        if (attribute.ExecutionMode == ToolExecutionMode.Background)
+        {
+            throw new InvalidOperationException($"Tool '{toolName}': a tool with an approval requirement cannot run in the background.");
+        }
+
+        return requirement;
+    }
 
     // An attribute cannot hold a null, so 0 stands for "not set".
     private static int? NullIfZero(int? value) => value is > 0 ? value : null;

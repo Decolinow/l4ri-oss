@@ -308,7 +308,7 @@ export const scenarios = [
       await options.first().waitFor({ state: 'visible' });
       const target = (await options.filter({ hasText: /^EUR|Euro/ }).count()) ? options.filter({ hasText: /^EUR|Euro/ }).first() : options.nth(1);
       await target.click();
-      await page.getByRole('button', { name: 'Save regional settings' }).click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
       await ctx.until(async () => (await client.get('/api/admin/presentation-settings')).json?.currency !== before.currency, { timeoutMs: 10_000, intervalMs: 500 });
       const after = (await client.get('/api/admin/presentation-settings')).json ?? {};
       t.check('the new currency is saved in the API', after.currency && after.currency !== before.currency, `${before.currency} -> ${after.currency}`);

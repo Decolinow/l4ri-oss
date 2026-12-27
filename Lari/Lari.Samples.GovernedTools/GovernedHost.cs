@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using System.Text.Json;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
@@ -45,6 +46,9 @@ public sealed class GovernedHost : IAsyncDisposable
 {
     /// <summary>The name of the main agent.</summary>
     public const string AgentName = "ops-assistant";
+
+    /// <summary>The output limit of the agent. The budget check before a call counts it, so a small budget needs one.</summary>
+    public const int MaxOutputTokens = 50;
 
     /// <summary>
     /// The condition of the agent hook. A rejected call also ends with a <c>ToolCallCompleted</c> event (its message says the
@@ -106,7 +110,7 @@ public sealed class GovernedHost : IAsyncDisposable
 
         var services = new ServiceCollection();
         // Registered before AddLariSampleHost so it wins: the managed API tool then calls the fake handler, not the network.
-        services.AddSingleton(new HttpClient(handler, disposeHandler: false));
+        services.AddSingleton(OutboundHttpClients.FromUnguarded(new HttpClient(handler, disposeHandler: false)));
         var options = new SampleOptions { ChatClient = chat };
         options.Configuration["Integrations:Mcp:AllowedCommands:0"] = "dotnet";
         services.AddLariSampleHost(options);
@@ -146,7 +150,7 @@ public sealed class GovernedHost : IAsyncDisposable
             ],
             chatClientName: SampleHostDefaults.ChatClientName,
             modelId: "scripted-model",
-            tenantId: SampleHostDefaults.TenantId);
+            tenantId: SampleHostDefaults.TenantId) with { MaxOutputTokens = MaxOutputTokens };
         await provider.GetRequiredService<IMutableAgentRegistry>().RegisterAsync(agent, cancellationToken).ConfigureAwait(false);
 
         await provider.GetRequiredService<IPlaceholderRegistry>().UpsertAsync(

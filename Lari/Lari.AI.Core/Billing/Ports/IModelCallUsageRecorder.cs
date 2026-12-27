@@ -33,7 +33,8 @@ public interface IModelCallUsageRecorder
 
     /// <summary>
     /// Records one model call. A <c>null</c> <paramref name="usage"/>, or one without token counts, is recorded as
-    /// "unavailable" with zero tokens and no cost: unknown usage is never presented as free.
+    /// "unavailable" with zero tokens and no cost (unknown usage is never presented as free), unless the caller gives a
+    /// <see cref="UsageSizeHint"/>: then the tokens are estimated and the row is flagged estimated.
     /// </summary>
     ValueTask RecordAsync(
         EmbeddingUsagePurpose purpose,
@@ -55,4 +56,19 @@ public interface IModelCallUsageRecorder
         string? serviceTier,
         CancellationToken cancellationToken = default)
         => RecordAsync(purpose, provider, model, usage, cancellationToken);
+
+    /// <summary>
+    /// Records one model call and, when the provider reported no token counts, estimates them from <paramref name="sizeHint"/>
+    /// (about four characters per token) so the call counts toward budgets; the row is flagged estimated. A call that reported usage
+    /// ignores the hint. The default ignores the hint and records like the overload without it.
+    /// </summary>
+    ValueTask RecordAsync(
+        EmbeddingUsagePurpose purpose,
+        string? provider,
+        string? model,
+        UsageDetails? usage,
+        string? serviceTier,
+        UsageSizeHint? sizeHint,
+        CancellationToken cancellationToken = default)
+        => RecordAsync(purpose, provider, model, usage, serviceTier, cancellationToken);
 }

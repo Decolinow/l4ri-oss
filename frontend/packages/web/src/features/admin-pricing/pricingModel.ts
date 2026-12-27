@@ -3,7 +3,10 @@
  * (`GET /api/admin/pricing/overview`) and the override mutations (`/api/admin/pricing/overrides`).
  */
 
+import { showsInReais } from '../../utils/reais';
+import { DISPLAY_LOCALE, currencyMinorDigits, formatDisplayCurrency, formatNumber } from '../../utils/formatting';
 import { readableActor } from '../../utils/labels';
+import { msg, t } from '../../i18n';
 
 export type PriceSource = 'override' | 'host-config' | 'provider' | 'catalog' | 'unknown';
 
@@ -93,23 +96,24 @@ export interface UnitInfo {
 
 /** Every price dimension of the catalog schema, in the order the dialog shows them. */
 export const UNITS: readonly UnitInfo[] = [
-  { unit: 'per_1m_input_tokens', label: 'Input per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_output_tokens', label: 'Output per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_cache_read_tokens', label: 'Cached input per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_cache_write_tokens', label: 'Cache write per 1M tokens (5 min)', group: 'tokens' },
-  { unit: 'per_1m_cache_write_1h_tokens', label: 'Cache write per 1M tokens (1 hour)', group: 'tokens' },
-  { unit: 'per_1m_audio_input_tokens', label: 'Audio input per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_audio_output_tokens', label: 'Audio output per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_image_input_tokens', label: 'Image input per 1M tokens', group: 'tokens' },
-  { unit: 'per_1m_image_output_tokens', label: 'Image output per 1M tokens', group: 'tokens' },
-  { unit: 'per_image', label: 'Per image', group: 'units' },
-  { unit: 'per_input_image', label: 'Per input image', group: 'units' },
-  { unit: 'per_megapixel', label: 'Per megapixel', group: 'units' },
-  { unit: 'per_1k_characters', label: 'Per 1K characters', group: 'units' },
-  { unit: 'per_second', label: 'Per second', group: 'units' },
-  { unit: 'per_minute', label: 'Per minute', group: 'units' },
-  { unit: 'per_hour', label: 'Per hour', group: 'units' },
-  { unit: 'per_request', label: 'Per request', group: 'units' },
+  { unit: 'per_1m_input_tokens', label: msg('Input per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_output_tokens', label: msg('Output per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_cache_read_tokens', label: msg('Cached input per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_cache_write_tokens', label: msg('Cache write per 1M tokens (5 min)'), group: 'tokens' },
+  { unit: 'per_1m_cache_write_1h_tokens', label: msg('Cache write per 1M tokens (1 hour)'), group: 'tokens' },
+  { unit: 'per_1m_audio_input_tokens', label: msg('Audio input per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_audio_output_tokens', label: msg('Audio output per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_image_input_tokens', label: msg('Image input per 1M tokens'), group: 'tokens' },
+  { unit: 'per_1m_image_output_tokens', label: msg('Image output per 1M tokens'), group: 'tokens' },
+  { unit: 'per_image', label: msg('Per image'), group: 'units' },
+  { unit: 'per_input_image', label: msg('Per input image'), group: 'units' },
+  { unit: 'per_megapixel', label: msg('Per megapixel'), group: 'units' },
+  { unit: 'per_input_megapixel', label: msg('Per input megapixel'), group: 'units' },
+  { unit: 'per_1k_characters', label: msg('Per 1K characters'), group: 'units' },
+  { unit: 'per_second', label: msg('Per second'), group: 'units' },
+  { unit: 'per_minute', label: msg('Per minute'), group: 'units' },
+  { unit: 'per_hour', label: msg('Per hour'), group: 'units' },
+  { unit: 'per_request', label: msg('Per request'), group: 'units' },
 ];
 
 const TOKEN_TIER_UNITS: readonly string[] = [UNIT.input, UNIT.output, UNIT.cacheRead, UNIT.cacheWrite, UNIT.cacheWrite1h];
@@ -122,27 +126,27 @@ export const MAX_UNIT_PRICE = 100_000;
 export const MAX_DECIMALS = 6;
 
 export const SOURCE_LABELS: Readonly<Record<PriceSource, string>> = {
-  override: 'Override',
-  'host-config': 'Host config',
-  provider: 'Provider',
-  catalog: 'Catalog',
-  unknown: 'Unknown',
+  override: msg('Override'),
+  'host-config': msg('Server config'),
+  provider: msg('Provider'),
+  catalog: msg('Catalog'),
+  unknown: msg('Unknown'),
 };
 
 export const SOURCE_HINTS: Readonly<Record<PriceSource, string>> = {
-  override: 'A price an administrator set on this screen. It replaces every table price.',
-  'host-config': 'A price set in the host configuration. Read-only here; an override on this screen takes precedence.',
-  provider: 'The provider\'s own price table (live or seeded data).',
-  catalog: 'The public list price bundled with Lari.',
-  unknown: 'No price anywhere: usage is recorded with an unknown cost and budgets cannot count it.',
+  override: msg('A price an administrator set on this screen. It replaces every table price.'),
+  'host-config': msg('A price set in the server configuration. Read-only here; an override on this screen takes precedence.'),
+  provider: msg('The provider\'s own price table (live or seeded data).'),
+  catalog: msg('The public list price bundled with Lari.'),
+  unknown: msg('No price anywhere: usage is recorded with an unknown cost and budgets cannot count it.'),
 };
 
 export const KIND_LABELS: Readonly<Record<string, string>> = {
-  chat: 'Chat', embedding: 'Embedding', image: 'Image', speech: 'Speech', transcription: 'Transcription',
-  video: 'Video', avatar: 'Avatar', music: 'Music', voice: 'Voice', other: 'Other',
+  chat: msg('Chat'), embedding: msg('Embedding'), image: msg('Image'), speech: msg('Speech'), transcription: msg('Transcription'),
+  video: msg('Video'), avatar: msg('Avatar'), music: msg('Music'), voice: msg('Voice'), other: msg('Other'),
 };
 
-export const kindLabel = (kind: string) => KIND_LABELS[kind] ?? kind;
+export const kindLabel = (kind: string) => t(KIND_LABELS[kind] ?? kind);
 
 /** The indefinite article that goes with a word: "an" before a vowel sound ("an image", "an audio"), "a" otherwise ("a text"). */
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -152,10 +156,14 @@ export const articleFor = (word: string): 'a' | 'an' => (/^(?:[aeio]|u(?![ns]i|n
 /** A kind inside a sentence, with its article and lower-case: "an image", "a video". */
 export const kindWithArticle = (kind: string): string => {
   const label = kindLabel(kind).toLowerCase();
-  return `${articleFor(label)} ${label}`;
+  // A language without this article choice translates the pattern to "{label}" alone.
+  return t('{article} {label}', { article: articleFor(label), label });
 };
 
-export const unitLabel = (unit: string) => UNITS.find((info) => info.unit === unit)?.label ?? unit.replace(/_/g, ' ');
+export const unitLabel = (unit: string) => {
+  const label = UNITS.find((info) => info.unit === unit)?.label;
+  return label ? t(label) : unit.replace(/_/g, ' ');
+};
 
 export const isTokenKind = (kind: string) => kind === 'chat' || kind === 'embedding';
 
@@ -163,7 +171,7 @@ const DURATION_UNITS = ['per_second', 'per_minute', 'per_hour'];
 
 /**
  * How each kind is billed, mirroring the server (`PricingKindUnits`): the units of one billing basis (per image, per
- * 1K characters, per second/minute/hour or per token) and the additive units (per request, per input image). A price list
+ * 1K characters, per second/minute/hour or per token) and the additive units (per request, per input image or megapixel). A price list
  * holds the units of one basis at most; the basis the call has a quantity for is billed and the additive units are added.
  */
 const KIND_BASES: Readonly<Record<string, readonly (readonly string[])[]>> = {
@@ -180,7 +188,7 @@ const KIND_BASES: Readonly<Record<string, readonly (readonly string[])[]>> = {
 };
 
 const KIND_ADDITIVE: Readonly<Record<string, readonly string[]>> = {
-  image: ['per_input_image', 'per_request'],
+  image: ['per_input_image', 'per_input_megapixel', 'per_request'],
   speech: ['per_request'],
   transcription: ['per_request'],
   video: ['per_input_image', 'per_request'],
@@ -232,11 +240,11 @@ export function basisProblem(kind: string, prices: Record<string, number>): stri
   const used = (KIND_BASES[kind] ?? []).filter((basis) => basis.some((unit) => prices[unit] !== undefined));
   if (used.length > 1) {
     const groups = used.map((basis) => basis.filter((unit) => prices[unit] !== undefined).map(unitLabel).join(' / '));
-    return `${capitalize(kindWithArticle(kind))} price uses one billing basis: keep either ${groups.join(' or ')}.`;
+    return capitalize(t('{kind} price uses one billing basis: keep either {groups}.', { kind: kindWithArticle(kind), groups: groups.join(` ${t('or')} `) }));
   }
 
   if (used.length === 1 && used[0] === DURATION_UNITS && DURATION_UNITS.filter((unit) => prices[unit] !== undefined).length > 1) {
-    return 'Price the duration with one unit only (per second, per minute or per hour).';
+    return t('Price the duration with one unit only (per second, per minute or per hour).');
   }
 
   return null;
@@ -249,8 +257,13 @@ export interface MediaPreview {
 }
 
 const DURATION_SECONDS: Readonly<Record<string, number>> = { per_second: 1, per_minute: 60, per_hour: 3600 };
-const PREVIEW_NOUN: Readonly<Record<string, string>> = {
-  speech: 'speech', transcription: 'audio', video: 'video', avatar: 'avatar video', music: 'music', other: 'media',
+const DURATION_PREVIEW: Readonly<Record<string, string>> = {
+  speech: msg('1 minute of speech'),
+  transcription: msg('1 minute of audio'),
+  video: msg('10 s of video'),
+  avatar: msg('10 s of avatar video'),
+  music: msg('10 s of music'),
+  other: msg('10 s of media'),
 };
 const PREVIEW_TOKENS = 1_000;
 
@@ -271,18 +284,18 @@ export function mediaPreview(kind: string, prices: Record<string, number>): Medi
   for (const basis of KIND_BASES[kind]) {
     if (!basis.some((unit) => prices[unit] !== undefined)) continue;
     if (basis.includes('per_image')) {
-      description = '1 image';
+      description = t('1 image');
       cost = prices.per_image;
     } else if (basis.includes('per_megapixel')) {
-      description = '1 megapixel of images';
+      description = t('1 megapixel of images');
       cost = prices.per_megapixel;
     } else if (basis.includes('per_1k_characters')) {
-      description = '1,000 characters';
+      description = t('1,000 characters');
       cost = prices.per_1k_characters;
     } else if (basis === DURATION_UNITS) {
       const unit = DURATION_UNITS.find((candidate) => prices[candidate] !== undefined)!;
       const seconds = kind === 'speech' || kind === 'transcription' ? 60 : 10;
-      description = seconds === 60 ? `1 minute of ${PREVIEW_NOUN[kind]}` : `10 s of ${PREVIEW_NOUN[kind]}`;
+      description = t(DURATION_PREVIEW[kind]);
       cost = (prices[unit] * seconds) / DURATION_SECONDS[unit];
     } else {
       const input = firstPrice(prices, kind === 'transcription' ? ['per_1m_audio_input_tokens', UNIT.input] : [UNIT.input, 'per_1m_image_input_tokens']);
@@ -291,7 +304,7 @@ export function mediaPreview(kind: string, prices: Record<string, number>): Medi
         kind === 'image' ? ['per_1m_image_output_tokens', UNIT.output] : kind === 'speech' ? ['per_1m_audio_output_tokens', UNIT.output] : [UNIT.output],
       );
       if (input === undefined || output === undefined) continue;
-      description = '1,000 input + 1,000 output tokens';
+      description = t('1,000 input + 1,000 output tokens');
       cost = ((input + output) * PREVIEW_TOKENS) / 1_000_000;
     }
 
@@ -299,7 +312,7 @@ export function mediaPreview(kind: string, prices: Record<string, number>): Medi
   }
 
   if (prices.per_request !== undefined) {
-    description = description === null ? '1 request' : `${description} + 1 request`;
+    description = description === null ? t('1 request') : t('{description} + 1 request', { description });
     cost += prices.per_request;
   }
 
@@ -311,15 +324,21 @@ export function otherPrices(view: PriceView): [string, number][] {
   return Object.entries(view.prices).filter(([unit]) => !COLUMN_UNITS.has(unit));
 }
 
-/** Formats a price with the digits a small per-unit price needs (at least two, at most six). */
+/** Formats a price with the digits a small per-unit price needs (at least the currency's own, at most six). */
 export function formatPrice(amount: number, currency: string | null | undefined, locale: string): string {
   const code = currency?.trim();
-  const digits = { minimumFractionDigits: 2, maximumFractionDigits: 6 };
+  const minor = currencyMinorDigits(code);
+  const digits = { minimumFractionDigits: minor, maximumFractionDigits: Math.max(minor, 6) };
   try {
-    return new Intl.NumberFormat(locale, code ? { style: 'currency', currency: code, ...digits } : digits).format(amount);
+    return code ? formatDisplayCurrency(amount, code, digits) : new Intl.NumberFormat(locale, digits).format(amount);
   } catch {
     return `${code ?? ''} ${new Intl.NumberFormat(locale, digits).format(amount)}`.trim();
   }
+}
+
+/** A price as the table shows it: in reais when there is a rate for the dollar, else in its own currency. */
+export function shownPrice(amount: number, currency: string | null | undefined, locale: string, usdToBrl: number | null): string {
+  return showsInReais(currency, usdToBrl) ? formatPrice(amount * usdToBrl, 'BRL', locale) : formatPrice(amount, currency, locale);
 }
 
 /** The unit a price list is mainly billed by: the first unit of the kind's first billing basis that has a price. */
@@ -452,17 +471,19 @@ function exceedsDecimals(value: number): boolean {
   return Math.abs(Math.round(value * 10 ** MAX_DECIMALS) / 10 ** MAX_DECIMALS - value) > 1e-12;
 }
 
-function validatePrices(prices: Record<string, string>, label: string): { parsed: Record<string, number>; problem: string | null } {
+function validatePrices(prices: Record<string, string>, tier: boolean): { parsed: Record<string, number>; problem: string | null } {
   const parsed: Record<string, number> = {};
   for (const [unit, raw] of Object.entries(prices)) {
     if (raw.trim() === '') continue;
     const value = Number(raw);
     const name = unitLabel(unit);
-    if (!Number.isFinite(value)) return { parsed, problem: `${name}: enter a number.` };
-    if (value < 0) return { parsed, problem: `${name}: ${label} must not be negative.` };
+    if (!Number.isFinite(value)) return { parsed, problem: t('{name}: enter a number.', { name }) };
+    if (value < 0) return { parsed, problem: tier ? t('{name}: tier price must not be negative.', { name }) : t('{name}: price must not be negative.', { name }) };
     const max = unit.startsWith('per_1m_') ? MAX_TOKEN_PRICE : MAX_UNIT_PRICE;
-    if (value > max) return { parsed, problem: `${name}: ${label} must be at most ${max.toLocaleString('en-US')}.` };
-    if (exceedsDecimals(value)) return { parsed, problem: `${name}: at most ${MAX_DECIMALS} decimals.` };
+    if (value > max) return { parsed, problem: tier
+      ? t('{name}: tier price must be at most {max}.', { name, max: formatNumber(max, DISPLAY_LOCALE) })
+      : t('{name}: price must be at most {max}.', { name, max: formatNumber(max, DISPLAY_LOCALE) }) };
+    if (exceedsDecimals(value)) return { parsed, problem: t('{name}: at most {count} decimals.', { name, count: MAX_DECIMALS }) };
     parsed[unit] = value;
   }
   return { parsed, problem: null };
@@ -485,34 +506,34 @@ export interface BuiltRequest {
 /** Validates a draft the way the server does and builds the request body. */
 export function buildRequest(draft: OverrideDraft, unitsByKind?: UnitsByKind): BuiltRequest {
   const fail = (problem: string): BuiltRequest => ({ body: null, problem });
-  if (!draft.provider.trim()) return fail('Provider is required.');
-  if (!draft.modelName.trim()) return fail('Model id is required.');
-  if (!/^[A-Za-z]{3}$/.test(draft.currency.trim())) return fail('Currency must be a three-letter code such as USD.');
-  if (!draft.note.trim()) return fail('Explain why the price is overridden (note).');
-  if (draft.note.trim().length > 500) return fail('The note must be at most 500 characters.');
+  if (!draft.provider.trim()) return fail(t('Provider is required.'));
+  if (!draft.modelName.trim()) return fail(t('Model id is required.'));
+  if (!/^[A-Za-z]{3}$/.test(draft.currency.trim())) return fail(t('Currency must be a three-letter code such as USD.'));
+  if (!draft.note.trim()) return fail(t('Explain why the price is overridden (note).'));
+  if (draft.note.trim().length > 500) return fail(t('The note must be at most 500 characters.'));
 
   const entered = Object.entries(draft.prices).filter(([, raw]) => raw.trim() !== '').map(([unit]) => unit);
   const unusable = unusableUnits(draft.kind, Object.fromEntries(entered.map((unit) => [unit, 0])), unitsByKind);
-  if (unusable.length > 0) return fail(`${kindLabel(draft.kind)} models cannot be priced by "${unitLabel(unusable[0])}": their cost does not use it.`);
-  const { parsed, problem } = validatePrices(draft.prices, 'price');
+  if (unusable.length > 0) return fail(t('{kind} models cannot be priced by "{unit}": their cost does not use it.', { kind: kindLabel(draft.kind), unit: unitLabel(unusable[0]) }));
+  const { parsed, problem } = validatePrices(draft.prices, false);
   if (problem) return fail(problem);
-  if (Object.keys(parsed).length === 0) return fail('Enter at least one price.');
+  if (Object.keys(parsed).length === 0) return fail(t('Enter at least one price.'));
   const basis = basisProblem(draft.kind, parsed);
   if (basis) return fail(basis);
-  if (isTokenKind(draft.kind) && parsed[UNIT.input] === undefined) return fail('Input price per 1M tokens is required.');
-  if (draft.kind === 'chat' && parsed[UNIT.output] === undefined) return fail('Output price per 1M tokens is required.');
+  if (isTokenKind(draft.kind) && parsed[UNIT.input] === undefined) return fail(t('Input price per 1M tokens is required.'));
+  if (draft.kind === 'chat' && parsed[UNIT.output] === undefined) return fail(t('Output price per 1M tokens is required.'));
 
   const tiers: { minimumPromptTokens: number; prices: Record<string, number> }[] = [];
   if (draft.kind === 'chat') {
     let previous = 0;
     for (const tier of draft.tiers) {
       const threshold = Number(tier.minimumPromptTokens);
-      if (!Number.isInteger(threshold) || threshold <= previous) return fail('Tier thresholds must be whole numbers in increasing order.');
+      if (!Number.isInteger(threshold) || threshold <= previous) return fail(t('Tier thresholds must be whole numbers in increasing order.'));
       previous = threshold;
-      const checked = validatePrices(tier.prices, 'tier price');
+      const checked = validatePrices(tier.prices, true);
       if (checked.problem) return fail(checked.problem);
       if (checked.parsed[UNIT.input] === undefined || checked.parsed[UNIT.output] === undefined) {
-        return fail('Each long-context tier needs an input and an output price.');
+        return fail(t('Each long-context tier needs an input and an output price.'));
       }
       tiers.push({ minimumPromptTokens: threshold, prices: checked.parsed });
     }
@@ -558,5 +579,5 @@ export function draftAsView(draft: OverrideDraft): Pick<PriceView, 'prices' | 't
 export function overrideAuthor(override: Pick<OverrideInfo, 'updatedBy' | 'updatedByName'>): string {
   const name = override.updatedByName?.trim();
   if (name) return name;
-  return readableActor(override.updatedBy) || 'an administrator';
+  return readableActor(override.updatedBy) || t('an administrator');
 }

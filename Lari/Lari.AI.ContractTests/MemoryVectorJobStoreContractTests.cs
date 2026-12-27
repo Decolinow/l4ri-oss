@@ -269,6 +269,8 @@ public abstract class MemoryVectorJobStoreContractTests : IAsyncLifetime
         Assert.Equal(2, await store.RequeueAsync(tenant, null, 2, Now, ct));
         Assert.Equal(1, (await store.CountAsync(tenant, null, null, ct)).Get(MemoryVectorJobState.Dead));
         Assert.Equal(3, (await store.CountAsync(tenant, null, null, ct)).Get(MemoryVectorJobState.Pending));
+        Assert.Equal(0, await store.RequeueAsync(tenant, null, 0, Now, ct));
+        Assert.Equal(1, (await store.CountAsync(tenant, null, null, ct)).Get(MemoryVectorJobState.Dead));
     }
 
     [Fact]

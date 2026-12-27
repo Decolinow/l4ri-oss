@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.BackgroundActions.Domain;
 using Lari.AI.Core.BackgroundActions.Ports;
 
@@ -14,40 +15,73 @@ public sealed class InMemoryBackgroundActionStore : IBackgroundActionStore
     private readonly Dictionary<string, BackgroundAction> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Tenant, string Key), string> _idByIdempotencyKey = [];
 
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Creates a store that keeps no names.</summary>
+    public InMemoryBackgroundActionStore() { }
+
+    /// <summary>Creates a store that also keeps the display names the people have in <paramref name="users"/>.</summary>
+    public InMemoryBackgroundActionStore(IUserAccessStore users) => _users = users;
+
     /// <inheritdoc />
-    public ValueTask<(BackgroundAction Action, bool Created)> CreateIfAbsentAsync(
+    public ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        long changed = 0;
+        lock (_gate)
+        {
+            foreach (var action in _byId.Values.Where(a => a.TenantId == tenantId).ToArray())
+            {
+                var requester = action.UserId == userId && action.UserName is not null;
+                var decider = action.DecidedBy == userId && action.DecidedByName is not null;
+                if (!requester && !decider) continue;
+                _byId[action.Id] = action with
+                {
+                    UserName = requester ? null : action.UserName,
+                    DecidedByName = decider ? null : action.DecidedByName
+                };
+                changed += (requester ? 1 : 0) + (decider ? 1 : 0);
+            }
+        }
+
+        return ValueTask.FromResult(changed);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<(BackgroundAction Action, bool Created)> CreateIfAbsentAsync(
         BackgroundAction action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
+        action = await action.WithActorNamesAsync(_users, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
             if (_idByIdempotencyKey.TryGetValue((action.TenantId, action.IdempotencyKey), out var existingId)
                 && _byId.TryGetValue(existingId, out var existing))
             {
-                return ValueTask.FromResult((existing, false));
+                return (existing, false);
             }
 
             var stored = action with { Version = 1 };
             _byId[stored.Id] = stored;
             _idByIdempotencyKey[(stored.TenantId, stored.IdempotencyKey)] = stored.Id;
-            return ValueTask.FromResult((stored, true));
+            return (stored, true);
         }
     }
 
     /// <inheritdoc />
-    public ValueTask<BackgroundActionAdmission> CreateWithinLimitsAsync(
+    public async ValueTask<BackgroundActionAdmission> CreateWithinLimitsAsync(
         BackgroundAction action, BackgroundActionLimits limits, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(limits);
         cancellationToken.ThrowIfCancellationRequested();
+        action = await action.WithActorNamesAsync(_users, cancellationToken);
         lock (_gate)
         {
             if (_idByIdempotencyKey.TryGetValue((action.TenantId, action.IdempotencyKey), out var existingId)
                 && _byId.TryGetValue(existingId, out var existing))
             {
-                return ValueTask.FromResult(new BackgroundActionAdmission(existing, false, BackgroundActionLimit.None));
+                return new BackgroundActionAdmission(existing, false, BackgroundActionLimit.None);
             }
 
             var ofTenant = _byId.Values.Where(a => string.Equals(a.TenantId, action.TenantId, StringComparison.Ordinal)).ToList();
@@ -62,13 +96,13 @@ public sealed class InMemoryBackgroundActionStore : IBackgroundActionStore
                         : BackgroundActionLimit.None;
             if (refused != BackgroundActionLimit.None)
             {
-                return ValueTask.FromResult(new BackgroundActionAdmission(action, false, refused));
+                return new BackgroundActionAdmission(action, false, refused);
             }
 
             var stored = action with { Version = 1 };
             _byId[stored.Id] = stored;
             _idByIdempotencyKey[(stored.TenantId, stored.IdempotencyKey)] = stored.Id;
-            return ValueTask.FromResult(new BackgroundActionAdmission(stored, true, BackgroundActionLimit.None));
+            return new BackgroundActionAdmission(stored, true, BackgroundActionLimit.None);
         }
     }
 
@@ -122,21 +156,22 @@ public sealed class InMemoryBackgroundActionStore : IBackgroundActionStore
     }
 
     /// <inheritdoc />
-    public ValueTask<BackgroundAction?> TryUpdateAsync(BackgroundAction next, long expectedVersion, CancellationToken cancellationToken = default)
+    public async ValueTask<BackgroundAction?> TryUpdateAsync(BackgroundAction next, long expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(next);
+        next = await next.WithActorNamesAsync(_users, cancellationToken);
         lock (_gate)
         {
             if (!_byId.TryGetValue(next.Id, out var current)
                 || current.Version != expectedVersion
                 || !string.Equals(current.TenantId, next.TenantId, StringComparison.Ordinal))
             {
-                return ValueTask.FromResult<BackgroundAction?>(null);
+                return null;
             }
 
             var stored = next with { Version = expectedVersion + 1 };
             _byId[stored.Id] = stored;
-            return ValueTask.FromResult<BackgroundAction?>(stored);
+            return stored;
         }
     }
 

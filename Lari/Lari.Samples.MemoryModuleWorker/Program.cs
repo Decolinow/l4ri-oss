@@ -1,6 +1,7 @@
 using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Distribution.Ports;
 using Lari.AI.Distribution.Memory.Application;
+using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Runtime.Memory.Ranking;
 using Lari.AI.Runtime.Retrieval.Fusion;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -33,7 +34,7 @@ if (httpPort is > 0 || grpcHttp2Port is > 0)
 // fusion strategy. Only the strategy a worker advertises to its tenants
 // should be configurable here (02-technical-contracts.md §4).
 builder.Services.AddSingleton<IMemoryResultRanker>(
-    new FusedMemoryRanker(new ReciprocalRankFusion()));
+    new FusedMemoryRanker(new ReciprocalRankFusion(), MemoryRankingStrategyKind.ReciprocalRankFusion));
 
 builder.Services.AddDistributionModuleWorker(builder.Configuration);
 

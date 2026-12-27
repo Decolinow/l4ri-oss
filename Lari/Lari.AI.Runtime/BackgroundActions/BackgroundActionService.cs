@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.BackgroundActions.Domain;
 using Lari.AI.Core.BackgroundActions.Ports;
 using Lari.AI.Core.Secrets.Ports;
 using Lari.AI.Core.Tools.Domain;
+using Lari.AI.Core.Tools.Ports;
 
 namespace Lari.AI.Runtime.BackgroundActions;
 
@@ -19,7 +21,14 @@ public sealed record BackgroundActionRequest(
     string ToolName,
     string ArgumentsJson,
     ToolDescriptor Descriptor,
-    string? Annotation);
+    string? Annotation)
+{
+    /// <summary>The permission ceiling of the run; null when none.</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
+
+    /// <summary>A change waits for a decision even when the tool needs none (<c>AgentRunRequest.RequireApprovalForChanges</c>).</summary>
+    public bool RequireApprovalForChanges { get; init; }
+}
 
 /// <summary>A request that was refused before anything was recorded; the message is safe to give to the model.</summary>
 public sealed class BackgroundActionRefusedException(string message) : InvalidOperationException(message);
@@ -62,10 +71,24 @@ public interface IBackgroundActionService
     /// <summary>Approves a pending action; <paramref name="decidedBy"/> is who decided.</summary>
     Task<BackgroundActionDecisionResult> ApproveAsync(string tenantId, string actionId, string decidedBy, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Approves like <see cref="ApproveAsync(string,string,string,CancellationToken)"/> and, in the same write, narrows the ceiling the
+    /// action runs under to the approver's (<see cref="Lari.AI.Core.Identity.Domain.PermissionCeilings"/>). An implementation that does
+    /// not override it refuses a non-null ceiling.
+    /// </summary>
+    Task<BackgroundActionDecisionResult> ApproveAsync(
+        string tenantId, string actionId, string decidedBy, IReadOnlyList<string>? approverCeiling, CancellationToken cancellationToken)
+        => approverCeiling is null
+            ? ApproveAsync(tenantId, actionId, decidedBy, cancellationToken)
+            : throw new NotSupportedException("This background action service cannot limit an approved action.");
+
     /// <summary>Denies a pending action. A reason is required.</summary>
     Task<BackgroundActionDecisionResult> RejectAsync(string tenantId, string actionId, string decidedBy, string reason, CancellationToken cancellationToken = default);
 
-    /// <summary>Withdraws a pending or approved-but-not-started action.</summary>
+    /// <summary>
+    /// Withdraws a pending or approved action. On a running one it records the request: the executor stops the call and ends the
+    /// action as cancelled, unless the tool finishes first.
+    /// </summary>
     Task<BackgroundActionDecisionResult> CancelAsync(string tenantId, string actionId, string decidedBy, string? reason, CancellationToken cancellationToken = default);
 
     /// <summary>Returns the action, or <c>null</c> when the tenant has none with that id.</summary>
@@ -86,7 +109,10 @@ public sealed class BackgroundActionService(
     BackgroundActionNotifier notifier,
     BackgroundActionOptions options,
     ISecretEncryptionService? encryption = null,
-    TimeProvider? clock = null) : IBackgroundActionService
+    TimeProvider? clock = null,
+    ToolApprovalOptions? approvals = null,
+    Lari.AI.Core.Runs.Ports.IRunStore? runs = null,
+    IEnumerable<IApprovalAccessCheck>? accessChecks = null) : IBackgroundActionService
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -112,7 +138,8 @@ public sealed class BackgroundActionService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var now = _clock.GetUtcNow();
-        var requiresApproval = request.Descriptor.EffectiveRequiresApproval;
+        var requiresApproval = request.Descriptor.EffectiveRequiresApproval
+            || (request.RequireApprovalForChanges && request.Descriptor.Risk != ToolRisk.ReadOnly);
 
         var (protectedArguments, iv) = Protect(request.ArgumentsJson);
         var action = new BackgroundAction(
@@ -132,6 +159,7 @@ public sealed class BackgroundActionService(
             AgentName = request.AgentName,
             RootRunId = request.RootRunId,
             SessionId = request.SessionId,
+            PermissionCeiling = request.PermissionCeiling,
             Annotation = request.Annotation,
             RequiresApproval = requiresApproval,
             ArgumentsSummary = SensitiveText.SummarizeArguments(request.ArgumentsJson) ?? string.Empty,
@@ -177,8 +205,13 @@ public sealed class BackgroundActionService(
     }
 
     /// <inheritdoc />
-    public async Task<BackgroundActionDecisionResult> ApproveAsync(
+    public Task<BackgroundActionDecisionResult> ApproveAsync(
         string tenantId, string actionId, string decidedBy, CancellationToken cancellationToken = default)
+        => ApproveAsync(tenantId, actionId, decidedBy, null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<BackgroundActionDecisionResult> ApproveAsync(
+        string tenantId, string actionId, string decidedBy, IReadOnlyList<string>? approverCeiling, CancellationToken cancellationToken)
     {
         var action = await LoadRawAsync(tenantId, actionId, cancellationToken).ConfigureAwait(false);
         if (action is null)
@@ -198,12 +231,33 @@ public sealed class BackgroundActionService(
         }
 
         // The requester-versus-approver rule of inline approvals: nobody approves a privileged call they asked for themselves.
-        if (action.Risk == ToolRisk.Privileged && string.Equals(decidedBy, action.UserId, StringComparison.OrdinalIgnoreCase))
+        var withCode = Lari.AI.Runtime.Runs.Application.SoleApproverGrant.Covers(
+            new Lari.AI.Core.Runs.Domain.AgentRunId(action.RunId), action.Id, decidedBy);
+        if (action.Risk == ToolRisk.Privileged && string.Equals(decidedBy, action.UserId, StringComparison.OrdinalIgnoreCase) && !withCode)
         {
             return Conflict(action, RequesterMayNotApprovePrivileged);
         }
 
-        var stored = await store.TryUpdateAsync(action.Approve(decidedBy, null, now), action.Version, cancellationToken).ConfigureAwait(false);
+        if (approvals?.RefusesApprover(tenantId, action.UserId, decidedBy) == true)
+        {
+            return Conflict(action, ToolApprovalOptions.SecondPersonRequired);
+        }
+
+        // The one place every background approval passes: the approver must reach what the action belongs to.
+        if (accessChecks?.Any() == true
+            && !await ApprovalAccess.MayApproveAsync(accessChecks,
+                runs is not null && await runs.GetAsync(new Lari.AI.Core.Runs.Domain.AgentRunId(action.RunId), tenantId, cancellationToken).ConfigureAwait(false) is { } run
+                    ? AccessRequest(action, run, decidedBy, encryption, approverCeiling)
+                    : null, cancellationToken).ConfigureAwait(false))
+        {
+            return Conflict(action, ApprovalAccess.Refused);
+        }
+
+        var approved = action.Approve(decidedBy, withCode ? Lari.AI.Runtime.Runs.Application.SoleApproverGrant.Reason : null, now) with
+        {
+            PermissionCeiling = Lari.AI.Core.Identity.Domain.PermissionCeilings.Narrow(action.PermissionCeiling, approverCeiling)
+        };
+        var stored = await store.TryUpdateAsync(approved, action.Version, cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
             return await ConflictAfterRaceAsync(tenantId, actionId, cancellationToken).ConfigureAwait(false);
@@ -267,9 +321,33 @@ public sealed class BackgroundActionService(
             return expired;
         }
 
+        // The executor writes a running action as it renews its lease and reports progress, so the request is tried again on a race.
+        for (var attempt = 0; action.Status == BackgroundActionStatus.Running && attempt < 5; attempt++)
+        {
+            if (action.CancelRequestedAt is not null)
+            {
+                return new BackgroundActionDecisionResult(BackgroundActionDecisionOutcome.Ok, action, null);
+            }
+
+            var requested = await store.TryUpdateAsync(
+                action.RequestCancellation(decidedBy, string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(), _clock.GetUtcNow()),
+                action.Version,
+                cancellationToken).ConfigureAwait(false);
+            if (requested is not null)
+            {
+                return new BackgroundActionDecisionResult(BackgroundActionDecisionOutcome.Ok, requested, null);
+            }
+
+            action = await LoadRawAsync(tenantId, actionId, cancellationToken).ConfigureAwait(false);
+            if (action is null)
+            {
+                return NotFound();
+            }
+        }
+
         if (action.Status is not (BackgroundActionStatus.PendingApproval or BackgroundActionStatus.Approved))
         {
-            return Conflict(action, $"The action is {action.Status}; only a pending or approved action that has not started can be cancelled.");
+            return Conflict(action, $"The action is {action.Status}; only a pending, approved or running action can be cancelled.");
         }
 
         var stored = await store.TryUpdateAsync(
@@ -384,6 +462,17 @@ public sealed class BackgroundActionService(
     /// <summary>The key a tool call is recorded under: one action per tenant, run and tool call id.</summary>
     public static string IdempotencyKeyFor(string tenantId, Guid runId, string toolCallId)
         => $"{tenantId}|{runId:N}|{toolCallId}";
+
+    /// <summary>What <see cref="IApprovalAccessCheck"/> is asked about a background action; <paramref name="run"/> is the run that made it.</summary>
+    public static ApprovalPreviewRequest AccessRequest(
+        BackgroundAction action, Lari.AI.Core.Runs.Domain.AgentRun run, string approver, ISecretEncryptionService? encryption,
+        IReadOnlyList<string>? approverCeiling)
+        => new(new ToolInvocationContext(action.ToolCallId, action.ToolName, Unprotect(action, encryption) ?? "{}", run.Id, action.TenantId)
+        {
+            UserId = approver,
+            BrandId = run.BrandId,
+            PermissionCeiling = approverCeiling
+        }, action.UserId);
 
     /// <summary>The arguments JSON of an action, decrypted; <c>null</c> when they were dropped (the action ended) or cannot be read.</summary>
     public static string? Unprotect(BackgroundAction action, ISecretEncryptionService? encryption)

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { msg, t, tn } from '../../i18n';
 import {
   LariFormField as FormField,
   LariFormGrid as FormGrid,
@@ -13,21 +14,28 @@ import { LariDataTable as EntityTable } from '../../design-system/components/Lar
 import {
   LariAlert,
   LariEmptyState as EmptyState,
+  LariClampedText,
   LariFormSection,
-  LariLoading as LoadingState,
   LariModal as Modal,
   LariMultiSelect as MultiSelect,
   LariSettingToggle,
   LariStatusTag,
 } from '../../design-system/components';
 import { AdminSkill, AdminTool, SkillImportResult } from '../../types';
-import { Button, Input, Tag, Tooltip, Upload as AntUpload } from 'antd';
+import { Button, Input, Popover, Tag, Tooltip, Upload as AntUpload } from 'antd';
 import {
   DownloadOutlined as Download, EditOutlined, LoadingOutlined as Loader2, SaveOutlined as Save, DeleteOutlined as Trash2, UploadOutlined as Upload } from '@ant-design/icons';
+import { CatalogIdentifier, catalogDescription, catalogListHeader } from '../admin/catalogList';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import '../touchTargets.css';
 
-/** The tools a skill row names before the rest collapse into a "+N" chip. */
-const VISIBLE_TOOL_CHIPS = 3;
-const BUILT_IN_HINT = 'Built-in: shared with every tenant, so it cannot be edited or deleted here.';
+const BUILT_IN_HINT = msg('Built-in: shared with every organization, so it cannot be edited or deleted here.');
+
+/** What the server said is wrong, or the fallback when the body says nothing. */
+async function serverMessage(response: Response, fallback: string): Promise<string> {
+  const problem = await Promise.resolve().then(() => response.json()).catch(() => null) as { message?: string; detail?: string; title?: string } | null;
+  return problem?.message || problem?.detail || problem?.title || fallback;
+}
 
 const emptyDraft = {
   key: '',
@@ -123,26 +131,26 @@ export default function SkillsAdminPanel({
       await load();
       beginEdit(saved);
       closeEditor();
-      onNotice(`Skill "${saved.key}" saved.`);
+      onNotice(t('Skill "{key}" saved.', { key: saved.key }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save skill.');
+      onError(error instanceof Error ? error.message : t('Failed to save skill.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const remove = async (skill: AdminSkill) => {
-    if (!(await confirm(`Delete the skill "${skill.key}"? Agents bound to it will lose access to its tools.`))) return;
+    if (!(await confirm(t('Delete the skill "{name}"? Agents that use it lose its instructions and tools.', { name: t(skill.displayName || skill.key) })))) return;
     setIsSaving(true);
     try {
       const response = await apiFetch(`/api/admin/skills/${encodeURIComponent(skill.key)}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error('Could not delete the skill.');
+      if (!response.ok) throw new Error(await serverMessage(response, t('Could not delete the skill.')));
       await load();
       setEditing(null);
       closeEditor();
-      onNotice('Skill deleted.');
+      onNotice(t('Skill deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete skill.');
+      onError(error instanceof Error ? error.message : t('Failed to delete skill.'));
     } finally {
       setIsSaving(false);
     }
@@ -151,7 +159,7 @@ export default function SkillsAdminPanel({
   const exportSkill = async (skill: AdminSkill) => {
     try {
       const response = await apiFetch(`/api/admin/skills/${encodeURIComponent(skill.key)}/export`);
-      if (!response.ok) throw new Error('Could not export the skill.');
+      if (!response.ok) throw new Error(await serverMessage(response, t('Could not export the skill.')));
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -162,7 +170,7 @@ export default function SkillsAdminPanel({
       link.remove();
       URL.revokeObjectURL(url);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to export the skill.');
+      onError(error instanceof Error ? error.message : t('Failed to export the skill.'));
     }
   };
 
@@ -176,13 +184,13 @@ export default function SkillsAdminPanel({
       Array.from(files).forEach((file) => formData.append('files', file));
       const response = await apiFetch('/api/admin/skills/import', { method: 'POST', body: formData });
       const results = await response.json().catch(() => []) as SkillImportResult[];
-      if (!response.ok) throw new Error('Could not import the selected files.');
+      if (!response.ok) throw new Error(t('Could not import the selected files.'));
       setImportResults(results);
       const succeeded = results.filter((result) => result.success).length;
       await load();
-      onNotice(`Imported ${succeeded} of ${results.length} skill file(s).`);
+      onNotice(tn(results.length, 'Imported {succeeded} of {count} skill file.', 'Imported {succeeded} of {count} skill files.', { succeeded, count: results.length }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to import skills.');
+      onError(error instanceof Error ? error.message : t('Failed to import skills.'));
     } finally {
       setIsImporting(false);
     }
@@ -207,26 +215,29 @@ export default function SkillsAdminPanel({
     .sort((left, right) => left.localeCompare(right))
     .map((tag) => ({ value: tag, label: tag }));
 
-  /** The granted tools as neutral chips with their display names (the id is in the tooltip); the rest collapse into "+N". */
-  const renderToolChips = (names: string[]) => {
+  /** How many tools a row grants; the count opens the list of their display names. */
+  const renderTools = (names: string[]) => {
     if (names.length === 0) return '—';
     const label = (name: string) => tools.find((tool) => tool.name === name)?.displayName || name;
-    const visible = names.slice(0, VISIBLE_TOOL_CHIPS);
-    const hidden = names.slice(VISIBLE_TOOL_CHIPS);
     return (
-      <span className="catalog-chips" aria-label={`${names.length} ${names.length === 1 ? 'tool' : 'tools'} granted`}>
-        {visible.map((name) => <Tooltip key={name} title={name}><Tag>{label(name)}</Tag></Tooltip>)}
-        {hidden.length > 0 ? <Tooltip title={hidden.map(label).join(', ')}><Tag>{`+${hidden.length}`}</Tag></Tooltip> : null}
-      </span>
+      <Popover
+        trigger="click"
+        content={<ul className="catalog-import-results">{names.map((name) => <li key={name} title={name}>{label(name)}</li>)}</ul>}
+      >
+        {/* The row opens the editor on click, so the click stays here. */}
+        <Button type="link" size="small" aria-haspopup="dialog" onClick={(event) => event.stopPropagation()}>
+          {tn(names.length, '{count} tool', '{count} tools')}
+        </Button>
+      </Popover>
     );
   };
 
   if (isLoading) {
-    return <LoadingState className="integration-loading" label="Loading skills" />;
+    return <LariPageSkeleton label={t('Loading skills')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Skills" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Skills')} onRetry={loadFailure.retry} />;
   }
 
   return (
@@ -235,20 +246,20 @@ export default function SkillsAdminPanel({
         {importResults && (
           <LariAlert
             tone={importResults.every((result) => result.success) ? 'success' : 'warning'}
-            heading="Import result"
+            heading={t('Import result')}
             onDismiss={() => setImportResults(null)}
           >
             <ul className="catalog-import-results">
               {importResults.map((result) => (
                 <li key={result.fileName}>
-                  {result.fileName}: {result.success ? `imported as "${result.key}"` : result.error}
+                  {result.fileName}: {result.success ? t('imported as "{key}"', { key: String(result.key) }) : result.error}
                 </li>
               ))}
             </ul>
           </LariAlert>
         )}
         <EntityTable
-          newLabel="New skill"
+          newLabel={t('New skill')}
           onNew={() => beginEdit()}
           toolbarExtra={(
             <AntUpload
@@ -262,10 +273,10 @@ export default function SkillsAdminPanel({
               disabled={isImporting}
             >
               <Button
-                icon={isImporting ? <Loader2  className="spin lari-u-font-size-16px" /> : <Upload className="lari-u-font-size-16px" />}
+                icon={isImporting ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" /> : <Upload aria-hidden className="lari-u-font-size-16px" />}
                 disabled={isImporting}
               >
-                Import SKILL.md
+                {t('Import skill')}
               </Button>
             </AntUpload>
           )}
@@ -274,98 +285,105 @@ export default function SkillsAdminPanel({
           onSelect={(skill) => {
             if (!skill.isShared) beginEdit(skill);
           }}
-          getRowLabel={(skill) => skill.key}
+          getRowLabel={(skill) => t(skill.displayName || skill.key)}
           rowActions={(skill) => [
             {
               key: 'edit',
-              label: 'Edit',
-              icon: <EditOutlined />,
+              label: t('Edit'),
+              icon: <EditOutlined aria-hidden />,
               primary: true,
               disabled: skill.isShared,
-              disabledReason: 'Built-in skills are shared and cannot be edited.',
+              disabledReason: t('Built-in skills are shared and cannot be edited.'),
               onClick: () => beginEdit(skill),
             },
-            { key: 'export', label: 'Export as SKILL.md', icon: <Download className="lari-u-font-size-16px" />, onClick: () => void exportSkill(skill) },
+            { key: 'export', label: t('Export as SKILL.md'), icon: <Download aria-hidden className="lari-u-font-size-16px" />, onClick: () => void exportSkill(skill) },
             {
               key: 'delete',
-              label: 'Delete',
-              icon: <Trash2 className="lari-u-font-size-14px" />,
+              label: t('Delete'),
+              icon: <Trash2 aria-hidden className="lari-u-font-size-14px" />,
               danger: true,
               disabled: skill.isShared,
-              disabledReason: 'Built-in skills are shared and cannot be deleted.',
+              disabledReason: t('Built-in skills are shared and cannot be deleted.'),
               onClick: () => void remove(skill),
             },
           ]}
-          searchPlaceholder="Search skills…"
-          getSearchText={(skill) => `${skill.key} ${skill.displayName} ${skill.description}`}
+          {...catalogListHeader<AdminSkill>({
+            noun: t('skills'),
+            searchText: (skill) => `${skill.key} ${skill.displayName} ${skill.description} ${t(skill.displayName)} ${t(skill.description)}`,
+            isEnabled: (skill) => skill.isEnabled,
+            nameColumn: t('Skill'),
+          })}
+          itemNounSingular={t('skill')}
+          expandedRow={(skill) => <CatalogIdentifier label={t('Key')} value={skill.key} />}
           emptyState={(
-            <EmptyState action={{ label: 'New skill', onClick: () => beginEdit() }}>
-              No skills yet. Create one or import a <code>SKILL.md</code> file.
+            <EmptyState action={{ label: t('New skill'), onClick: () => beginEdit() }}>
+              {t('No skills yet. Create one or import a skill file.')}
             </EmptyState>
           )}
           columns={[
             {
-              header: 'Skill',
+              header: t('Skill'),
+              sortValue: (skill) => t(skill.displayName || skill.key),
               render: (skill) => (
                 <div className="entity-table__title">
                   <div>
                     <span className="catalog-title-row">
-                      <strong>{skill.displayName || skill.key}</strong>
-                      {skill.isShared ? <Tooltip title={BUILT_IN_HINT}><Tag>Built-in</Tag></Tooltip> : null}
+                      <strong>{t(skill.displayName || skill.key)}</strong>
+                      {skill.isShared ? <Tooltip title={t(BUILT_IN_HINT)}><Tag>{t('Built-in')}</Tag></Tooltip> : null}
                     </span>
-                    <div><small>{skill.key}</small></div>
                   </div>
                 </div>
               ),
             },
-            { header: 'Description', kind: 'text', minWidth: 320, render: (skill) => skill.description || '—' },
+            { header: t('Description'), kind: 'text', minWidth: 320, render: (skill) => <LariClampedText text={catalogDescription(skill.description)} lines={3} maxWidth={420} /> },
             {
-              header: 'Tools granted',
-              render: (skill) => renderToolChips(skill.allowedTools),
+              header: t('Tools granted'),
+              render: (skill) => renderTools(skill.allowedTools),
             },
             {
-              header: 'Status',
+              header: t('Status'),
               kind: 'status',
+              sortValue: (skill) => (skill.isEnabled ? 1 : 0),
               render: (skill) => <LariStatusTag status={skill.isEnabled ? 'Enabled' : 'Disabled'} />,
             },
-            { header: 'Version', kind: 'status', render: (skill) => `v${skill.version}` },
+            { header: t('Version'), kind: 'status', render: (skill) => `v${skill.version}` },
           ]}
         />
       </div>
 
       {showEditor && (
         <Modal
-          title={editing ? editing.key : 'New skill'}
-          subtitle="Agents find a skill by searching the catalog and load it when it fits; loading a skill grants its listed tools for the rest of the run."
+          title={editing ? t(editing.displayName || editing.key) : t('New skill')}
+          subtitle={t('A skill is a set of instructions an agent reads when a request matches it. While it is in use, the agent can also use the tools listed below.')}
           onClose={closeEditor}
           footer={(
             <FormFooter onCancel={closeEditor}
               blockedReason={describeMissingFields([
-                !draft.key.trim() && 'Key',
-                !draft.description.trim() && 'Description',
-                !draft.instructions.trim() && 'Instructions',
+                !draft.key.trim() && t('Key'),
+                !draft.description.trim() && t('Description'),
+                !draft.instructions.trim() && t('Instructions'),
               ])}
               danger={editing ? (
-                <Button type="text" danger icon={<Trash2 className="lari-u-font-size-14px" />} onClick={() => remove(editing)} aria-label="Delete skill" title="Delete skill">Delete</Button>
+                <Button type="text" danger icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />} onClick={() => remove(editing)} aria-label={t('Delete skill')} title={t('Delete skill')}>{t('Delete')}</Button>
               ) : undefined}
               start={<><small>
-                  {editing ? `Version ${editing.version}` : 'The skill becomes available to bound agents after saving.'}
+                  {editing ? t('Version {version}', { version: editing.version }) : t('The skill becomes available to bound agents after saving.')}
                 </small></>}
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2  className="spin lari-u-font-size-16px" /> : <Save className="lari-u-font-size-16px" />}
+                icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" /> : <Save aria-hidden className="lari-u-font-size-16px" />}
                 onClick={save}
                 disabled={isSaving || !draft.key.trim() || !draft.description.trim() || !draft.instructions.trim()}
               >
-                Save skill
+                {t('Save skill')}
               </Button>
             </FormFooter>
           )}
         >
-          <LariFormSection title="Basics">
+          <LariFormSection title={t('Basics')}>
             <FormGrid columns={2}>
-              <FormField label="Key" required hint={isCreating ? 'Fixed once created.' : undefined}>
+              <FormField label={t('Key')} required hint={isCreating ? t('Short id used in files and settings. It cannot be changed later.') : undefined}>
                 <Input
                   value={draft.key}
                   disabled={!isCreating}
@@ -373,26 +391,26 @@ export default function SkillsAdminPanel({
                   placeholder="finance.reconcile-bank-statement"
                 />
               </FormField>
-              <FormField label="Display name">
+              <FormField label={t('Display name')}>
                 <Input
                   value={draft.displayName}
                   onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-                  placeholder="Reconcile Bank Statement"
+                  placeholder={t('Reconcile Bank Statement')}
                 />
               </FormField>
-              <FormField label="Description" required span={2} hint="Shown to the model as a trigger condition. Keep it to one sentence.">
+              <FormField label={t('Description')} required span={2} hint={t('When should the agent use this skill? One sentence.')}>
                 <Input
                   value={draft.description}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  placeholder="Use when the user asks to reconcile a bank statement."
+                  placeholder={t('Use when the user asks to reconcile a bank statement.')}
                 />
               </FormField>
             </FormGrid>
           </LariFormSection>
 
-          <LariFormSection title="Instructions">
+          <LariFormSection title={t('Instructions')}>
             <FormGrid columns={1}>
-              <FormField label="Instructions" required hint="The full body, loaded only when the agent reads this skill.">
+              <FormField label={t('Instructions')} required hint={t('What the agent should do, step by step.')}>
                 <Input.TextArea
                   value={draft.instructions}
                   onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
@@ -403,29 +421,29 @@ export default function SkillsAdminPanel({
             </FormGrid>
           </LariFormSection>
 
-          <LariFormSection title="Access and labels">
+          <LariFormSection title={t('Access and labels')}>
             <FormGrid columns={2}>
-              <FormField label="Allowed tools" span={2} hint="Granted once the agent reads this skill.">
+              <FormField label={t('Allowed tools')} span={2} hint={t('Granted once the agent reads this skill.')}>
                 <MultiSelect
-                  aria-label="Allowed tools"
-                  placeholder="Select allowed tools"
-                  searchPlaceholder="Search tools"
+                  aria-label={t('Allowed tools')}
+                  placeholder={t('Select allowed tools')}
+                  searchPlaceholder={t('Search tools')}
                   options={allowedToolOptions}
                   value={allowedToolValues}
                   onChange={(allowedTools) => setDraft({ ...draft, allowedTools })}
                 />
               </FormField>
-              <FormField label="Owner module">
+              <FormField label={t('Owner module')} hint={t('The part of the system this skill belongs to. Leave “skills” if unsure.')}>
                 <Input
                   value={draft.ownerModule}
                   onChange={(event) => setDraft({ ...draft, ownerModule: event.target.value })}
                 />
               </FormField>
-              <FormField label="Tags">
+              <FormField label={t('Tags')}>
                 <MultiSelect
-                  aria-label="Skill tags"
-                  placeholder="Select or add tags"
-                  searchPlaceholder="Search or add a tag"
+                  aria-label={t('Skill tags')}
+                  placeholder={t('Select or add tags')}
+                  searchPlaceholder={t('Search or add a tag')}
                   allowCustomValues
                   options={skillTagOptions}
                   value={draft.tags}
@@ -434,8 +452,8 @@ export default function SkillsAdminPanel({
               </FormField>
             </FormGrid>
             <LariSettingToggle
-              title="Enabled"
-              description="A disabled skill stays in the catalog but agents cannot find or load it."
+              title={t('Enabled')}
+              description={t('A disabled skill stays in the catalog but agents cannot find or load it.')}
               checked={draft.isEnabled}
               onChange={(isEnabled) => setDraft({ ...draft, isEnabled })}
             />

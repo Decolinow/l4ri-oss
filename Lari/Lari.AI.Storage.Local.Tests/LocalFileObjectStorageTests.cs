@@ -39,6 +39,26 @@ public sealed class LocalFileObjectStorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OpenReadAsync_WithARange_ReturnsOnlyThoseBytes()
+    {
+        await _storage!.PutAsync(new StoredObject("folder/r.bin", [1, 2, 3, 4, 5, 6], "application/octet-stream", 6, "r.bin"), TestContext.Current.CancellationToken);
+
+        await using var middle = await _storage.OpenReadAsync("folder/r.bin", 2, 3, TestContext.Current.CancellationToken);
+        await using var tail = await _storage.OpenReadAsync("folder/r.bin", 4, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal([3, 4, 5], await ReadAllAsync(middle!));
+        Assert.Equal([5, 6], await ReadAllAsync(tail!));
+        Assert.Null(await _storage.OpenReadAsync("folder/missing.bin", 2, 3, TestContext.Current.CancellationToken));
+    }
+
+    private static async Task<byte[]> ReadAllAsync(Stream stream)
+    {
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy, TestContext.Current.CancellationToken);
+        return copy.ToArray();
+    }
+
+    [Fact]
     public async Task PutAsync_ThenGetAsync_RoundTripsSidecarMetadata()
     {
         var obj = new StoredObject("folder/test.txt", [1, 2, 3], "text/plain", SizeBytes: 3, FileName: "test.txt");
@@ -386,5 +406,153 @@ public sealed class LocalFileObjectStorageTests : IAsyncLifetime
         var url = await storage.TryGetPublicUrlAsync("video.mp4", TimeSpan.FromMinutes(15), TestContext.Current.CancellationToken);
 
         Assert.Null(url);
+    }
+
+    private DirectoryInfo? TryCreateLinkedFolder(string linkName, out DirectoryInfo outside)
+    {
+        outside = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"lari-storage-outside-{Guid.NewGuid():N}"));
+        File.WriteAllText(Path.Combine(outside.FullName, "secret.txt"), "outside");
+        try
+        {
+            return Directory.CreateSymbolicLink(Path.Combine(_rootPath!, linkName), outside.FullName) is DirectoryInfo link ? link : null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                // A junction needs no privilege.
+                var linkPath = Path.Combine(_rootPath!, linkName);
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkPath}\" \"{outside.FullName}\"")
+                {
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                });
+                process!.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                if (Directory.Exists(linkPath))
+                {
+                    return new DirectoryInfo(linkPath);
+                }
+            }
+
+            outside.Delete(recursive: true);
+            return null;
+        }
+    }
+
+    [Fact]
+    public async Task AKeyThroughAFolderLink_IsRefusedForReadsWritesAndListings()
+    {
+        var link = TryCreateLinkedFolder("tenant", out var outside);
+        if (link is null)
+        {
+            Assert.Skip("This account cannot create symbolic links.");
+        }
+
+        try
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await Assert.ThrowsAsync<ArgumentException>(() => _storage!.GetAsync("tenant/secret.txt", ct));
+            await Assert.ThrowsAsync<ArgumentException>(() => _storage!.OpenReadAsync("tenant/secret.txt", ct));
+            await Assert.ThrowsAsync<ArgumentException>(() => _storage!.PutAsync(new StoredObject("tenant/new.txt", [1], "text/plain", 1), ct));
+            await Assert.ThrowsAsync<ArgumentException>(() => _storage!.DeleteAsync("tenant/secret.txt", ct));
+            Assert.False(File.Exists(Path.Combine(outside.FullName, "new.txt")));
+            Assert.DoesNotContain("tenant/secret.txt", await _storage!.ListAsync(null, ct));
+            Assert.Empty(await _storage!.ListAsync("tenant/", ct));
+            var stats = await _storage.GetStatisticsAsync(null, 100, ct);
+            Assert.Equal(0, stats.Files);
+        }
+        finally
+        {
+            link.Delete();
+            outside.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AFileLink_IsRefused()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), $"lari-storage-outside-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(outside, "outside", TestContext.Current.CancellationToken);
+        try
+        {
+            try
+            {
+                File.CreateSymbolicLink(Path.Combine(_rootPath!, "alias.txt"), outside);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+            {
+                Assert.Skip("This account cannot create symbolic links.");
+            }
+
+            await Assert.ThrowsAsync<ArgumentException>(() => _storage!.GetAsync("alias.txt", TestContext.Current.CancellationToken));
+            Assert.DoesNotContain("alias.txt", await _storage!.ListAsync(null, TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            File.Delete(Path.Combine(_rootPath!, "alias.txt"));
+            File.Delete(outside);
+        }
+    }
+
+    [Fact]
+    public async Task ListAsync_WithAPartialSegmentPrefix_StillMatchesByTextPrefix()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var key in new[] { "t1/doc.txt", "t1/docs/a.txt", "t1/other/b.txt", "t2/docs/c.txt" })
+        {
+            await _storage!.PutAsync(new StoredObject(key, [1], "text/plain", 1), ct);
+        }
+
+        Assert.Equal(["t1/doc.txt", "t1/docs/a.txt"], await _storage!.ListAsync("t1/doc", ct));
+        Assert.Equal(["t1/docs/a.txt"], await _storage.ListAsync("t1/docs/", ct));
+        Assert.Equal(["t1/doc.txt", "t1/docs/a.txt", "t1/other/b.txt"], await _storage.ListAsync("t1", ct));
+        Assert.Empty(await _storage.ListAsync("../", ct));
+        Assert.Empty(await _storage.ListAsync("nothing/here", ct));
+    }
+
+    [Fact]
+    public async Task PutAsync_WhenTheSidecarCannotBeReplaced_LeavesThePreviousObjectUntouched()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _storage!.PutAsync(new StoredObject("keep.bin", [1, 1, 1], "text/plain", 3, "keep.bin"), ct);
+        var sidecar = Path.Combine(_rootPath!, "keep.bin.lari.json");
+        File.Delete(sidecar);
+        Directory.CreateDirectory(sidecar);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _storage.PutAsync(new StoredObject("keep.bin", [9, 9, 9, 9], "text/plain", 4, "keep.bin"), ct));
+
+        Assert.Equal([1, 1, 1], await File.ReadAllBytesAsync(Path.Combine(_rootPath!, "keep.bin"), ct));
+        Assert.Empty(Directory.GetFiles(_rootPath!, "*.tmp"));
+    }
+
+    [Fact]
+    public async Task GetAsync_OfAnObjectLargerThanTheReadLimit_RefusesWhileTheStreamStillWorks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"lari-storage-limit-{Guid.NewGuid():N}");
+        try
+        {
+            var storage = new LocalFileObjectStorage(Options.Create(new LocalStorageOptions { RootPath = root, MaxBufferedReadBytes = 4 }));
+            var ct = TestContext.Current.CancellationToken;
+            await storage.PutAsync(new StoredObject("big.bin", [1, 2, 3, 4, 5], "application/octet-stream", 5), ct);
+            await storage.PutAsync(new StoredObject("ok.bin", [1, 2, 3, 4], "application/octet-stream", 4), ct);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.GetAsync("big.bin", ct));
+            Assert.Equal(4, (await storage.GetAsync("ok.bin", ct))!.Content.Length);
+            await using var stream = await storage.OpenReadAsync("big.bin", ct);
+            Assert.NotNull(stream);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OpenReadAsync_WhenTheFileDisappearsBetweenTheCheckAndTheOpen_ReturnsNull()
+    {
+        // The existence check and the open are one step now: a missing file is a null, never an exception.
+        Assert.Null(await _storage!.OpenReadAsync("gone/never.bin", TestContext.Current.CancellationToken));
+        Assert.Null(await _storage.GetInfoAsync("gone/never.bin", TestContext.Current.CancellationToken));
     }
 }

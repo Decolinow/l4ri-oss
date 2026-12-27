@@ -35,9 +35,9 @@ public sealed class CliLiveCompatibilityTests : IDisposable
     }
 
     [Theory]
-    [InlineData(AgentExecutionKinds.ClaudeCode, "anthropic", "LARI_CLI_CLAUDE", "claude-sonnet-5-5")]
+    [InlineData(AgentExecutionKinds.ClaudeCode, "anthropic", "LARI_CLI_CLAUDE", "claude-sonnet-5-6")]
     [InlineData(AgentExecutionKinds.Codex, "openai", "LARI_CLI_CODEX", "gpt-5.5")]
-    [InlineData(AgentExecutionKinds.OpenCode, "anthropic", "LARI_CLI_OPENCODE", "claude-sonnet-5-5")]
+    [InlineData(AgentExecutionKinds.OpenCode, "anthropic", "LARI_CLI_OPENCODE", "claude-sonnet-5-6")]
     public async Task InstalledCliAcceptsGeneratedConfigurationAndReachesTheBridge(
         string kind, string provider, string executableVariable, string model)
     {

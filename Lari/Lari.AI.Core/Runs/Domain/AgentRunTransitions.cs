@@ -9,7 +9,11 @@ public static class AgentRunTransitions
 {
     /// <summary>Whether the state is final: Completed, Failed, Cancelled or TimedOut.</summary>
     public static bool IsTerminal(AgentRunState state)
-        => state is AgentRunState.Completed or AgentRunState.Failed or AgentRunState.Cancelled or AgentRunState.TimedOut;
+        => state is AgentRunState.Completed or AgentRunState.Failed or AgentRunState.Cancelled or AgentRunState.TimedOut or AgentRunState.Capped;
+
+    /// <summary>Whether the run is paused on a person: WaitingForApproval or WaitingForInput.</summary>
+    public static bool IsPaused(AgentRunState state)
+        => state is AgentRunState.WaitingForApproval or AgentRunState.WaitingForInput;
 
     /// <summary>
     /// Whether a run in <paramref name="current"/> may move to <paramref name="next"/>. A terminal state never changes.
@@ -40,10 +44,19 @@ public static class AgentRunTransitions
             (AgentRunState.Running, AgentRunState.Failed) => true,
             (AgentRunState.Running, AgentRunState.Cancelled) => true,
             (AgentRunState.Running, AgentRunState.TimedOut) => true,
+            (AgentRunState.Running, AgentRunState.Capped) => true,
             // A run waiting for a decision can still end: cancelled by the user, failed or timed out.
             (AgentRunState.WaitingForApproval, AgentRunState.Cancelled) => true,
             (AgentRunState.WaitingForApproval, AgentRunState.Failed) => true,
             (AgentRunState.WaitingForApproval, AgentRunState.TimedOut) => true,
+            (AgentRunState.Running, AgentRunState.WaitingForInput) => true,
+            (AgentRunState.WaitingForInput, AgentRunState.Running) => true,
+            (AgentRunState.WaitingForInput, AgentRunState.Cancelled) => true,
+            (AgentRunState.WaitingForInput, AgentRunState.Failed) => true,
+            (AgentRunState.WaitingForInput, AgentRunState.TimedOut) => true,
+            // A run that waits on a delegated child follows what the child waits for.
+            (AgentRunState.WaitingForApproval, AgentRunState.WaitingForInput) => true,
+            (AgentRunState.WaitingForInput, AgentRunState.WaitingForApproval) => true,
             _ => false
         };
     }

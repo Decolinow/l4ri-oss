@@ -119,6 +119,12 @@ public sealed class GeminiException : HttpRequestException
     /// <summary>True when asking again later can succeed: a quota or server answer that is not an unknown outcome.</summary>
     public bool IsRetryable => !IsOutcomeUnknown && Category is GeminiErrorCategory.QuotaRejected or GeminiErrorCategory.Unavailable;
 
+    /// <summary>
+    /// The images, with their usage, that a request for several images had already received (and been billed for) when a later one failed;
+    /// <c>null</c> when the failure came before any image. The host records the usage of these images and may still show them.
+    /// </summary>
+    public ImageGenerationResult? PartialResult { get; internal set; }
+
     /// <summary>The handle of a render that was already submitted when the failure happened. Keep it to check the render again instead of submitting a new one.</summary>
     public GenerationJobHandle? Handle { get; internal set; }
 

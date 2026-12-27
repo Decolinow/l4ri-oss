@@ -15,18 +15,27 @@ public sealed class VertexAIPricingCatalogTests
         "text-embedding-005"
     };
 
-    // The catalog describes the global endpoint on the date it was checked.
-    private static readonly DateTimeOffset CatalogDate = new(2026, 11, 24, 0, 0, 0, TimeSpan.Zero);
-
-    [Fact]
-    public void EverySeededModelIsInTheCatalogWithTheSamePricesOrIsExplicitlyUnverified()
+    // Seed and catalog carry dated prices: both are read at the same instant, on each side of every announced change.
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
-        var seeds = VertexAIPricingProvider.BuildOfficialSeedPricing(CatalogDate, "global").ToArray();
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Theory]
+    [InlineData("2026-11-24")]
+    [InlineData("2026-12-22")]
+    [InlineData("2027-01-01")]
+    [InlineData("2027-01-12")]
+    public void EverySeededModelIsInTheCatalogWithTheSamePricesOrIsExplicitlyUnverified(string day)
+    {
+        var date = new DateTimeOffset(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var catalogAtDate = new PricingCatalog(PricingCatalog.ReadEmbeddedDocuments().Select(item => item.Document), new FixedTime(date));
+        var seeds = VertexAIPricingProvider.BuildOfficialSeedPricing(date, "global").ToArray();
         Assert.NotEmpty(seeds);
 
         foreach (var seed in seeds)
         {
-            var entry = PricingCatalog.Embedded.Find("vertex-ai", seed.ModelName);
+            var entry = catalogAtDate.Find("vertex-ai", seed.ModelName);
             if (entry is null)
             {
                 // The cyber-permissive variants start on 2026-12-01 and have no published API id yet.
@@ -43,11 +52,12 @@ public sealed class VertexAIPricingCatalogTests
                 continue;
             }
 
-            var catalog = PricingCatalog.Embedded.GetModelPricing("vertex-ai", seed.ModelName);
+            var catalog = catalogAtDate.GetModelPricing("vertex-ai", seed.ModelName);
             Assert.True(catalog is not null, $"{seed.ModelName} is not verified in the catalog");
             Assert.True(seed.PricePer1MInput == catalog.PricePer1MInput, $"{seed.ModelName} input");
             Assert.True(seed.PricePer1MOutput == catalog.PricePer1MOutput, $"{seed.ModelName} output");
             Assert.True(seed.PricePer1MCacheRead == catalog.PricePer1MCacheRead, $"{seed.ModelName} cache read");
+            Assert.True(seed.PricePer1MCacheWrite == catalog.PricePer1MCacheWrite, $"{seed.ModelName} cache write");
             Assert.Equal(seed.Tiers?.Count ?? 0, catalog.Tiers?.Count ?? 0);
         }
     }

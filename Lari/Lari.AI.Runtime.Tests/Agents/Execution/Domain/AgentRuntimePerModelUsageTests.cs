@@ -84,7 +84,7 @@ public sealed class AgentRuntimePerModelUsageTests
     }
 
     [Fact]
-    public async Task RunAsync_WithoutUsageDetails_LeavesSessionUntouched()
+    public async Task RunAsync_WithoutUsageDetails_CountsAnEstimateInTheSession()
     {
         var sessionStore = new InMemoryChatStore();
         var registry = new InMemoryAgentRegistry();
@@ -116,8 +116,10 @@ public sealed class AgentRuntimePerModelUsageTests
 
         var session = await sessionStore.GetAsync(sessionId, "tenant-1", TestContext.Current.CancellationToken);
         Assert.NotNull(session);
-        Assert.Empty(session!.ModelUsage);
-        Assert.Equal(0, session.TotalUsage.TotalTokens);
+        // The provider reported nothing, so the session counts the estimate (about four characters per token), with no cost.
+        var usage = Assert.Single(session!.ModelUsage).Value;
+        Assert.True(usage.Tokens.TotalTokens > 0);
+        Assert.Equal(usage.Tokens.TotalTokens, session.TotalUsage.TotalTokens);
         Assert.Equal(0m, session.TotalCost);
     }
 

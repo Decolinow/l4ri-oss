@@ -50,6 +50,30 @@ public sealed class InMemoryMemoryGraphStoreTests
     }
 
     [Fact]
+    public async Task GetMemory_ReachesARecordOlderThanTheNewestOnesAViewReads()
+    {
+        var store = new InMemoryMemoryGraphStore();
+        var start = DateTimeOffset.Parse("2026-01-01T00:00:00Z");
+        for (var index = 0; index <= RecordBackedMemoryGraphExplorer.MaximumRecords; index++)
+        {
+            await store.ReplaceMemoryGraphAsync(Write("u1", $"m{index}", "text", [], [], created: start.AddSeconds(index)), default);
+        }
+
+        Assert.Equal("m0", (await store.GetMemoryAsync("t1", "u1", "m0", default))!.MemoryId);
+        Assert.Null(await store.GetMemoryAsync("t1", "u2", "m0", default));
+    }
+
+    [Fact]
+    public async Task Export_OverTheLimit_KeepsTheNewestMemories()
+    {
+        var store = await Seed();
+
+        var exported = await store.ExportUserAsync("t1", "u1", 2, default);
+
+        Assert.Equal(["m2", "m3"], exported.Select(item => item.MemoryId).ToArray());
+    }
+
+    [Fact]
     public async Task Graph_AggregatesEntitiesAndEdges_AndKeepsAffirmedAndNegatedApart()
     {
         var store = await Seed();

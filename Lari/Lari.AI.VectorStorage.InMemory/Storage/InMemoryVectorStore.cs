@@ -71,6 +71,7 @@ public sealed class InMemoryVectorStore : IVectorStore
             foreach (var record in batch)
             {
                 collection.Records[record.Id] = record;
+                collection.Order.TryAdd(record.Id, collection.NextOrder++);
             }
         }
 
@@ -98,6 +99,7 @@ public sealed class InMemoryVectorStore : IVectorStore
                 record.Metadata ?? new Dictionary<string, object>()))
             .Where(result => result.Score >= searchParams.MinScore)
             .OrderByDescending(result => result.Score)
+            .ThenBy(result => collection.Order.GetValueOrDefault(result.Id))
             .Take(searchParams.Limit)
             .ToArray();
 
@@ -154,6 +156,7 @@ public sealed class InMemoryVectorStore : IVectorStore
         if (_collections.TryGetValue(collectionName, out var collection))
         {
             collection.Records.TryRemove(id, out _);
+            collection.Order.TryRemove(id, out _);
         }
 
         return Task.CompletedTask;
@@ -173,6 +176,7 @@ public sealed class InMemoryVectorStore : IVectorStore
             foreach (var record in collection.Records.Values.Where(record => MatchesFilter(record, filter)).ToArray())
             {
                 collection.Records.TryRemove(record.Id, out _);
+                collection.Order.TryRemove(record.Id, out _);
             }
         }
 
@@ -258,5 +262,10 @@ public sealed class InMemoryVectorStore : IVectorStore
         public VectorDistance Distance { get; set; } = VectorDistance.Cosine;
 
         public ConcurrentDictionary<string, VectorRecord> Records { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The order in which the ids were first added, which orders equal scores.</summary>
+        public ConcurrentDictionary<string, long> Order { get; } = new(StringComparer.Ordinal);
+
+        public long NextOrder { get; set; }
     }
 }

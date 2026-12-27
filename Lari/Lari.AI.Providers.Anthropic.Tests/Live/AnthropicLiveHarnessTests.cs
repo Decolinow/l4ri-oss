@@ -108,7 +108,7 @@ public sealed class AnthropicLiveHarnessTests
     {
         var plain = LiveRun.Create(Env(Enabled()));
         var cache = LiveRun.Create(Env(Enabled((LiveVariables.Steps, "cache, thinking"))));
-        var all = LiveRun.Create(Env(Enabled((LiveVariables.Steps, "all"), (LiveVariables.ModelB, "claude-sonnet-5-5"))));
+        var all = LiveRun.Create(Env(Enabled((LiveVariables.Steps, "all"), (LiveVariables.ModelB, "claude-sonnet-5-6"))));
         var readOnly = LiveRun.Create(Env(Enabled((LiveVariables.Steps, "readonly"))));
 
         Assert.False(plain.Gate(LiveSteps.Cache, 0.03m).CanRun);

@@ -76,6 +76,7 @@ describe('McpServers OAuth sign-in', () => {
     servers = [oauthServer] as unknown[],
     oauthEnabled = true,
     record = (_method: string, _url: string, _body?: unknown) => undefined,
+    authorizationUrl = 'https://login.example.com/authorize?state=abc',
   } = {}) {
     return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -91,7 +92,7 @@ describe('McpServers OAuth sign-in', () => {
       record(method, url, body);
       if (url.endsWith('/oauth/preview')) return jsonResponse(preview);
       if (url.endsWith('/oauth/authorize')) {
-        return jsonResponse({ authorizationUrl: 'https://login.example.com/authorize?state=abc', attemptId: 'attempt-1', expiresAt: '2026-01-01T00:10:00Z' });
+        return jsonResponse({ authorizationUrl, attemptId: 'attempt-1', expiresAt: '2026-01-01T00:10:00Z' });
       }
       if (url.endsWith('/oauth/disconnect')) return jsonResponse({ ...baseStatus, status: 'NotConnected', scopes: [] });
       if (url.endsWith('/oauth/callback')) return jsonResponse({ ...baseStatus, status: 'Connected' });
@@ -102,10 +103,10 @@ describe('McpServers OAuth sign-in', () => {
     });
   }
 
-  async function openMcpTab(onNotice: (message: string) => void = () => undefined) {
+  async function openMcpTab(onNotice: (message: string) => void = () => undefined, onError: (message: string | null) => void = () => undefined) {
     render(
       <AuthProvider>
-        <IntegrationsAdminPanel onNotice={onNotice} onError={() => undefined} />
+        <IntegrationsAdminPanel onNotice={onNotice} onError={onError} />
       </AuthProvider>
     );
     fireEvent.click(await screen.findByRole('tab', { name: /MCP Servers/i }));
@@ -141,8 +142,26 @@ describe('McpServers OAuth sign-in', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save MCP server$/i }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
     const saved = calls.find((call) => call.method === 'POST')!.body as Record<string, unknown>;
+    // The shared connection is the default and is not named for a new server.
     expect(saved.oauth).toEqual({ scopes: 'read write' });
     expect('authentication' in saved).toBe(false);
+  });
+
+  it('saves a server where each user connects their own account', async () => {
+    const calls: Array<{ method: string; body?: unknown }> = [];
+    global.fetch = mockFetch({ servers: [], record: (method, _url, body) => calls.push({ method, body }) }) as unknown as typeof fetch;
+    await openMcpTab();
+    fireEvent.click(await screen.findByRole('button', { name: /New MCP/i }));
+    await chooseHttp();
+    fireEvent.change(screen.getByPlaceholderText('Filesystem MCP'), { target: { value: 'Docs MCP' } });
+    fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://mcp.example.com/mcp' } });
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Authentication type' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'OAuth sign-in' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'OAuth connection mode' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Each user connects their own account' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save MCP server$/i }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+    expect((calls.find((call) => call.method === 'POST')!.body as { oauth: unknown }).oauth).toEqual({ connectionMode: 'user' });
   });
 
   it('shows the review dialog with hosts and scopes before the browser leaves, and only Continue redirects', async () => {
@@ -155,6 +174,7 @@ describe('McpServers OAuth sign-in', () => {
     const dialog = await screen.findByRole('dialog', { name: /Review before signing in/i });
     expect(within(dialog).getByText('auth.example.com')).toBeInTheDocument();
     expect(within(dialog).getByText('login.example.com')).toBeInTheDocument();
+    expect(within(dialog).getByRole('note')).toHaveTextContent('Everyone in this organization uses the account you sign in with');
     expect(within(dialog).getByText('read write')).toBeInTheDocument();
     expect(within(dialog).getByText('https://lari.example.com/oauth/mcp/callback')).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
@@ -169,6 +189,23 @@ describe('McpServers OAuth sign-in', () => {
     fireEvent.click(within(again).getByRole('button', { name: 'Continue to sign in' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://login.example.com/authorize?state=abc'));
   });
+
+  it.each(['javascript:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=', 'http://login.example.com/authorize', 'not a url'])(
+    'does not navigate to the authorization address %s that is not https',
+    async (authorizationUrl) => {
+      global.fetch = mockFetch({ authorizationUrl }) as unknown as typeof fetch;
+      const errors: Array<string | null> = [];
+      await openMcpTab(undefined, (message) => errors.push(message));
+      expect(await screen.findByText('Not connected')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Connect Docs MCP' }));
+      const dialog = await screen.findByRole('dialog', { name: /Review before signing in/i });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to sign in' }));
+
+      await waitFor(() => expect(errors.some((message) => message && /sign-in address/i.test(message))).toBe(true));
+      expect(assign).not.toHaveBeenCalled();
+    }
+  );
 
   it('asks for confirmation before it disconnects', async () => {
     const calls: string[] = [];
@@ -218,19 +255,21 @@ describe('MCP OAuth callback page', () => {
       value: { ...originalLocation, search, pathname: '/oauth/mcp/callback' },
     });
     const posts: unknown[] = [];
+    const urls: string[] = [];
     global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/auth/status')) {
         return jsonResponse({ requiresBootstrap: false, registrationEnabled: false, passwordRegistrationEnabled: true });
       }
-      if (url.endsWith('/api/admin/integrations/mcp-servers/oauth/callback')) {
+      if (url.endsWith('/api/admin/integrations/mcp-servers/oauth/callback') || url.endsWith('/api/me/mcp-connections/callback')) {
+        urls.push(url);
         posts.push(JSON.parse(String(init?.body)));
         if (callback instanceof Error) throw callback;
         return callback;
       }
       throw new Error(`Unexpected fetch call: ${url}`);
     }) as unknown as typeof fetch;
-    return { posts, replaceState };
+    return { posts, urls, replaceState };
   }
 
   it('posts the code once, hides it, and goes back to the panel with a message', async () => {
@@ -253,6 +292,20 @@ describe('MCP OAuth callback page', () => {
     expect(peekMcpOAuthResult()?.message).toBe('Docs MCP is connected.');
   });
 
+  it('completes a personal sign-in through the personal route and goes back to Preferences', async () => {
+    sessionStorage.setItem('lari.mcpOAuthPersonal', '1');
+    const { urls } = arrive('?code=secret-code&state=secret-state',
+      jsonResponse({ serverId: 's1', serverName: 'Docs MCP', status: 'Connected', scopes: [], hasRefreshToken: true, requiredScopes: [] }));
+    const navigate = vi.fn();
+    render(
+      <AuthProvider>
+        <McpOAuthCallbackPage navigate={navigate} />
+      </AuthProvider>
+    );
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/preferences'));
+    expect(urls).toEqual([expect.stringContaining('/api/me/mcp-connections/callback')]);
+  });
+
   it('shows the failure with a retry link and never renders the code or the state', async () => {
     arrive('?code=secret-code&state=secret-state', jsonResponse({ message: 'The attempt expired.' }, false, 400));
     const navigate = vi.fn();
@@ -264,7 +317,7 @@ describe('MCP OAuth callback page', () => {
     expect(await screen.findByText('The attempt expired.')).toBeInTheDocument();
     expect(container.textContent).not.toContain('secret-code');
     expect(container.textContent).not.toContain('secret-state');
-    fireEvent.click(screen.getByRole('link', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to MCP servers' }));
     expect(navigate).toHaveBeenCalledWith('/admin/integrations');
   });
 

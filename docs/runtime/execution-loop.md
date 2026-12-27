@@ -15,7 +15,7 @@ orchestrates the agent loop, model calls, tool execution, and
 4. **Cost Calculation**: Uses `ICostCalculator` and `ModelPricing` from `IPricingService` to estimate the run's financial cost, including prompt cache hit/miss breakdown — see [Budgets, Memory & Identity](../core/budgets-memory-identity.md#budget-and-financial). The model that is priced and recorded is, in order, the model id the response reports, the agent's `ModelId`, and the chat client's default model.
 5. **Event Streaming**: Streams `AgentRunEvent` instances including `OutputDeltaProduced` for token deltas, `ReasoningDeltaProduced` for the model's extended-thinking/reasoning deltas (when the resolved `IChatClient` maps them to `TextReasoningContent` — currently the Anthropic, Google Vertex AI, Amazon Bedrock, OpenRouter and Z.ai chat clients; there is no OpenAI chat client: the OpenAI package covers image generation and speech only), and `UsageRecorded` with cost data. The provider's opaque signed reasoning blob (`TextReasoningContent.ProtectedData`), when present, is preserved on the persisted assistant message for round-trip back to the provider on the next turn — required by providers that reject a later tool-use turn without it (e.g. Claude extended thinking) — but is never included in the published event or sent to the client.
 6. **Hook Processing**: For every event published, `IHookService` checks for matching global or agent-specific hooks and executes them via `IHookExecutor` — see [Hooks & Placeholders](hooks-and-placeholders.md#hooks-and-automation).
-7. **Tool Handling**: If the model requests a tool, the runtime validates required parameters, checks authorization via `ILariAuthorizationService`, checks approval gates (for `ToolRisk >= Destructive`), and invokes via `IToolInvoker`. A call whose id is blank, or repeats an id already used in the same round, gets an id of its own (`call-<iteration>-<index>`) before the round is stored, so every call runs once and gets its own result.
+7. **Tool Handling**: If the model requests a tool, the runtime validates required parameters, checks authorization via `ILariAuthorizationService`, runs the registered `IToolPreflight` checks, checks approval gates (for `ToolRisk >= Destructive`), and invokes via `IToolInvoker`. A call whose id is blank, or repeats an id already used in the same round, gets an id of its own (`call-<iteration>-<index>`) before the round is stored, so every call runs once and gets its own result.
 8. **Iteration**: Repeats the loop until a final response is generated or [limits](security-and-diagnostics.md#runtime-limits) are reached.
 9. **Session Update**: Persists `TotalCost` and `TotalUsage` back to `ChatSession`.
 
@@ -60,20 +60,73 @@ loop, a deterministic plan, the CLI tool bridge, a hook or a `ToolResult` placeh
    other keywords are ignored and a doubtful value is accepted), or against the flat parameters when a descriptor has no
    schema. Blank or `null` arguments count as an empty object. The result starts with `Schema validation failed: `.
 3. **Authorize.** The same `ILariAuthorizationService.AuthorizeToolAsync` check for every origin.
-4. **Approve.** A tool that needs approval needs a decision. The model loop pauses and asks; a plan, the CLI bridge, a hook
+4. **Preflight.** Every registered `IToolPreflight` whose `AppliesTo(tool)` is true checks the arguments against the state of
+   the system (an unknown campaign id, a deleted record), so a call that cannot succeed is refused before a person is asked to
+   approve it. See [Pre-approval validation](#pre-approval-validation).
+5. **Approve.** A tool that needs approval needs a decision. The model loop pauses and asks; a plan, the CLI bridge, a hook
    and a placeholder cannot wait, so they refuse the call.
-5. **Limit.** Per-tool `MaxConcurrency` and `MaxCallsPerMinute` (see [Per-tool limits](#per-tool-limits)).
-6. **Invoke.** With the per-tool time limit (`MaxIndividualToolDuration`). A failure comes back as a result with the
+6. **Limit.** Per-tool `MaxConcurrency` and `MaxCallsPerMinute` (see [Per-tool limits](#per-tool-limits)).
+7. **Invoke.** With the per-tool time limit (`MaxIndividualToolDuration`). A failure comes back as a result with the
    exception, it is not thrown.
-7. **Bound.** The result is truncated, or saved to a file and replaced by a short message, like every tool result.
-8. **Record.** The outcome is stored in the run-step store under the tool-use id, so a repeated call of the same step
+8. **Bound.** The result is truncated, or saved to a file and replaced by a short message, like every tool result.
+9. **Record.** The outcome is stored in the run-step store under the tool-use id, so a repeated call of the same step
    returns the recorded result and a concurrent duplicate is refused. A call that belongs to no run is not recorded.
+
+### Pre-approval validation
+
+`IToolPreflight` (`Lari.AI.Core.Tools.Ports`) is an additive port: `AppliesTo(ToolDescriptor)` and
+`CheckAsync(tool, context, cancellationToken)`, returning `ToolPreflightResult.Valid` or `ToolPreflightResult.Reject(code, message)`.
+Register any number of implementations in dependency injection as `IToolPreflight`; the registered pipeline picks them up. With
+none registered nothing changes.
+
+- **Where it runs.** After the schema check and the authorization (a caller who may not use the tool learns nothing about the
+  data) and before the approval stage, for every origin. A call that a reviewer has already rejected skips it. When an approved
+  call resumes it runs again, because the state may have changed while the call waited.
+- **What a refusal looks like.** The same shape as a failed schema check: the call is not run, the run is not paused, no
+  `ApprovalRequested` is published, the model reads the preflight's message, and the `ToolCallCompleted` event and the result carry
+  the preflight's own `errorCode` (for example `campaign_not_found`) with `retryable: false`. `PreparedToolCall.ErrorCode` holds it
+  and `Status` is `InvalidArguments`. The first refusal wins; later preflights are not asked. The span and the metric of the call
+  keep the generic `invalid_arguments` outcome, so a tool-defined code cannot raise their cardinality.
+- **Fail closed.** A preflight that throws refuses the call as `preflight_failed` with a fixed message that does not repeat the
+  exception, so nobody is asked to approve a call that could not be checked. Cancellation is passed on.
+- **What to write.** A preflight must be read-only, fast and idempotent, and its message short and safe to show to the model.
+  A runtime built by hand (`new InMemoryAgentRuntime(...)` without a `toolCallPipeline`) has none; build a
+  `DefaultToolCallPipeline` with `preflights:` and pass it in.
 
 ### Per-tool limits
 
 The limit stage refuses a call that would exceed the tool's `MaxConcurrency` or `MaxCallsPerMinute` for its tenant before the
 step store is touched, so a retry of the same call can still run. The result is `Limited` with `rate_limited` and
-`IsRetryable`. The limiter is in memory: with several nodes the effective limit is multiplied by the node count.
+`IsRetryable`. Without Redis the limiter is in memory (`IToolCallLimiter`, default `InMemoryToolCallLimiter`): with several nodes the
+effective limit is multiplied by the node count. `AddLariRedisDistribution` (or `AddLariRedisToolCallLimiter`) registers
+`RedisToolCallLimiter`, which keeps the per-minute window and the calls in flight in Redis, so the limit holds across
+replicas; the place of a call whose process died lapses after 15 minutes, and while Redis does not answer (100 ms) each
+replica counts for itself again.
+
+### Calls asked together
+
+When the model asks for several tools in one round, the leading read-only calls (inline, not paid, no approval needed) are
+prepared in order and then run together, up to `MaxParallelToolCalls` at a time (set it to 1 to run every call in order). The
+first call that writes, needs a decision, costs money, delegates, asks the user or runs in the background ends that group,
+and it and everything after it run one after the other as before. The events, the results sent back to the model and the
+checkpoint keep the order the model asked, whatever order the calls finish in; a round that pauses or stops early cancels the
+read-only calls that were still running, and they run again when the round resumes.
+
+### Delegations asked together
+
+When the model asks for several delegations in one round, the leading delegation calls start together, up to `MaxParallelDelegations` at a time
+(default 3; 1 runs them one after the other). Each call is checked in the order it was asked (target, permission, `MaxChildAgents`, depth,
+cycle) and the children that pass run at once; the first call that is not a delegation ends the group. The events of the children reach the
+stream as they are produced, so they interleave, but the results sent back to the model and the checkpoint keep the order the model asked.
+The children share the tree-wide budgets (`MaxRootToolCalls`, cost, paid calls) and the depth limit, and a cancelled parent cancels every child.
+
+The round goes on when every child of the group has finished or paused. If a child waits for an approval or an answer, the parent pauses
+too, and its checkpoint keeps the whole group: the results of the children that finished are in `CompletedCalls` (they are not delegated again),
+and every child still waiting is listed, the first in `WaitingForDelegation` (the run's state follows it) and the rest in `SiblingDelegations`.
+When a waiting child ends, its result joins `CompletedCalls` (together with any other sibling that has ended by then) and the parent keeps
+waiting for the remaining ones; when the last one ends the parent continues and the model sees all the results in the order asked.
+Approving or answering through the root run finds the child that holds the call (`DelegatedApproval.ResolveAsync`). Cancelling a waiting parent
+cancels all the children it waits on. There is no per-agent switch: `MaxParallelDelegations = 1` turns the behaviour off for the whole host.
 
 ### Error codes
 
@@ -84,6 +137,7 @@ of the model loop and of plans carry them as the additive `errorCode` and `retry
 | --- | --- | --- |
 | `tool_not_visible` | the name was not offered, or no descriptor is available | no |
 | `invalid_arguments` | schema validation failed | no |
+| a preflight's own code, or `preflight_failed` | a registered `IToolPreflight` refused the call before approval, or could not check it | no |
 | `authorization_denied` | the authorization check refused | no |
 | `approval_required` / `approval_rejected` | no decision yet, or a reviewer said no | no |
 | `rate_limited` | the tool's `MaxConcurrency` or `MaxCallsPerMinute` was reached, or the same step is already in progress | yes |
@@ -101,9 +155,21 @@ When a tool requires approval (`RequiresApproval == true` or `Risk >= ToolRisk.D
 
 1. The run enters `WaitingForApproval` state.
 2. An `ApprovalRequested` event is published with the tool call details. Its `data` carries `toolCallId`, `toolName`,
-   `arguments` (exactly what will be invoked after approval, as sent by the model), `risk`, `requiresApproval` and the
-   tool's `description`. When the request is repeated for a run that is still waiting, the event is rebuilt from the
-   saved checkpoint and carries `toolCallId`, `toolName` and `arguments` only.
+   `arguments` (what will be invoked after approval, in the same shape, redacted and bounded: see below), `argumentsTruncated`,
+   `argumentsTruncatedFields`, `argumentsSummary` (the one-line summary), `risk`, `requiresApproval` and the tool's `description`.
+   When the request is repeated for a run that is still waiting, the event is rebuilt from the saved checkpoint and carries
+   `toolCallId`, `toolName`, `arguments`, `argumentsTruncated`, `argumentsTruncatedFields`, `argumentsSummary` and the approval requirement.
+
+   `arguments` is what the approver sees, so it is redacted: the value of any field whose name looks sensitive (password, secret,
+   token, api key, access key, connection string, authorization, credential, private key, cookie, signature) is `***` at any depth,
+   bearer tokens, API-key and JWT shaped strings and `name=value` credentials (`Password=`, `Pwd=`, `AccountKey=`) inside text are
+   replaced, every string value is cut to 16,384 characters and the string values of the whole object to 65,536 characters, and nesting
+   is kept to 16 levels. A cut value ends with `…[truncated]`; `argumentsTruncated` is `true` and `argumentsTruncatedFields` lists the
+   paths (`sections[2].body`). A call of a `Destructive` or `Privileged` tool whose arguments were cut cannot be approved (the
+   approval is refused with 409, the call stays paused and can be rejected), because part of what would run was never shown; a `Write`
+   call can, with the warning. A tool whose arguments are secret as a whole sets `HideApprovalArguments` on its descriptor (or
+   `[LariTool(HideApprovalArguments = true)]`): its event carries `arguments: null` and only the summary. The arguments are never
+   written to logs or telemetry, and the webhook event `approval.requested` carries ids only.
 3. An authorized user calls `ApproveToolAsync` or `RejectToolAsync`.
 4. The runtime resumes execution, restoring pending tool calls from durable history.
    After a process restart, that requires the durable run, tool-call checkpoint and event stores to be shared.
@@ -168,20 +234,76 @@ See [Runtime Limits](security-and-diagnostics.md#runtime-limits) for every defau
 
 A provider that signs reasoning (Anthropic) binds each signed thinking block to the exact prefix it was produced for: the system text, the tools and every earlier message. Within a run, and from one turn of a session to the next, the request therefore only grows at the end:
 
-- **System text.** Built once per run (agent prompt, placeholders, knowledge-base line, delegation protocol). Placeholders such as `{{date}}` and `{{time}}` are resolved once per run, so they do not change between rounds; they do change between two turns, which changes the system text of the later turn.
+- **System text.** Built once per run (agent prompt, placeholders, knowledge-base line, delegation protocol). Placeholders such as `{{date}}` and `{{time}}` are resolved once per run (today's date reaches the agent only when the prompt author writes the placeholder: the runtime never adds it on its own), so they do not change between rounds; they do change between two turns, which changes the system text of the later turn.
+- **Instructions that change between turns.** With `AnthropicOptions.MidConversationSystemMessages` (off by default) and a model that takes mid-conversation system messages, a session stores the system text it started with (`system_base`) and keeps sending it. A changed prompt template (agent prompt, active skill, knowledge line) is added after the user message as a `role: "system"` message and kept in the history; a date placeholder is evaluated once per conversation, as is any other placeholder while the template stays the same. A changed effort level goes as an empty system message with `output_config.effort` while the top-level value stays. Both records are hidden from the history shown to the person. Not used for batch runs or runs without a session.
 - **Tools.** Resolved before the first round. After a tool round that read a skill, the list is rebuilt with `AppendOnlyTools`: tools already offered keep their position and definition, the skill's tools are appended at the end (after the delegation functions), and a tool that is no longer offered is dropped. A later run of the same chat session builds its first list with the active skills' tools last, in the order of first activation, so it equals the list the earlier turn ended with ([Skills stay active for the whole conversation](../skills/conversation-activation.md)). Before this rule, a skill's tools were inserted before the background query tools and the delegation functions, which moved them.
 - **Recalled memory.** The `<DURABLE_MEMORY_CONTEXT>` block is built once per new turn, added to the in-run messages before the user message and stored with the turn as a user-role record whose `Metadata["lari.message_kind"]` is `recalled_memory` (`ChatMessageKinds`). The next round and every later turn load it from the history and resend the same text. Earlier, the block was only in memory, so the history of the next turn lacked it and the signed blocks of the earlier turn no longer matched. The conversation history endpoint (`GET /api/lari/sessions/{id}/history`) and the external CLI bridge skip these records; histories written before this change simply have no such record. The record also keeps the ids of the memories it was built from (`Metadata["lari.memory_ids"]`, a JSON array): when the history is loaded, a block whose memory was deleted (the user deleted it, an erasure or the retention sweep; the memory audit entry is marked deleted) is dropped and not resent, through `IMemoryContextInjector.AreStillRecallableAsync`. A memory the audit store does not know keeps its block.
-- **Compaction.** Under the budget nothing is rewritten. A compaction pass rewrites the history, which is an expected, explicit break of the prefix, and it is kept to the smallest possible one: the summary is a user message (tagged `Metadata`/`AdditionalProperties["lari.message_kind"] = "compaction_summary"`, never persisted), so the `system` text is identical before and after a pass; a pass that fires compacts to `CompactionTargetRatio` (0.60), not to the trigger (0.85), so the next rounds append without compacting again; and the runtime clears the signed thinking payload (`ThinkingReplay.Reset`) of every message it keeps after each pass, proactive or reactive, and after a compaction of the loaded history. The client therefore sends no stale block in that request or in any later one; the blocks the model produces after the pass are signed for the new prefix and replay normally. Compaction is recomputed from the stored history at the start of each turn, so a long conversation pays one cache miss per turn after it first compacts. See [Context compaction](#context-compaction).
+- **Withheld skill tools.** A client that answers `GetService(typeof(Func<string?, bool>), "lari.tools.deferred")` with `true` for the model (the Anthropic client does with `AnthropicOptions.MidConversationToolChanges`, off by default, on `api.anthropic.com`, for Claude Opus 4.8 and later Opus, Sonnet 5.5 and later, Haiku 5.5 and Fable) replaces the rule above for skill tools. Every tool a bound skill can grant is declared from the first request with `defer_loading`, so the list does not change when a skill is read. The runtime records the newly granted names on the `read_skill` round's tool result (`lari.tool.additions`, stored with the turn), and the client sends a `role: "system"` message with a `tool_addition` block per name right after it, with the beta header `inline-tools-2026-09-15`. The signed reasoning is kept. A tool the model may not use is still refused by the tool pipeline. If the result that offered a tool is compacted away, or for a pre-activated skill, the tool is declared without `defer_loading`; a tool the caller may no longer use is left out of the list. Either is a change of the list, handled like any other. An agent that also uses tool search (`ExposureMode=Deferred`) declares none of them early, because the search would find them before the skill is read: once read, they are appended at the end of the list with `defer_loading` and offered by name, which the API does not count as a change. Other clients and models, and a reserve model that cannot withhold tools, keep the behaviour above.
+- **Compaction.** Under the budget nothing is rewritten. A compaction pass rewrites the history, which is an expected, explicit break of the prefix, and it is kept to the smallest possible one: the summary is a user message (tagged `Metadata`/`AdditionalProperties["lari.message_kind"] = "compaction_summary"`, never persisted), so the `system` text is identical before and after a pass; a pass that fires compacts to `CompactionTargetRatio` (0.60), not to the trigger (0.85), so the next rounds append without compacting again; and the runtime clears the signed thinking payload (`ThinkingReplay.Reset`) of every message it keeps after each pass, proactive or reactive, and after a compaction of the loaded history. The client therefore sends no stale block in that request or in any later one; the blocks the model produces after the pass are signed for the new prefix and replay normally. An in-run compaction is not stored; between turns the history changes only when a new [conversation summary](#long-conversations) is written. See [Context compaction](#context-compaction).
 
 The test `PrefixStabilityCompactionTests` drives the runtime through a tool loop with large results and a model that signs every turn: the `system` text is the same in every round, no signed block from before the compaction is sent in that round or the next ones, and the rounds after it are append-only. The test `PrefixStabilityTests` (`Lari.AI.Runtime.Tests`) drives the runtime through three rounds with memory on and a skill read in round 1 (with and without delegation targets) and asserts that round n+1 equals round n plus the new messages, with the earlier tools first in the same order; a second test covers the next turn of a session. The Anthropic side is covered by `AnthropicPrefixStabilityTests`. If a prefix still differs, the Anthropic client repeats the request once without the thinking blocks, flags the response with `lari.anthropic.thinking_blocks_dropped` and increments the counter of the same name (label `reason="binding_mismatch"`); zero is the expected value on the normal path. Whether Anthropic accepts an assistant tool-use turn without its thinking block while thinking is enabled, and the cache hit ratio before and after, are measured live.
 
+### Recalled memory as a tool result
+
+Memory can hold text that was written from untrusted content. By default the recalled block is user text; a host can deliver it as a tool result instead, which a model treats as data:
+
+~~~csharp
+services.AddSingleton(new MemoryRecallOptions { DeliverAsToolResult = true });
+~~~
+
+With it, an agent with automatic recall is offered `recall_memory` from the first round (so the tool list does not change later), and a turn that recalls something adds, after the user message, an assistant call to `recall_memory` that the runtime writes itself and its result holding the same block. Both are stored with the turn as `recalled_memory` records: they are hidden from the history, dropped together when a memory is deleted, and left out of summaries, like the text form. Histories stored in the text form are still read. A call the model makes itself is answered by the same search, under the same scope and guard, and is not counted as a tool call.
+
+The option is off by default because it changes what the model sees. Measure your evaluations before and after, and check your provider first: one that requires signed reasoning before every tool call refuses a call the model did not write.
+
+## Reserve models
+
+`AgentDefinition.FallbackModels` lists reserve models in order (`ModelId`, and `ChatClientName` when the reserve lives on another provider). The list is empty by default, which keeps the fallback off. The loop switches to the next reserve model only when a model call fails before it produced any text or tool call and `ProviderFallbackPolicy` says the provider cannot serve it: a `LariException` of category `ModelUnavailable`, `RateLimited` or `ProviderQuotaExceeded`, an `HttpRequestException` without a status, with 408/429 or 5xx, or a stream idle timeout. Validation, authentication, context-length and budget failures never switch, because the same request fails the same way on any model. With `RuntimeLimits.FallbackOnRefusal` (`Runtime:Limits:FallbackOnRefusal`, off by default) a refusal (finish reason `ContentFilter`) that arrives before any text or tool call also switches, except the Anthropic categories `general_harms` and `reasoning_extraction`; the usage of that refused attempt is not recorded.
+
+The direct Anthropic client also asks the API to retry a refusal itself (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) on the models that accept it when `ServerSideFallback` is `true` (off by default, because it changes which model answers). It sends this only to `api.anthropic.com` and never in a batch. The returned `fallback` block is replayed in place on later requests, the response carries `lari.anthropic.fallback_model`, and the ledger prices the model that answered. The declined attempt inside the API call (`usage.iterations`) is not priced separately.
+
+On a switch the runtime clears the signed reasoning payload of every message (`ThinkingReplay.Reset`, a signature is bound to the model that wrote it; the readable text stays) and replays the same request to the reserve client. The usage event, the ledger row and the session model breakdown carry the reserve model's provider and name (the usage message ends with `Reserve model: provider/model`), so billing and pricing use the model that answered. The next model call of the run starts again with the main model.
+
+Not covered yet: there is no common retry policy in the core (each provider adapter retries on its own, and the fallback starts when that is exhausted), a failure after the first chunk still ends the run, and the pre-call budget hold and the unpriced-model check use the main model.
+
 ## Context compaction
+
+### Long conversations
+
+A run sends the whole stored conversation, up to the context window of the model it uses: the input budget is the window (the
+provider's model list, or `Runtime:Context:MaxInputTokens`) minus the reserved output, and the tool definitions and system
+prompt are taken from it first. It is worked out for every run, so changing the model in the middle of a conversation changes
+the budget with it.
+
+When the history plus the new input passes `HistorySummaryTriggerRatio` (80%) of that budget, the older turns are summarized
+by one model call (the `SummarizationChatClientName` client when set, otherwise the model of the run), and the recent turns,
+`HistoryKeepRatio` of the budget, stay verbatim. A history too large for one call is summarized in pieces. The summary is
+stored as a message of the session, hidden from the history people read, and later turns load it in place of the messages it
+covers; the next summary builds on it. The call is billed and gated by budgets as the `ContextSummarization` purpose of the
+run. The run publishes `ContextCompacted` with `historySummarized: true`, and the web chat shows one line saying that older
+messages were summarized.
+
+From `HistorySummaryBackgroundRatio` (65%) on, the same summary is written while the turn goes on, without the turn waiting for
+it, so a later turn finds it ready. The prompt catalog keys `core.history-summary` and `core.compaction-summary` replace the
+built-in summary instructions.
+
+Each new summary rewrites the one before it, so detail can fade over a long conversation. With
+`Runtime:Context:SectionedSummaries` (default false) the summary is kept under fixed headings, its entries are carried over as
+written, and one over its size loses its least important section.
+
+If the call fails, is refused by a budget, or `SummarizeHistory` is off, nothing is stored and the history is sent as it is
+while it fits. A history that does not fit, or exceeds a configured `MaxHistoryTokens` or `MaxHistoryMessages`, is shortened
+by the compaction below, and the run publishes `ContextCompacted` saying how many messages were left out. The context block
+of a long conversation changes only when a new summary is written, so a provider prompt cache keeps matching its prefix
+between summaries. Runs of an external CLI agent still load the last 50 stored messages.
+
+### Messages inside a run
 
 Before every model call, the assembled message list is passed through an
 `IContextCompactor`, resolved per call from `RuntimeContextOptions` /
 `RuntimeContextBudget` (character-ratio token estimate by default; a
-provider-specific `ITokenCounter` can be registered for a more accurate
-count). Two strategies exist, selected via `RuntimeContextBudget.Strategy`
+chat client that implements `ITokenCounterSource`, such as the Anthropic one
+with [`ExactTokenCounting`](../providers/index.md#token-counting), gives a more
+accurate count). Four strategies exist, selected via `RuntimeContextBudget.Strategy`
 (global default in `RuntimeContextOptions.Strategy`, overridable per
 provider/model in `ModelProfiles`); both can be set from `Runtime:Context:Strategy`,
 `Runtime:Context:SummarizationChatClientName`, `Runtime:Context:CompactionTriggerRatio` and `Runtime:Context:CompactionTargetRatio`, see
@@ -198,6 +320,28 @@ provider/model in `ModelProfiles`); both can be set from `Runtime:Context:Strate
   distinct from the run's cancellation. Falls back to the extractive
   strategy if no client is configured, resolution fails, the call times
   out, throws, or returns an empty response — compaction never fails a run.
+  With `Runtime:Context:UnifiedSummaries` (default false) this summary follows
+  the rules of the history summary above: its instructions and time limit, its
+  size handling, an earlier summary folded in as the previous one, and the
+  results of the memory tools left out.
+
+#### Server-side context
+
+`ServerCompaction` and `ClearToolUses` are opt-in and leave the shortening to Anthropic's API, so the transcript is never
+rewritten and the model keeps its earlier signed reasoning. Choose them globally (`Runtime:Context:Strategy`) or per model
+(`Runtime:Context:Models:<key>:Strategy`). They apply to the Anthropic provider on `api.anthropic.com` with a model that
+supports them; any other provider, host or model runs with `Extractive`, and the history summaries above keep working.
+
+- **`ServerCompaction`** (beta `compact-2026-01-12`): the API summarizes older messages and returns a compaction block,
+  which is stored with the turn and sent back. The runtime records a context-compacted event, and the summarizing step's
+  tokens are included in the usage of the call. The trigger is 150,000 input tokens, or the input budget times
+  `CompactionTriggerRatio` when that is lower, never below 50,000; `Runtime:Context:ServerCompactionTriggerTokens` sets it instead. The request gives
+  its own summary instructions, which tell the model not to call tools.
+- **`ClearToolUses`** (beta `context-management-2025-06-27`): the API replaces old tool results with a placeholder and
+  keeps the last three. The trigger is 100,000 input tokens, or the input budget times `CompactionTriggerRatio` when lower.
+
+While one of them is in effect the runtime writes no history summary, and its own compaction runs only when what the
+provider still reads does not fit the input budget. Each request still carries the whole transcript.
 
 Whichever strategy runs, a tool round (an assistant message with tool calls and the messages that answer them) is
 never split. When the newest round, with the user message that started it, is still larger than the budget, it is
@@ -232,16 +376,29 @@ with a `ContextCompactionRecorded` payload (`TokensBefore`, `TokensAfter`,
 
 **Reactive retry**: if a provider still rejects the assembled prompt for
 exceeding its context window — the token estimate is inherently
-approximate — `IContextLengthExceededDetector` (a substring-matching
-default; provider packages may register one that inspects the actual
-status code/error body) recognizes the failure, and the runtime retries
-with a tighter compaction target, up to
-`RuntimeLimits.MaxContextCompactionRetries` (default 2) times. A retry is
+approximate — `IContextLengthExceededDetector` recognizes the failure, and the runtime retries
+with a tighter compaction target (at most 70%
+of the budget, and 70% of what was just sent besides the system prompt, so older history is dropped even when the estimate says the
+request fit), up to `RuntimeLimits.MaxContextCompactionRetries` (default 2) times. The reactive pass never cuts the system prompt, nor
+a current message the estimate says fits: when that is the only way left, the run ends at once with `ContextLimitExceeded`. That
+message, and the one after retries that could not shorten anything, gives the estimated sizes of the instructions, tool definitions
+and conversation. A retry is
 only attempted if nothing from that model-call attempt has been streamed
 to the caller yet, so a partial response is never silently replayed. Once
 retries are exhausted, the run emits `ContextLimitExceeded` and completes
 as `AgentRunState.Failed` instead of the provider exception propagating
 unhandled.
+
+The chat adapters classify a refused request as `ContextLimitExceeded` from the HTTP status (413), the
+provider's error code where it sends one and otherwise the message text (`ContextOverflowMessage`). The
+default detector trusts that category, leaves rate limit, quota and authorization failures alone, and reads
+the text of the other exceptions, so a chat client of your own is recognized by the common wordings. A host
+whose provider words it differently registers its own `IContextLengthExceededDetector`.
+
+Some servers never refuse: they drop part of the prompt and answer normally, so there is nothing to
+recognize. That is the default of Ollama, and an option of LM Studio (its context overflow policy) and of
+OpenAI Responses (`truncation: "auto"`). Keep the window configured for such a model no larger than the one
+the server really loads.
 
 ## Distributed orchestration and recovery
 
@@ -319,13 +476,30 @@ a child's `write_file`, `delete_file` and spilled tool output also land in the p
 "no session" directory they used before. Only the model loop sets it: a deterministic plan and the CLI gateway keep their own
 context.
 
+### Copies and continuation
+
+`AgentDefinition.AllowSelfDelegation` and `AgentDefinition.AllowDelegationContinuation` (both off by default) each offer the agent one more function;
+the continuation works for any child, a copy or a delegation target.
+
+- `delegate_to_self(task, effort?, model?)` runs a child with the same definition, tools and permission ceiling, on the run's provider. `effort`
+  never exceeds the agent's own (medium when it sets none). `model` is offered only for the entries of `SelfDelegationModels`. The copy is not
+  offered `delegate_to_self` again.
+- `continue_delegation(childRunId, message)` starts a new child run that carries the finished child's transcript, so it does not repeat its tool
+  calls. Only a child of the same run whose agent is still a permitted target can be continued. The delegation result names the `childRunId`,
+  and `DelegationStarted`/`DelegationCompleted` carry `continuesRunId`.
+
+Both count toward `MaxDelegationDepth`, `MaxChildAgents` and the tree-wide limits, and each child has its own per-run limits. To make
+continuation possible, the transcript of each child of an agent with `AllowDelegationContinuation` stays on its run after it ends (it holds prompts and tool results and
+is deleted with the run). A transcript larger than `MaxPausedTranscriptBytes`, or a child that ended without completing its loop (cancelled,
+timed out, provider error), cannot be continued.
+
 ### Delegation flow
 
 1. The model calls `delegate_to_<agent>`.
 2. `ExecuteDelegationAsync` validates:
    - The target is in `DelegationTargets`.
    - `DelegationDepth` does not exceed `RuntimeLimits.MaxDelegationDepth`.
-   - No cycle exists in `DelegationChain` (including self-delegation).
+   - No cycle exists in `DelegationChain` (including self-delegation, except the one copy of [an opted-in agent](#copies-and-continuation)).
    - The parent has not exceeded `RuntimeLimits.MaxChildAgents` in the current turn.
 3. The input of the child is the task text, unchanged, unless the host registered an `IDelegationInputFormatter`, which returns the child input from ids, names and the task (see [Shaping the delegation input](default-agent-orchestration.md#shaping-the-delegation-input)). A formatter failure ends only this delegation with the stable result `Delegation input could not be prepared.` and no child is created.
 4. A child run is created with `RootRunId`, `ParentRunId`, and updated `DelegationChain`.
@@ -352,6 +526,33 @@ recovery](#distributed-orchestration-and-recovery)). A child has no session of i
 A client can follow one child live by opening the run hub (`SubscribeRun`) with the child's own run id: history and the live
 tail are read from the root's stream and filtered to the events of that child (`SourceRunId` equal to the child), so the
 client receives that child's updates in order without reconnecting; subscribing by the root id still delivers everything.
+
+A run also pauses when a model asks the user with `ask_user_question` (state `WaitingForInput`); see [Asking the user during a
+run](user-questions.md).
+
+### Approvals asked by a delegated specialist
+
+The approval of a tool call that a specialist asks for belongs to the child run, and the root run waits on it
+(`WaitingForApproval` with `WaitingForDelegation`). A person who only knows the root run decides through it: the approve,
+reject and resume routes of `ApprovalsController` and the `AgentRunHub` methods (`ApproveTool`, `RejectTool`, `ResumeRun`) follow
+the delegation waits from the run they were given to the run that holds the call (`DelegatedApproval.ResolveAsync`) and act on
+that run. The privileged-call check and the audit entry describe the call of the child, not the delegation call of the root.
+
+A rejection ends the specialist: it does not carry on with the other calls of its round and does not ask the model again, so a
+model that keeps requesting the gated tool cannot pause the run a second time. The child ends `Cancelled` with
+`data.reason = approval_rejected`, and the root run ends `Completed` with the final message `The approval of '<tool>' was
+rejected by <user> (<reason>). '<agent>' stopped there, and nothing was run for it. ...`, streamed as its output and stored as
+the assistant message. Nothing stays in `approvals/pending`. Cancelling a waiting child by an administrator is different: the
+root continues with the cancellation as the result of its delegation call.
+
+After an approval the specialist's events are mirrored onto the root run too. The root's history already carried what the
+specialist did before it paused; when the approved child resumes (`ResumeAsync` of the child run) every event it produces from
+then on that is not terminal (`ToolCallStarted` and `ToolCallCompleted` of the approved tool, its output, nested delegations) is
+published again on the root run as a distinct delivery record (new `EventId`, the root's next sequence, `SourceRunId` = the
+run that produced it), the way the delegation loop mirrors the first part. The events API and the trace of the root therefore
+show that the approved tool ran and what it returned. The child's terminal events are not mirrored, the stream returned to the
+caller of `ResumeAsync` is unchanged, and a failure to publish the mirror is logged and does not change the resume. A CLI
+specialist (`ContinueCliRunAsync`) is not mirrored.
 
 ### Delegation from a deterministic plan
 
@@ -436,6 +637,20 @@ A cancellation request never outlives the processing that observed it. When proc
 a request is still pending, and the run is `WaitingForApproval` (it paused just as the request arrived), the orchestrator
 cancels the waiting run; either way the flag is cleared, so a later approval cannot resume the run into an old request.
 
+A run that no worker executes has nobody to read the request. If the endpoint cannot take the run's coordination lease
+(`run_lock:{id}`), a worker owns the run and reads the request itself; when it can, the run is queued or its worker
+is gone, and the endpoint ends it as `Cancelled` at once (`UnownedRunCancellation`) and answers `200`. The request is also
+kept for 24 hours in the Redis store, and a worker that takes a `Created` or `Queued` run checks it before it starts anything,
+so a request recorded while the run waited is honoured however long the wait was.
+
+### Stopping the host
+
+When the host receives the stop signal (SIGTERM), `RunDrainService` makes the run endpoint answer `503` (`server_stopping`,
+`Retry-After: 5`) so no new run starts, and waits for the runs being executed in the background to finish for up to
+`Lari:Runs:ShutdownDrainSeconds` (default 300, the default maximum duration of a run; `0` cancels at once). Runs that are
+still executing after that are cancelled and end as `Cancelled` instead of being cut with the process. The pod's termination
+grace period must exceed this time; the Helm chart sets 330 seconds and the host's shutdown wait to 315.
+
 ## Fault-injection matrix
 
 `FaultMatrixTests` (in `Lari.AI.Runtime.Tests`, folder `Agents/Execution/Faults`) drives the run loop through failures
@@ -474,3 +689,7 @@ The [resilient runs example](../examples/resilient-runs.md) applies the same thr
 - [Core: Ports & Store Interfaces](../core/ports-and-interfaces.md) — `IRunStore`, `IRunEventBus`, `IRunCheckpointStore`, `IDistributedLockService`
 - [Security & Diagnostics](security-and-diagnostics.md) — `RuntimeLimits` defaults
 - [Persistence](../persistence/index.md) — MongoDB/Redis requirements for distributed mode
+
+## Repeating a run from a step
+
+`POST api/lari/runs/{runId}/fork` with `{ "fromSequence": 42, "message": "optional correction" }` starts a new run from a step of a finished one. The new run has its own conversation, a copy of the original up to that event, so the tools that had run by then are not run again; the original is not changed. The step must be a round boundary (`fork_inside_round` otherwise), and a conversation that no longer holds the steps answers `run_history_gone` (410). In the forked run every call that is not read-only asks for approval, even one approved before, including background calls and the calls of the runs it delegates to or continues (`AgentRunRequest.RequireApprovalForChanges`, stored with each run). A hook that changes something is refused, since a hook cannot ask, and a delegation to an external CLI agent fails. The response lists in `toolsRunAfter` what the original had already done after the step. The caller needs `lari.runs.fork` and `lari.runs.execute` and must own the run. Files saved in the original conversation are not copied. In the console, a finished run has "Redo from here" under each tool round of its trace, for users with both permissions.

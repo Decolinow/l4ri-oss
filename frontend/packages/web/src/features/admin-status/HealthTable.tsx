@@ -1,16 +1,17 @@
 import React from 'react';
 import { Card, Flex, Typography } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
-import { LariTable } from '../../design-system/components/LariTable';
-import { useFormatters } from '../../hooks/useFormatters';
+import { LariDataTable } from '../../design-system/components/LariDataTable';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import type { SystemStatusHealth, SystemStatusHealthItem, SystemStatusThresholds } from '../../types';
 import { severityTone } from './statusSeverity';
+import { msg, t } from '../../i18n';
 
 const STATE_LABEL: Record<SystemStatusHealthItem['state'], string> = {
-  healthy: 'Healthy',
-  degraded: 'Degraded',
-  unhealthy: 'Not reachable',
-  unknown: 'Not probed yet',
+  healthy: msg('Healthy'),
+  degraded: msg('Degraded'),
+  unhealthy: msg('Not reachable'),
+  unknown: msg('Not probed yet'),
 };
 
 /**
@@ -24,51 +25,49 @@ export function HealthTable({
   health: SystemStatusHealth;
   thresholds: SystemStatusThresholds | null;
 }) {
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   const when = (iso: string | null) => (iso ? formatDate(iso, 'datetime', undefined, { dateStyle: 'medium', timeStyle: 'medium' }) : null);
 
   return (
-    <Card size="small" title="Dependencies" data-testid="status-health">
+    <Card size="small" title={t('Dependencies')} data-testid="status-health">
       <Flex vertical gap="small">
         {health.items.length === 0 ? (
-          <Typography.Text type="secondary">No dependency is probed on this host.</Typography.Text>
+          <Typography.Text type="secondary">{t('No dependency is probed on this server.')}</Typography.Text>
         ) : (
-          <LariTable<SystemStatusHealthItem>
-            size="small"
-            rowKey="name"
-            pagination={false}
-            dataSource={health.items}
+          <LariDataTable<SystemStatusHealthItem>
+            layout="table"
+            aria-label={t('Dependencies')}
+            items={health.items}
+            getKey={(item) => item.name}
+            itemNoun={t('dependencies')}
             columns={[
-              { title: 'Service', dataIndex: 'displayName', key: 'displayName' },
+              { header: t('Service'), key: 'displayName', render: (item) => item.displayName },
               {
-                title: 'State',
+                header: t('State'),
                 key: 'state',
-                render: (_value: unknown, item: SystemStatusHealthItem) => (
-                  <LariStatusTag status={STATE_LABEL[item.state]} tone={severityTone(item.severity)} />
-                ),
+                kind: 'status',
+                render: (item) => <LariStatusTag status={t(STATE_LABEL[item.state])} tone={severityTone(item.severity)} />,
               },
               {
-                title: 'Latency',
+                header: t('Latency'),
                 key: 'latency',
-                render: (_value: unknown, item: SystemStatusHealthItem) => (item.latencyMs == null ? '-' : `${item.latencyMs} ms`),
+                kind: 'number',
+                render: (item) => (item.latencyMs == null ? '-' : `${item.latencyMs} ms`),
               },
               {
-                title: 'Last healthy',
+                header: t('Last healthy'),
                 key: 'lastHealthy',
-                render: (_value: unknown, item: SystemStatusHealthItem) => when(item.lastHealthyAt) ?? (item.state === 'unknown' ? '-' : 'Not since start'),
+                kind: 'date',
+                render: (item) => when(item.lastHealthyAt) ?? (item.state === 'unknown' ? '-' : t('Not since start')),
               },
-              {
-                title: 'Detail',
-                key: 'detail',
-                render: (_value: unknown, item: SystemStatusHealthItem) => item.detail ?? '-',
-              },
+              { header: t('Detail'), key: 'detail', render: (item) => item.detail ?? '-' },
             ]}
           />
         )}
         <Typography.Text type="secondary">
-          {`Probed every ${health.probesRunEverySeconds} seconds by this API process.`}
-          {health.lastHealthyIsSinceProcessStart ? ' Last healthy is the last time this process saw the service healthy: it restarts with the process and is kept per replica.' : ''}
-          {thresholds ? ` Amber above ${thresholds.latencyAmberMs} ms.` : ''}
+          {t('Probed every {seconds} seconds by this API process.', { seconds: health.probesRunEverySeconds })}
+          {health.lastHealthyIsSinceProcessStart ? ` ${t('Last healthy is the last time this process saw the service healthy: it restarts with the process and is kept per replica.')}` : ''}
+          {thresholds ? ` ${t('Amber above {ms} ms.', { ms: thresholds.latencyAmberMs })}` : ''}
         </Typography.Text>
       </Flex>
     </Card>

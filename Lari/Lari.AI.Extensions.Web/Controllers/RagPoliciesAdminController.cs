@@ -1,8 +1,10 @@
 using Lari.AI.Api.Security;
+using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
+using Lari.AI.Extensions.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -27,11 +29,15 @@ public sealed class RagPoliciesAdminController : ControllerBase
     private readonly IRagPolicyStore _policies;
     private readonly IChatClientProvider? _chatClients;
 
+    private readonly IAgentRegistry? _agents;
+
     /// <summary>Creates the controller.</summary>
     /// <param name="policies">Tenant-scoped store of RAG policies.</param>
     /// <param name="chatClients">Chat client provider used to check that a configured rerank model exists; when <see langword="null"/> the rerank model is not checked against a provider.</param>
-    public RagPoliciesAdminController(IRagPolicyStore policies, IChatClientProvider? chatClients = null)
+    /// <param name="agents">Agent registry used to tell which agents use each policy.</param>
+    public RagPoliciesAdminController(IRagPolicyStore policies, IChatClientProvider? chatClients = null, IAgentRegistry? agents = null)
     {
+        _agents = agents;
         _policies = policies;
         _chatClients = chatClients;
     }
@@ -40,14 +46,42 @@ public sealed class RagPoliciesAdminController : ControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><c>200</c> with the list of policies; <c>401</c> without a tenant claim; <c>403</c> <c>permission_required</c> without the permission.</returns>
     [HttpGet]
+    [AgentManagersMayRead]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
         => Ok(await _policies.ListAsync(TenantId, cancellationToken));
+
+    /// <summary><c>GET api/admin/rag/policies/usage</c>. The agents of the tenant that use each policy.</summary>
+    [HttpGet("usage")]
+    [AgentManagersMayRead]
+    public async Task<IActionResult> Usage(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<Lari.AI.Core.Agents.Domain.AgentDefinition> agents =
+            _agents is null ? [] : await _agents.ListAsync(TenantId, cancellationToken);
+        return Ok(agents
+            .Where(agent => agent.RagPolicyId is not null)
+            .GroupBy(agent => agent.RagPolicyId!.Value)
+            .Select(group => new RagPolicyUsage(group.Key, group.Select(agent => agent.Name).Order(StringComparer.OrdinalIgnoreCase).ToList()))
+            .ToList());
+    }
+
+    // One default per tenant: marking a policy takes the mark off the others.
+    private async Task UnmarkOtherDefaultsAsync(Guid policyId, CancellationToken cancellationToken)
+    {
+        foreach (var other in await _policies.ListAsync(TenantId, cancellationToken))
+        {
+            if (other.Id != policyId && other.IsTenantDefault)
+            {
+                await _policies.UpsertAsync(other with { IsTenantDefault = false }, cancellationToken);
+            }
+        }
+    }
 
     /// <summary><c>GET api/admin/rag/policies/{policyId}</c>. Requires <c>lari.knowledge.manage</c> and a tenant claim. Reads one policy of the caller's tenant.</summary>
     /// <param name="policyId">Policy id (a GUID route segment).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><c>200</c> with the policy; <c>404</c> when it does not exist in the tenant; <c>401</c> / <c>403</c> as for the list.</returns>
     [HttpGet("{policyId:guid}")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> Get(
         Guid policyId,
         CancellationToken cancellationToken)
@@ -96,10 +130,16 @@ public sealed class RagPoliciesAdminController : ControllerBase
                 HybridSearch = request.HybridSearch ?? HybridSearchConfig.CreateDefault(),
                 Chunking = request.Chunking,
                 QueryLogEnabled = request.QueryLogEnabled ?? true,
+                IsTenantDefault = request.IsTenantDefault ?? false,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown"
             };
             await _policies.UpsertAsync(policy, cancellationToken);
+            if (policy.IsTenantDefault)
+            {
+                await UnmarkOtherDefaultsAsync(policy.Id, cancellationToken);
+            }
+
             return CreatedAtAction(nameof(Get), new { policyId = policy.Id }, policy);
         }
         catch (Exception exception)
@@ -159,10 +199,16 @@ public sealed class RagPoliciesAdminController : ControllerBase
                     ? null
                     : request.Chunking ?? existing.Chunking,
                 QueryLogEnabled = request.QueryLogEnabled ?? existing.QueryLogEnabled,
+                IsTenantDefault = request.IsTenantDefault ?? existing.IsTenantDefault,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown"
             };
             await _policies.UpsertAsync(updated, cancellationToken);
+            if (updated.IsTenantDefault)
+            {
+                await UnmarkOtherDefaultsAsync(updated.Id, cancellationToken);
+            }
+
             return Ok(updated);
         }
         catch (Exception exception)
@@ -242,10 +288,17 @@ public sealed class RagPoliciesAdminController : ControllerBase
 /// <param name="Chunking">Default chunking options for ingestion; on update omitted keeps the stored value.</param>
 /// <param name="QueryLogEnabled">Whether searches under this policy are query-logged; defaults to <see langword="true"/> on create, omitted keeps the stored value on update.</param>
 /// <param name="ClearChunking">On update, <see langword="true"/> removes the stored chunking options; rejected together with <paramref name="Chunking"/>.</param>
+/// <param name="IsTenantDefault">Makes this the search rule of the tenant; false when omitted on create, the stored value on update.</param>
 public sealed record SaveRagPolicyRequest(
     string Name,
     string? Description = null,
     HybridSearchConfig? HybridSearch = null,
     ChunkingOptions? Chunking = null,
     bool? QueryLogEnabled = null,
-    bool? ClearChunking = null);
+    bool? ClearChunking = null,
+    bool? IsTenantDefault = null);
+
+/// <summary>The agents that use a RAG policy.</summary>
+/// <param name="PolicyId">The policy.</param>
+/// <param name="Agents">Names of the agents bound to it.</param>
+public sealed record RagPolicyUsage(Guid PolicyId, IReadOnlyList<string> Agents);

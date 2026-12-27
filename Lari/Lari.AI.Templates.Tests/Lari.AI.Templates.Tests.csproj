@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Compiles and tests the sources of the `dotnet new lari-agent` template against the projects of this repository, so
+    a change that breaks the template fails CI. Program.cs is left out: a test project has its own entry point.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\templates\lari-agent\LariAgent\*.cs" Exclude="..\..\templates\lari-agent\LariAgent\Program.cs" LinkBase="Template" />
+    <Compile Include="..\..\templates\lari-agent\LariAgent.Tests\*.cs" LinkBase="Template\Tests" />
+    <None Include="..\..\templates\lari-agent\LariAgent\recordings\**\*" LinkBase="recordings" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

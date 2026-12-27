@@ -49,6 +49,7 @@ public sealed class ElevenLabsSpeechSynthesisClientFactory(
             ApplyTextNormalization = ModuleConfigReader.Value(config, "ApplyTextNormalization", "auto"),
             MaxTextCharacters = ModuleConfigReader.Positive(config, "MaxTextCharacters", 10000),
             TimeoutSeconds = ModuleConfigReader.Positive(config, "TimeoutSeconds", 120),
+            MaxRetryAfterSeconds = ModuleConfigReader.Positive(config, "MaxRetryAfterSeconds", 60),
             MaxRetries = ModuleConfigReader.NonNegative(config, "MaxRetries", 3),
             RetryBaseDelaySeconds = ModuleConfigReader.NonNegative(config, "RetryBaseDelaySeconds", 2),
             ZeroRetention = ModuleConfigReader.Flag(config, "ZeroRetention", false),

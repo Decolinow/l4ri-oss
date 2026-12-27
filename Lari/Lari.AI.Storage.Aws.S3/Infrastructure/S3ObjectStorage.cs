@@ -6,6 +6,7 @@ using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using Lari.AI.Storage.Aws.S3.Configuration;
 using Lari.AI.Storage.Domain;
+using Lari.AI.Storage.Infrastructure;
 using Lari.AI.Storage.Ports;
 using Microsoft.Extensions.Options;
 
@@ -39,6 +40,8 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
     private readonly IAmazonS3 _client;
     private readonly TransferUtility _transferUtility;
     private readonly string _bucket;
+    private long _maxBufferedReadBytes = new AwsS3StorageOptions().MaxBufferedReadBytes;
+    private int _maxListedKeys = new AwsS3StorageOptions().MaxListedKeys;
 
     /// <summary>Creates the provider from the options.</summary>
     public S3ObjectStorage(IOptions<AwsS3StorageOptions> options)
@@ -57,11 +60,20 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
             ? throw new ArgumentException("AwsS3StorageOptions.Bucket is required.", nameof(options))
             : options.Bucket;
 
+        _maxBufferedReadBytes = options.MaxBufferedReadBytes;
+        _maxListedKeys = options.MaxListedKeys;
         _client = CreateClient(options);
         _transferUtility = new TransferUtility(_client);
     }
 
     /// <summary>Uses an already-configured SDK client (tests substitute a recording client).</summary>
+    internal S3ObjectStorage(IAmazonS3 client, AwsS3StorageOptions options)
+        : this(client, options.Bucket)
+    {
+        _maxBufferedReadBytes = options.MaxBufferedReadBytes;
+        _maxListedKeys = options.MaxListedKeys;
+    }
+
     internal S3ObjectStorage(IAmazonS3 client, string bucket)
     {
         _client = client;
@@ -140,7 +152,9 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
             using var response = await _client
                 .GetObjectAsync(new GetObjectRequest { BucketName = _bucket, Key = normalized }, cancellationToken)
                 .ConfigureAwait(false);
-            var body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+            // Refused from the declared length, before anything is allocated for it.
+            ObjectStorageLimits.EnsureReadable(normalized, response.ContentLength, _maxBufferedReadBytes);
+            var body = await ReadBodyAsync(response, normalized, _maxBufferedReadBytes, cancellationToken).ConfigureAwait(false);
 
             var fileName = ReadUserMetadata(response.Metadata, FileNameMetadataKey);
             var contentType = string.IsNullOrWhiteSpace(response.Headers.ContentType)
@@ -216,7 +230,7 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> ListAsync(string? prefix = null, CancellationToken cancellationToken = default)
     {
-        var request = new ListObjectsV2Request { BucketName = _bucket, Prefix = prefix };
+        var request = new ListObjectsV2Request { BucketName = _bucket, Prefix = ObjectStorageLimits.ValidatePrefix(prefix) };
         var keys = new List<string>();
         do
         {
@@ -224,6 +238,7 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
             foreach (var obj in response.S3Objects ?? [])
             {
                 keys.Add(obj.Key);
+                ObjectStorageLimits.EnsureListable(keys.Count, _maxListedKeys);
             }
 
             if (response.IsTruncated != true)
@@ -241,7 +256,7 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
     /// <summary>The objects and bytes under a prefix from the <c>ListObjectsV2</c> pages (each object carries its size); stops at the cap.</summary>
     public async Task<ObjectStorageStatistics> GetStatisticsAsync(string? prefix, int maxObjects, CancellationToken cancellationToken = default)
     {
-        var request = new ListObjectsV2Request { BucketName = _bucket, Prefix = prefix };
+        var request = new ListObjectsV2Request { BucketName = _bucket, Prefix = ObjectStorageLimits.ValidatePrefix(prefix) };
         long files = 0, bytes = 0;
         do
         {
@@ -369,6 +384,29 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
         }
     }
 
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+    {
+        ObjectStorageRanges.Validate(offset, length);
+        var normalized = StorageKeyValidator.Validate(key);
+        var request = new GetObjectRequest { BucketName = _bucket, Key = normalized };
+        if (offset > 0 || length is not null)
+        {
+            // An open-ended range is "bytes=offset-"; AWS accepts the end of the range as the last byte, inclusive.
+            request.ByteRange = length is { } count ? new ByteRange(offset, offset + count - 1) : new ByteRange($"bytes={offset}-");
+        }
+
+        try
+        {
+            var response = await _client.GetObjectAsync(request, cancellationToken).ConfigureAwait(false);
+            return new ResponseStream(response);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Presigned GET URL — a local SigV4 signing computation using
     /// the client's configured credentials; no network round trip.
@@ -419,9 +457,9 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
     /// Materializes the response body for the byte[]-based <see cref="GetAsync"/>
     /// contract. When the SDK reports the length, the array is allocated once
     /// at that size (no MemoryStream growth or <c>ToArray</c> copy). Streaming
-    /// callers should use <see cref="OpenReadAsync"/> instead.
+    /// callers should use <see cref="OpenReadAsync(string, CancellationToken)"/> instead.
     /// </summary>
-    private static async Task<byte[]> ReadBodyAsync(GetObjectResponse response, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadBodyAsync(GetObjectResponse response, string key, long maxBytes, CancellationToken cancellationToken)
     {
         if (response.ContentLength is >= 0 and <= int.MaxValue)
         {
@@ -430,9 +468,7 @@ public sealed class S3ObjectStorage : IObjectStorage, IObjectStorageStatistics, 
             return body;
         }
 
-        await using var buffer = new MemoryStream();
-        await response.ResponseStream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-        return buffer.ToArray();
+        return await ObjectStorageLimits.ReadToEndAsync(response.ResponseStream, key, maxBytes, cancellationToken).ConfigureAwait(false);
     }
 
     private static string? ReadUserMetadata(Amazon.S3.Model.MetadataCollection metadata, string key)

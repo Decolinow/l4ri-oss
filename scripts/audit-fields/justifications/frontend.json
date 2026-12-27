@@ -1,17 +1,29 @@
 {
   "descriptors": {},
   "frontend": {
+    "frontend/packages/web/src/features/alexa/AlexaAdminCards.tsx::alexa-redirects": "The redirect addresses Amazon shows for the skill, pasted one per line; the server accepts only https addresses of its allowed hosts.",
+    "frontend/packages/web/src/features/home/ConnectionTab.tsx::Home Assistant address (IP or name, with the port)": "Free address of the administrator's own Home Assistant; the server checks it before connecting and the screen has a test button.",
+    "frontend/packages/web/src/features/admin-users/UsersTab.tsx::resetLink.isNew ? t('Set password link') : t('Password reset link')": "A read-only display of the single-use reset link the console builds from the token the server issued, shown once so the administrator can hand it over; nothing is typed into it.",
+    "frontend/packages/web/src/features/admin-integrations/WebhooksPanel.tsx::Address": "Free URL of the receiver endpoint, validated as an absolute https address by the form; the host policy is enforced by the server.",
+    "frontend/packages/web/src/features/admin-integrations/WebhooksPanel.tsx::Event types": "A free list of event type names typed by the operator; the server checks each name against the known event catalog.",
     "frontend/packages/web/src/features/admin-prompts/PromptsAdminPanel.tsx::Key": "The identifier of a prompt template: free dotted text chosen once by the operator (lower-cased by the server), not a value from a fixed list.",
     "frontend/packages/web/src/features/admin-integrations/ApiToolsPanel.tsx::Endpoint template": "A URL template with {{placeholders}} for the tool arguments, so it is not a plain URL the browser can validate; the server checks the resolved address.",
     "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::URL": "Free URL of a remote MCP server, validated as an absolute http or https address by the form (the host policy is enforced by the server).",
     "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::Arguments": "The command line arguments of a local MCP process: free text of the operator, split by the server.",
     "frontend/packages/web/src/features/admin-placeholders/PlaceholdersAdminPanel.tsx::Default value (fallback)": "The text a placeholder resolves to when its source fails: free text written by the author of the placeholder.",
     "frontend/packages/web/src/features/admin-pricing/ProviderModelFields.tsx::Provider name": "Fallback for a provider this host does not run, or when the module list is unknown; the enabled providers are a select with a custom entry.",
-    "frontend/packages/web/src/features/admin-rag/RagAdminPanel.tsx::Embedding module": "A disabled display of the module a collection was created with; the choice at creation is a select of the enabled model providers.",
-    "frontend/packages/web/src/features/admin-rag/RagAdminPanel.tsx::Embedding model": "An optional note of the model id, informational today because the model that embeds is the one configured on the module; there is no catalog of embedding models per module to offer.",
-    "frontend/packages/web/src/pages/ChatPage/LariChat.tsx::Message": "The chat message composer: free text written by the user.",
+    "frontend/packages/web/src/features/admin-agents/ModelOverrides.tsx::Model for a separate value of {name}": "A model id typed to override one setting: the models a provider serves are not listed to this editor, and an id that no model matches changes nothing.",
+    "frontend/packages/web/src/features/admin-settings/PlanLimitsCard.tsx::Planner model": "A model id of the host's default chat client, which the plan settings do not name, so there is no module catalog to offer; the planner reports a model it cannot run.",
+    "frontend/packages/web/src/features/admin-settings/PlanLimitsCard.tsx::Advisor model": "A model id of the host's default chat client, which the plan settings do not name, so there is no module catalog to offer; saving refuses a model that can advise nothing.",
+    "frontend/packages/web/src/features/admin-settings/PlanLimitsCard.tsx::Reviewer model": "A model id of the host's default chat client, which the plan settings do not name, so there is no module catalog to offer; the planner reports a model it cannot run.",
+    "frontend/packages/web/src/features/admin-rag/RagCollectionEditor.tsx::Model of the service": "An optional note of the model id, informational today because the model that embeds is the one configured on the module; there is no catalog of embedding models per module to offer.",
+    "frontend/packages/web/src/features/chat/ChatComposer.tsx::Message": "The chat message composer: free text written by the user.",
     "frontend/packages/web/src/features/admin-status/ModuleParameterField.tsx::parameter.displayName": "The fallback of the parameter renderer for a parameter that declares no type (and for a URL or secret input); every parameter with a declared type, allowed values or catalog gets its own control.",
     "frontend/packages/web/src/features/admin-pricing/PriceOverrideDialog.tsx::Why (note)": "A free-text reason written by the administrator when overriding a price (up to 500 characters); it is recorded with the override and in the audit log and has no fixed set of values.",
-    "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::Working directory (optional)": "A directory on the API host: a free path of the operator, with no list the console could offer."
+    "frontend/packages/web/src/features/admin-integrations/McpServersPanel.tsx::Working directory (optional)": "A directory on the API host: a free path of the operator, with no list the console could offer.",
+    "frontend/packages/web/src/features/admin-whatsapp/ConnectionTab.tsx::WhatsApp account id (WABA)": "An identifier Meta assigns to the organization's WhatsApp Business account; the administrator copies it from Meta and the console has no list to offer.",
+    "frontend/packages/web/src/features/admin-whatsapp/NumbersTab.tsx::Confirmation word": "The word the administrator types to confirm disabling every number; typing it is the confirmation.",
+    "frontend/packages/web/src/features/admin-agents/AgentIdentityGroup.tsx::Name": "The free name an operator gives an agent (read-only for agents the host provides); there is no list to choose from.",
+    "frontend/packages/web/src/features/approvals/BackupApprovals.tsx::Why are you denying? (at least {min} characters)": "The free written reason the backup approver gives for denying; {min} is only the minimum length shown in the prompt."
   }
 }

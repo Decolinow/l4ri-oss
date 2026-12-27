@@ -6,6 +6,7 @@ using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Modules.Ports;
 using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Secrets.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Runtime.Modules.Application;
@@ -250,6 +251,39 @@ public sealed class ModulesAdminController : ControllerBase
     }
 
     /// <summary>
+    /// <c>POST api/admin/modules/{name}/replay-activation</c>. Runs the activation handlers of a module that is already enabled for the
+    /// tenant again, so a tenant that enabled it on an earlier version receives the new default agents and tools without switching the
+    /// module off and on. The handlers are idempotent.
+    /// </summary>
+    /// <returns><c>200</c> with the module object; <c>404</c> when the module is not wired; <c>409</c> when it is not enabled for the
+    /// tenant; <c>501</c> when the host has no activation service.</returns>
+    [HttpPost("{name}/replay-activation")]
+    public async Task<IActionResult> ReplayActivation(string name, CancellationToken cancellationToken)
+    {
+        var module = WiredModules()
+            .FirstOrDefault(candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (module is null)
+        {
+            return NotFound(new { message = $"Module '{name}' is not wired into this host." });
+        }
+
+        if (_activationService is null)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { message = "This host does not run module activation handlers." });
+        }
+
+        var record = await _enablement.GetAsync(TenantId, module.Name, cancellationToken);
+        if (record?.IsEnabled != true && !module.IsCore)
+        {
+            return Conflict(new { message = $"Module '{module.Name}' is not enabled: enable it instead." });
+        }
+
+        await _activationService.ReplayActivationAsync(TenantId, module.Name, cancellationToken);
+        _permissionCatalog?.Invalidate(TenantId);
+        return Ok(ToResponse(module, record ?? ModuleEnablementRecord.CreateDefault(TenantId, module.Name), hasBeenChanged: record is not null, await MissingRequiredParametersAsync(module, cancellationToken)));
+    }
+
+    /// <summary>
     /// <c>GET api/admin/modules/{name}/parameters</c>. Lists the module's declared parameters with the value in
     /// effect for the tenant (host configuration, then tenant configuration, then declared default). Secret
     /// values and secret defaults are masked as <c>****</c>. Each parameter also reports whether the host pins it
@@ -336,6 +370,7 @@ public sealed class ModulesAdminController : ControllerBase
                     max = param.Max,
                     unit = param.Unit,
                     optionsSource = param.OptionsSource,
+                    modelKind = param.ModelKind,
                     allowCustomValue = param.AllowCustomValue,
                     validationPattern = param.ValidationPattern,
                     formatHint = param.FormatHint
@@ -469,7 +504,8 @@ public sealed class ModulesAdminController : ControllerBase
     /// <c>PUT api/admin/modules/{name}/parameters/{parameterName}</c>. Stores the tenant's value for a declared
     /// parameter. Secret parameters are encrypted (when an encryption service exists) before being stored.
     /// Changing a non-secret parameter that says where a credentialed module connects additionally requires the
-    /// <c>lari.secrets.manage</c> permission. A missing <c>Value</c> is stored as an empty string.
+    /// <c>lari.secrets.manage</c> permission. A missing <c>Value</c> is stored as an empty string. When the module is enabled, its
+    /// activation handlers are told the configuration changed.
     /// </summary>
     /// <param name="name">Module name from the route (case-insensitive).</param>
     /// <param name="parameterName">Declared parameter name from the route (case-insensitive).</param>
@@ -556,13 +592,21 @@ public sealed class ModulesAdminController : ControllerBase
             User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown");
 
         await _configStore.UpsertAsync(record, cancellationToken);
+        if (_activationService is not null
+            && (module.IsCore || (await _enablement.GetAsync(TenantId, module.Name, cancellationToken)).IsEnabled))
+        {
+            await _activationService.NotifyConfigurationChangedAsync(TenantId, module.Name, cancellationToken);
+        }
+
         return NoContent();
     }
 
     /// <summary>
     /// Reports the tenant's active VectorStorage module — the one
     /// <c>IActiveVectorStoreProvider</c> resolves at runtime — plus every
-    /// wired VectorStorage module the tenant could pick instead.
+    /// wired VectorStorage module the tenant could pick instead. <c>resolved</c> is the module retrieval uses for the tenant
+    /// with its <c>state</c> (<c>host_default</c>, <c>ready</c>, <c>not_configured</c> with <c>missingParameters</c>, or
+    /// <c>unavailable</c>); null when the host does not resolve vector stores per tenant.
     /// </summary>
     [HttpGet("active-vector-store")]
     public async Task<IActionResult> GetActiveVectorStore(CancellationToken cancellationToken)
@@ -582,8 +626,47 @@ public sealed class ModulesAdminController : ControllerBase
         return Ok(new
         {
             active,
-            candidates = candidates.Select(module => new { module.Name, module.DisplayName })
+            candidates = candidates.Select(module => new { module.Name, module.DisplayName }),
+            resolved = await ResolveVectorStoreStateAsync(candidates, cancellationToken)
         });
+    }
+
+    // What retrieval would meet for this tenant: the module the runtime resolves (binding, stored choice, first enabled one) and
+    // whether its store can be built. Null when the host does not resolve vector stores per tenant.
+    private async Task<object?> ResolveVectorStoreStateAsync(ModuleDescriptor[] candidates, CancellationToken cancellationToken)
+    {
+        var services = HttpContext?.RequestServices;
+        if (services?.GetService<IActiveVectorStoreProvider>() is not { } activeStore
+            || services.GetService<IVectorStoreResolver>() is not { } resolver)
+        {
+            return null;
+        }
+
+        string? name = null;
+        var state = "host_default";
+        IReadOnlyList<string> missing = [];
+        try
+        {
+            name = await activeStore.GetActiveVectorStoreAsync(TenantId, RetrievalCapability, cancellationToken);
+            if (name is not null)
+            {
+                await resolver.ResolveAsync(TenantId, RetrievalCapability, cancellationToken);
+                state = "ready";
+            }
+        }
+        catch (ModuleNotConfiguredException exception)
+        {
+            state = "not_configured";
+            missing = exception.MissingParameters;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Only the state is reported, never a provider message.
+            state = "unavailable";
+        }
+
+        var module = candidates.FirstOrDefault(candidate => candidate.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return new { name, displayName = module?.DisplayName ?? name, state, missingParameters = missing };
     }
 
     /// <summary>
@@ -631,6 +714,7 @@ public sealed class ModulesAdminController : ControllerBase
     // uses to key the per-tenant "active_vector_store" preference in IModuleConfigStore.
     private const string SystemModuleName = "_system";
     private const string ActiveVectorStoreParameterName = "active_vector_store";
+    private const string RetrievalCapability = "retrieval";
 
     /// <summary>
     /// Lists the tenant's capability backend bindings plus every

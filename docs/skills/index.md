@@ -37,6 +37,12 @@ When an agent has skill bindings, the runtime can expose two tools:
    module, exposure, role, permission, approval, and risk checks still apply;
    a skill cannot grant access that the caller does not already have.
 
+A binding can also be **pre-activated** (`AgentSkillBinding.PreActivated`): the skill is then active from the first turn of every run
+of the agent, with no `read_skill` round. Its instructions are added to the system prompt, its tools are offered from the start, and
+`${{agent.skillIndex}}` no longer lists it. Use it for the one or two skills an agent needs on almost every turn: the instructions cost
+their tokens on every model call, so keep the others on demand.
+The agent administration API reads and sets it as `skillBindings[].preActivated`.
+
 An agent binding can be disabled without deleting the catalog entry. A skill
 must also be enabled. Bindings are managed through the agent administration
 API; an update that omits `skillBindings` preserves them, while an empty list
@@ -86,7 +92,11 @@ Create and update JSON uses `key`, `displayName`, `description`, `instructions`,
 `allowedTools`, `ownerModule`, `tags`, and `isEnabled`. Keys are normalized to
 lowercase and must match `^[a-z0-9]+(?:[._-][a-z0-9]+)*$`. Descriptions are
 required and limited to 400 characters; instructions are required and limited
-to 64,000 characters. `ownerModule` defaults to `skills` when omitted. The
+to 64,000 characters. The key is limited to 128 characters, the display name to 200, a skill has at most 32 tags of at most 64 characters and
+grants at most 64 tools of at most 200 characters. Tags and the display name are matched by `search_skills` like the key (without regard to accents), so a
+skill written in English is found in Portuguese by giving it a Portuguese display name and Portuguese tags as synonyms. An update may send
+`expectedVersion`, the version the editor read; when the stored version differs the update is refused with `409`
+(`{ message, currentVersion }`) and nothing is written. `ownerModule` defaults to `skills` when omitted. The
 controller assigns version 1 on create and increments the current version on
 update; Core validation rejects a non-positive version. The Core validator
 rejects blank allowed-tool names, but the admin controller trims and removes

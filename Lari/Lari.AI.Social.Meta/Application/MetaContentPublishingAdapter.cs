@@ -30,9 +30,9 @@ public sealed class MetaContentPublishingAdapter(
     /// <summary><c>true</c> when an <see cref="ISocialAccountCredentialResolver"/> was supplied, so a selected social account can be resolved to its own token.</summary>
     public bool SupportsAccountRouting => credentialResolver is not null;
 
-    /// <summary>Validates the <c>facebook.*</c> metadata and the idempotency key, resolves the media for photo and Reel posts, and delegates to <see cref="IMetaGraphClient"/>.</summary>
+    /// <summary>Validates the <c>facebook.*</c> metadata and the idempotency key, resolves the media for photo, Reel and video posts, and delegates to <see cref="IMetaGraphClient"/>.</summary>
     /// <remarks>
-    /// Non-retryable failures: <c>unsupported_channel</c>, the metadata validator's issue code, <c>missing_idempotency_key</c>, and for photo and Reel posts <c>invalid_asset</c> (not exactly one asset, or the wrong content type for the format),
+    /// Non-retryable failures: <c>unsupported_channel</c>, the metadata validator's issue code, <c>missing_idempotency_key</c>, and for photo, Reel and video posts <c>invalid_asset</c> (not exactly one asset, or the wrong content type for the format),
     /// <c>tenant_required</c>, <c>storage_not_configured</c> (no storage resolver) and <c>asset_not_found</c>. A storage that cannot produce a public URL is not an error here; the client decides by <c>PhotoUploadMode</c>.
     /// </remarks>
     /// <param name="content">The content to publish.</param>
@@ -59,7 +59,7 @@ public sealed class MetaContentPublishingAdapter(
 
         var idempotencyKey = content.IdempotencyKey!;
         var format = FacebookPublishMetadata.Read(content.PlatformMetadata).Format;
-        if (format is not (PlatformMetadataKeys.Facebook.FormatPhoto or PlatformMetadataKeys.Facebook.FormatReel))
+        if (format is not (PlatformMetadataKeys.Facebook.FormatPhoto or PlatformMetadataKeys.Facebook.FormatReel or PlatformMetadataKeys.Facebook.FormatVideo))
         {
             return await client.PublishAsync(content, idempotencyKey, null, cancellationToken).ConfigureAwait(false);
         }
@@ -71,7 +71,8 @@ public sealed class MetaContentPublishingAdapter(
     private async Task<(FacebookMedia? Media, PublishResult? Failure)> ResolveMediaAsync(
         PublishableContent content, string format, CancellationToken cancellationToken)
     {
-        var noun = format == PlatformMetadataKeys.Facebook.FormatReel ? "video" : "image";
+        var wantsVideo = format is PlatformMetadataKeys.Facebook.FormatReel or PlatformMetadataKeys.Facebook.FormatVideo;
+        var noun = wantsVideo ? "video" : "image";
         if (content.MediaStorageKeys.Count != 1)
         {
             return (null, PublishResult.Failure(
@@ -99,7 +100,7 @@ public sealed class MetaContentPublishingAdapter(
         }
 
         var isVideo = InstagramAssetSpec.ClassifyContentType(stored.ContentType);
-        if (isVideo != (format == PlatformMetadataKeys.Facebook.FormatReel))
+        if (isVideo != wantsVideo)
         {
             return (null, PublishResult.Failure(
                 "invalid_asset",

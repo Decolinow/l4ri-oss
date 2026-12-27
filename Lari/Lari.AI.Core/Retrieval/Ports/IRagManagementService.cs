@@ -121,6 +121,35 @@ public interface IRagManagementService
         => throw new NotSupportedException(
             $"{GetType().Name} does not support ingestion recovery.");
 
+    /// <summary>
+    /// Reads back from the vector store the chunks that the catalog lists for every <see cref="RagDocumentStatus.Ready"/> document of
+    /// the collection and reports the documents with a chunk the store does not hold. Nothing is changed. Returns null when the
+    /// collection is unknown or belongs to another tenant. The default throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    ValueTask<RagVectorCheck?> CheckVectorsAsync(
+        Guid collectionId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} does not support checking the vectors of a collection.");
+
+    /// <summary>
+    /// Indexes the <see cref="RagDocumentStatus.Ready"/> documents of the collection again from the content stored in the catalog, for a
+    /// vector store that lost its data while the catalog kept the documents. With <paramref name="missingOnly"/> (the default) only the
+    /// documents that <see cref="CheckVectorsAsync"/> reports as missing vectors are indexed; otherwise every Ready document is. Each
+    /// document goes back to <see cref="RagDocumentStatus.Processing"/> and is indexed in this call, with the same retry policy as the
+    /// recovery worker; the chunks it listed are removed first. The embedding usage is attributed to the requesting user. Returns null
+    /// when the collection is unknown or belongs to another tenant. Throws <see cref="NotSupportedException"/> when the catalog cannot
+    /// claim documents. The default throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    ValueTask<RagReindexResult?> ReindexCollectionAsync(
+        Guid collectionId,
+        string tenantId,
+        bool missingOnly = true,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException(
+            $"{GetType().Name} does not support re-indexing a collection.");
+
     /// <summary>Searches the collection and returns up to <paramref name="limit"/> results.</summary>
     ValueTask<IReadOnlyList<RagQueryResult>> SearchAsync(
         Guid collectionId,
@@ -141,6 +170,84 @@ public interface IRagManagementService
         int limit = 5,
         AgentId? agentId = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Searches like <see cref="SearchCollectionAsync"/> and keeps only chunks whose metadata equals every entry of
+    /// <paramref name="metadata"/>, returning up to <paramref name="limit"/> of them. The default implementation asks
+    /// <see cref="SearchCollectionAsync"/> for four times as many and filters the answer, so it may return fewer than exist.
+    /// </summary>
+    async ValueTask<IReadOnlyList<RagQueryResult>> SearchCollectionByMetadataAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        IReadOnlyDictionary<string, string> metadata,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var found = await SearchCollectionAsync(
+            collectionName, tenantId, query, Math.Min(100, Math.Max(1, limit) * 4), agentId, cancellationToken);
+        return found
+            .Where(result => metadata.All(pair => result.Metadata.TryGetValue(pair.Key, out var value)
+                && string.Equals(value?.ToString(), pair.Value, StringComparison.Ordinal)))
+            .Take(Math.Max(1, limit))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Searches like <see cref="SearchCollectionAsync"/> and also reports how the search ran: the sources that answered, the stages
+    /// that failed or were skipped, and the results the score floor removed. The default implementation runs
+    /// <see cref="SearchCollectionAsync"/> and reports nothing (<see cref="RagSearchSummary.Empty"/>), so implementers written before it
+    /// existed keep compiling.
+    /// </summary>
+    async ValueTask<RagSearchOutcome> SearchCollectionWithSummaryAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+        => new(
+            await SearchCollectionAsync(collectionName, tenantId, query, limit, agentId, cancellationToken),
+            RagSearchSummary.Empty);
+
+    /// <summary>
+    /// Searches a collection as <paramref name="agentId"/> would (or with the default settings when null), optionally only in the
+    /// documents <paramref name="filter"/> keeps, and says why each result ranked. The default throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    ValueTask<RagExplainedOutcome> SearchExplainedAsync(
+        Guid collectionId,
+        string tenantId,
+        string query,
+        int limit = 5,
+        AgentId? agentId = null,
+        RagDocumentFilter? filter = null,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support explained search.");
+
+    /// <summary>
+    /// The settings a search of the collection runs with, for the agent when given. The default throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    ValueTask<RagSearchSettings> GetSearchSettingsAsync(
+        Guid collectionId,
+        string tenantId,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support reading the effective search settings.");
+
+    /// <summary>
+    /// Searches like <see cref="SearchCollectionWithSummaryAsync"/>, only in the documents <paramref name="filter"/> keeps. The default
+    /// throws <see cref="NotSupportedException"/>.
+    /// </summary>
+    ValueTask<RagSearchOutcome> SearchCollectionFilteredAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        RagDocumentFilter filter,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} does not support filtered search.");
 
     /// <summary>
     /// Searches inside one document. <paramref name="agentId"/> has the same meaning as for

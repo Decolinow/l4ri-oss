@@ -41,8 +41,8 @@ public sealed class AnthropicChatClientFactory(
         var maxOutputTokens = AnthropicOptions.DefaultMaxOutputTokens;
         if (config.TryGetValue("MaxOutputTokens", out var maxText) && !string.IsNullOrWhiteSpace(maxText))
         {
-            if (int.TryParse(maxText, out var parsedMax) && parsedMax > 0) maxOutputTokens = parsedMax;
-            else logger?.LogWarning("Anthropic module parameter MaxOutputTokens is not a positive integer; using {Default}.", maxOutputTokens);
+            if (int.TryParse(maxText, out var parsedMax) && parsedMax >= 0) maxOutputTokens = parsedMax;
+            else logger?.LogWarning("Anthropic module parameter MaxOutputTokens is not a non-negative integer; using {Default} (0 is the model's maximum).", maxOutputTokens);
         }
         int Bounded(string name, int fallback, int min, int max)
         {
@@ -51,6 +51,7 @@ public sealed class AnthropicChatClientFactory(
             logger?.LogWarning("Anthropic module parameter {Parameter} must be an integer between {Min} and {Max}; using {Default}.", name, min, max, fallback);
             return fallback;
         }
+        bool Flag(string name) => config.TryGetValue(name, out var text) && bool.TryParse(text, out var on) && on;
         string Required(string name)
             => config.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
                 ? value
@@ -72,6 +73,11 @@ public sealed class AnthropicChatClientFactory(
                     ? cacheMode : AnthropicCacheMode.Automatic,
             CacheControlSupported = !(config.TryGetValue("CacheControlSupported", out var supportedText)
                 && bool.TryParse(supportedText, out var supported) && !supported),
+            ServerSideFallback = Flag("ServerSideFallback"),
+            StrictTools = Flag("StrictTools"),
+            MidConversationToolChanges = Flag("MidConversationToolChanges"),
+            EagerToolInputStreaming = Flag("EagerToolInputStreaming"),
+            CodeExecution = Flag("CodeExecution"),
             CacheTools = config.TryGetValue("CacheTools", out var toolsText) && bool.TryParse(toolsText, out var cacheTools) && cacheTools,
             StreamIdleTimeoutSeconds = Bounded("StreamIdleTimeoutSeconds", 120, 0, 3600),
             MaxRetries = Bounded("MaxRetries", 2, 0, 5),
@@ -82,6 +88,11 @@ public sealed class AnthropicChatClientFactory(
                 && Enum.TryParse<AnthropicForcedToolChoicePolicy>(policyText?.Trim(), ignoreCase: true, out var policy)
                     ? policy : AnthropicForcedToolChoicePolicy.Fail,
             DefaultEffort = defaultEffort,
+            ExactTokenCounting = config.TryGetValue("ExactTokenCounting", out var exactText) && bool.TryParse(exactText, out var exact) && exact,
+            CodeExecutionContainerCostUsd = config.TryGetValue("CodeExecutionContainerCostUsd", out var containerText)
+                && decimal.TryParse(containerText, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var containerCost)
+                && containerCost is > 0 and <= 100
+                    ? containerCost : 0m,
             ApiKey = Required("ApiKey"),
             Model = Required("Model"),
             BaseUrl = config.TryGetValue("BaseUrl", out var baseUrl) && !string.IsNullOrWhiteSpace(baseUrl)
@@ -91,8 +102,9 @@ public sealed class AnthropicChatClientFactory(
             WorkspaceId = config.TryGetValue("WorkspaceId", out var workspaceId) && !string.IsNullOrWhiteSpace(workspaceId)
                 ? workspaceId : null,
             LogRequestFingerprints = bool.TryParse(configuration?[AnthropicRequestFingerprint.ConfigurationKey], out var fingerprints) && fingerprints,
-            PromptCaching = config.TryGetValue("PromptCaching", out var caching)
-                && bool.TryParse(caching, out var enabled) && enabled,
+            // On unless switched off: a conversation resends its whole history every turn.
+            PromptCaching = !(config.TryGetValue("PromptCaching", out var caching)
+                && bool.TryParse(caching, out var enabled) && !enabled),
             ThinkingBudgetTokens = config.TryGetValue("ThinkingBudgetTokens", out var thinking)
                 && int.TryParse(thinking, out var budget) && budget > 0 ? budget : null,
             IncludeDeprecatedModels = config.TryGetValue("IncludeDeprecatedModels", out var deprecated)

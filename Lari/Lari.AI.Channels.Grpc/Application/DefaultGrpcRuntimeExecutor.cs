@@ -1,4 +1,5 @@
 using Lari.AI.Channels.Grpc.Contracts;
+using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Runs.Domain;
 
@@ -31,6 +32,7 @@ public sealed class DefaultGrpcRuntimeExecutor(IAgentRuntime runtime) : IGrpcRun
             RunId = Guid.CreateVersion7(),
             SessionId = plan.SessionKey ?? plan.ConversationKey,
             TenantId = plan.TenantId,
+            Channel = AgentChannels.Api,
             // Text from a remote caller is never a tool plan.
             ExecutionMode = AgentRunExecutionMode.Model
         };

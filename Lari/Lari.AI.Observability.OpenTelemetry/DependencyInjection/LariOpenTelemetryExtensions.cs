@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -38,6 +39,9 @@ public static class LariOpenTelemetryExtensions
     /// The pool panel of the Infrastructure dashboard reads these series.
     /// </summary>
     public const string NpgsqlMeterName = "Npgsql";
+
+    /// <summary>Activity source that the MongoDB driver publishes itself (one span per operation and per command). A name, like <see cref="NpgsqlMeterName"/>.</summary>
+    public const string MongoDbActivitySourceName = "MongoDB.Driver";
 
     /// <summary>Activity source of Lari traces.</summary>
     public static readonly ActivitySource ActivitySource = new(ServiceName);
@@ -106,6 +110,12 @@ public static class LariOpenTelemetryExtensions
             .WithTracing(tracing =>
             {
                 tracing.AddSource(ServiceName);
+                // The gRPC client (Qdrant) creates its own span around the HTTP one once HTTP is traced; unless it is exported too, every
+                // gRPC HTTP span points at a parent the trace store never receives.
+                tracing.AddSource("Grpc.Net.Client");
+                // Database spans of the requests and jobs that are already traced.
+                tracing.AddSource(MongoDbActivitySourceName);
+                tracing.AddProcessor(new RootlessDatabaseSpanFilter());
                 foreach (var source in additionalActivitySources ?? [])
                 {
                     tracing.AddSource(source);
@@ -150,6 +160,22 @@ public static class LariOpenTelemetryExtensions
             });
 
         return builder;
+    }
+
+    /// <summary>
+    /// A database call that no request or job started (the polling of a background worker) is not exported: each one would be a trace of
+    /// its own. The flag is cleared at the start, so the parent-based sampler drops the command spans below it too.
+    /// </summary>
+    internal sealed class RootlessDatabaseSpanFilter : BaseProcessor<Activity>
+    {
+        public override void OnStart(Activity data)
+        {
+            if (data.Source.Name == MongoDbActivitySourceName && data.Parent is null && data.ParentId is null)
+            {
+                data.IsAllDataRequested = false;
+                data.ActivityTraceFlags &= ~ActivityTraceFlags.Recorded;
+            }
+        }
     }
 
     /// <summary>

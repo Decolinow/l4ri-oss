@@ -232,6 +232,17 @@ public sealed class AvatarStudioRestartTests
 
         Assert.Equal(first.Output, second.Output);
     }
+
+    [Fact(Timeout = 120000)]
+    public async Task A_second_offline_run_in_the_same_folder_prints_the_same_lines()
+    {
+        var directory = Studio.NewDirectory();
+        var first = await Studio.RunAsync(directory, TestContext.Current.CancellationToken);
+        var second = await Studio.RunAsync(directory, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, second.Exit);
+        Assert.Equal(first.Output, second.Output);
+    }
 }
 
 public sealed class ConsentGateTests

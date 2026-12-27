@@ -353,7 +353,7 @@ public sealed class RagDocumentPreviewServiceTests
         var content = await service.ConsumePreviewAsync(
             "tenant-a", collection.Id, preview.PreviewId, bytes, DefaultOptions, TestContext.Current.CancellationToken);
 
-        Assert.Contains("Some content that is long enough", content);
+        Assert.Contains("Some content that is long enough", content.Text);
 
         // Single-use: a second attempt with the exact same inputs must fail,
         // not silently succeed again.
@@ -382,7 +382,41 @@ public sealed class RagDocumentPreviewServiceTests
 
         var content = await service.ConsumePreviewAsync(
             "tenant-a", collection.Id, preview.PreviewId, bytes, DefaultOptions, TestContext.Current.CancellationToken);
-        Assert.Contains("Some content that is long enough", content);
+        Assert.Contains("Some content that is long enough", content.Text);
+    }
+
+    [Fact]
+    public async Task ConsumePreviewAsync_ReturnsThePageSpansAndTheFullTextOfALongDocument()
+    {
+        var catalog = new InMemoryRagCatalogStore();
+        var collection = await CreateCollectionAsync(catalog, "tenant-a");
+        var pageOne = new string('a', 900_000);
+        var pageTwo = new string('b', 900_000);
+        var spans = new[] { new SourceSpan(1, 0, pageOne.Length), new SourceSpan(2, pageOne.Length, pageOne.Length + pageTwo.Length) };
+        var service = CreateService(catalog, extractor: new PagedExtractor(pageOne + pageTwo, spans));
+        var bytes = Encoding.UTF8.GetBytes("pdf");
+
+        var preview = await service.CreatePreviewAsync(
+            "tenant-a", collection.Id, "a.pdf", "application/pdf", bytes.Length, new MemoryStream(bytes),
+            DefaultOptions, TestContext.Current.CancellationToken);
+        Assert.True(preview.ContentTruncated);
+
+        var content = await service.ConsumePreviewAsync(
+            "tenant-a", collection.Id, preview.PreviewId, bytes, DefaultOptions, TestContext.Current.CancellationToken);
+
+        Assert.Equal(pageOne.Length + pageTwo.Length, content.Text.Length);
+        Assert.Equal(spans, content.PageSpans);
+    }
+
+    private sealed class PagedExtractor(string text, IReadOnlyList<SourceSpan> spans) : IDocumentContentExtractor
+    {
+        public Task<DocumentContent> ExtractAsync(
+            string tenantId, Stream stream, string fileName, string? contentType, CancellationToken cancellationToken = default)
+            => ExtractAsync(stream, fileName, contentType, cancellationToken);
+
+        public Task<DocumentContent> ExtractAsync(
+            Stream stream, string fileName, string? contentType, CancellationToken cancellationToken = default)
+            => Task.FromResult(new DocumentContent(text) { PageSpans = spans });
     }
 
     [Fact]

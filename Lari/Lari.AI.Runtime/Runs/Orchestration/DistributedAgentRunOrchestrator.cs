@@ -1,8 +1,9 @@
-﻿using Lari.AI.Core.Agents.Ports;
+using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Core.Skills.Ports;
 using Lari.AI.Core.Shared.Concurrency;
+using Lari.AI.Runtime.Runs.Application;
 using Lari.AI.Runtime.Runs.Infrastructure.InMemory;
 using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
@@ -179,6 +180,22 @@ public sealed class DistributedAgentRunOrchestrator : IAgentRunOrchestrator
                 yield break;
             }
 
+            // A cancellation requested while the run waited for a worker is honoured now, before anything of the run starts.
+            if (run.State is AgentRunState.Created or AgentRunState.Queued
+                && await IsCancellationRequestedQuietlyAsync(runId, linkedCts.Token))
+            {
+                if (await UnownedRunCancellation.EndAsync(run, fencingToken, _runStore, _eventBus, _timeProvider, _logger, CancellationToken.None))
+                {
+                    _logger.LogInformation("Run {RunId} was cancelled before it started: a cancellation had been requested while it waited.", runId);
+                }
+                else
+                {
+                    ownership.MarkLost();
+                }
+
+                yield break;
+            }
+
             var initialCheckpoint = await AgentRunDispatch.InitialCheckpointAsync(_checkpointStore, run, linkedCts.Token);
             if (!await _checkpointStore.UpsertAsync(initialCheckpoint, fencingToken, linkedCts.Token))
             {
@@ -222,6 +239,7 @@ public sealed class DistributedAgentRunOrchestrator : IAgentRunOrchestrator
                             evt.Sequence,
                             evt.Timestamp)
                         {
+                            TenantId = run.TenantId,
                             LastEventType = evt.Type,
                             LastMessage = evt.Message
                         },
@@ -280,7 +298,7 @@ public sealed class DistributedAgentRunOrchestrator : IAgentRunOrchestrator
                     && await _cancellationStore.IsCancellationRequestedAsync(runId, CancellationToken.None))
                 {
                     var paused = await _runStore.GetAsync(runId, tenantId, CancellationToken.None);
-                    if (paused?.State == AgentRunState.WaitingForApproval)
+                    if (paused is not null && AgentRunTransitions.IsPaused(paused.State))
                     {
                         try
                         {
@@ -311,11 +329,26 @@ public sealed class DistributedAgentRunOrchestrator : IAgentRunOrchestrator
         }
     }
 
+    // A store that cannot answer means "not requested": the watcher asks again while the run executes.
+    private async Task<bool> IsCancellationRequestedQuietlyAsync(AgentRunId runId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _cancellationStore.IsCancellationRequestedAsync(runId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(exception, "The cancellation check before starting run {RunId} failed; the run starts and the watcher checks again.", runId);
+            return false;
+        }
+    }
+
     private static AgentRunState DeriveCheckpointState(AgentRunState current, AgentRunEventType evt)
         => evt switch
         {
             AgentRunEventType.RunStarted => AgentRunState.Running,
             AgentRunEventType.ApprovalRequested => AgentRunState.WaitingForApproval,
+            AgentRunEventType.UserQuestionAsked => AgentRunState.WaitingForInput,
             AgentRunEventType.RunCompleted => AgentRunState.Completed,
             AgentRunEventType.RunFailed => AgentRunState.Failed,
             AgentRunEventType.BudgetExceeded => AgentRunState.Failed,

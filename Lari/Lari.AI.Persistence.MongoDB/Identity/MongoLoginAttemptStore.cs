@@ -1,6 +1,7 @@
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Persistence.MongoDB.Migrations;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 
@@ -97,6 +98,72 @@ public sealed class MongoLoginAttemptStore : ILoginAttemptStore, IMongoCollectio
             },
             new ReplaceOptions { IsUpsert = true },
             cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>One <c>findOneAndUpdate</c> with an update pipeline, so the server computes the new counter from the row it replaces.</remarks>
+    public async ValueTask<LoginAttemptIncrement> IncrementAsync(
+        string key,
+        int maxAttempts,
+        TimeSpan lockoutDuration,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var now = _timeProvider.GetUtcNow();
+        var lockUntil = now.Add(lockoutDuration);
+        var idleExpiry = now.Add(_entryLifetime);
+        var lockedExpiry = lockUntil > idleExpiry ? lockUntil : idleExpiry;
+
+        var at = new BsonDateTime(now.UtcDateTime);
+        var alive = new BsonDocument("$gt", new BsonArray { "$ExpiresAtUtc", at });
+        var locked = new BsonDocument("$gt", new BsonArray { "$LockedUntilUtc", at });
+        var count = new BsonDocument("$add", new BsonArray
+        {
+            Condition(alive, new BsonDocument("$ifNull", new BsonArray { "$FailureCount", 0 }), 0),
+            1
+        });
+        var reachesMax = new BsonDocument("$gte", new BsonArray { count, maxAttempts });
+        var stage = new BsonDocument("$set", new BsonDocument
+        {
+            { "FailureCount", Condition(locked, "$FailureCount", count) },
+            { "LockedUntilUtc", Condition(locked, "$LockedUntilUtc", Condition(reachesMax, new BsonDateTime(lockUntil.UtcDateTime), BsonNull.Value)) },
+            { "ExpiresAtUtc", Condition(locked, "$ExpiresAtUtc", Condition(reachesMax, new BsonDateTime(lockedExpiry.UtcDateTime), new BsonDateTime(idleExpiry.UtcDateTime))) }
+        });
+        var update = Builders<LoginAttemptDocument>.Update.Pipeline(
+            PipelineDefinition<LoginAttemptDocument, LoginAttemptDocument>.Create(stage));
+
+        Task<LoginAttemptDocument> ApplyAsync() => _attempts.FindOneAndUpdateAsync<LoginAttemptDocument>(
+            attempt => attempt.Key == key,
+            update,
+            new FindOneAndUpdateOptions<LoginAttemptDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.Before },
+            cancellationToken);
+
+        LoginAttemptDocument? before;
+        try
+        {
+            before = await ApplyAsync();
+        }
+        catch (MongoException exception) when (exception is MongoCommandException { Code: 11000 })
+        {
+            // Two first failures of one key raced to insert the row; it exists now.
+            before = await ApplyAsync();
+        }
+
+        var live = before is not null && before.ExpiresAtUtc > now.UtcDateTime ? before : null;
+        if (live?.LockedUntilUtc is { } lockedUntil && lockedUntil > now.UtcDateTime)
+        {
+            return new LoginAttemptIncrement(
+                new LoginAttemptState(live.FailureCount, new DateTimeOffset(DateTime.SpecifyKind(lockedUntil, DateTimeKind.Utc))),
+                AlreadyLocked: true);
+        }
+
+        var failures = (live?.FailureCount ?? 0) + 1;
+        return new LoginAttemptIncrement(
+            new LoginAttemptState(failures, failures >= maxAttempts ? lockUntil : null),
+            AlreadyLocked: false);
+
+        static BsonDocument Condition(BsonValue test, BsonValue then, BsonValue otherwise)
+            => new("$cond", new BsonArray { test, then, otherwise });
     }
 
     /// <inheritdoc/>

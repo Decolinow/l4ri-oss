@@ -49,6 +49,8 @@ public sealed class ElevenLabsOptions
     public int MaxTextCharacters { get; set; } = 10000;
     /// <summary>Timeout of one HTTP call (including reading the body) in seconds, applied to each attempt. Default 120. A timeout is never retried because the call may already have been billed.</summary>
     public int TimeoutSeconds { get; set; } = 120;
+    /// <summary>Longest <c>Retry-After</c> in seconds that is waited out before a retry; a longer one ends the call with the rate-limit failure. Default 60; the factory accepts positive values only.</summary>
+    public int MaxRetryAfterSeconds { get; set; } = 60;
     /// <summary>Retries after a rate-limit (429, 409) or server (5xx) answer. Default 3; 0 turns retries off. The factory accepts 0 or more.</summary>
     public int MaxRetries { get; set; } = 3;
     /// <summary>Base of the exponential retry delay in seconds: attempt <c>n</c> (from 0) waits <c>base * 2^n</c> unless the answer carries <c>Retry-After</c>. Default 2. The factory accepts 0 or more.</summary>
@@ -62,6 +64,6 @@ public sealed class ElevenLabsOptions
     /// </summary>
     public IReadOnlyList<string> AllowedBaseHosts { get; set; } = DefaultAllowedBaseHosts;
 
-    /// <summary>Asks ElevenLabs not to retain the text or audio. Reserved: no request sends it yet.</summary>
+    /// <summary>Asks ElevenLabs not to retain the text or audio. Speech sends <c>enable_logging=false</c>; voice design has no such setting. The request flag wins.</summary>
     public bool ZeroRetention { get; set; }
 }

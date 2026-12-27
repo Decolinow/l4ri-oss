@@ -19,10 +19,26 @@ public sealed class GoogleImagenGenerationClientFactory(
     /// <inheritdoc/>
     /// <remarks><c>ProjectId</c> is required (a <see cref="LariException"/> of category <see cref="LariErrorCategory.InvalidRequest"/> that names the parameter when missing); a <c>BaseUrl</c> outside the operator host list is rejected with an <see cref="ArgumentException"/> before any credential is requested.</remarks>
     public IImageGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
-        => new GoogleImagenGenerationClient(
-            BuildOptions(config, hostPolicy?.Value),
+    {
+        var options = BuildOptions(config, hostPolicy?.Value);
+        var tokens = GoogleImagenGenerationClientFactory.Tokens(config, hostPolicy?.Value);
+        return new GoogleImagenGenerationClient(
+            options,
             httpClientFactory.CreateClient(GoogleMediaHostPolicy.HttpClientName),
-            new GoogleAccessTokenProvider());
+            tokens);
+    }
+
+    /// <summary>The tenant's own service account key when it saved one; otherwise the host credential, only when the operator lends it.</summary>
+    internal static IGoogleAccessTokenProvider Tokens(IReadOnlyDictionary<string, string> config, GoogleMediaHostPolicy? policy)
+    {
+        if (config.TryGetValue(GoogleServiceAccountTokenProvider.ParameterName, out var key) && !string.IsNullOrWhiteSpace(key))
+        {
+            return GoogleServiceAccountTokenProvider.Create(key);
+        }
+
+        GoogleHostCredentials.Require((policy ?? new GoogleMediaHostPolicy()).AllowHostCredentials, GoogleMediaHostPolicy.ConfigurationSection);
+        return new GoogleAccessTokenProvider();
+    }
 
     /// <summary>
     /// Builds the options of one tenant. The base URL receives an ADC bearer token, so it must be an https URL on a host of
@@ -39,10 +55,10 @@ public sealed class GoogleImagenGenerationClientFactory(
             VideoModel = Value(config, "VideoModel", string.Empty),
             VideoResolution = Resolution(config, "VideoResolution", GoogleMediaOptions.DefaultVideoResolution),
             BaseUrl = Value(config, "BaseUrl", "https://aiplatform.googleapis.com"),
-            TimeoutSeconds = Positive(config, "TimeoutSeconds", 900),
-            PollIntervalSeconds = Positive(config, "PollIntervalSeconds", 5),
-            MaxPollAttempts = Positive(config, "MaxPollAttempts", 180),
-            MaxDownloadBytes = PositiveLong(config, "MaxDownloadBytes", GoogleMediaOptions.DefaultMaxDownloadBytes)
+            TimeoutSeconds = Math.Min(Positive(config, "TimeoutSeconds", 900), GoogleMediaOptions.MaxTimeoutSeconds),
+            PollIntervalSeconds = Math.Min(Positive(config, "PollIntervalSeconds", 5), GoogleMediaOptions.MaxPollIntervalSeconds),
+            MaxPollAttempts = Math.Min(Positive(config, "MaxPollAttempts", 180), GoogleMediaOptions.MaxPollAttemptsLimit),
+            MaxDownloadBytes = Math.Min(PositiveLong(config, "MaxDownloadBytes", GoogleMediaOptions.DefaultMaxDownloadBytes), GoogleMediaOptions.MaxDownloadBytesLimit)
         };
         ProviderEndpointPolicy.Validate(options.BaseUrl, (policy ?? new GoogleMediaHostPolicy()).AllowedBaseHosts, "Google media");
         return options;

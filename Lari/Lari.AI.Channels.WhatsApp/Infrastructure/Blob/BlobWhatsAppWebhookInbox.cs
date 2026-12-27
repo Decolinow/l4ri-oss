@@ -31,7 +31,7 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure.Blob;
 /// path on.
 /// </remarks>
 public sealed class BlobWhatsAppWebhookInbox(WhatsAppBlobStorageAccessor storageAccessor)
-    : IWhatsAppWebhookInbox, IWhatsAppInboxStore
+    : IWhatsAppWebhookInbox, IWhatsAppInboxStore, IWhatsAppContentStore
 {
     private const string KeyPrefix = "whatsapp/inbox/";
 
@@ -129,6 +129,66 @@ public sealed class BlobWhatsAppWebhookInbox(WhatsAppBlobStorageAccessor storage
         cancellationToken.ThrowIfCancellationRequested();
         _inFlight.TryRemove(payloadHash, out _);
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<WhatsAppStoredMessage>> ListBySubjectAsync(
+        IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+    {
+        var storage = await _storageAccessor.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        return (await LoadAllAsync(storage, cancellationToken).ConfigureAwait(false))
+            .SelectMany(e => WhatsAppPayload.Messages(e.Webhook.Payload, e.Webhook.ReceivedAt, addresses))
+            .ToArray();
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> EraseSubjectAsync(IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+    {
+        var storage = await _storageAccessor.ResolveAsync(cancellationToken).ConfigureAwait(false);
+
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var erased = 0;
+            foreach (var entry in await LoadAllAsync(storage, cancellationToken).ConfigureAwait(false))
+            {
+                var (changed, remaining) = WhatsAppPayload.Remove(entry.Webhook.Payload, addresses);
+                if (!changed) continue;
+                var key = BlobKey(entry.Webhook.PayloadHash);
+                if (remaining is null) await storage.DeleteAsync(key, cancellationToken).ConfigureAwait(false);
+                else await SaveAsync(storage, key, entry with { Webhook = entry.Webhook with { Payload = remaining } }, cancellationToken).ConfigureAwait(false);
+                erased++;
+            }
+
+            return erased;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        var storage = await _storageAccessor.ResolveAsync(cancellationToken).ConfigureAwait(false);
+
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var old = (await LoadAllAsync(storage, cancellationToken).ConfigureAwait(false))
+                .Where(e => e.Webhook.ReceivedAt < cutoff).ToArray();
+            foreach (var entry in old)
+            {
+                await storage.DeleteAsync(BlobKey(entry.Webhook.PayloadHash), cancellationToken).ConfigureAwait(false);
+            }
+
+            return old.Length;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
     }
 
     private async Task UpdateAsync(

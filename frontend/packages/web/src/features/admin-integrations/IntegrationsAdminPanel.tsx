@@ -3,15 +3,27 @@ import { useApiRequest } from '../../hooks/useApiRequest';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
 import { ApiToolsPanel } from './ApiToolsPanel';
 import { McpServersPanel } from './McpServersPanel';
+import { PersonalTokensPanel } from './PersonalTokensPanel';
+import { WebhooksPanel } from './WebhooksPanel';
 import { clearMcpOAuthResult, peekMcpOAuthResult } from './mcpOAuthResult';
 import { ApiTool, McpServer } from '../../types';
-import { Flex } from 'antd';
+import { Flex, Typography } from 'antd';
 import { LariTabs } from '../../design-system/components/LariTabs';
-import { LariLoader } from '../../design-system/components/LariLoader';
-import { CloudServerOutlined } from '@ant-design/icons';
+import { CloudServerOutlined, KeyOutlined, SendOutlined } from '@ant-design/icons';
 import { lariIcons } from '../../design-system/icons/lariIcons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { msg, t } from '../../i18n';
+import { useShowTests } from '../../utils/showTests';
+import { isTestName } from '../../utils/testData';
 
-type IntegrationTab = 'api' | 'mcp';
+type IntegrationTab = 'api' | 'mcp' | 'webhooks' | 'tokens';
+
+const TAB_PURPOSE: Readonly<Record<IntegrationTab, string>> = {
+  api: msg('Lets the assistants use another system through its web address.'),
+  mcp: msg('Connects servers that give the assistants ready-made tools.'),
+  webhooks: msg('Warns another system when something happens here.'),
+  tokens: msg('Keys for a program of yours to use Lari in your name.'),
+};
 
 export default function IntegrationsAdminPanel({
   onNotice,
@@ -28,6 +40,8 @@ export default function IntegrationsAdminPanel({
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // The tab counts agree with the lists, which keep test records out until asked for.
+  const [showTests] = useShowTests();
 
   const requestJson = useApiRequest();
   const loadFailure = useLoadFailure();
@@ -74,27 +88,30 @@ export default function IntegrationsAdminPanel({
   }, []);
 
   if (isLoading) {
-    return <LariLoader variant="page" label="Loading integration catalog" />;
+    return <LariPageSkeleton label={t('Loading integration catalog')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Integrations" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Integrations')} onRetry={loadFailure.retry} />;
   }
 
   return (
     <Flex vertical gap="middle">
       {returned && <div className="sr-only" role="status" aria-live="polite">{returned.message}</div>}
       <LariTabs
-        ariaLabel="Integration views"
+        ariaLabel={t('Integration views')}
         activeId={activeTab}
         onChange={(id) => setActiveTab(id as IntegrationTab)}
         tabs={[
-          { id: 'api', label: 'API Tools', count: apiTools.length, icon: <lariIcons.api /> },
-          { id: 'mcp', label: 'MCP Servers', count: mcpServers.length, icon: <CloudServerOutlined /> },
+          { id: 'api', label: t('API Tools'), count: apiTools.filter((tool) => showTests || !isTestName(tool.name)).length, icon: <lariIcons.api aria-hidden /> },
+          { id: 'mcp', label: t('MCP Servers'), count: mcpServers.filter((server) => showTests || !isTestName(server.name)).length, icon: <CloudServerOutlined aria-hidden /> },
+          { id: 'webhooks', label: t('Webhooks'), icon: <SendOutlined aria-hidden /> },
+          { id: 'tokens', label: t('Personal tokens'), icon: <KeyOutlined aria-hidden /> },
         ]}
       />
 
-      {activeTab === 'api' ? (
+      <Typography.Text type="secondary">{t(TAB_PURPOSE[activeTab])}</Typography.Text>
+      {activeTab === 'api' && (
         <ApiToolsPanel
           apiTools={apiTools}
           secretKeys={secretKeys}
@@ -102,7 +119,8 @@ export default function IntegrationsAdminPanel({
           onNotice={onNotice}
           onError={onError}
         />
-      ) : (
+      )}
+      {activeTab === 'mcp' && (
         <McpServersPanel
           mcpServers={mcpServers}
           secretKeys={secretKeys}
@@ -113,6 +131,8 @@ export default function IntegrationsAdminPanel({
           onError={onError}
         />
       )}
+      {activeTab === 'webhooks' && <WebhooksPanel onNotice={onNotice} onError={onError} />}
+      {activeTab === 'tokens' && <PersonalTokensPanel onNotice={onNotice} onError={onError} />}
     </Flex>
   );
 }

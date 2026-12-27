@@ -32,6 +32,22 @@ public sealed record UserAccessProfile(
     public IReadOnlyList<string> AuthenticationProviders { get; init; } = [];
 
     /// <summary>
+    /// True for an account a service signs in with instead of a person, as the host operator lists in
+    /// <c>Authentication:ServiceAccountUserIds</c>. Filled in when the API describes the user; the stored value is never read. It changes
+    /// nothing the account may do.
+    /// </summary>
+    public bool IsServiceAccount { get; init; }
+
+    /// <summary>Whether the account has a second factor. Filled in when the API describes the signed-in user; the stored value is never read.</summary>
+    public bool MfaEnabled { get; init; }
+
+    /// <summary>
+    /// Whether the host requires a second factor of this account. With <see cref="MfaEnabled"/> false the session only reaches the
+    /// account routes until the user enrolls. Filled in when the API describes the signed-in user; the stored value is never read.
+    /// </summary>
+    public bool MfaRequired { get; init; }
+
+    /// <summary>
     /// The version of the user's access in the tenant (see the user update route): filled in when the API describes the user, never stored
     /// with the account. Send it back as <c>version</c> to refuse a change when someone else changed the access in between.
     /// </summary>

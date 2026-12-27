@@ -21,4 +21,10 @@ public sealed class GoogleMediaHostPolicy
     /// <c>localhost</c> or a <c>*.localhost</c> name is accepted only when listed by its exact name.
     /// </summary>
     public IReadOnlyList<string> AllowedBaseHosts { get; set; } = DefaultAllowedBaseHosts;
+
+    /// <summary>
+    /// <c>Lari:Providers:GoogleMedia:AllowHostCredentials</c>. Off by default: a module built from tenant configuration is refused instead of
+    /// using the application default credentials of the host, which would also let the tenant choose the Google Cloud project.
+    /// </summary>
+    public bool AllowHostCredentials { get; set; }
 }

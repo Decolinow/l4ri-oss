@@ -35,6 +35,20 @@ public static class PlatformMetadataKeys
     /// <summary>The disclosure tag shown with a sponsored post.</summary>
     public const string DisclosureTag = "disclosureTag";
 
+    /// <summary>Keys read by the LinkedIn adapter.</summary>
+    public static class LinkedIn
+    {
+        /// <summary>Alternative text of the attached image.</summary>
+        public const string AltText = "linkedin.alt_text";
+    }
+
+    /// <summary>Keys read by the Threads adapter.</summary>
+    public static class Threads
+    {
+        /// <summary>Alternative text of the attached image.</summary>
+        public const string AltText = "threads.alt_text";
+    }
+
     /// <summary>Keys read by the TikTok adapter.</summary>
     public static class TikTok
     {
@@ -97,7 +111,7 @@ public static class PlatformMetadataKeys
     public static class Facebook
     {
         /// <summary>
-        /// <c>text</c>, <c>photo</c>, <c>link</c> or <c>reel</c>. Optional for a post without media (it is then <c>text</c>,
+        /// <c>text</c>, <c>photo</c>, <c>link</c>, <c>reel</c> or <c>video</c>. Optional for a post without media (it is then <c>text</c>,
         /// or <c>link</c> when <see cref="Link"/> is set); media is published only when this key names the format.
         /// </summary>
         public const string Format = "facebook.format";
@@ -114,7 +128,7 @@ public static class PlatformMetadataKeys
         /// </summary>
         public const string IsAiGenerated = "facebook.is_ai_generated";
 
-        /// <summary>Optional Reel title.</summary>
+        /// <summary>Optional Reel or video title.</summary>
         public const string Title = "facebook.title";
 
         /// <summary>
@@ -141,6 +155,9 @@ public static class PlatformMetadataKeys
 
         /// <summary>Value of <see cref="Format"/>: a Page Reel from one video.</summary>
         public const string FormatReel = "reel";
+
+        /// <summary>Value of <see cref="Format"/>: a regular (long, any aspect ratio) Page video from one video, posted to <c>/{page-id}/videos</c>.</summary>
+        public const string FormatVideo = "video";
 
         /// <summary>Value of <see cref="PublishMode"/>: publish now.</summary>
         public const string ModePublished = "published";

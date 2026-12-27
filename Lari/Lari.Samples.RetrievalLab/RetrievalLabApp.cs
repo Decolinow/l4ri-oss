@@ -12,7 +12,8 @@ namespace Lari.Samples.RetrievalLab;
 public static class RetrievalLabApp
 {
     /// <summary>
-    /// Runs the lab. Options: <c>--documents &lt;folder&gt;</c>, <c>--queries &lt;file&gt;</c>, <c>--entities &lt;file&gt;</c>, <c>--json</c>,
+    /// Runs the lab. Options: <c>--documents &lt;folder&gt;</c>, <c>--queries &lt;file&gt;</c>, <c>--entities &lt;file&gt;</c>, <c>--json</c>, <c>--hyde</c> (real mode: every search with HyDE),
+    /// <c>--no-embedding-task</c> (embed without the query or document task), <c>--timings</c> (search latency and graph fallbacks),
     /// <c>--write-sample-data &lt;folder&gt;</c>. Exit codes: 0 done, 1 missing real-mode setting, 2 bad arguments, 3 not confirmed.
     /// </summary>
     public static async Task<int> RunAsync(
@@ -60,6 +61,22 @@ public static class RetrievalLabApp
             options = real;
         }
 
+        if (args.Contains("--hyde"))
+        {
+            if (options.ChatClient is null)
+            {
+                output.WriteLine("--hyde needs real mode: the hypothetical answers are written by a chat model.");
+                return 2;
+            }
+
+            options = options with { Hyde = true };
+        }
+
+        if (args.Contains("--no-embedding-task"))
+        {
+            options = options with { OmitEmbeddingTask = true };
+        }
+
         var queriesPath = Option(args, "--queries") ?? Path.Combine(data, "queries.json");
         if (!Directory.Exists(options.KnowledgeBaseDirectory) || !File.Exists(queriesPath))
         {
@@ -86,6 +103,21 @@ public static class RetrievalLabApp
             ["Configuration", "Recall@5", "MRR", "nDCG@10"],
             results.Select(result => (IReadOnlyList<string>)
                 [result.Config.Name, Format(result.Recall5), Format(result.Mrr), Format(result.Ndcg10)]).ToList());
+
+        // Off by default: times differ between runs, and two offline runs otherwise print the same text.
+        if (args.Contains("--timings"))
+        {
+            console.Table(
+                "timings",
+                ["Configuration", "p50 ms", "p95 ms", "Graph fallbacks"],
+                results.Select(result => (IReadOnlyList<string>)
+                [
+                    result.Config.Name,
+                    result.LatencyMilliseconds(50).ToString("0.0", CultureInfo.InvariantCulture),
+                    result.LatencyMilliseconds(95).ToString("0.0", CultureInfo.InvariantCulture),
+                    result.GraphFallbacks.ToString(CultureInfo.InvariantCulture)
+                ]).ToList());
+        }
 
         console.Step("Queries where the configurations disagree");
         var disagreements = queries

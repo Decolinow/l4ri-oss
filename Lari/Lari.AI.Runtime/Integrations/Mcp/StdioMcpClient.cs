@@ -171,33 +171,31 @@ public sealed class StdioMcpClient : IMcpClient
         => await SendRequestAsync("ping", new JsonObject(), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken cancellationToken = default)
-    {
-        var response = await SendRequestAsync("tools/list", new JsonObject(), cancellationToken);
-        var tools = response?["tools"]?.AsArray();
-        var result = new List<McpTool>();
-        if (tools != null)
-        {
-            foreach (var t in tools)
-            {
-                result.Add(new McpTool(
-                    t!["name"]!.ToString(),
-                    t["description"]?.ToString(),
-                    t["inputSchema"]?.DeepClone()
-                ));
-            }
-        }
-        return result;
-    }
+    public Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken cancellationToken = default)
+        => McpPagedList.ReadAllAsync(
+            request => SendRequestAsync("tools/list", request, cancellationToken),
+            McpResponseParser.Tools,
+            McpPagedList.DefaultMaxPages,
+            pages => LogListBound("tools/list", pages));
 
     /// <inheritdoc />
-    public async Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, CancellationToken cancellationToken = default)
+    public Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, CancellationToken cancellationToken = default)
+        => CallToolAsync(name, arguments, null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, JsonObject? meta, CancellationToken cancellationToken)
     {
-        var response = await SendRequestAsync("tools/call", new JsonObject
+        var request = new JsonObject
         {
             ["name"] = name,
             ["arguments"] = arguments?.DeepClone()
-        }, cancellationToken);
+        };
+        if (meta is not null)
+        {
+            request["_meta"] = meta.DeepClone();
+        }
+
+        var response = await SendRequestAsync("tools/call", request, cancellationToken);
 
         // Only a JSON true counts as an error; anything else (absent, a string, a number) is a success.
         var isError = response?["isError"] is JsonValue flag && flag.TryGetValue<bool>(out var value) && value;
@@ -205,25 +203,17 @@ public sealed class StdioMcpClient : IMcpClient
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<McpResource>> ListResourcesAsync(CancellationToken cancellationToken = default)
-    {
-        var response = await SendRequestAsync("resources/list", new JsonObject(), cancellationToken);
-        var resources = response?["resources"]?.AsArray();
-        var result = new List<McpResource>();
-        if (resources != null)
-        {
-            foreach (var r in resources)
-            {
-                result.Add(new McpResource(
-                    r!["uri"]!.ToString(),
-                    r["name"]!.ToString(),
-                    r["description"]?.ToString(),
-                    r["mimeType"]?.ToString()
-                ));
-            }
-        }
-        return result;
-    }
+    public Task<IReadOnlyList<McpResource>> ListResourcesAsync(CancellationToken cancellationToken = default)
+        => McpPagedList.ReadAllAsync(
+            request => SendRequestAsync("resources/list", request, cancellationToken),
+            McpResponseParser.Resources,
+            McpPagedList.DefaultMaxPages,
+            pages => LogListBound("resources/list", pages));
+
+    private void LogListBound(string method, int pages)
+        => _logger?.LogWarning(
+            "MCP server '{ServerName}' still had more pages after {Pages} pages of {Method}; the rest is not listed.",
+            _serverName, pages, method);
 
     /// <inheritdoc />
     public async Task<string> ReadResourceAsync(string uri, CancellationToken cancellationToken = default)

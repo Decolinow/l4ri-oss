@@ -26,10 +26,10 @@ test('has no top-level Graph entry even while a GraphStorage module is enabled (
   expect(registry.resolveRoute('/admin/graph', enabled)?.route.id).not.toBe('admin-graph');
 });
 
-test('offers Approvals to every signed-in user, beside Agent Runs', () => {
+test('offers Approvals to every signed-in user, beside Run history', () => {
   const found = find(regularUser, 'Approvals');
   expect(found?.group.id).toBe('knowledge-ai');
   expect(registry.resolveRoute('/approvals', regularUser)?.route.id).toBe('approvals');
   const labels = found!.group.items.map((item) => item.label);
-  expect(labels.indexOf('Approvals')).toBe(labels.indexOf('Agent Runs') + 1);
+  expect(labels.indexOf('Approvals')).toBe(labels.indexOf('Run history') + 1);
 });

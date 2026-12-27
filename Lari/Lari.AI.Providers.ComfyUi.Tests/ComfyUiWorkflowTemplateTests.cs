@@ -16,11 +16,75 @@ public sealed class ComfyUiWorkflowTemplateTests
 
     private static string Fixture() => FixtureFile.ReadText("workflow-sdxl.json");
 
+    private static string WorkflowWithModelFile(string classType, string inputName, string fileName)
+    {
+        var workflow = new JsonObject
+        {
+            ["1"] = new JsonObject
+            {
+                ["class_type"] = classType,
+                ["inputs"] = new JsonObject { [inputName] = fileName }
+            },
+            ["2"] = new JsonObject
+            {
+                ["class_type"] = "CLIPTextEncode",
+                ["inputs"] = new JsonObject { ["text"] = "{{prompt}}" }
+            },
+            ["3"] = new JsonObject
+            {
+                ["class_type"] = "SaveImage",
+                ["inputs"] = new JsonObject { ["filename_prefix"] = "persona" }
+            }
+        };
+
+        return workflow.ToJsonString();
+    }
+
     private static ComfyUiRenderValues Values(Action<Dictionary<string, object>>? tweak = null) => new(
         "a quiet harbor at dawn", "blurry", 42, 1024, 1024, Checkpoint, 1, 20, 7.0, "euler");
 
     private static ComfyUiException ParseFails(string json)
         => Assert.Throws<ComfyUiException>(() => ComfyUiWorkflowTemplate.Parse(json, Policy()));
+
+    [Theory]
+    [InlineData("UNETLoader", "unet_name", "z_image_turbo_nvfp4.safetensors")]
+    [InlineData("UNETLoader", "model_name", "unapproved-model.safetensors")]
+    [InlineData("CLIPLoader", "clip_name", "qwen_3_4b_fp4_mixed.safetensors")]
+    [InlineData("DualCLIPLoader", "clip_name1", "unapproved-encoder.safetensors")]
+    [InlineData("VAELoader", "vae_name", "ae.safetensors")]
+    [InlineData("LoraLoader", "lora_name", "unapproved-style.safetensors")]
+    public void Parse_RejectsModelFilesThatAreNotOnTheirCategoryAllowlist(string classType, string inputName, string fileName)
+    {
+        var policy = Policy();
+        policy.AllowedClassTypes = [.. ComfyUiHostPolicy.DefaultAllowedClassTypes, classType];
+
+        var exception = Assert.Throws<ComfyUiException>(() => ComfyUiWorkflowTemplate.Parse(
+            WorkflowWithModelFile(classType, inputName, fileName), policy));
+
+        Assert.Contains("host allowlist", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("UNETLoader", "unet_name", "z_image_turbo_nvfp4.safetensors")]
+    [InlineData("CLIPLoader", "clip_name", "qwen_3_4b_fp4_mixed.safetensors")]
+    [InlineData("VAELoader", "vae_name", "ae.safetensors")]
+    [InlineData("LoraLoader", "lora_name", "styles/editorial.safetensors")]
+    public void Parse_AllowsModelFilesThatExactlyMatchTheirCategoryAllowlist(string classType, string inputName, string fileName)
+    {
+        var policy = Policy();
+        policy.AllowedClassTypes = [.. ComfyUiHostPolicy.DefaultAllowedClassTypes, classType];
+        switch (inputName)
+        {
+            case "unet_name": policy.AllowedDiffusionModels = [fileName]; break;
+            case "clip_name": policy.AllowedTextEncoders = [fileName]; break;
+            case "vae_name": policy.AllowedVaes = [fileName]; break;
+            case "lora_name": policy.AllowedLoras = [fileName]; break;
+            default: throw new ArgumentOutOfRangeException(nameof(inputName));
+        }
+
+        Assert.NotNull(ComfyUiWorkflowTemplate.Parse(
+            WorkflowWithModelFile(classType, inputName, fileName), policy));
+    }
 
     private static string Mutate(Action<JsonObject> change)
     {
@@ -304,7 +368,32 @@ public sealed class ComfyUiWorkflowTemplateTests
         Assert.Equal((768, 1344), ComfyUiAspectRatios.Resolve("9:16", options));
         Assert.Equal((1024, 1024), ComfyUiAspectRatios.Resolve("1:1", options));
         Assert.Equal((832, 1216), ComfyUiAspectRatios.Resolve(null, options));
-        Assert.Throws<ArgumentException>(() => ComfyUiAspectRatios.Resolve("4:3", options));
+        Assert.Equal((1152, 896), ComfyUiAspectRatios.Resolve("4:3", options));
+        Assert.Throws<ArgumentException>(() => ComfyUiAspectRatios.Resolve("wide", options));
+        Assert.Throws<ArgumentException>(() => ComfyUiAspectRatios.Resolve("0:5", options));
+    }
+
+    [Fact]
+    public void AspectRatios_UnknownRatioUsesTheNearestOneAndSaysSo()
+    {
+        var options = ComfyUiTestSupport.Options();
+
+        var (size, note) = ComfyUiAspectRatios.ResolveWithNote("21:9", options);
+
+        Assert.Equal((1344, 768), size);
+        Assert.Contains("'16:9'", note);
+        Assert.Null(ComfyUiAspectRatios.ResolveWithNote("1:1", options).Note);
+    }
+
+    [Fact]
+    public void AspectRatios_DefaultsStayNearOneMegapixelAndOnTheEightPixelGrid()
+    {
+        foreach (var (_, (width, height)) in ComfyUiOptions.DefaultAspectRatioSizes)
+        {
+            Assert.Equal(0, width % 8);
+            Assert.Equal(0, height % 8);
+            Assert.InRange(width * height, 700_000, 1_100_000);
+        }
     }
 
     [Fact]

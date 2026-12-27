@@ -63,6 +63,28 @@ public sealed class MongoUsagePipelinesTests
     }
 
     [Fact]
+    public void TheBrandSumMatchesTheTenantTheWindowTheBrandAndLeavesOutUnpricedGenerations()
+    {
+        var since = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var filter = MongoEmbeddingUsageStore.BrandSumFilter("tenant-a", "brand-a", since, since.AddDays(1))
+            .Render(new RenderArgs<EmbeddingUsageRecord>(BsonSerializer.LookupSerializer<EmbeddingUsageRecord>(), BsonSerializer.SerializerRegistry));
+
+        Assert.Equal("tenant-a", filter["TenantId"].AsString);
+        Assert.Equal("brand-a", filter["BrandId"].AsString);
+        Assert.Equal(["$gte", "$lt"], filter["Timestamp"].AsBsonDocument.Names);
+        Assert.Equal((int)EmbeddingUsagePurpose.GenerationUnpriced, filter["Purpose"]["$ne"].ToInt32());
+    }
+
+    /// <summary>The blank brand is refused before anything is sent, so no server is needed.</summary>
+    [Fact]
+    public async Task TheBrandSumRefusesABlankBrand()
+    {
+        var store = new MongoEmbeddingUsageStore(new MongoClient("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200").GetDatabase("brand_sum"));
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await store.SumByBrandAsync("t", " ", cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void TheGenerationGroupReadsTheLineItem()
     {
         var group = MongoUsagePipelines.GenerationGroup()["$group"].AsBsonDocument;
@@ -94,7 +116,7 @@ public sealed class MongoUsagePipelinesTests
         var group = MongoUsagePipelines.SumGroup()["$group"].AsBsonDocument;
 
         Assert.Equal(["UserId", "AgentId", "Currency"], group["_id"].AsBsonDocument.Names);
-        Assert.Equal(["_id", "Tokens", "Cost"], group.Names);
+        Assert.Equal(["_id", "Tokens", "Cost", "CacheReadTokens", "CacheWriteTokens"], group.Names);
     }
 
     [Fact]

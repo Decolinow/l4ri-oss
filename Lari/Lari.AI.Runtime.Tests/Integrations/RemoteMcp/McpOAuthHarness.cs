@@ -44,7 +44,8 @@ internal sealed class McpOAuthHarness : IAsyncDisposable
 
     public ISecurityAuditStore Audit => Services.GetRequiredService<ISecurityAuditStore>();
 
-    public static McpOAuthHarness Create(FakeOAuthServer fake, Action<Dictionary<string, string?>>? configure = null)
+    public static McpOAuthHarness Create(
+        FakeOAuthServer fake, Action<Dictionary<string, string?>>? configure = null, Action<IServiceCollection>? configureServices = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -65,6 +66,7 @@ internal sealed class McpOAuthHarness : IAsyncDisposable
         services.AddSingleton<ISecretStore, InMemorySecretStore>();
         services.AddSingleton<ISecretEncryptionService, AesEncryptionService>();
         services.AddSingleton<ISecurityAuditStore, InMemorySecurityAuditStore>();
+        configureServices?.Invoke(services);
         services.AddLariCoreIntegrationManagementServices(configuration);
         return new McpOAuthHarness(fake, services.BuildServiceProvider());
     }
@@ -75,7 +77,8 @@ internal sealed class McpOAuthHarness : IAsyncDisposable
         string? scopes = null,
         string? clientId = null,
         string? clientSecretKey = null,
-        string? url = null)
+        string? url = null,
+        McpOAuthConnectionMode? connectionMode = null)
         => await Management.CreateMcpServerAsync(
             Tenant,
             new SaveMcpServerCommand(name, string.Empty, null, null, true)
@@ -87,8 +90,27 @@ internal sealed class McpOAuthHarness : IAsyncDisposable
                     clientSecretKey,
                     scopes,
                     string.IsNullOrWhiteSpace(clientId) ? McpOAuthRegistrationMode.Auto : McpOAuthRegistrationMode.PreRegistered)
+                {
+                    ConnectionMode = connectionMode
+                }
             },
             CancellationToken.None);
+
+    /// <summary>Saves the server again with the same OAuth settings and the given connection mode (<c>null</c>: not named).</summary>
+    public async Task<McpServerRecord> UpdateModeAsync(Guid serverId, McpOAuthConnectionMode? mode)
+    {
+        var server = await ServerAsync(serverId);
+        return (await Management.UpdateMcpServerAsync(
+            serverId,
+            Tenant,
+            new SaveMcpServerCommand(server.Name, string.Empty, null, null, true)
+            {
+                Transport = server.Transport,
+                Url = server.Url,
+                OAuth = server.OAuth! with { ConnectionMode = mode }
+            },
+            CancellationToken.None))!;
+    }
 
     /// <summary>Authorize, play the browser, complete the callback. Returns the connected status.</summary>
     public async Task<McpOAuthStatusView> ConnectAsync(Guid serverId, string? scopes = null, string userId = Admin)

@@ -108,16 +108,29 @@ describe('SystemStatusPanel tabs and status cards', () => {
     expect(within(providers).getByText('Default agent: Anthropic (claude-x)')).toBeInTheDocument();
     expect(within(screen.getByTestId('status-card-observability')).getByText('OTLP: alloy.internal')).toBeInTheDocument();
     expect(within(screen.getByTestId('status-card-storage')).getByText('storage-local')).toBeInTheDocument();
-    expect(within(screen.getByTestId('status-card-mcp')).getByText('2 allowed hosts')).toBeInTheDocument();
+    expect(within(screen.getByTestId('status-card-mcp')).getByText('2 allowed servers')).toBeInTheDocument();
     expect(within(screen.getByTestId('status-card-budgets')).getByText('1 breached')).toBeInTheDocument();
     expect(within(screen.getByTestId('status-card-build')).getByText('1.2.3')).toBeInTheDocument();
+  });
+
+  it('shows a version built from a source revision with the short commit on its own line', async () => {
+    const commit = 'ac46e4bc0123456789abcdef0123456789abcdef';
+    mockFetch(() => jsonResponse({ ...report, host: { ...report.host!, build: { version: `0.1.0-beta-03+${commit}`, startedAt: null } } }));
+    renderPanel();
+
+    await screen.findByRole('tab', { name: 'Operations' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
+    const card = await screen.findByTestId('status-card-build');
+    expect(within(card).getByText('0.1.0-beta-03')).toBeInTheDocument();
+    expect(within(card).getByText('Commit ac46e4b')).toBeInTheDocument();
+    expect(card.textContent).not.toContain(commit);
   });
 
   it('shows a restricted persistence card and no host cards without the platform permission', async () => {
     mockFetch(() => jsonResponse(withheldStatusReport));
     renderPanel();
 
-    await screen.findByText('Nothing needs attention');
+    await screen.findByText('Everything is working');
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }));
     const persistence = await screen.findByTestId('status-card-persistence');
     fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
@@ -129,7 +142,7 @@ describe('SystemStatusPanel tabs and status cards', () => {
     expect(screen.queryByTestId('status-card-retention')).not.toBeInTheDocument();
     expect(screen.queryByTestId('status-card-limits')).not.toBeInTheDocument();
     expect(screen.queryByTestId('status-card-backup')).not.toBeInTheDocument();
-    expect(screen.getByText('Nothing needs attention')).toBeInTheDocument();
+    expect(screen.getByText('Everything is working')).toBeInTheDocument();
     expect(screen.getAllByText(/lari.platform.view/).length).toBeGreaterThanOrEqual(2);
     // The tenant-level approvals card is still there.
     expect(screen.getByTestId('status-card-approvals')).toBeInTheDocument();
@@ -165,7 +178,7 @@ describe('SystemStatusPanel tabs and status cards', () => {
     const calls = mockFetch(() => jsonResponse(report));
     renderPanel({ view: 'modules' });
 
-    expect(await screen.findByRole('switch', { name: 'Enable OpenRouter for this tenant' })).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'Enable OpenRouter for this organization' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Modules/ })).toHaveAttribute('aria-selected', 'true');
     expect(calls.some((url) => url.endsWith('/api/admin/system/status'))).toBe(false);
   });
@@ -176,7 +189,7 @@ describe('SystemStatusPanel tabs and status cards', () => {
 
     await screen.findByText('Persistence is in memory');
     fireEvent.click(screen.getByRole('tab', { name: /Modules/ }));
-    expect(await screen.findByRole('switch', { name: 'Enable OpenRouter for this tenant' })).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'Enable OpenRouter for this organization' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Status' })).toHaveAttribute('aria-selected', 'true'));
     expect(screen.getByText('Persistence is in memory')).toBeInTheDocument();

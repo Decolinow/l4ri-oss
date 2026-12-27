@@ -64,6 +64,62 @@ public sealed class CoreApiMcpOAuthJourneyTests
     }
 
     [Fact]
+    public async Task APerUserServer_LetsAUserWithoutTheIntegrationsPermissionConnectTheirOwnAccount_AndNothingElse()
+    {
+        await using var fake = new FakeOAuthServer();
+        await using var factory = EnabledFactory(fake);
+        await using var admin = await CoreApiTestTenant.CreateAsync(factory);
+        await using var otherTenant = await CoreApiTestTenant.CreateAdditionalAsync(factory, admin);
+        using var alice = await CreateUserAsync(factory, admin.Client, LariRoles.Viewer);
+        using var bob = await CreateUserAsync(factory, admin.Client, LariRoles.Viewer);
+        var ct = TestContext.Current.CancellationToken;
+        var seen = new StringBuilder();
+        const string Mine = "/api/me/mcp-connections";
+
+        using var create = await admin.Client.PostAsJsonAsync(Base, ServerRequest("personal", fake.McpUrl, "http", connectionMode: "user"), ct);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var created = await ReadAsync(create, seen, ct);
+        var serverId = created.GetProperty("id").GetGuid();
+        Assert.Equal("user", created.GetProperty("oauth").GetProperty("connectionMode").GetString());
+        using var createShared = await admin.Client.PostAsJsonAsync(Base, ServerRequest("shared", fake.McpUrl, "http"), ct);
+        var sharedId = (await ReadAsync(createShared, seen, ct)).GetProperty("id").GetGuid();
+        using var unknownMode = await admin.Client.PostAsJsonAsync(Base, ServerRequest("typo", fake.McpUrl, "http", connectionMode: "everyone"), ct);
+        Assert.Equal(HttpStatusCode.BadRequest, unknownMode.StatusCode);
+
+        // A user sees the per-user server only, and cannot reach the shared one or the admin routes.
+        using var list = await alice.GetAsync(Mine, ct);
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal(serverId, Assert.Single((await ReadAsync(list, seen, ct)).EnumerateArray()).GetProperty("serverId").GetGuid());
+        using var shared = await alice.PostAsJsonAsync($"{Mine}/{sharedId}/authorize", new { }, ct);
+        Assert.Equal(HttpStatusCode.NotFound, shared.StatusCode);
+        using var adminRoute = await alice.PostAsJsonAsync($"{Base}/{serverId}/oauth/authorize", new { }, ct);
+        Assert.Equal(HttpStatusCode.Forbidden, adminRoute.StatusCode);
+        using var foreign = await otherTenant.Client.PostAsJsonAsync($"{Mine}/{serverId}/authorize", new { }, ct);
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+
+        using var authorize = await alice.PostAsJsonAsync($"{Mine}/{serverId}/authorize", new { }, ct);
+        Assert.Equal(HttpStatusCode.OK, authorize.StatusCode);
+        var url = (await ReadAsync(authorize, seen, ct)).GetProperty("authorizationUrl").GetString()!;
+        var query = FakeOAuthServer.QueryOf(await FakeOAuthServer.ApproveAsync(url));
+        using var callback = await alice.PostAsJsonAsync($"{Mine}/callback", new { code = query["code"], state = query["state"] }, ct);
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        Assert.Equal("connected", (await ReadAsync(callback, seen, ct)).GetProperty("status").GetString(), ignoreCase: true);
+
+        // Bob and the administrator still have no connection, and Bob cannot remove Alice's.
+        using var bobList = await bob.GetAsync(Mine, ct);
+        Assert.Equal("notConnected", (await ReadAsync(bobList, seen, ct))[0].GetProperty("status").GetString(), ignoreCase: true);
+        using var adminStatus = await admin.Client.GetAsync($"{Base}/{serverId}/oauth", ct);
+        Assert.Equal("notConnected", (await ReadAsync(adminStatus, seen, ct)).GetProperty("status").GetString(), ignoreCase: true);
+        using var discover = await admin.Client.PostAsync($"{Base}/{serverId}/discover", null, ct);
+        Assert.Equal(HttpStatusCode.BadRequest, discover.StatusCode);
+        using var bobDisconnect = await bob.PostAsync($"{Mine}/{serverId}/disconnect", null, ct);
+        Assert.Equal(HttpStatusCode.OK, bobDisconnect.StatusCode);
+        using var aliceList = await alice.GetAsync(Mine, ct);
+        Assert.Equal("connected", (await ReadAsync(aliceList, seen, ct))[0].GetProperty("status").GetString(), ignoreCase: true);
+        Assert.DoesNotContain(fake.LastAccessToken!, seen.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task StreamableHttp_FullJourney_ConnectCallDisconnect_WithoutAnySecretInAResponseTheSecretListOrTheAudit()
     {
         await using var fake = new FakeOAuthServer();
@@ -308,7 +364,7 @@ public sealed class CoreApiMcpOAuthJourneyTests
         Assert.Equal(HttpStatusCode.NotFound, status.StatusCode);
     }
 
-    private static object ServerRequest(string name, string url, string transport, string? scopes = null, string? clientId = null)
+    private static object ServerRequest(string name, string url, string transport, string? scopes = null, string? clientId = null, string? connectionMode = null)
         => new
         {
             name,
@@ -316,7 +372,7 @@ public sealed class CoreApiMcpOAuthJourneyTests
             isEnabled = true,
             transport,
             url,
-            oauth = new { clientId, scopes }
+            oauth = new { clientId, scopes, connectionMode }
         };
 
     private static async Task<JsonElement> ReadAsync(HttpResponseMessage response, StringBuilder seen, CancellationToken cancellationToken)

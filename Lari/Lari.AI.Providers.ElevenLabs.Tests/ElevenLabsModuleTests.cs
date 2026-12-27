@@ -66,6 +66,7 @@ public sealed class ElevenLabsModuleTests
         Assert.Equal("auto", options.ApplyTextNormalization);
         Assert.Equal(10000, options.MaxTextCharacters);
         Assert.Equal(120, options.TimeoutSeconds);
+        Assert.Equal(60, options.MaxRetryAfterSeconds);
         Assert.Equal(3, options.MaxRetries);
         Assert.Equal(2, options.RetryBaseDelaySeconds);
         Assert.False(options.ZeroRetention);
@@ -79,12 +80,14 @@ public sealed class ElevenLabsModuleTests
             ["ApiKey"] = "secret",
             ["ModelId"] = "eleven_flash_v2_5",
             ["Stability"] = "0.3",
-            ["MaxRetries"] = "1"
+            ["MaxRetries"] = "1",
+            ["MaxRetryAfterSeconds"] = "5"
         });
 
         Assert.Equal("eleven_flash_v2_5", options.ModelId);
         Assert.Equal(0.3, options.Stability);
         Assert.Equal(1, options.MaxRetries);
+        Assert.Equal(5, options.MaxRetryAfterSeconds);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Lari.AI.Core.Generation.Domain;
+using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.OpenAI.Configuration;
 using Lari.AI.Providers.OpenAI.Exceptions;
@@ -13,9 +14,10 @@ namespace Lari.AI.Providers.OpenAI.Speech;
 /// <summary>
 /// OpenAI-compatible text-to-speech: <c>POST {BaseUrl}/audio/speech</c> with the key as a bearer token. The response
 /// body is the audio itself, so it is read as bytes under a size cap. The key is only ever sent as a header: it is not
-/// put in the URL, a log line or an exception message. A rate-limit or server answer is retried up to
-/// <see cref="OpenAISpeechOptions.MaxRetries"/> times; a timeout after the request was sent is never retried because
-/// the call may already have been billed.
+/// put in the URL, a log line or an exception message. A rate-limit answer is retried up to
+/// <see cref="OpenAISpeechOptions.MaxRetries"/> times. A server answer (5xx) or a timeout after the request was sent is
+/// never retried because the call may already have been billed: it surfaces with
+/// <see cref="OpenAISpeechException.IsOutcomeUnknown"/> set.
 /// </summary>
 /// <remarks>The speech endpoint reports no usage, so <see cref="SpeechSynthesisResult.Usage"/> is null.</remarks>
 public sealed class OpenAISpeechSynthesisClient(OpenAISpeechOptions options, HttpClient httpClient) : ISpeechSynthesisClient
@@ -187,13 +189,16 @@ public sealed class OpenAISpeechSynthesisClient(OpenAISpeechOptions options, Htt
         }
 
         var requestId = response.Headers.TryGetValues("x-request-id", out var ids) ? SanitizeRequestId(ids.FirstOrDefault()) : null;
+        var contentType = ResolveContentType(declared, format);
         return new SpeechSynthesisResult(
             StorageKey: string.Empty,
-            ContentType: ResolveContentType(declared, format),
+            ContentType: contentType,
             ProviderName: ProviderName,
             ModelId: model,
             Content: audio,
-            ProviderRequestId: requestId);
+            ProviderRequestId: requestId,
+            // The pcm format is raw 16-bit mono at 24 kHz.
+            DurationSeconds: AudioDuration.TryReadSeconds(audio, contentType, pcmSampleRate: 24000));
     }
 
     /// <summary>The id is kept only when it is short and made of plain id characters; anything else is dropped.</summary>
@@ -270,7 +275,9 @@ public sealed class OpenAISpeechSynthesisClient(OpenAISpeechOptions options, Htt
         var category = Categorize(status, code);
         var text = $"The speech request failed ({(int)status} {category})"
             + (string.IsNullOrWhiteSpace(message) ? "." : $": {message}");
-        return new OpenAISpeechException(Redact(text), category, status, RetryAfter(response));
+        // A server failure on this POST can arrive after the speech was made and charged, so it is never sent again.
+        return new OpenAISpeechException(
+            Redact(text), category, status, RetryAfter(response), isOutcomeUnknown: (int)status >= 500);
     }
 
     private static OpenAISpeechErrorCategory Categorize(HttpStatusCode status, string? code) => (int)status switch

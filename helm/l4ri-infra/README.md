@@ -22,6 +22,36 @@ domain buckets. `objectStorage.mode: external` requires `external.endpoint` and
 `external.existingSecret` and renders only a ConfigMap with the endpoint and Secret/key references.
 It does not create a Secret, SeaweedFS workload, bucket job, or mutate the external store.
 
+### Upgrading object storage
+
+Kubernetes refuses any change to the `volumeClaimTemplates` of a StatefulSet. Chart `0.1.0-beta-03` and earlier wrote the
+chart version (`helm.sh/chart`) into the labels there, so upgrading to another version failed. `helm upgrade` now reads the
+installed StatefulSet and keeps its claim template labels; new installs get none that depends on a version. Nothing has to
+be deleted and the volume is not touched.
+
+A render that cannot read the cluster (`helm template`, GitOps tools, `--dry-run=client`) over such an install needs the old
+value, printed by `kubectl get sts <release>-object-storage -o jsonpath='{.spec.volumeClaimTemplates[0].metadata.labels.helm\.sh/chart}'`:
+set it as `objectStorage.persistence.claimTemplateChartLabel` and keep it there.
+
+### Abandoned multipart uploads
+
+The embedded store does not expire anything by itself. SeaweedFS accepts and returns an S3 lifecycle configuration, but it
+enforces it only with `weed admin` plus `weed worker` (or the `s3.lifecycle.run-shard` shell command), and this chart runs
+`weed server -s3` (see [Lifecycle rules](#lifecycle-rules)). The parts of an upload that is never completed or aborted therefore stay on the volume.
+`objectStorage.uploadCleanup.enabled: true` adds a CronJob that runs `s3.clean.uploads` in `weed shell` and removes every
+multipart upload, in every bucket, that was started more than `olderThan` ago. It does not remove completed objects and does
+not apply any other lifecycle rule. An upload still in progress after `olderThan` is removed too. The disk space returns when
+SeaweedFS next vacuums the volumes. An external store needs its own lifecycle rule.
+
+### Lifecycle rules
+
+`objectStorage.lifecycleWorker.enabled: true` adds a sidecar to the store pod that runs `s3.lifecycle.run-shard` over all
+shards, so the S3 lifecycle rules stored on the buckets are enforced. It runs beside the store, not as a separate pod,
+because the S3 server accepts lifecycle deletions only from a loopback peer while no signing key is configured. Switching it
+restarts the store pod, and the deletions are permanent, so review the stored rules first. A pass starts `interval` (default
+`1h`) after the previous one ended and runs for at most `passTimeout` (default `10m`); read its outcome in the logs of the
+`lifecycle-worker` container. It is refused when `objectStorage.mode` is `external`.
+
 Kafka can also use an external connection contract by setting `kafka.enabled: false`,
 `kafka.mode: external`, `kafka.external.endpoint`, and `kafka.external.existingSecret`. This renders
 only a ConfigMap with the endpoint and Secret/key references; the Secret must exist before
@@ -79,7 +109,7 @@ Redis holds only distributed locks and run cancellation flags: restarting it los
 | `mongodb.service.type`, `port`, `nodePort` | `ClusterIP`, `27017`, `30305` | Service; the node port is used only for `NodePort`. |
 | `redis.service.type`, `port`, `nodePort` | `ClusterIP`, `6379`, `30353` | Service; the node port is used only for `NodePort`. |
 | `redis.auth.password`, `existingSecret`, `passwordKey` | `""`, `""`, `password` | Redis always requires a password. By default the chart generates 32 letters and digits once, stores them in the `<redis>-auth` Secret (`l4ri-redis-auth` in the local profile) and keeps them across upgrades; Redis starts with `--requirepass` and the readiness probe authenticates. `password` fixes a value (letters and digits); `existingSecret` reads it from your own Secret under `passwordKey` and the chart creates none. Clients connect with `host:6379,password=<value>`; read it with `kubectl get secret l4ri-redis-auth -o jsonpath='{.data.password}' \| base64 -d`. Rendered by `scripts/validate-l4ri-infra.sh`; the live check is `scripts/smoke-l4ri-infra-cluster.sh`. |
-| `mongodb.resources`, `redis.resources` | `{}` | Container resources. |
+| `mongodb.resources`, `redis.resources` | requests 500m / 512Mi, limits 2 CPU / 1536Mi; requests 50m / 64Mi, limits 500m / 512Mi | Container resources. |
 | `kafka.enabled` | `false` | Render the embedded single-node Kafka; must stay `false` when `kafka.mode=external`. |
 | `kafka.mode` | `embedded` | `embedded` or `external`; any other value fails rendering. |
 | `kafka.fullnameOverride` | `""` | Embedded workload name (default `<release>-kafka`) and prefix for the external ConfigMap name (`<name>-external`; default `<release>-kafka-external`). |
@@ -87,7 +117,7 @@ Redis holds only distributed locks and run cancellation flags: restarting it los
 | `kafka.service.port` | `9092` | In-cluster client port of the `ClusterIP` Service. |
 | `kafka.externalAccess.enabled`, `nodePort`, `advertisedHost` | `false`, `30092`, `localhost` | Extra `<name>-external` NodePort Service and `EXTERNAL` listener advertised as `<advertisedHost>:<nodePort>`. |
 | `kafka.topics` | `[]` | List of `name`, `partitions`, `replicationFactor` created by the `<name>-topics` Job. |
-| `kafka.resources` | `{}` | Embedded Kafka container resources. |
+| `kafka.resources` | requests 250m / 512Mi, limits 1 CPU / 1Gi | Embedded Kafka container resources. |
 | `kafka.external.endpoint`, `kafka.external.existingSecret` | `""` | Required in external mode. |
 | `kafka.external.secretKeys.securityProtocol`, `saslMechanism`, `username`, `password`, `caCertificate` | `securityProtocol`, `saslMechanism`, `username`, `password`, `ca.crt` | Secret key names recorded in the ConfigMap; a blank value omits the property. |
 | `objectStorage.enabled` | `false` | Render the object store (embedded) or its connection ConfigMap (external). |
@@ -105,6 +135,8 @@ Redis holds only distributed locks and run cancellation flags: restarting it los
 | `objectStorage.service.api.port`, `nodePort` | `9000`, `30900` | S3 API port; the node port is used only for `NodePort`. |
 | `objectStorage.buckets` | `[]` | Bucket names created by the bootstrap Job. |
 | `objectStorage.bucketBootstrap.enabled`, `importerImage` | `false`, `curlimages/curl:8.12.1` | Bucket bootstrap Job and the curl image used by all its containers (buckets are created with SigV4-signed `PUT` requests); rejected in external mode. |
+| `objectStorage.lifecycleWorker.enabled`, `interval`, `passTimeout`, `resources` | `false`, `1h`, `10m`, small | Sidecar that enforces the S3 lifecycle rules of the embedded store (see [Lifecycle rules](#lifecycle-rules)). Rejected in external mode. |
+| `objectStorage.uploadCleanup.enabled`, `schedule`, `olderThan` | `false`, `17 * * * *`, `24h` | CronJob that removes abandoned multipart uploads (see [Abandoned multipart uploads](#abandoned-multipart-uploads)). `olderThan` is in whole minutes or hours; rejected in external mode. |
 | `objectStorage.resources` | requests 250m CPU / 512Mi, limits 1 CPU / 1Gi | Store container resources. |
 | `objectStorage.readinessProbe.*`, `livenessProbe.*` | 5/5/3/12 s and 15/10/3/6 | `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold` against the S3 gateway `/healthz` endpoint. |
 

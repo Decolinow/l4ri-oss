@@ -128,11 +128,11 @@ test('a custom range includes its last day and a preset is relative to now', () 
 
 test('every active filter is a chip with a readable name, never an id', () => {
   const chips = buildRunFilterChips(
-    parseRunFilters(`?agent=${AGENT_ID}&state=Failed,WaitingForApproval&period=30d&hideDelegated=1`),
+    parseRunFilters(`?agent=${AGENT_ID}&state=Failed,WaitingForApproval&period=30d&delegated=1`),
     { agent: 'Billing agent' },
   );
   expect(chips.map((chip) => chip.label)).toEqual([
-    'Agent: Billing agent', 'State: Failed', 'State: Awaiting approval', 'Period: Last 30 days', 'Delegated runs hidden',
+    'Agent: Billing agent', 'State: Failed', 'State: Awaiting approval', 'Period: Last 30 days', 'Delegated runs shown',
   ]);
   expect(buildRunFilterChips(parseRunFilters(`?agent=${AGENT_ID}`)).map((chip) => chip.label)).toEqual(['Agent: unknown agent']);
 });
@@ -168,7 +168,8 @@ test('loads recent runs with the new row fields and opens their trace and chat',
   expect(screen.getByText('Awaiting approval')).toBeInTheDocument();
   expect(screen.getByText('2 delegated runs')).toBeInTheDocument();
   expect(screen.getByText('Approval')).toBeInTheDocument();
-  expect(screen.getByText('$0.00001725')).toBeInTheDocument();
+  // One pattern for the Administration screens: the symbol and a space, the digits.
+  expect(screen.getByText('< US$ 0.01')).toBeInTheDocument();
   expect(screen.getByText('12 s')).toBeInTheDocument();
   // The exact time is in the machine-readable attribute that the tooltip repeats.
   expect(document.querySelector('time')).toHaveAttribute('dateTime', '2026-11-20T12:00:00Z');
@@ -241,7 +242,7 @@ test('the count line flags an approximate count', async () => {
 });
 
 test('restores the filters from the URL, shows chips and removes one chip at a time', async () => {
-  setUrl(`?state=Failed,Completed&agent=${AGENT_ID}&hideDelegated=1`);
+  setUrl(`?state=Failed,Completed&agent=${AGENT_ID}&delegated=1`);
   serve({
     runs: () => ({ items: [run()], hasMore: false, nextCursor: null }),
     agents: [{ id: AGENT_ID, name: 'Billing agent' }],
@@ -252,17 +253,17 @@ test('restores the filters from the URL, shows chips and removes one chip at a t
   const first = listCalls()[0];
   expect(first.searchParams.getAll('state')).toEqual(['Failed', 'Completed']);
   expect(first.searchParams.get('agentId')).toBe(AGENT_ID);
-  expect(first.searchParams.get('includeChildren')).toBe('false');
+  expect(first.searchParams.has('includeChildren')).toBe(false);
 
   // The agent and the state show their value in the filter row, so no chip repeats them; what the row cannot show keeps a chip.
   const chips = screen.getByRole('group', { name: 'Active filters' });
   expect(within(chips).queryByRole('button', { name: /Remove filter State/ })).not.toBeInTheDocument();
   expect(within(chips).queryByRole('button', { name: /Remove filter Agent/ })).not.toBeInTheDocument();
 
-  fireEvent.click(within(chips).getByRole('button', { name: 'Remove filter Delegated runs hidden' }));
-  await waitFor(() => expect(window.location.search).not.toContain('hideDelegated'));
+  fireEvent.click(within(chips).getByRole('button', { name: 'Remove filter Delegated runs shown' }));
+  await waitFor(() => expect(window.location.search).not.toContain('delegated'));
   expect(window.location.search).toContain('state=Failed');
-  await waitFor(() => expect(listCalls().at(-1)!.searchParams.has('includeChildren')).toBe(false));
+  await waitFor(() => expect(listCalls().at(-1)!.searchParams.get('includeChildren')).toBe('false'));
 });
 
 test('Clear filters resets every filter and the address', async () => {
@@ -337,20 +338,21 @@ test('a delegated run carries a badge and a link to its parent', async () => {
   expect(onOpenRun).not.toHaveBeenCalledWith('child');
 });
 
-test('Hide delegated runs is off by default and asks the API for top-level runs when on', async () => {
-  serve({ runs: () => ({ items: [run()], hasMore: false, nextCursor: null }) });
+test('delegated runs are hidden by default and the switch shows them', async () => {
+  serve({ runs: () => ({ items: [run({ state: 'Failed', failureReason: 'The provider refused the request' })], hasMore: false, nextCursor: null }) });
   render(<RunHistoryPage onOpenRun={() => undefined} />);
   await screen.findByText('Where is my order 4711?');
-  expect(listCalls()[0].searchParams.has('includeChildren')).toBe(false);
+  expect(screen.getByText('The provider refused the request')).toBeInTheDocument();
+  expect(listCalls()[0].searchParams.get('includeChildren')).toBe('false');
 
   // The switch lives behind "More filters", and is named by its own text.
   fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
   const toggle = screen.getByRole('switch', { name: 'Hide delegated runs' });
-  expect(toggle).not.toBeChecked();
+  expect(toggle).toBeChecked();
   fireEvent.click(toggle);
 
-  await waitFor(() => expect(listCalls().at(-1)!.searchParams.get('includeChildren')).toBe('false'));
-  expect(window.location.search).toContain('hideDelegated=1');
+  await waitFor(() => expect(listCalls().at(-1)!.searchParams.has('includeChildren')).toBe(false));
+  expect(window.location.search).toContain('delegated=1');
 });
 
 test('shows the empty state of a tenant without runs', async () => {
@@ -385,6 +387,19 @@ test('says so when the chosen agent is no longer one of the choices', async () =
   render(<RunHistoryPage scope="all" onOpenRun={() => undefined} />);
   expect(await screen.findByText('This agent is no longer in the list')).toBeInTheDocument();
   expect(screen.getAllByRole('button', { name: 'Clear filters' }).length).toBeGreaterThan(0);
+});
+
+test('has no refresh button, says when it last read and reads again when the person comes back to the tab', async () => {
+  serve({ runs: () => ({ items: [run()], hasMore: false, nextCursor: null }) });
+  render(<RunHistoryPage onOpenRun={() => undefined} />);
+  await waitFor(() => expect(listCalls()).toHaveLength(1));
+  expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
+  expect(screen.getByTestId('run-history-updated')).toHaveTextContent(/^Updated at \d{2}:\d{2}$/);
+  act(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitFor(() => expect(listCalls()).toHaveLength(2));
 });
 
 test('offers a retry when run history cannot be loaded', async () => {
@@ -455,4 +470,46 @@ test('on a phone the rows stay record rows and the filters sit in a drawer', asy
   // The chips stay visible outside the drawer.
   expect(screen.getByRole('button', { name: 'Remove filter State: Failed' })).toBeInTheDocument();
   await act(async () => undefined);
+});
+
+test('the whole row is a link to the run: a plain click opens it here, a modified click is left to the browser', async () => {
+  serve({ runs: () => ({ items: [run()], hasMore: false, nextCursor: null }) });
+  const onOpenRun = vi.fn();
+  render(<RunHistoryPage onOpenRun={onOpenRun} />);
+
+  const link = await screen.findByRole('link', { name: 'Where is my order 4711?' });
+  expect(link).toHaveAttribute('href', '/runs/run-1');
+  // The link's box covers the row (the style keys on this class); the row's own buttons stay above it.
+  expect(link).toHaveClass('lari-dt-title__control--row');
+
+  const prevented = !fireEvent.click(link);
+  expect(prevented).toBe(true);
+  expect(onOpenRun).toHaveBeenCalledWith('run-1');
+
+  onOpenRun.mockClear();
+  // Ctrl and middle clicks open the address in a new tab: the browser keeps them.
+  expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+  expect(onOpenRun).not.toHaveBeenCalled();
+});
+
+test('a running run whose worker stopped reporting says so', async () => {
+  serve({ runs: () => ({ items: [run({ state: 'Running', heartbeatOverdue: true })], hasMore: false }) });
+  render(<RunHistoryPage />);
+
+  expect(await screen.findByText('No response')).toBeTruthy();
+});
+
+test('says once that old runs do not record who asked, and counts disposable accounts as tests', async () => {
+  setUrl();
+  serve({ runs: () => ({ items: [
+    run({ runId: 'old', owner: null }),
+    run({ runId: 'old-2', owner: null }),
+    run({ runId: 'throwaway', summary: 'Smoke question', owner: { id: 'u-9', name: 'Disposable admin 6msqf0', deleted: false } }),
+  ], hasMore: false, nextCursor: null }) });
+
+  render(<RunHistoryPage scope="all" onOpenRun={() => undefined} />);
+
+  expect(await screen.findAllByText(/do not record who asked/)).toHaveLength(1);
+  expect(screen.queryByText(/No record of who it was/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Smoke question')).not.toBeInTheDocument();
 });

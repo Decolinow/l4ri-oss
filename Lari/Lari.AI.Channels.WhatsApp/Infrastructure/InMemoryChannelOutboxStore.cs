@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Lari.AI.Channels.Domain;
 using Lari.AI.Channels.WhatsApp.Application;
 using Lari.AI.Channels.WhatsApp.Contracts;
@@ -12,7 +13,7 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure;
 /// transitions go through <see cref="OutboxStatusTransition"/> so the
 /// monotonic rules are applied everywhere a delivery state is recorded.
 /// </summary>
-public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
+public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore, IWhatsAppContentStore
 {
     private readonly ConcurrentDictionary<Guid, ChannelOutboxEntry> _entries = new();
 
@@ -84,6 +85,7 @@ public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
         return Update(id, entry => entry with
         {
             Status = OutboxEntryStatus.Sending,
+            HoldReason = null,
             Attempts = entry.Attempts + 1,
         });
     }
@@ -158,7 +160,7 @@ public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
     }
 
     /// <inheritdoc/>
-    public Task HoldAsync(Guid id, DateTimeOffset nextAttemptAt, CancellationToken cancellationToken)
+    public Task HoldAsync(Guid id, DateTimeOffset nextAttemptAt, string? reason, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -166,6 +168,7 @@ public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
         {
             Status = OutboxEntryStatus.Pending,
             NextAttemptAt = nextAttemptAt,
+            HoldReason = reason,
         });
     }
 
@@ -185,6 +188,7 @@ public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
                     : entry with
                     {
                         WindowExpiresAt = windowExpiresAt,
+                        HoldReason = null,
                         NextAttemptAt = entry.Status == OutboxEntryStatus.Pending ? null : entry.NextAttemptAt,
                     });
         }
@@ -221,6 +225,29 @@ public sealed class InMemoryChannelOutboxStore : IChannelOutboxStore
                 }
                 : entry);
     }
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<WhatsAppStoredMessage>> ListBySubjectAsync(
+        IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<WhatsAppStoredMessage>>(
+            _entries.Values.Where(entry => Belongs(entry, addresses)).Select(Stored).ToArray());
+
+    /// <inheritdoc/>
+    public Task<int> EraseSubjectAsync(IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+        => Task.FromResult(Remove(entry => Belongs(entry, addresses)));
+
+    /// <inheritdoc/>
+    public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+        => Task.FromResult(Remove(entry => entry.CreatedAt < cutoff));
+
+    private int Remove(Func<ChannelOutboxEntry, bool> predicate)
+        => _entries.Values.Where(predicate).Count(entry => _entries.TryRemove(entry.Id, out _));
+
+    private static bool Belongs(ChannelOutboxEntry entry, IReadOnlyCollection<WhatsAppSubjectAddress> addresses)
+        => addresses.Contains(new WhatsAppSubjectAddress(entry.TenantId, entry.ChannelAccountId, entry.RecipientId.TrimStart('+')));
+
+    private static WhatsAppStoredMessage Stored(ChannelOutboxEntry entry)
+        => new("outbound", entry.CreatedAt, entry.ChannelAccountId, entry.RecipientId, JsonSerializer.Serialize(entry.Message));
 
     // Read-transform-write as a compare-and-swap loop: a concurrent writer (a status webhook while the dispatcher claims
     // the entry) makes the swap fail and the transform run again on the newer value, so no update is lost.

@@ -19,6 +19,7 @@ import {
   LockOutlined,
   MessageOutlined,
   NodeIndexOutlined,
+  PictureOutlined,
   ProfileOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -46,6 +47,8 @@ export const lariIcons = {
   analytics: BarChartOutlined,
   settings: SettingOutlined,
   regional: GlobalOutlined,
+  /** Images attached to a message and how they are analyzed. */
+  image: PictureOutlined,
   /** Context and prompt-context settings (not the gear, which means Settings). */
   context: ProfileOutlined,
   /** What the assistant remembers about people. */

@@ -21,6 +21,8 @@ public sealed class UsageLedgerWriter : IUsageLedgerWriter
     private readonly UsageLedgerOutbox? _outbox;
     private readonly ILogger? _logger;
     private readonly IAgentRegistry? _agents;
+    private readonly IUsageRollupStore? _rollups;
+    private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<(string TenantId, string AgentId), (string? Name, DateTimeOffset At)> _names = new();
 
     /// <summary>How long a resolved agent name is reused before the registry is asked again (a rename shows on rows written after this).</summary>
@@ -32,9 +34,13 @@ public sealed class UsageLedgerWriter : IUsageLedgerWriter
         UsageLedgerOptions? options = null,
         UsageLedgerOutbox? outbox = null,
         ILogger<UsageLedgerWriter>? logger = null,
-        IAgentRegistry? agents = null)
+        IAgentRegistry? agents = null,
+        IUsageRollupStore? rollups = null,
+        TimeProvider? clock = null)
     {
         _agents = agents;
+        _rollups = rollups;
+        _clock = clock ?? TimeProvider.System;
         _store = store;
         _options = options ?? new UsageLedgerOptions();
         _outbox = outbox;
@@ -46,8 +52,13 @@ public sealed class UsageLedgerWriter : IUsageLedgerWriter
     }
 
     /// <summary>A writer over <paramref name="store"/> with the default retries and no outbox, or <c>null</c> when there is no store.</summary>
-    public static UsageLedgerWriter? Over(IEmbeddingUsageStore? store, UsageLedgerOptions? options = null, UsageLedgerOutbox? outbox = null)
-        => store is null ? null : new UsageLedgerWriter(store, options, outbox);
+    public static UsageLedgerWriter? Over(
+        IEmbeddingUsageStore? store,
+        UsageLedgerOptions? options = null,
+        UsageLedgerOutbox? outbox = null,
+        IUsageRollupStore? rollups = null,
+        TimeProvider? clock = null)
+        => store is null ? null : new UsageLedgerWriter(store, options, outbox, rollups: rollups, clock: clock);
 
     /// <inheritdoc />
     public async ValueTask WriteAsync(EmbeddingUsageRecord record, CancellationToken cancellationToken = default)
@@ -76,6 +87,7 @@ public sealed class UsageLedgerWriter : IUsageLedgerWriter
             try
             {
                 await _store.RecordAsync(record, cancellationToken);
+                await LateUsageRows.MarkDayDirtyAsync(_rollups, record.TenantId, record.Timestamp, _clock.GetUtcNow(), _logger, cancellationToken).ConfigureAwait(false);
                 return UsageLedgerWriteOutcome.Stored;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

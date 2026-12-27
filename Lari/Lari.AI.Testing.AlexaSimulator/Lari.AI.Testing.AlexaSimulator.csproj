@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Description>An in-process simulator of Alexa for the tests of the Alexa channel: requests signed with a throwaway certificate chain, the invalid variations of each check and a stand-in for the Amazon endpoints. Not packed.</Description>
+  </PropertyGroup>
+</Project>

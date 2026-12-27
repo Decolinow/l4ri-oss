@@ -35,14 +35,14 @@ const hostAgent = {
   kind: 'BuiltInDefaultOrchestrator',
   isCustomized: true,
   customizedFields: ['systemPrompt', 'temperature'],
-  hostDefault: { systemPrompt: 'The host prompt.', temperature: null },
+  hostDefault: { systemPrompt: 'The server prompt.', temperature: null },
   toolNames: [],
   knowledgeBases: [],
   tags: [],
   delegationTargetIds: [],
   requiredRoles: [],
   requiredProfiles: [],
-  risk: 0,
+  risk: 'ReadOnly',
   requiresApproval: false,
 };
 
@@ -51,7 +51,7 @@ const pristineHostAgent = {
   isCustomized: false,
   customizedFields: [],
   hostDefault: {},
-  systemPrompt: 'The host prompt.',
+  systemPrompt: 'The server prompt.',
 };
 
 const tenantAgent = {
@@ -82,7 +82,7 @@ describe('host agent helpers', () => {
 
   it('words the confirmation with the agent and the customized fields', () => {
     expect(resetConfirmText(hostAgent as never)).toBe(
-      'This erases your changes to DefaultAgent and returns it to the host configuration: System prompt, Temperature. Runs in progress are not affected.'
+      'This erases your changes to DefaultAgent and returns it to the server configuration: System prompt, Temperature. Runs in progress are not affected.'
     );
   });
 
@@ -104,32 +104,32 @@ describe('host agent helpers', () => {
   it('labels the automatic choice of the chat selector with the resolved provider and model', () => {
     const agent = { id: 'a', name: 'DefaultAgent', description: '', isDefault: true };
     expect(describeAutomaticAgent(undefined)).toBe('Automatic');
-    expect(describeAutomaticAgent(agent)).toBe('Automatic — DefaultAgent');
+    expect(describeAutomaticAgent(agent)).toBe('Automatic — Assistant');
     expect(
       describeAutomaticAgent({
         ...agent,
         resolvedProvider: { source: 'automatic', provider: 'openrouter', displayName: 'OpenRouter', model: 'openai/gpt-oss-20b' },
       })
-    ).toBe('Automatic — DefaultAgent (OpenRouter · openai/gpt-oss-20b)');
+    ).toBe('Automatic — Assistant (OpenRouter · openai/gpt-oss-20b)');
     expect(
       describeAutomaticAgent({ ...agent, resolvedProvider: { source: 'none', provider: null, displayName: null, model: null } })
-    ).toBe('Automatic — DefaultAgent (no model provider configured)');
+    ).toBe('Automatic — Assistant (no model provider configured)');
   });
 });
 
 describe('AgentOverrideBadge', () => {
   it('shows the host tag, and the customized tag with the fields only after customization', async () => {
     const { rerender } = render(<AgentOverrideBadge agent={pristineHostAgent as never} />);
-    expect(screen.getByText('Defined by the host')).toBeInTheDocument();
+    expect(screen.getByText('Defined by the server')).toBeInTheDocument();
     expect(screen.queryByText('Customized')).not.toBeInTheDocument();
 
     rerender(<AgentOverrideBadge agent={hostAgent as never} />);
     const tag = screen.getByText('Customized');
     fireEvent.mouseEnter(tag);
     expect(await screen.findByText(/System prompt/)).toBeInTheDocument();
-    expect(screen.getByText(/host default The host prompt\./)).toBeInTheDocument();
+    expect(screen.getByText(/server default The server prompt\./)).toBeInTheDocument();
     expect(screen.getByText(/Temperature/)).toBeInTheDocument();
-    expect(screen.getByText(/host default not set/)).toBeInTheDocument();
+    expect(screen.getByText(/server default not set/)).toBeInTheDocument();
   });
 
   it('renders nothing for a tenant agent', () => {
@@ -233,10 +233,10 @@ describe('AgentsTab host-defined agents', () => {
     global.fetch = mockFetch([], []) as unknown as typeof fetch;
     renderTab([hostAgent, tenantAgent]);
 
-    expect(await screen.findByText('Defined by the host')).toBeInTheDocument();
+    expect(await screen.findByText('Defined by the server')).toBeInTheDocument();
     expect(screen.getByText('Customized')).toBeInTheDocument();
     // Only the host agent carries the tags.
-    expect(screen.getAllByText('Defined by the host')).toHaveLength(1);
+    expect(screen.getAllByText('Defined by the server')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Edit DefaultAgent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit Writer' })).toBeInTheDocument();
   });
@@ -249,10 +249,10 @@ describe('AgentsTab host-defined agents', () => {
 
     // The explanation is behind "What does this mean?", not printed above the form.
     fireEvent.click(await screen.findByRole('button', { name: 'What does this mean?' }));
-    expect(await screen.findByText('What you change is saved for this tenant only.')).toBeInTheDocument();
+    expect(await screen.findByText('What you change is saved for this organization only.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Reset to default/ })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Delete agent' })).not.toBeInTheDocument();
-    expect(screen.getByText(/Host default: The host prompt\./)).toBeInTheDocument();
+    expect(screen.getByText(/Server default: The server prompt\./)).toBeInTheDocument();
     expect((screen.getByLabelText('Name') as HTMLInputElement).disabled).toBe(true);
     // Automatic: no provider and no model are required to save.
     expect(screen.getByRole('button', { name: /Save agent$/i })).toBeEnabled();
@@ -265,9 +265,9 @@ describe('AgentsTab host-defined agents', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit DefaultAgent' }));
     const prompt = (await screen.findByLabelText('System prompt')) as HTMLTextAreaElement;
     expect(prompt.value).toBe('Edited prompt.');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Use host default' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use server default' })[0]);
 
-    await waitFor(() => expect(prompt.value).toBe('The host prompt.'));
+    await waitFor(() => expect(prompt.value).toBe('The server prompt.'));
   });
 
   it('resets from the row menu after confirming, refreshes the list and shows a notice', async () => {
@@ -285,7 +285,7 @@ describe('AgentsTab host-defined agents', () => {
     const dialog = document.querySelector('.ant-modal-confirm') as HTMLElement;
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset to default' }));
 
-    await waitFor(() => expect(notices).toEqual(['DefaultAgent was reset to the host configuration.']));
+    await waitFor(() => expect(notices).toEqual(['DefaultAgent was reset to the server configuration.']));
     expect(calls.some((call) => call.startsWith('DELETE') && call.endsWith(`/api/admin/agents/${hostAgent.id}/override`))).toBe(true);
     expect(changes.at(-1)).toEqual([pristineHostAgent]);
   });
@@ -306,7 +306,7 @@ describe('AgentsTab host-defined agents', () => {
     const legacy = { ...hostAgent, origin: undefined, isCustomized: undefined, customizedFields: undefined, hostDefault: undefined };
     renderTab([legacy]);
 
-    expect((await screen.findAllByText('DefaultAgent')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Assistant')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Edit DefaultAgent' })).not.toBeInTheDocument();
   });
 });

@@ -122,7 +122,7 @@ public sealed class MemoryGovernanceTests
         var entries = await auditStore.ListAsync("tenant-a", "user-1", 10, cancellationToken: TestContext.Current.CancellationToken);
         var entry = Assert.Single(entries);
         Assert.Equal(MemoryAuditAction.Search, entry.Action);
-        Assert.Equal("coding preferences", entry.Detail);
+        Assert.Equal(MemoryAuditEntry.DescribeSearchQuery("coding preferences"), entry.Detail);
     }
 
     [Fact]
@@ -377,6 +377,67 @@ public sealed class MemoryGovernanceTests
         memoryService.Verify(
             service => service.DeleteAsync("tenant-a", "user-1", "old-memory", It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task Sweep_WithAnOutOfRangeRetentionInOneTenant_StillSweepsTheOthers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var policyStore = new InMemoryMemoryPolicyStore();
+        await policyStore.UpsertAsync(
+            new MemoryGovernancePolicy("tenant-a", AgentId: null, IsEnabled: true, RetentionPeriod: TimeSpan.FromDays(1_000_000), DateTimeOffset.UtcNow, "admin-a"), ct);
+        await policyStore.UpsertAsync(
+            new MemoryGovernancePolicy("tenant-b", AgentId: null, IsEnabled: true, RetentionPeriod: TimeSpan.FromDays(1), DateTimeOffset.UtcNow, "admin-b"), ct);
+        var auditStore = new InMemoryMemoryAuditStore();
+        foreach (var tenantId in new[] { "tenant-a", "tenant-b" })
+        {
+            await auditStore.RecordAsync(new MemoryAuditEntry(
+                Guid.NewGuid(), tenantId, "user-1", MemoryAuditAction.Write, "memory", DateTimeOffset.UtcNow - TimeSpan.FromDays(10))
+            {
+                MemoryId = tenantId + "-memory"
+            }, ct);
+        }
+
+        var memoryService = new Mock<IMemoryService>();
+        var sweep = new MemoryRetentionSweepService(
+            policyStore, auditStore, memoryService.Object, NullLogger<MemoryRetentionSweepService>.Instance);
+
+        await sweep.SweepExpiredMemoriesAsync(ct);
+
+        memoryService.Verify(service => service.DeleteAsync("tenant-b", "user-1", "tenant-b-memory", It.IsAny<CancellationToken>()), Times.Once);
+        memoryService.Verify(service => service.DeleteAsync("tenant-a", "user-1", "tenant-a-memory", It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Sweep_WhenTheStoreFailsForOneTenant_StillSweepsTheOthers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var policies = new[] { "tenant-a", "tenant-b" }
+            .Select(tenantId => new MemoryGovernancePolicy(tenantId, AgentId: null, IsEnabled: true, RetentionPeriod: TimeSpan.FromDays(1), DateTimeOffset.UtcNow, "admin"))
+            .ToArray();
+        var policyStore = new Mock<IMemoryPolicyStore>();
+        policyStore.Setup(store => store.ListWithRetentionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(policies);
+        policyStore.Setup(store => store.GetAsync("tenant-a", It.IsAny<AgentId?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("The policy of this tenant cannot be read."));
+        policyStore.Setup(store => store.GetAsync("tenant-b", It.IsAny<AgentId?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(policies[1]);
+        var auditStore = new InMemoryMemoryAuditStore();
+        foreach (var tenantId in new[] { "tenant-a", "tenant-b" })
+        {
+            await auditStore.RecordAsync(new MemoryAuditEntry(
+                Guid.NewGuid(), tenantId, "user-1", MemoryAuditAction.Write, "memory", DateTimeOffset.UtcNow - TimeSpan.FromDays(10))
+            {
+                MemoryId = tenantId + "-memory"
+            }, ct);
+        }
+
+        var memoryService = new Mock<IMemoryService>();
+        var sweep = new MemoryRetentionSweepService(
+            policyStore.Object, auditStore, memoryService.Object, NullLogger<MemoryRetentionSweepService>.Instance);
+
+        await sweep.SweepExpiredMemoriesAsync(ct);
+
+        memoryService.Verify(service => service.DeleteAsync("tenant-b", "user-1", "tenant-b-memory", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static async Task<InMemoryMemoryPolicyStore> PolicyStoreWithRetentionAsync(TimeSpan retention)

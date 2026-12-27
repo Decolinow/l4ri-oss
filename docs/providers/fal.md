@@ -26,6 +26,7 @@ Tenant values override host values the way every module does. Only `ApiKey` is s
 | `MaxPollAttempts` | no | no | `200` | Status checks before the call gives up. |
 | `StartTimeoutSeconds` | no | no | `600` | Sent as `X-Fal-Request-Timeout`: how long a request may wait in the queue before it starts. |
 | `TimeoutSeconds` | no | no | `900` | Timeout of one HTTP call. |
+| `MaxRetryAfterSeconds` | no | no | `60` | Longest `Retry-After` waited out before a retry; a longer one ends the call with the rate-limit failure. |
 | `MaxDurationSeconds` | no | no | `10` | Longest video; the model accepts 5 or 10 seconds. |
 | `DownloadHostAllowlist` | no | no | `fal.media` | Comma-separated hosts a result may be downloaded from (the host itself and its subdomains). The list is host policy (`Lari:Providers:Fal:DownloadHostAllowlist`, comma-separated or indexed); this tenant value can only narrow it, never add a host. |
 | `MaxDownloadBytes` | no | no | `200000000` | Largest result downloaded. |

@@ -7,7 +7,7 @@ namespace Lari.AI.VectorStorage.Qdrant.Storage;
 
 /// <summary>
 /// Opt-in registration of the Qdrant vector storage module from host configuration. The module is registered only when the
-/// operator supplies an endpoint (<c>Modules:qdrant:Host</c>), and the configuration is validated at registration so a
+/// operator supplies an endpoint (<c>Modules:qdrant:Host</c> or <c>ConnectionStrings:Qdrant</c>), and the configuration is validated at registration so a
 /// misspelled value fails the start instead of the first retrieval call. Messages name configuration keys and never carry a
 /// credential. Because the values live under <c>Modules:qdrant:*</c>, they also pin the endpoint against tenant overrides
 /// (host configuration wins over tenant-stored module values).
@@ -19,12 +19,14 @@ public static class LariQdrantConfigurationExtensions
     /// <see cref="IVectorStore"/>. Reads <c>Modules:qdrant:Host</c> (a bare host name), <c>Port</c> (gRPC, default 6334),
     /// <c>Https</c>, <c>ApiKey</c> and <c>AllowInsecureApiKey</c>. Call it after the in-memory vector store registration so the
     /// later (Qdrant) registration is the one that resolves. The gRPC client is created lazily: registration does not need a
-    /// reachable server. Does nothing when no host is configured.
+    /// reachable server. Without a module host, <c>ConnectionStrings:Qdrant</c> (a host name, <c>host:port</c> or an
+    /// <c>http</c>/<c>https</c> URI) is used; an API key needs the module host, which keeps a tenant from choosing the server that
+    /// receives it. Does nothing when neither is configured.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The host configuration.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentException">The host is not a bare host name, the port is not from 1 to 65535, or a flag is not true or false.</exception>
+    /// <exception cref="ArgumentException">The host is not a bare host name, the port is not from 1 to 65535, a flag is not true or false, the connection string is not valid, or it comes with an API key.</exception>
     public static IServiceCollection AddLariApiQdrantVectorStorage(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -35,7 +37,18 @@ public static class LariQdrantConfigurationExtensions
         var host = configuration["Modules:qdrant:Host"];
         if (string.IsNullOrWhiteSpace(host))
         {
-            return services;
+            if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("Qdrant")))
+            {
+                return services;
+            }
+
+            if (!string.IsNullOrWhiteSpace(configuration["Modules:qdrant:ApiKey"]))
+            {
+                throw new ArgumentException(
+                    "Modules:qdrant:ApiKey needs Modules:qdrant:Host: with only ConnectionStrings:Qdrant a tenant could choose the server that receives the key.");
+            }
+
+            return services.AddLariQdrantVectorStore(configuration);
         }
 
         host = host.Trim();

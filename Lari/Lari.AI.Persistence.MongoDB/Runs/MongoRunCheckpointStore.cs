@@ -55,6 +55,10 @@ public sealed class MongoRunCheckpointStore : IRunCheckpointStore, IMongoCollect
     public async ValueTask<AgentRunCheckpoint?> GetAsync(AgentRunId runId, CancellationToken cancellationToken = default)
         => await _checkpoints.Find(c => c.RunId == runId).FirstOrDefaultAsync(cancellationToken);
 
+    /// <inheritdoc/>
+    public async ValueTask<AgentRunCheckpoint?> GetAsync(string tenantId, AgentRunId runId, CancellationToken cancellationToken = default)
+        => string.IsNullOrEmpty(tenantId) ? null : await _checkpoints.Find(c => c.RunId == runId && c.TenantId == tenantId).FirstOrDefaultAsync(cancellationToken);
+
     /// <summary>
     /// The update pipeline of a fenced upsert, as a single <c>$replaceWith</c> stage:
     /// <code>
@@ -97,5 +101,14 @@ public sealed class MongoRunCheckpointStore : IRunCheckpointStore, IMongoCollect
 
         return Builders<AgentRunCheckpoint>.Update.Pipeline(
             new BsonDocumentStagePipelineDefinition<AgentRunCheckpoint, AgentRunCheckpoint>(new[] { stage }));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        var deleted = await _checkpoints.DeleteManyAsync(
+            Builders<AgentRunCheckpoint>.Filter.In(c => c.RunId, runIds), cancellationToken);
+        return (int)Math.Min(deleted.DeletedCount, int.MaxValue);
     }
 }

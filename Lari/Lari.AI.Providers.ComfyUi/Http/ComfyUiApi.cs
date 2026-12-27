@@ -18,7 +18,8 @@ internal sealed record ComfyUiHistory(
     GenerationJobState State,
     IReadOnlyList<ComfyUiOutputFile> Files,
     string? FailureCode = null,
-    string? FailureMessage = null);
+    string? FailureMessage = null,
+    TimeSpan? Duration = null);
 
 /// <summary>
 /// The ComfyUI routes the provider uses. The history and queue schemas below are read defensively: the documentation
@@ -141,6 +142,24 @@ internal sealed class ComfyUiApi(ComfyUiRequestSender sender, TimeSpan requestTi
                 : true;
     }
 
+    /// <summary>
+    /// Asks the server extension to delete the output files of one job. The files are named by the job id inside the
+    /// folder of the scope (see <c>{{output_prefix}}</c>), and the extension refuses any other file.
+    /// </summary>
+    public async Task DeleteOutputsAsync(string promptId, string scopeFolder, CancellationToken cancellationToken)
+    {
+        if (!IsValidPromptId(promptId))
+        {
+            throw new ArgumentException("The ComfyUI prompt id is not valid.", nameof(promptId));
+        }
+
+        using var document = await ReadJsonAsync(
+            () => new HttpRequestMessage(
+                HttpMethod.Delete, sender.Url($"lari/outputs/{Uri.EscapeDataString(promptId)}", $"scope={Uri.EscapeDataString(scopeFolder)}")),
+            isRead: false,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<ComfyUiHistory> GetHistoryAsync(string promptId, CancellationToken cancellationToken)
     {
         using var document = await ReadJsonAsync(
@@ -209,7 +228,7 @@ internal sealed class ComfyUiApi(ComfyUiRequestSender sender, TimeSpan requestTi
         if (completed || string.Equals(statusText, "success", StringComparison.OrdinalIgnoreCase) || (statusText is null && files.Count > 0))
         {
             return files.Count > 0
-                ? new ComfyUiHistory(GenerationJobState.Completed, files)
+                ? new ComfyUiHistory(GenerationJobState.Completed, files, Duration: ReadDuration(messages))
                 : new ComfyUiHistory(GenerationJobState.Failed, [], "no_output", "The job finished without an output image.");
         }
 
@@ -244,6 +263,71 @@ internal sealed class ComfyUiApi(ComfyUiRequestSender sender, TimeSpan requestTi
         }
 
         return files;
+    }
+
+    // The time the job ran, without the wait in the queue: from its start event to its success event (milliseconds).
+    private static TimeSpan? ReadDuration(JsonElement messages)
+    {
+        if (messages.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        double? start = null, end = null;
+        foreach (var message in messages.EnumerateArray())
+        {
+            if (message.ValueKind == JsonValueKind.Array && message.GetArrayLength() == 2
+                && message[0].ValueKind == JsonValueKind.String && message[1].ValueKind == JsonValueKind.Object
+                && message[1].TryGetProperty("timestamp", out var stamp) && stamp.ValueKind == JsonValueKind.Number)
+            {
+                switch (message[0].GetString())
+                {
+                    case "execution_start":
+                        start = stamp.GetDouble();
+                        break;
+                    case "execution_success":
+                        end = stamp.GetDouble();
+                        break;
+                }
+            }
+        }
+
+        return end - start is { } milliseconds and >= 0 and < 86_400_000 ? TimeSpan.FromMilliseconds(milliseconds) : null;
+    }
+
+    /// <summary>The LoRA files the loader node of the server lists, or <c>null</c> when the server does not tell.</summary>
+    public async Task<IReadOnlyList<string>?> GetLoraNamesAsync(string classType, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var document = await ReadJsonAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, sender.Url($"object_info/{Uri.EscapeDataString(classType)}")),
+                isRead: true,
+                cancellationToken).ConfigureAwait(false);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty(classType, out var node) || node.ValueKind != JsonValueKind.Object
+                || !node.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object
+                || !input.TryGetProperty("required", out var required) || required.ValueKind != JsonValueKind.Object
+                || !required.TryGetProperty("lora_name", out var field) || field.ValueKind != JsonValueKind.Array || field.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            // Either [[names], {...}] or, on newer servers, ["COMBO", {"options": [names]}].
+            var list = field[0];
+            if (list.ValueKind != JsonValueKind.Array
+                && !(field.GetArrayLength() > 1 && field[1].ValueKind == JsonValueKind.Object && field[1].TryGetProperty("options", out list)
+                    && list.ValueKind == JsonValueKind.Array))
+            {
+                return null;
+            }
+
+            return [.. list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!.Replace('\\', '/'))];
+        }
+        catch (ComfyUiException exception) when (exception.Category == ComfyUiErrorCategory.NotFound)
+        {
+            return null;
+        }
     }
 
     private static string ReadExecutionError(JsonElement messages)

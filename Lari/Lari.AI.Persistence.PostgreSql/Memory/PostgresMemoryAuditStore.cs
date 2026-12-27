@@ -94,6 +94,37 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
     }
 
     /// <inheritdoc />
+    /// <remarks>Keyset page ordered by <c>(recorded_at, id)</c> descending, strictly after the cursor; <paramref name="userId"/> narrows when not blank.</remarks>
+    public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListPageAsync(
+        string tenantId, string? userId, Lari.AI.Core.Billing.Domain.UsagePageCursor? after, int pageSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand { Connection = connection };
+        var sql = new StringBuilder($"SELECT {Columns} FROM lari_memory_audit_log WHERE tenant_id = @tenant");
+        command.Parameters.AddWithValue("tenant", tenantId);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            sql.Append(" AND user_id = @user");
+            command.Parameters.AddWithValue("user", userId);
+        }
+
+        if (after is not null)
+        {
+            // The column keeps microseconds while the entry in data keeps ticks: compare on the stored precision.
+            var utc = after.Timestamp.UtcDateTime;
+            sql.Append(" AND (recorded_at, id) < (@cts, @cid)");
+            command.Parameters.AddWithValue("cts", new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc));
+            command.Parameters.AddWithValue("cid", after.Id);
+        }
+
+        sql.Append(" ORDER BY recorded_at DESC, id DESC LIMIT @limit");
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.CommandText = sql.ToString();
+        return await ReadAsync(command, cancellationToken);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Live <c>Write</c> entries (not marked deleted) of the tenant recorded before <paramref name="olderThan"/>; the order is not specified.</remarks>
     public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListExpiredWritesAsync(
         string tenantId, DateTimeOffset olderThan, CancellationToken cancellationToken = default)
@@ -105,6 +136,36 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("write", WriteAction);
         command.Parameters.Add(PostgresSql.Timestamp("cutoff", olderThan));
+        return await ReadAsync(command, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The same entries as <see cref="ListExpiredWritesAsync"/>, ordered by recorded time then id and paged by the row comparison <c>(recorded_at, id) &gt; (cursor)</c>, so a page reads only its own rows.</remarks>
+    public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListExpiredWritesPageAsync(
+        string tenantId,
+        DateTimeOffset olderThan,
+        int limit,
+        DateTimeOffset? afterTimestamp = null,
+        Guid? afterId = null,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand { Connection = connection };
+        var sql = new StringBuilder(
+            $"SELECT {Columns} FROM lari_memory_audit_log WHERE tenant_id = @tenant AND action = @write AND deleted_at IS NULL AND recorded_at < @cutoff");
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("write", WriteAction);
+        command.Parameters.Add(PostgresSql.Timestamp("cutoff", olderThan));
+        if (afterTimestamp is { } after)
+        {
+            sql.Append(" AND (recorded_at, id) > (@afterAt, @afterId)");
+            command.Parameters.Add(PostgresSql.Timestamp("afterAt", after));
+            command.Parameters.AddWithValue("afterId", afterId ?? Guid.Empty);
+        }
+
+        sql.Append(" ORDER BY recorded_at, id LIMIT @limit");
+        command.Parameters.AddWithValue("limit", Math.Max(1, limit));
+        command.CommandText = sql.ToString();
         return await ReadAsync(command, cancellationToken);
     }
 
@@ -211,13 +272,42 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            $"SELECT {Columns} FROM lari_memory_audit_log WHERE tenant_id = @tenant AND memory_id = @memory AND action = @write ORDER BY recorded_at DESC, id LIMIT 1",
+            $"SELECT {Columns} FROM lari_memory_audit_log WHERE tenant_id = @tenant AND memory_id = @memory AND action = @write ORDER BY recorded_at DESC, deleted_at IS NOT NULL, id LIMIT 1",
             connection);
         command.Parameters.AddWithValue("tenant", tenantId);
         command.Parameters.AddWithValue("memory", memoryId);
         command.Parameters.AddWithValue("write", WriteAction);
         var entries = await ReadAsync(command, cancellationToken);
         return entries.Count == 0 ? null : entries[0];
+    }
+
+    /// <inheritdoc />
+    /// <remarks>One query: the newest write entry of each id, kept when it is marked deleted.</remarks>
+    public async ValueTask<IReadOnlyCollection<string>> GetDeletedMemoryIdsAsync(
+        string tenantId, IReadOnlyCollection<string> memoryIds, CancellationToken cancellationToken = default)
+    {
+        if (memoryIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT memory_id FROM (SELECT DISTINCT ON (memory_id) memory_id, deleted_at FROM lari_memory_audit_log " +
+            "WHERE tenant_id = @tenant AND memory_id = ANY(@memories) AND action = @write ORDER BY memory_id, recorded_at DESC, deleted_at IS NOT NULL, id) latest " +
+            "WHERE deleted_at IS NOT NULL",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("memories", memoryIds.ToArray());
+        command.Parameters.AddWithValue("write", WriteAction);
+        var deleted = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            deleted.Add(reader.GetString(0));
+        }
+
+        return deleted;
     }
 
     /// <inheritdoc />
@@ -229,7 +319,7 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand { Connection = connection };
         var sql = new StringBuilder(
-            "UPDATE lari_memory_audit_log SET deleted_at = @redactedAt, detail = @detail WHERE tenant_id = @tenant AND action = @search AND deleted_at IS NULL");
+            "UPDATE lari_memory_audit_log SET deleted_at = @redactedAt, detail = @detail, data = " + RedactedDataSql + " WHERE tenant_id = @tenant AND action = @search AND deleted_at IS NULL");
         command.Parameters.Add(PostgresSql.Timestamp("redactedAt", redactedAt));
         command.Parameters.AddWithValue("detail", MemoryAuditEntry.RedactedSearchDetail);
         command.Parameters.AddWithValue("tenant", tenantId);
@@ -251,13 +341,25 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
     }
 
     /// <inheritdoc />
+    /// <remarks>Deletes the <c>Search</c> rows of every tenant recorded before the cutoff.</remarks>
+    public async ValueTask<int> PurgeSearchEntriesAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_memory_audit_log WHERE action = @search AND recorded_at < @cutoff", connection);
+        command.Parameters.AddWithValue("search", SearchAction);
+        command.Parameters.Add(PostgresSql.Timestamp("cutoff", olderThan));
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Sets the deletion time and the deleted detail on the live <c>Write</c> entries of the memory; does nothing when there are none.</remarks>
     public async ValueTask MarkDeletedAsync(
         string tenantId, string memoryId, DateTimeOffset deletedAt, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
-            "UPDATE lari_memory_audit_log SET deleted_at = @deletedAt, detail = @detail WHERE tenant_id = @tenant AND memory_id = @memory AND action = @write AND deleted_at IS NULL",
+            "UPDATE lari_memory_audit_log SET deleted_at = @deletedAt, detail = @detail, data = " + RedactedDataSql + " WHERE tenant_id = @tenant AND memory_id = @memory AND action = @write AND deleted_at IS NULL",
             connection);
         command.Parameters.Add(PostgresSql.Timestamp("deletedAt", deletedAt));
         command.Parameters.AddWithValue("detail", MemoryAuditEntry.DeletedDetail);
@@ -265,6 +367,54 @@ public sealed class PostgresMemoryAuditStore : PostgresStoreBase, IMemoryAuditSt
         command.Parameters.AddWithValue("memory", memoryId);
         command.Parameters.AddWithValue("write", WriteAction);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Rewrites the JSON of each live <c>Write</c> entry of the memory that does not list the tier; the redaction columns are not touched.</remarks>
+    public async ValueTask MarkTierWrittenAsync(
+        string tenantId, string memoryId, MemoryTierKind tier, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var select = new NpgsqlCommand(
+            $"SELECT {Columns} FROM lari_memory_audit_log WHERE tenant_id = @tenant AND memory_id = @memory AND action = @write AND deleted_at IS NULL",
+            connection);
+        select.Parameters.AddWithValue("tenant", tenantId);
+        select.Parameters.AddWithValue("memory", memoryId);
+        select.Parameters.AddWithValue("write", WriteAction);
+        foreach (var entry in await ReadAsync(select, cancellationToken))
+        {
+            var updated = entry.WithTier(tier);
+            if (ReferenceEquals(updated, entry))
+            {
+                continue;
+            }
+
+            await using var update = new NpgsqlCommand(
+                "UPDATE lari_memory_audit_log SET data = @data WHERE tenant_id = @tenant AND id = @id AND deleted_at IS NULL",
+                connection);
+            update.Parameters.Add(PostgresSql.Jsonb("data", Serialize(updated)));
+            update.Parameters.AddWithValue("tenant", tenantId);
+            update.Parameters.AddWithValue("id", updated.Id);
+            await update.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    // The JSON copy of the entry (the data column) is redacted with the columns: the excerpt is replaced and the tags are dropped, so
+    // a raw read of the column or a backup does not hold what the redaction removed.
+    private const string RedactedDataSql = "(jsonb_set(data, '{Detail}', to_jsonb(@detail::text)) - 'Tags')";
+
+    /// <summary>
+    /// Repairs the rows that were redacted before the JSON copy was redacted too: for every row marked deleted, the excerpt of the JSON
+    /// is set to the redacted column and the tags are dropped. Idempotent; returns the number of rows changed.
+    /// </summary>
+    public async Task<int> RepairRedactedRowsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_memory_audit_log SET data = (jsonb_set(data, '{Detail}', to_jsonb(detail)) - 'Tags') " +
+            "WHERE deleted_at IS NOT NULL AND ((data ->> 'Detail') IS DISTINCT FROM detail OR (data - 'Tags') IS DISTINCT FROM data)",
+            connection);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static async Task<IReadOnlyList<MemoryAuditEntry>> ReadAsync(

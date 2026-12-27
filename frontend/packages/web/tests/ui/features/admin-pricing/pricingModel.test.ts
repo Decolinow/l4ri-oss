@@ -97,7 +97,7 @@ describe('pricing model helpers', () => {
 
   it('offers a kind only the units its cost formula reads, and the server list wins', () => {
     const units = (kind: string, byKind?: Record<string, string[]>) => unitsForKind(kind, byKind).map((info) => info.unit);
-    expect(units('image')).toEqual(['per_1m_input_tokens', 'per_1m_output_tokens', 'per_1m_image_input_tokens', 'per_1m_image_output_tokens', 'per_image', 'per_input_image', 'per_megapixel', 'per_request']);
+    expect(units('image')).toEqual(['per_1m_input_tokens', 'per_1m_output_tokens', 'per_1m_image_input_tokens', 'per_1m_image_output_tokens', 'per_image', 'per_input_image', 'per_megapixel', 'per_input_megapixel', 'per_request']);
     expect(units('video')).toEqual(['per_input_image', 'per_second', 'per_minute', 'per_hour', 'per_request']);
     expect(units('embedding')).toEqual(['per_1m_input_tokens']);
     expect(units('chat')).not.toContain('per_1m_audio_input_tokens');

@@ -49,7 +49,7 @@ public sealed class AnthropicModuleParameterMetadataTests
     {
         var parameters = Parameters();
 
-        foreach (var flag in new[] { "PromptCaching", "CacheControlSupported", "CacheTools", "IncludeDeprecatedModels" })
+        foreach (var flag in new[] { "PromptCaching", "CacheControlSupported", "CacheTools", "IncludeDeprecatedModels", "ExactTokenCounting", "ServerSideFallback", "StrictTools", "MidConversationToolChanges", "EagerToolInputStreaming", "CodeExecution" })
         {
             Assert.Equal(ModuleParameterType.Bool, ModuleParameterTypes.Resolve(parameters[flag]));
         }

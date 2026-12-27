@@ -8,7 +8,7 @@ public sealed class StorageTenantSegmentTests
     [Theory]
     [InlineData("acme")]
     [InlineData("tenant-1")]
-    [InlineData("Tenant_A.b")]
+    [InlineData("tenant_a.b")]
     [InlineData("_x")]
     public void LiteralId_IsUsedAsIs(string id)
         => Assert.Equal(id, StorageTenantSegment.For(id));
@@ -52,4 +52,36 @@ public sealed class StorageTenantSegmentTests
 
         Assert.NotEqual(hashed, StorageTenantSegment.For(hashed));
     }
+
+    [Theory]
+    [InlineData("Acme", "acme")]
+    [InlineData("ACME-1", "acme-1")]
+    [InlineData("Tenant_A.b", "tenant_a.b")]
+    public void LiteralId_IsLowerCased_SoTheSameTenantNeverSplitsOrSharesAFolderByCase(string id, string expected)
+    {
+        Assert.Equal(expected, StorageTenantSegment.For(id));
+        Assert.Equal(StorageTenantSegment.For("acme"), StorageTenantSegment.For("ACME"));
+    }
+
+    [Fact]
+    public void HashedId_IsStableAcrossCase()
+        => Assert.Equal(StorageTenantSegment.For("A/B"), StorageTenantSegment.For("a/b"));
+
+    [Theory]
+    [InlineData("con")]
+    [InlineData("CON")]
+    [InlineData("nul")]
+    [InlineData("com1")]
+    [InlineData("LPT9")]
+    [InlineData("aux.backup")]
+    [InlineData("prn.x.y")]
+    public void ReservedDeviceName_IsHashed_SoTheLocalProviderCanStoreIt(string id)
+        => Assert.Matches("^~[0-9a-f]{32}$", StorageTenantSegment.For(id));
+
+    [Theory]
+    [InlineData("console")]
+    [InlineData("com10")]
+    [InlineData("nullable")]
+    public void NameThatOnlyStartsLikeADevice_StaysLiteral(string id)
+        => Assert.Equal(id, StorageTenantSegment.For(id));
 }

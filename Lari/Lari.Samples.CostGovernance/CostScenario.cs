@@ -221,11 +221,13 @@ public static class CostScenario
         var budgets = provider.GetRequiredService<IBudgetStore>();
         var budgetService = provider.GetRequiredService<IBudgetService>();
         await budgets.UpsertAsync(
-            new LariBudget(Guid.Parse("00000000-0000-0000-0000-0000000000b2"), Workload.Tenant, user, BudgetLimitType.Tokens, 120m,
-                BudgetPeriod.Monthly, 0.8m, true, "USD", MaxTokensTotal: 120), ct);
+            new LariBudget(Guid.Parse("00000000-0000-0000-0000-0000000000b2"), Workload.Tenant, user, BudgetLimitType.Tokens, 160m,
+                BudgetPeriod.Monthly, 0.6m, true, "USD", MaxTokensTotal: 160), ct);
         var agent = AgentDefinitions.CreateDefault(
             name: "budgeted", description: "Answers briefly.", systemPrompt: "Be brief.", tools: [],
-            chatClientName: chatClientName, modelId: "aurora-small", tenantId: Workload.Tenant);
+            chatClientName: chatClientName, modelId: "aurora-small", tenantId: Workload.Tenant)
+            // The budget check before a call counts the output the agent may produce; without a limit that is thousands of tokens.
+            with { MaxOutputTokens = 40 };
         await provider.GetRequiredService<IMutableAgentRegistry>().RegisterAsync(agent, ct);
         var runtime = provider.GetRequiredService<IAgentRuntime>();
         var runs = new List<IReadOnlyList<string>>();

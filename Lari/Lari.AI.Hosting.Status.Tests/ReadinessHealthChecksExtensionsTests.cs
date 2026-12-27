@@ -33,6 +33,18 @@ public sealed class ReadinessHealthChecksExtensionsTests
         Assert.Equal(["ready", "status"], registration.Tags.Order());
     }
 
+    [Theory]
+    [InlineData("Modules:qdrant:Host", "qdrant")]
+    [InlineData("ConnectionStrings:Qdrant", "http://qdrant:6334")]
+    public void TheStatusScreenProbesAQdrantConfiguredEitherWay(string key, string value)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection([new(key, value)]).Build();
+
+        var registration = Registered(new ServiceCollection().AddLariStatusHealthChecks(configuration), "qdrant");
+
+        Assert.Contains("status", registration.Tags);
+    }
+
     [Fact]
     public void RedisMemory_IsTaggedRedisOnly_SoItNeverMakesAPodUnready()
     {

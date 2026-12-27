@@ -12,24 +12,32 @@ export type AdminTab =
   | 'prompts'
   | 'placeholders'
   | 'secrets'
+  | 'whatsapp'
+  | 'telegram'
+  | 'home'
+  | 'voice'
   | 'memory'
   | 'storage'
   | 'analytics'
   | 'security-audit';
 
-export type SystemSubTab = 'settings' | 'regional' | 'context' | 'status';
+export type SystemSubTab = 'settings' | 'regional' | 'context' | 'images' | 'plans' | 'status';
 
 export const ADMIN_TABS: readonly AdminTab[] = [
   'settings', 'users', 'access-profiles', 'tenants', 'agents', 'budgets', 'pricing', 'rag', 'integrations', 'skills', 'prompts',
-  'placeholders', 'secrets', 'memory', 'storage', 'analytics', 'security-audit',
+  'placeholders', 'secrets', 'whatsapp', 'telegram', 'home', 'voice', 'memory', 'storage', 'analytics', 'security-audit',
 ];
 
 export function readAdminNavigation(): { tab: AdminTab; systemSubTab: SystemSubTab } {
   const pathTab = window.location.pathname.match(/^\/admin\/([^/]+)\/?$/)?.[1] ?? null;
-  const rawTab = new URLSearchParams(window.location.search).get('tab') ?? pathTab;
+  const queryTab = new URLSearchParams(window.location.search).get('tab');
+  // On a screen's own address another `?tab=` is that screen's sub-tab (`/admin/whatsapp?tab=notices`).
+  const rawTab = pathTab && ADMIN_TABS.includes(pathTab as AdminTab) && !ADMIN_TABS.includes(queryTab as AdminTab)
+    ? pathTab
+    : queryTab ?? pathTab;
   // Model pricing was merged into the single Pricing screen; its old address and tab keep working.
   const requestedTab = rawTab === 'model-pricing' ? 'pricing' : rawTab;
-  if (requestedTab === 'regional' || requestedTab === 'context' || requestedTab === 'status') {
+  if (requestedTab === 'regional' || requestedTab === 'context' || requestedTab === 'images' || requestedTab === 'plans' || requestedTab === 'status') {
     return { tab: 'settings', systemSubTab: requestedTab };
   }
   return {
@@ -72,12 +80,12 @@ export function systemStatusViewPath(view: SystemStatusView, category?: string):
   return category ? `/admin?tab=status&view=modules&category=${encodeURIComponent(category)}` : '/admin?tab=status&view=modules';
 }
 
-export type PricingView = 'prices' | 'overrides' | 'how';
+export type PricingView = 'prices' | 'overrides' | 'search' | 'how';
 
-/** The open view of the Pricing screen (`?view=prices|overrides|how`); anything else opens the model prices. */
+/** The open view of the Pricing screen (`?view=prices|overrides|search|how`); anything else opens the model prices. */
 export function readPricingView(): PricingView {
   const view = new URLSearchParams(window.location.search).get('view');
-  return view === 'overrides' || view === 'how' ? view : 'prices';
+  return view === 'overrides' || view === 'search' || view === 'how' ? view : 'prices';
 }
 
 /** The address of a Pricing view; the default view keeps the plain `/admin/pricing`. */
@@ -85,11 +93,12 @@ export function pricingViewPath(view: PricingView): string {
   return view === 'prices' ? '/admin/pricing' : `/admin/pricing?view=${view}`;
 }
 
-export type AgentsView = 'agents' | 'hierarchy';
+export type AgentsView = 'agents' | 'hierarchy' | 'problems';
 
-/** The open view of the Agents screen (`?view=agents|hierarchy`); anything else opens the agent list. */
+/** The open view of the Agents screen (`?view=agents|hierarchy|problems`); anything else opens the agent list. */
 export function readAgentsView(): AgentsView {
-  return new URLSearchParams(window.location.search).get('view') === 'hierarchy' ? 'hierarchy' : 'agents';
+  const view = new URLSearchParams(window.location.search).get('view');
+  return view === 'hierarchy' || view === 'problems' ? view : 'agents';
 }
 
 /** The address of an Agents view; the default view keeps the plain `/admin/agents`. */

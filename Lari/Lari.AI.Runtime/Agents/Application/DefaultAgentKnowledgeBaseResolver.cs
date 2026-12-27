@@ -6,8 +6,8 @@ using Lari.AI.Core.Retrieval.Ports;
 namespace Lari.AI.Runtime.Agents.Application;
 
 /// <summary>
-/// Maps the names stored on an agent definition to enabled tenant RAG
-/// collections and enforces the same mapping at tool execution time.
+/// Maps the names stored on an agent definition to enabled tenant RAG collections and enforces the same mapping at tool
+/// execution time. Every agent, the built-in orchestrator included, may use only the collections listed on it.
 /// </summary>
 public sealed class DefaultAgentKnowledgeBaseResolver(IRagCatalogStore? catalog = null)
     : IAgentKnowledgeBaseResolver
@@ -88,12 +88,17 @@ public sealed class DefaultAgentKnowledgeBaseResolver(IRagCatalogStore? catalog 
             || collection.VectorStoreName.Equals(value, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Whether an entry of <see cref="AgentDefinition.KnowledgeBases"/> refers to the collection: by id, name or vector store
+    /// name, ignoring case.
+    /// </summary>
+    public static bool Refers(string configured, RagCollectionRecord collection)
+        => configured.Equals(collection.Id.ToString(), StringComparison.OrdinalIgnoreCase)
+        || configured.Equals(collection.Name, StringComparison.OrdinalIgnoreCase)
+        || configured.Equals(collection.VectorStoreName, StringComparison.OrdinalIgnoreCase);
+
     private static bool IsConfigured(
         AgentDefinition agent,
         RagCollectionRecord collection)
-        => agent.Kind == AgentKind.BuiltInDefaultOrchestrator
-        || agent.KnowledgeBases.Any(configured =>
-            configured.Equals(collection.Id.ToString(), StringComparison.OrdinalIgnoreCase)
-            || configured.Equals(collection.Name, StringComparison.OrdinalIgnoreCase)
-            || configured.Equals(collection.VectorStoreName, StringComparison.OrdinalIgnoreCase));
+        => agent.KnowledgeBases.Any(configured => Refers(configured, collection));
 }

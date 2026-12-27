@@ -34,6 +34,14 @@ public interface IRunStepIdempotencyStore
         DateTimeOffset completedBefore,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Removes every step record of the runs, begun or completed, for a deleted conversation (the stored response of a step can hold a
+    /// tool result). Returns how many were removed.
+    /// </summary>
+    /// <remarks>A default member that removes nothing, so a third-party store compiles; the shipped stores override it.</remarks>
+    ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
     /// <summary>Returns the record of the step, or <c>null</c> when it was never begun.</summary>
     ValueTask<RunStepIdempotencyRecord?> GetAsync(
         AgentRunId runId,

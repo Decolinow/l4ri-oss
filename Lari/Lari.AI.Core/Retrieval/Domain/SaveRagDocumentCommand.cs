@@ -13,6 +13,8 @@ namespace Lari.AI.Core.Retrieval.Domain;
 /// <param name="FileSizeBytes">Size of the original file in bytes; <c>null</c> when unknown.</param>
 /// <param name="LineCount">Number of lines of the text; <c>null</c> when unknown.</param>
 /// <param name="PageSpans">Where each page lies in <paramref name="Content"/>; <c>null</c> when the source has no pages.</param>
+/// <param name="Source">The original file to keep; <c>null</c> when the document was not added from a file.</param>
+/// <param name="SourceAccess">Whether the file may be downloaded; <c>null</c> keeps the current choice (follow the tenant for a new document).</param>
 public sealed record SaveRagDocumentCommand(
     string Title,
     string? Description,
@@ -23,4 +25,6 @@ public sealed record SaveRagDocumentCommand(
     string Content,
     long? FileSizeBytes = null,
     long? LineCount = null,
-    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null);
+    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null,
+    RagSourceUpload? Source = null,
+    RagSourceAccess? SourceAccess = null);

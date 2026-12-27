@@ -1,6 +1,6 @@
 // Providers matrix: for every configured chat provider its docs assistant of the base data (lari-demo-docs-assistant-<provider>, on the
 // provider's own default model) answers a deterministic prompt through a streaming run; usage and cost are read from the trace; per-agent provider options are
-// checked; every embedding-capable provider embeds a batch of three documents.
+// checked; the Anthropic prompt cache is measured over a conversation; every embedding-capable provider embeds a batch of three documents.
 import { VALUES } from '../fixtures/manifest.mjs';
 import { useFixture } from '../lib/fixtures.mjs';
 import { callToolPrompt, ledgerOfAgent, useEchoTool } from '../lib/helpers.mjs';
@@ -236,6 +236,54 @@ export const scenarios = [
       t.check('caching on: the first run writes the prompt cache (cacheWriteTokens > 0)', (first.cacheWriteTokens ?? 0) > 0, first);
       t.check('caching on: the second run reads the cache (cacheReadTokens > 0)', (second.cacheReadTokens ?? 0) > 0, second);
       t.check('caching off: the same prompt records no cache tokens', !(off.cacheWriteTokens > 0) && !(off.cacheReadTokens > 0), off);
+    }
+  },
+  {
+    id: 'providers.prefix-cache',
+    title: 'Anthropic prompt cache over a five-turn conversation, five times with caching on and five times off',
+    needs: [],
+    async run(t, ctx) {
+      const anthropic = chatProviders(ctx).find((provider) => provider.name === 'anthropic');
+      if (!anthropic) t.requiresRealProvider('the anthropic provider is not configured');
+      const model = modelOf(ctx, anthropic);
+      const inputs = ['Reply with exactly the word ONE', 'Reply with exactly the word TWO', 'Reply with exactly the word THREE', 'Reply with exactly the word FOUR', 'Reply with exactly the word FIVE'];
+      const totals = {};
+      for (const caching of ['true', 'false']) {
+        const conversations = [];
+        for (let repeat = 1; repeat <= 5; repeat++) {
+          // A new system prompt per conversation, so no conversation starts from the cache of an earlier one.
+          const agent = await ctx.createAgent(`prefix-${caching}-${repeat}`, { provider: 'anthropic', model, body: { systemPrompt: bigSystemPrompt(`${ctx.stamp}-${caching}-${repeat}`), providerOptions: { PromptCaching: caching, CacheTtl: '5m' } } });
+          const rounds = [];
+          let sessionId;
+          for (const input of inputs) {
+            const started = await startRun(ctx.client, { agent: { name: agent.name }, input, sessionId });
+            sessionId = started.sessionId;
+            const done = await waitForRun(ctx.client, started.runId, { timeoutMs: 180_000 });
+            const usage = usageOf(done.events);
+            t.addRun(started, usage);
+            t.must(`caching ${caching}, conversation ${repeat}, round ${rounds.length + 1}: the run completed`, done.state === 'Completed', `${done.state}: ${done.terminal?.message ?? ''}`);
+            const tokens = eventsOfType(done.events, 'UsageRecorded').map((event) => camelKeys(pick(event.data, 'tokens')));
+            const sum = (name) => tokens.reduce((total, entry) => total + (entry?.[name] ?? 0), 0);
+            const round = { input: sum('inputTokens'), cacheRead: sum('cacheReadTokens'), cacheWrite: sum('cacheWriteTokens'), cost: usage.cost, unpriced: usage.unpriced };
+            // The input count of Anthropic leaves the cached tokens out.
+            const prompt = round.input + round.cacheRead + round.cacheWrite;
+            round.hitRatio = prompt > 0 ? Number((round.cacheRead / prompt).toFixed(3)) : 0;
+            rounds.push(round);
+          }
+          conversations.push(rounds);
+        }
+        const all = conversations.flat();
+        const later = conversations.flatMap((rounds) => rounds.slice(1));
+        totals[caching] = {
+          cost: all.reduce((total, round) => total + round.cost, 0),
+          unpriced: all.reduce((total, round) => total + round.unpriced, 0),
+          laterHitRatio: later.reduce((total, round) => total + round.hitRatio, 0) / later.length
+        };
+        t.metric(`prefixCache.${caching === 'true' ? 'on' : 'off'}`, { model, ...totals[caching], conversations });
+      }
+      t.check('caching on: the later rounds read the cache', totals.true.laterHitRatio > 0, totals.true);
+      t.check('caching off: no round reads the cache', totals.false.laterHitRatio === 0, totals.false);
+      t.check('every call is priced, so the two costs compare', totals.true.unpriced === 0 && totals.false.unpriced === 0, totals);
     }
   },
   {

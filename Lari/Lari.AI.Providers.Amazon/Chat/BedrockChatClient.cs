@@ -214,6 +214,12 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
             }
 
             var finishReason = MapStopReason(response.StopReason);
+            // Only the last block can be cut by the output ceiling. A tool call there may hold partial arguments, so it is reported, never run.
+            if (finishReason == ChatFinishReason.Length && assistantMessage.Contents.LastOrDefault() is FunctionCallContent cut)
+            {
+                assistantMessage.Contents.Remove(cut);
+                shaped.Notes["lari.bedrock.truncated_tool_call"] = cut.Name;
+            }
             if (response.ServiceTier?.Type is { } resolvedTier) shaped.Notes["lari.bedrock.service_tier"] = resolvedTier.Value;
             return new ChatResponse(assistantMessage)
             {
@@ -397,6 +403,12 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
                 }
             }
 
+            if (finish is null)
+            {
+                // Every complete answer says why it stopped. Without it the text and the tool calls may be half of what was meant.
+                throw new LariException(LariErrorCategory.ProviderError, "The Amazon Bedrock stream ended before the message did; the response is incomplete.");
+            }
+
             // A block whose stop event never arrived is still handed over, so its signature is not lost.
             foreach (var unfinished in reasoningBlocks.Values)
             {
@@ -416,7 +428,12 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
                 foreach (var builder in toolCallBuilders.Values)
                 {
                     var call = BuildFunctionCallContent(builder, out var complete);
-                    if (!complete && cut)
+                    if (!complete && !cut)
+                    {
+                        throw new LariException(LariErrorCategory.ProviderError, "Amazon Bedrock sent tool call arguments that are not a JSON object.");
+                    }
+
+                    if (!complete)
                     {
                         // A tool call cut off by the output ceiling has incomplete arguments: it is reported, never run.
                         truncated.Add(call.Name);
@@ -553,14 +570,17 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
         };
     }
 
-    internal static ToolConfiguration? BuildToolConfig(ChatOptions? options)
+    /// <param name="options">The options of the call.</param>
+    /// <param name="historyHasToolBlocks">Converse refuses a history with tool blocks without a tool configuration and has no
+    /// "none" choice, so such a call keeps the tools with the default choice; the runtime drops a call made anyway.</param>
+    internal static ToolConfiguration? BuildToolConfig(ChatOptions? options, bool historyHasToolBlocks = false)
     {
         if (options?.Tools is not { Count: > 0 })
         {
             return null;
         }
 
-        if (options.ToolMode is NoneChatToolMode)
+        if (options.ToolMode is NoneChatToolMode && !historyHasToolBlocks)
         {
             return null;
         }
@@ -750,18 +770,10 @@ public sealed class BedrockChatClient : IChatClient, ILariKindModelProvider
 
         if (ex is ValidationException)
         {
-            var message = ex.Message ?? string.Empty;
-            var lower = message.ToLowerInvariant();
-            if (lower.Contains("context")
-                || (lower.Contains("token") && (lower.Contains("limit") || lower.Contains("long") || lower.Contains("exceed")))
-                || lower.Contains("too long")
-                || (lower.Contains("prompt") && lower.Contains("max"))
-                || (lower.Contains("input") && lower.Contains("max")))
-            {
-                return LariErrorCategory.ContextLimitExceeded;
-            }
-
-            return LariErrorCategory.InvalidRequest;
+            // Bedrock has one exception type for every refused request and each model family words its overflow its own way.
+            return ex.StatusCode == HttpStatusCode.RequestEntityTooLarge || ContextOverflowMessage.Matches(ex.Message)
+                ? LariErrorCategory.ContextLimitExceeded
+                : LariErrorCategory.InvalidRequest;
         }
 
         if (ex is ModelStreamErrorException)

@@ -81,11 +81,22 @@ public interface IChannelOutboxStore
         string errorDescription,
         CancellationToken cancellationToken);
 
-    /// <summary>Reschedules an entry (e.g. held by the 24-hour window policy).</summary>
+    /// <summary>
+    /// Reschedules an entry (e.g. held by the 24-hour window policy) and records why in
+    /// <see cref="ChannelOutboxEntry.HoldReason"/>, until the next attempt or a new service window.
+    /// </summary>
     Task HoldAsync(
         Guid id,
         DateTimeOffset nextAttemptAt,
+        string? reason,
         CancellationToken cancellationToken);
+
+    /// <summary>Reschedules an entry without recording a reason.</summary>
+    Task HoldAsync(
+        Guid id,
+        DateTimeOffset nextAttemptAt,
+        CancellationToken cancellationToken)
+        => HoldAsync(id, nextAttemptAt, null, cancellationToken);
 
     /// <summary>
     /// Refreshes the service window snapshot on not-yet-delivered entries of a

@@ -1,3 +1,5 @@
+using System.Text;
+using Lari.AI.Core.Shared.Http;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -20,7 +22,8 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
     IVideoGenerationClient,
     IImageToVideoGenerationClient,
     IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>,
-    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>
+    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>,
+    ICancelableGenerationClient
 {
     private const string ProviderName = "runway";
     private const string DurationKey = "durationSeconds";
@@ -28,24 +31,24 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
     /// <summary>
     /// Creates a text-to-video task (<c>POST v1/text_to_video</c>), polls it and downloads the output, all inside one
     /// <see cref="RunwayOptions.TimeoutSeconds"/> deadline. A request with reference images is refused with
-    /// <see cref="NotSupportedException"/>; a failed task throws <see cref="InvalidOperationException"/> and running out of polls a
-    /// <see cref="TimeoutException"/>.
+    /// <see cref="NotSupportedException"/>; a failed task throws <see cref="InvalidOperationException"/>. Running out of polls or of the
+    /// deadline (without the caller cancelling) throws <see cref="RunwayTimeoutException"/>, which carries the handle of the task so it can be fetched later.
+    /// A status check that fails with a 429, a 5xx or a dropped connection is asked again a few times before the call gives up.
     /// </summary>
     /// <param name="request">The prompt, the aspect ratio (16:9 or 9:16, landscape when empty; any other value throws <see cref="ArgumentException"/>) and the duration, which is clamped to 2 to 10 seconds.</param>
-    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <param name="cancellationToken">Cancels the call; a task that was already created is then cancelled at Runway as a best effort.</param>
     /// <returns>The downloaded video; its duration is the clamped value that was sent.</returns>
     public async Task<VideoGenerationResult> GenerateAsync(
         VideoGenerationRequest request,
         CancellationToken cancellationToken = default)
     {
         using var create = BuildTextRequest(request);
-        using var timeout = CreateTimeout(cancellationToken);
-        return await CompleteTaskAsync(create, ClampDuration(request.DurationSeconds), timeout.Token).ConfigureAwait(false);
+        return await CompleteTaskAsync(create, ClampDuration(request.DurationSeconds), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Creates an image-to-video task (<c>POST v1/image_to_video</c>) with the image inlined as a base64 data URI, polls it and
-    /// downloads the output, all inside one <see cref="RunwayOptions.TimeoutSeconds"/> deadline.
+    /// downloads the output; creation and polling share one <see cref="RunwayOptions.TimeoutSeconds"/> deadline and the download has <see cref="RunwayOptions.DownloadTimeoutSeconds"/>.
     /// </summary>
     /// <param name="request">The prompt, the image bytes (a missing content type is sent as <c>image/png</c>), the aspect ratio and the duration, with the same rules as <see cref="GenerateAsync"/>.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -55,8 +58,7 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
         CancellationToken cancellationToken = default)
     {
         using var create = BuildImageRequest(request);
-        using var timeout = CreateTimeout(cancellationToken);
-        return await CompleteTaskAsync(create, ClampDuration(request.DurationSeconds), timeout.Token).ConfigureAwait(false);
+        return await CompleteTaskAsync(create, ClampDuration(request.DurationSeconds), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -127,7 +129,33 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
             && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
                 ? parsed
                 : 0;
-        return await DownloadAsync(task.Output, handle.ProviderRequestId, duration, timeout.Token).ConfigureAwait(false);
+        return await DownloadWithOwnDeadlineAsync(task.Output, handle.ProviderRequestId, duration, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Calls <c>DELETE v1/tasks/{id}</c>, which cancels a running or pending task. A 404 means the task is already gone and is not an
+    /// error; any other failure status throws <see cref="HttpRequestException"/>.
+    /// </remarks>
+    public async Task CancelAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
+    {
+        EnsureRunwayHandle(handle);
+        using var timeout = CreateTimeout(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, BuildUri($"v1/tasks/{Uri.EscapeDataString(handle.ProviderRequestId)}"));
+        AddHeaders(request);
+        using var response = await httpClient.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var payload = await ReadAnswerAsync(response.Content, timeout.Token).ConfigureAwait(false);
+            throw new HttpRequestException(
+                $"Runway task cancellation failed ({(int)response.StatusCode}): {Bounded(payload)}", null, response.StatusCode);
+        }
     }
 
     private HttpRequestMessage BuildTextRequest(VideoGenerationRequest request)
@@ -201,7 +229,7 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
         }
     }
 
-    // The tenant timeout bounds one whole call (create, polling and download); the HttpClient itself has no timeout.
+    // The tenant timeout bounds one call (create and polling; the download has its own deadline); the HttpClient itself has no timeout.
     private CancellationTokenSource CreateTimeout(CancellationToken cancellationToken)
     {
         var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -214,16 +242,70 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
         int durationSeconds,
         CancellationToken cancellationToken)
     {
-        var taskId = await CreateTaskAsync(create, cancellationToken).ConfigureAwait(false);
-        var outputUri = await PollTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
-        return await DownloadAsync(outputUri, taskId, durationSeconds, cancellationToken).ConfigureAwait(false);
+        using var timeout = CreateTimeout(cancellationToken);
+        string? taskId = null;
+        try
+        {
+            taskId = await CreateTaskAsync(create, timeout.Token).ConfigureAwait(false);
+            var outputUri = await PollTaskAsync(taskId, durationSeconds, timeout.Token).ConfigureAwait(false);
+            return await DownloadWithOwnDeadlineAsync(outputUri, taskId, durationSeconds, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && taskId is not null)
+        {
+            // Nobody is waiting for this task any more: stop it at Runway before leaving.
+            await GenerationJobCancellation.TryCancelAsync(this, HandleFor(taskId, durationSeconds)).ConfigureAwait(false);
+            throw;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The deadline of the call, not a cancel by the caller: the task is paid for and may still finish.
+            throw new RunwayTimeoutException(
+                taskId is null
+                    ? "The Runway call ran out of time before the task was created; the outcome is unknown."
+                    : $"The Runway call ran out of time; task {taskId} may still finish and can be fetched with its handle.",
+                taskId is null ? null : HandleFor(taskId, durationSeconds),
+                exception);
+        }
     }
+
+    // The download has a deadline of its own: a render that took most of the call timeout still gets its time to be fetched, and one that
+    // runs out says so with the handle (the task finished and is paid for, so the video can be fetched again).
+    private async Task<VideoGenerationResult> DownloadWithOwnDeadlineAsync(
+        Uri outputUri,
+        string taskId,
+        int durationSeconds,
+        CancellationToken cancellationToken)
+    {
+        using var downloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        downloadTimeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, options.DownloadTimeoutSeconds)));
+        try
+        {
+            return await DownloadAsync(outputUri, taskId, durationSeconds, downloadTimeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new RunwayTimeoutException(
+                $"The download of the video of Runway task {taskId} ran out of time; the task finished and the video can be fetched with its handle.",
+                HandleFor(taskId, durationSeconds),
+                exception);
+        }
+    }
+
+    private GenerationJobHandle HandleFor(string taskId, int durationSeconds)
+        => new(
+            taskId,
+            ProviderName,
+            options.Model,
+            new Dictionary<string, string> { [DurationKey] = durationSeconds.ToString(CultureInfo.InvariantCulture) });
 
     private async Task<string> CreateTaskAsync(HttpRequestMessage create, CancellationToken cancellationToken)
     {
         using var createResponse = await httpClient.SendAsync(
             create, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var createPayload = await createResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        // The answer has started to arrive, so the task may already exist and be billed: its id is read even when the deadline of the
+        // call has just expired, with a short limit of its own.
+        using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var createPayload = await ReadAnswerAsync(createResponse.Content, grace.Token).ConfigureAwait(false);
         if (!createResponse.IsSuccessStatusCode)
         {
             throw new HttpRequestException($"Runway task creation failed ({(int)createResponse.StatusCode}): {Bounded(createPayload)}");
@@ -240,10 +322,11 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
         AddHeaders(request);
         using var response = await httpClient.SendAsync(
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await ReadAnswerAsync(response.Content, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Runway task polling failed ({(int)response.StatusCode}): {Bounded(payload)}");
+            throw new HttpRequestException(
+                $"Runway task polling failed ({(int)response.StatusCode}): {Bounded(payload)}", null, response.StatusCode);
         }
 
         var task = JsonSerializer.Deserialize<RunwayTaskStatus>(payload)
@@ -269,11 +352,31 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
         return new RunwayTaskReading(GenerationJobState.InProgress, null, task.Status, null, null);
     }
 
-    private async Task<Uri> PollTaskAsync(string taskId, CancellationToken cancellationToken)
+    private async Task<Uri> PollTaskAsync(string taskId, int durationSeconds, CancellationToken cancellationToken)
     {
+        var transientFailures = 0;
         for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
         {
-            var task = await ReadTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+            RunwayTaskReading task;
+            try
+            {
+                task = await ReadTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+                transientFailures = 0;
+            }
+            catch (HttpRequestException exception) when (IsTransient(exception) && ++transientFailures <= MaxTransientPollFailures)
+            {
+                // One 429, 5xx or dropped connection among many checks must not abort a paid render: ask again after the interval.
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, options.PollIntervalSeconds)), cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            catch (HttpRequestException exception) when (IsTransient(exception))
+            {
+                throw new RunwayTimeoutException(
+                    $"Runway status checks kept failing; task {taskId} may still finish and can be fetched with its handle. Last error: {exception.Message}",
+                    HandleFor(taskId, durationSeconds),
+                    exception);
+            }
+
             if (task.State == GenerationJobState.Completed)
             {
                 return task.Output!;
@@ -281,14 +384,29 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
 
             if (task.State == GenerationJobState.Failed)
             {
-                throw new InvalidOperationException($"Runway task ended with status {task.Status}.");
+                throw new InvalidOperationException(
+                    string.IsNullOrWhiteSpace(task.FailureMessage)
+                        ? $"Runway task ended with status {task.Status}."
+                        : $"Runway task ended with status {task.Status}: {task.FailureMessage}");
             }
 
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, options.PollIntervalSeconds)), cancellationToken).ConfigureAwait(false);
         }
 
-        throw new TimeoutException("Runway task did not complete before the polling deadline.");
+        throw new RunwayTimeoutException(
+            $"Runway task {taskId} did not complete before the polling deadline; it can still be fetched with its handle.",
+            HandleFor(taskId, durationSeconds));
     }
+
+    // Task answers are small JSON documents: a larger body is not one of them.
+    private static async Task<string> ReadAnswerAsync(HttpContent content, CancellationToken cancellationToken)
+        => Encoding.UTF8.GetString(await BoundedBodyReader.TryReadAsync(content, 1024 * 1024, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Runway returned an answer larger than 1 MiB."));
+
+    private const int MaxTransientPollFailures = 3;
+
+    private static bool IsTransient(HttpRequestException exception)
+        => exception.StatusCode is null or System.Net.HttpStatusCode.TooManyRequests or >= System.Net.HttpStatusCode.InternalServerError;
 
     private async Task<VideoGenerationResult> DownloadAsync(
         Uri outputUri,
@@ -302,8 +420,13 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
                 new SafeMediaDownloadPolicy("Runway", options.DownloadHostAllowlist, options.MaxDownloadBytes), httpClient)
             .DownloadAsync(outputUri, MediaKind.Video, cancellationToken).ConfigureAwait(false);
 
+        // The length of the file wins; the length that was asked for is the fallback and the result then says it is an estimate.
+        var fromFile = Mp4Duration.TryReadSeconds(media.Content);
         return new VideoGenerationResult(
-            new GeneratedVideo(media.Content, media.ContentType, durationSeconds, taskId),
+            new GeneratedVideo(media.Content, media.ContentType, fromFile ?? durationSeconds, taskId)
+            {
+                DurationIsEstimated = fromFile is null
+            },
             ProviderName,
             options.Model);
     }
@@ -335,8 +458,12 @@ public sealed class RunwayVideoGenerationClient(RunwayOptions options, HttpClien
                     $"Runway video does not support the aspect ratio '{other}'. Supported ratios: 16:9, 9:16.", nameof(ratio))
             };
 
-    private static string Bounded(string payload)
-        => string.IsNullOrWhiteSpace(payload) ? "provider returned no details" : payload[..Math.Min(payload.Length, 500)];
+    private string Bounded(string payload)
+    {
+        // Redacted before the cut, so a key that straddles the limit does not survive as a fragment.
+        var redacted = OutboundHttp.Redact(payload, options.ApiKey);
+        return string.IsNullOrWhiteSpace(redacted) ? "provider returned no details" : redacted[..Math.Min(redacted.Length, 500)];
+    }
 
     private sealed record RunwayTaskResponse(
         [property: JsonPropertyName("id")] string? Id);

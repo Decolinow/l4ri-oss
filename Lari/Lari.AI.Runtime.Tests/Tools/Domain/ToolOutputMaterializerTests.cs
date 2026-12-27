@@ -118,6 +118,23 @@ public sealed class ToolOutputMaterializerTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadFileAsync_OfASavedToolOutputThatIsGone_TellsTheModelToCallTheToolAgain()
+    {
+        var fileTools = new FileSystemTools(_workingDirectory);
+
+        var savedOutput = await Assert.ThrowsAsync<ToolExecutionException>(() =>
+            fileTools.ReadFileAsync(".lari-temp/tool-output/tenant/run/tool-1.txt", cancellationToken: TestContext.Current.CancellationToken));
+        var ordinary = await Assert.ThrowsAsync<ToolExecutionException>(() =>
+            fileTools.ReadFileAsync("notes/missing.txt", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(ToolErrorCodes.NotFound, savedOutput.ErrorCode);
+        Assert.Contains("expired", savedOutput.Message, StringComparison.Ordinal);
+        Assert.Contains("Call the tool", savedOutput.Message, StringComparison.Ordinal);
+        Assert.Contains("File not found", ordinary.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("expired", ordinary.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CleanupExpiredAsync_RemovesOnlyExpiredOutputs()
     {
         var materializer = new DefaultToolOutputMaterializer(

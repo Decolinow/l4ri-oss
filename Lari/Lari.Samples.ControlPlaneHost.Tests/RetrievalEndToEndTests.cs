@@ -1,11 +1,14 @@
 using System.Net.Http.Json;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
+using Lari.AI.Distribution.Application;
 using Lari.AI.Distribution.Domain;
 using Lari.AI.Distribution.Grpc.Application;
+using Lari.AI.Distribution.Grpc.Configuration;
 using Lari.AI.Distribution.Ports;
 using Lari.AI.Distribution.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Application;
+using Lari.AI.Runtime.Retrieval.Infrastructure.InMemory;
 using Lari.AI.VectorStorage.InMemory.Storage;
 using Lari.Samples.ControlPlaneHost.Controllers;
 using Microsoft.AspNetCore.Builder;
@@ -41,8 +44,8 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _workerA = await BuildWorkerAsync("cluster-a", ClusterAToken, seedContent: "content from cluster A");
-        _workerB = await BuildWorkerAsync("cluster-b", ClusterBToken, seedContent: "content from cluster B");
+        _workerA = await BuildWorkerAsync(() => _controlPlane, "cluster-a", ClusterAToken, seedContent: "content from cluster A");
+        _workerB = await BuildWorkerAsync(() => _controlPlane, "cluster-b", ClusterBToken, seedContent: "content from cluster B");
         _controlPlane = await BuildControlPlaneAsync();
         _controlPlaneClient = _controlPlane.GetTestClient();
     }
@@ -109,6 +112,15 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
         Assert.Contains(results!, r => r.Content == "brand new ingested content");
     }
 
+    [Fact]
+    public async Task Search_OfACollectionTheTenantDoesNotOwn_IsRefusedByTheWorker()
+    {
+        // The test server hands the control plane's unhandled exception to the caller.
+        var refusal = await Assert.ThrowsAsync<DistributionException>(() => SearchAsync("tenant-intruder"));
+
+        Assert.Equal(RetrievalInvocationHandler.CollectionNotFoundCode, refusal.ErrorCode);
+    }
+
     private async Task<List<RagQueryResult>> SearchAsync(string tenantId)
     {
         var response = await _controlPlaneClient.PostAsJsonAsync(
@@ -127,7 +139,8 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
             TestContext.Current.CancellationToken);
     }
 
-    private static async Task<WebApplication> BuildWorkerAsync(string targetName, string serviceToken, string seedContent)
+    private static async Task<WebApplication> BuildWorkerAsync(
+        Func<WebApplication> controlPlane, string targetName, string serviceToken, string seedContent)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -144,10 +157,28 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
         builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(new StubEmbeddingGenerator());
         builder.Services.AddSingleton<IRagService, DefaultRagService>();
         builder.Services.AddDistributionModuleWorker(builder.Configuration);
+        // The worker's ownership check calls back into the control plane, which is built after the workers.
+        builder.Services.Replace(ServiceDescriptor.Singleton<IControlPlaneQueryClient>(_ =>
+            new GrpcControlPlaneQueryClient(
+                Microsoft.Extensions.Options.Options.Create(
+                    new ModuleWorkerOptions { ControlPlaneEndpoint = new Uri("http://localhost") }),
+                _ => GrpcChannelConnection.ForAddress("http://localhost", new Grpc.Net.Client.GrpcChannelOptions
+                {
+                    HttpHandler = controlPlane().GetTestServer().CreateHandler(),
+                }))));
 
         var app = builder.Build();
+        var collector = new RetrievalUsageCollector();
         app.Services.GetRequiredService<IModuleInvocationHandlerRegistry>()
-            .Register(new RetrievalInvocationHandler(app.Services.GetRequiredService<IRagService>()));
+            .Register(new RetrievalInvocationHandler(
+                new DefaultRagServiceFactory(new StubEmbeddingGenerator(), usageTracker: collector),
+                vectorStore,
+                new ControlPlaneRetrievalCollectionResolver(
+                    app.Services.GetRequiredService<IControlPlaneQueryClient>(),
+                    app.Services.GetRequiredService<ITenantClaimSigner>(),
+                    targetName,
+                    serviceToken),
+                collector));
         app.MapDistributionModuleWorker();
         await app.StartAsync();
 
@@ -175,6 +206,24 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
 
         builder.Services.AddControllers().AddApplicationPart(typeof(RetrievalDemoController).Assembly);
         builder.Services.AddDistributionControlPlane(builder.Configuration, "retrieval");
+        var collections = new InMemoryRagCatalogStore();
+        foreach (var (tenantId, name) in new[]
+        {
+            ("tenant-unbound", "docs"), ("tenant-b", "docs"), ("tenant-x", "docs"), ("tenant-y", "docs"),
+            ("tenant-ingest", "fresh-docs"),
+        })
+        {
+            await collections.UpsertCollectionAsync(new RagCollectionRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Name = name,
+                VectorStoreName = name,
+                EmbeddingDimensions = 2,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+        }
 
         // Route each target's gRPC traffic to the matching in-process worker
         // TestServer instead of a real socket — same trick as the transport
@@ -190,6 +239,8 @@ public sealed class RetrievalEndToEndTests : IAsyncLifetime
         var app = builder.Build();
         app.MapControllers();
         app.MapDistributionControlPlane();
+        app.Services.GetRequiredService<IControlPlaneQueryHandlerRegistry>()
+            .Register(new RetrievalControlPlaneQueryHandler(new InMemoryRagPolicyStore(), collections));
         await app.StartAsync();
 
         return app;

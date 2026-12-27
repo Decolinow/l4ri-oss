@@ -13,6 +13,7 @@ using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Secrets.Ports;
 using Lari.AI.Core.Skills.Ports;
 using Lari.AI.Core.Status.Ports;
+using Lari.AI.Core.UserMedia.Ports;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Persistence.PostgreSql.Agents;
 using Lari.AI.Persistence.PostgreSql.BackgroundActions;
@@ -26,6 +27,7 @@ using Lari.AI.Persistence.PostgreSql.Modules;
 using Lari.AI.Persistence.PostgreSql.Retrieval;
 using Lari.AI.Persistence.PostgreSql.Runs;
 using Lari.AI.Persistence.PostgreSql.Statistics;
+using Lari.AI.Persistence.PostgreSql.UserMedia;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -76,9 +78,12 @@ public static class LariPostgresExtensions
         services.AddSingleton<IRunStore, PostgresRunStore>();
         services.AddSingleton<IChatMessageStore, PostgresChatMessageStore>();
         services.AddSingleton<IExternalSignInCodeStore, PostgresExternalSignInCodeStore>();
+        services.AddSingleton<Lari.AI.Core.Identity.OAuthServer.IOAuthServerStore, Lari.AI.Persistence.PostgreSql.Identity.PostgresOAuthServerStore>();
+        services.AddSingleton<Lari.AI.Core.Voice.Links.IVoiceLinkStore, Lari.AI.Persistence.PostgreSql.Identity.PostgresVoiceLinkStore>();
         services.AddSingleton<IAuthenticationSessionStore, PostgresAuthenticationSessionStore>();
         services.AddSingleton<IEmbeddingUsageStore, PostgresEmbeddingUsageStore>();
         services.AddSingleton<IGenerationUsageStore, PostgresGenerationUsageStore>();
+        services.AddSingleton<IGenerationJobLedger, PostgresGenerationJobLedger>();
         services.AddSingleton<IUsageRollupStore, PostgresUsageRollupStore>();
         services.AddSingleton<IUsageExportStateStore, PostgresUsageExportStateStore>();
         services.AddSingleton<IEmbeddingPricingOverrideStore>(sp => new PostgresEmbeddingPricingOverrideStore(sp.GetRequiredService<NpgsqlDataSource>()));
@@ -160,6 +165,18 @@ public static class LariPostgresExtensions
     }
 
     /// <summary>
+    /// Opt-in: registers <see cref="IUserMediaRecordStore"/> (tables <c>lari_user_media</c> and <c>lari_user_media_leases</c>) backed by
+    /// PostgreSQL, so a replicated PostgreSQL host keeps the per-user media index in the database. Requires
+    /// <see cref="NpgsqlDataSource"/> (registered by <see cref="AddLariPostgresPersistence"/>). It wins over the in-memory fallback
+    /// that <c>AddLariStorage()</c> registers with <c>TryAddSingleton</c>, in either call order. The tables are created on first use.
+    /// </summary>
+    public static IServiceCollection AddLariPostgresUserMediaRecordStore(this IServiceCollection services)
+    {
+        services.AddSingleton<IUserMediaRecordStore, PostgresUserMediaRecordStore>();
+        return services;
+    }
+
+    /// <summary>
     /// Opt-in: registers <see cref="IRagPolicyStore"/> (table <c>lari_rag_policies</c>) backed by PostgreSQL. Requires
     /// <see cref="NpgsqlDataSource"/> (registered by <see cref="AddLariPostgresPersistence"/>). It wins over the
     /// in-memory default of <c>AddLariInMemoryMemoryDefaults()</c> in either call order. The table is created on first
@@ -174,7 +191,8 @@ public static class LariPostgresExtensions
     /// <summary>
     /// Registers <see cref="IRagCatalogStore"/> (tables <c>lari_rag_collections</c> and <c>lari_rag_documents</c>, also as the
     /// concrete <see cref="PostgresRagCatalogStore"/> the module gate wraps) and <see cref="IRagCleanupStore"/> (table
-    /// <c>lari_rag_cleanup_tasks</c>) backed by PostgreSQL. Requires <see cref="NpgsqlDataSource"/> (registered by
+    /// <c>lari_rag_cleanup_tasks</c>) and <see cref="IRagSourceSettingsStore"/> (tables <c>lari_rag_source_settings</c> and
+    /// <c>lari_rag_reference_only_documents</c>) backed by PostgreSQL. Requires <see cref="NpgsqlDataSource"/> (registered by
     /// <see cref="AddLariPostgresPersistence"/>). The tables are created on first use.
     /// </summary>
     public static IServiceCollection AddLariPostgresRagCatalogStore(this IServiceCollection services)
@@ -184,6 +202,8 @@ public static class LariPostgresExtensions
         services.AddSingleton<IRagCatalogStore>(provider => provider.GetRequiredService<PostgresRagCatalogStore>());
         services.RemoveAll<IRagCleanupStore>();
         services.AddSingleton<IRagCleanupStore, PostgresRagCleanupStore>();
+        services.RemoveAll<IRagSourceSettingsStore>();
+        services.AddSingleton<IRagSourceSettingsStore, PostgresRagSourceSettingsStore>();
         return services;
     }
 
@@ -232,6 +252,36 @@ public static class LariPostgresExtensions
         services.RemoveAll<ILoginAttemptStore>();
         services.AddSingleton<ILoginAttemptStore>(provider =>
             new PostgresLoginAttemptStore(provider.GetRequiredService<NpgsqlDataSource>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="Lari.AI.Core.Scheduling.Ports.IScheduledTriggerRunStore"/> (table <c>lari_scheduled_trigger_runs</c>) backed by
+    /// PostgreSQL, so every replica shares the last run of each trigger and the interval holds across replicas and restarts. Requires
+    /// <see cref="NpgsqlDataSource"/>.
+    /// </summary>
+    public static IServiceCollection AddLariPostgresScheduledTriggerRunStore(this IServiceCollection services)
+    {
+        services.RemoveAll<Lari.AI.Core.Scheduling.Ports.IScheduledTriggerRunStore>();
+        services.AddSingleton<Lari.AI.Core.Scheduling.Ports.IScheduledTriggerRunStore>(provider =>
+            new Lari.AI.Persistence.PostgreSql.Scheduling.PostgresScheduledTriggerRunStore(provider.GetRequiredService<NpgsqlDataSource>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="Lari.AI.Core.Identity.PersonalTokens.IPersonalAccessTokenStore"/> (table <c>lari_personal_access_tokens</c>) and
+    /// <see cref="Lari.AI.Core.Webhooks.IWebhookStore"/> (tables <c>lari_webhook_subscriptions</c> and <c>lari_webhook_deliveries</c>) backed by
+    /// PostgreSQL, so tokens, subscriptions and the delivery log survive a restart and are shared by replicas. Each replaces an earlier
+    /// registration of its port. Requires <see cref="NpgsqlDataSource"/>.
+    /// </summary>
+    public static IServiceCollection AddLariPostgresTokenAndWebhookStores(this IServiceCollection services)
+    {
+        services.RemoveAll<Lari.AI.Core.Identity.PersonalTokens.IPersonalAccessTokenStore>();
+        services.AddSingleton<Lari.AI.Core.Identity.PersonalTokens.IPersonalAccessTokenStore>(provider =>
+            new Lari.AI.Persistence.PostgreSql.Identity.PostgresPersonalAccessTokenStore(provider.GetRequiredService<NpgsqlDataSource>()));
+        services.RemoveAll<Lari.AI.Core.Webhooks.IWebhookStore>();
+        services.AddSingleton<Lari.AI.Core.Webhooks.IWebhookStore>(provider =>
+            new Lari.AI.Persistence.PostgreSql.Webhooks.PostgresWebhookStore(provider.GetRequiredService<NpgsqlDataSource>()));
         return services;
     }
 }

@@ -45,6 +45,8 @@ try {
 } catch (e) { console.error('Cannot query Tempo: ' + e.message); process.exit(2); }
 
 const names = new Map(); // span name -> { count, kind, attrs:Set, maxAttrBytes, errors, maxDurMs }
+// The run span has either name (LariDiagnostics.UseGenAiSpanNames).
+const isRunSpan = (name) => name === 'AgentRun' || name.startsWith('invoke_agent ');
 const perTrace = []; let secretHits = []; let total = 0;
 const model = { spans: 0, errors: 0, withUsage: 0, withFirstToken: 0, withRetries: 0, contentCaptured: 0, providers: new Set(), models: new Set(), problems: [], warnings: [] };
 const MODEL_REQUIRED = ['gen_ai.operation.name', 'gen_ai.provider.name', 'gen_ai.request.model', 'lari.agent.name', 'lari.tenant.hash'];
@@ -71,7 +73,7 @@ for (const t of search.traces ?? []) {
   perTrace.push(n);
   const byId = new Map(flat.map((f) => [f.id, f]));
   for (const f of flat) {
-    if (f.name === 'AgentRun') runSpans++;
+    if (isRunSpan(f.name)) runSpans++;
     if (f.attrs.get('gen_ai.operation.name') !== 'chat') continue;
     model.spans++; if (f.error) model.errors++;
     model.providers.add(f.attrs.get('gen_ai.provider.name')); model.models.add(f.attrs.get('gen_ai.request.model'));
@@ -83,7 +85,7 @@ for (const t of search.traces ?? []) {
     if (f.error && !f.events.includes('exception')) model.problems.push('an errored chat span has no exception event');
     if (f.events.some((ev) => ev === 'gen_ai.input' || ev === 'gen_ai.output')) model.contentCaptured++;
     const parent = byId.get(f.parent);
-    if (!parent || parent.name !== 'AgentRun') model.warnings.push('a chat span is not a child of an AgentRun span');
+    if (!parent || !isRunSpan(parent.name)) model.warnings.push('a chat span is not a child of an AgentRun span');
   }
 }
 perTrace.sort((a, b) => a - b);

@@ -19,7 +19,8 @@ public enum MemoryRankingStrategyKind
     GraphBoosted
 }
 
-/// <param name="ImportanceWeight">Share, from 0 to 1, of the recency/importance boost that comes from importance (scale 1 to 5, normalised as (importance - 1) / 4); the rest comes from recency. Used by the RecencyImportance strategy only; the vector tier does not count importance.</param>
+/// <param name="AutoInjectMinScore">The score a memory must reach to be added to the prompt automatically; null adds whatever the search returns. A search the agent asks for is not affected. It is compared with the score the search returns, which is small under rank fusion.</param>
+/// <param name="ImportanceWeight">Share, from 0 to 1, of the recency/importance boost that comes from importance (scale 1 to 5, normalised as (importance - 1) / 4); the rest comes from recency. The other strategies use it to order the results by importance without changing their scores; the vector tier does not count importance.</param>
 public sealed record MemoryRankingPolicy(
     string TenantId,
     AgentId? AgentId,
@@ -38,7 +39,8 @@ public sealed record MemoryRankingPolicy(
     IReadOnlyDictionary<string, double>? TierWeights = null,
     int? RrfK = null,
     int? RerankCandidates = null,
-    bool AutoInjectUsePreviousMessage = true)
+    bool AutoInjectUsePreviousMessage = true,
+    double? AutoInjectMinScore = null)
 {
     /// <summary>
     /// The default policy of a tenant: the same values as <see cref="MemoryConfig.CreateDefault"/>.
@@ -51,7 +53,7 @@ public sealed record MemoryRankingPolicy(
         FinalTopK: 5,
         MinScore: null,
         RecencyHalfLifeHours: 0,
-        ImportanceWeight: 0,
+        ImportanceWeight: MemoryRetrievalLimits.DefaultImportanceWeight,
         EnableCrossEncoderRerank: false,
         RerankModelId: null,
         AutoInjectIntoContext: false,

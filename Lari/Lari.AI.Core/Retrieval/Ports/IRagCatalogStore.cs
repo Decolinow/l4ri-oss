@@ -39,6 +39,23 @@ public interface IRagCatalogStore
         string tenantId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The documents of a collection as <see cref="ListDocumentsAsync"/> returns them, but with an empty
+    /// <see cref="RagDocumentRecord.Content"/>, for callers that only read the other fields. Never write such a record back.
+    /// A store overrides this to leave the text in the database; the default reads it and drops it.
+    /// </summary>
+    async ValueTask<IReadOnlyList<RagDocumentRecord>> ListDocumentSummariesAsync(
+        Guid collectionId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+        => (await ListDocumentsAsync(collectionId, tenantId, cancellationToken))
+            .Select(document => document with
+            {
+                Content = string.Empty,
+                PreviousVersion = document.PreviousVersion is { } previous ? previous with { Content = string.Empty } : null
+            })
+            .ToArray();
+
     /// <summary>Creates or replaces a document.</summary>
     ValueTask UpsertDocumentAsync(
         RagDocumentRecord document,

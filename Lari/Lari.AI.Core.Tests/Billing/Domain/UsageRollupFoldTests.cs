@@ -177,6 +177,18 @@ public sealed class UsageRollupFoldTests
     }
 
     [Fact]
+    public void TheBudgetSumsCarryTheCacheTokensOfTheRows()
+    {
+        var totals = UsageRollupFold.SumLedger(
+        [
+            Row(tokens: 6, cost: 1m) with { CacheWriteTokens = 3129, CacheReadTokens = 3000 },
+            Row(tokens: 4, cost: 1m) with { CacheReadTokens = 10 }
+        ]);
+
+        Assert.Equal(new UsageLedgerTotal("u", "a", "USD", 10, 2m, CacheReadTokens: 3010, CacheWriteTokens: 3129), Assert.Single(totals));
+    }
+
+    [Fact]
     public void CountByDayIsOrderedOldestFirst()
     {
         var counts = UsageRollupFold.CountByDay([Midnight.AddDays(1), Midnight, Midnight.AddHours(5)]);

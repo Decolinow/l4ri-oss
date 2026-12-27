@@ -1,4 +1,4 @@
-﻿using Lari.AI.Runtime.Agents.Application;
+using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Memory.Domain;
@@ -57,6 +57,17 @@ public static class MemoryRuntimeServiceExtensions
                 provider.GetService<IModelCallUsageRecorder>(),
                 provider.GetService<ILoggerFactory>()));
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IMemoryWriteGuard, SecretPatternMemoryWriteGuard>());
+
+        // Search audit entries are written by a background worker so a search does not wait for the audit store.
+        services.TryAddSingleton(provider => new MemorySearchAuditQueue(
+            provider.GetService<IMemoryAuditStore>(),
+            provider.GetService<ILogger<MemorySearchAuditQueue>>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, MemorySearchAuditQueue>(
+            provider => provider.GetRequiredService<MemorySearchAuditQueue>()));
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IApprovalPreviewSource, MemoryApprovalPreview>());
+
         services.TryAddSingleton<IMemoryService>(provider =>
             new InstrumentedMemoryService(new CompositeMemoryService(
                 provider.GetServices<IMemoryBackend>(),
@@ -75,18 +86,25 @@ public static class MemoryRuntimeServiceExtensions
                 graphRecall: provider.GetService<Lari.AI.Core.Memory.Graph.IMemoryGraphRecall>(),
                 vectorJobQueue: provider.GetService<IMemoryVectorJobQueue>(),
                 vectorJobStore: provider.GetService<IMemoryVectorJobStore>(),
-                embeddingProfiles: provider.GetService<IMemoryEmbeddingProfileResolver>())));
+                embeddingProfiles: provider.GetService<IMemoryEmbeddingProfileResolver>(),
+                searchAudit: provider.GetService<MemorySearchAuditOptions>(),
+                searchAuditQueue: provider.GetRequiredService<MemorySearchAuditQueue>(),
+                writeGuards: provider.GetServices<IMemoryWriteGuard>(),
+                knowledgeBases: provider.GetService<Lari.AI.Core.Agents.Ports.IAgentKnowledgeBaseResolver>(),
+                preferences: provider.GetService<Lari.AI.Core.Identity.Ports.IUserPreferencesStore>())));
 
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, MemoryRetentionSweepService>());
 
         services.TryAddSingleton<IMemoryConfigResolver>(provider =>
-            new DefaultMemoryConfigResolver(
-                provider.GetRequiredService<IMemoryPolicyTemplateStore>(),
-                provider.GetRequiredService<IModuleRegistry>(),
-                provider.GetRequiredService<IModuleEnablementStore>(),
-                provider.GetService<IAgentRegistry>(),
-                provider.GetService<IMemoryRankingPolicyStore>()));
+            new CachingMemoryConfigResolver(
+                new DefaultMemoryConfigResolver(
+                    provider.GetRequiredService<IMemoryPolicyTemplateStore>(),
+                    provider.GetRequiredService<IModuleRegistry>(),
+                    provider.GetRequiredService<IModuleEnablementStore>(),
+                    provider.GetService<IAgentRegistry>(),
+                    provider.GetService<IMemoryRankingPolicyStore>()),
+                (provider.GetService<MemoryConfigCacheOptions>() ?? new MemoryConfigCacheOptions()).Lifetime));
 
         services.AddLariMemoryRanking();
 
@@ -97,12 +115,15 @@ public static class MemoryRuntimeServiceExtensions
         {
             // Late bound: a fresh install has no chat provider key at start, and extraction being on must not stop the host.
             services.TryAddSingleton<IEntityExtractor>(provider =>
-                new LateBoundChatModelEntityExtractor(
+            {
+                IEntityExtractor extractor = new LateBoundChatModelEntityExtractor(
                     provider.GetRequiredService<IChatClientProvider>(),
                     provider.GetService<IModelCallUsageRecorder>(),
                     provider.GetService<ILogger<LateBoundChatModelEntityExtractor>>(),
                     provider.GetService<IDefaultAgentProviderResolver>(),
-                    entityExtractionOptions));
+                    entityExtractionOptions);
+                return entityExtractionOptions?.Normalized().IsGrounded == true ? new GroundedEntityExtractor(extractor) : extractor;
+            });
         }
 
         services.TryAddSingleton<IMemoryContextInjector>(provider =>
@@ -113,7 +134,11 @@ public static class MemoryRuntimeServiceExtensions
                 toolRegistry: provider.GetService<IToolRegistry>(),
                 toolExposurePolicy: provider.GetService<IToolExposurePolicy>(),
                 logger: provider.GetService<ILogger<MemoryContextInjector>>(),
-                auditStore: provider.GetService<IMemoryAuditStore>()));
+                auditStore: provider.GetService<IMemoryAuditStore>(),
+                preferences: provider.GetService<Lari.AI.Core.Identity.Ports.IUserPreferencesStore>())
+            {
+                RecallsAsToolResult = provider.GetService<MemoryRecallOptions>()?.DeliverAsToolResult ?? false
+            });
 
         return services;
     }
@@ -219,7 +244,9 @@ public static class MemoryRuntimeServiceExtensions
                 backends.Where(backend => backend.RequiredCategory is null).ToArray(),
                 options,
                 provider.GetService<ILogger<MemoryVectorJobWorker>>(),
-                provider.GetService<TimeProvider>());
+                provider.GetService<TimeProvider>(),
+                provider.GetService<IMemoryAuditStore>(),
+                provider.GetService<Lari.AI.Core.Identity.Ports.ITenantStore>());
         });
         return services;
     }

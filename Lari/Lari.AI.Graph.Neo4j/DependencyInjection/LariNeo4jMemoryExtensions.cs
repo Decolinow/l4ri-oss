@@ -44,7 +44,8 @@ public static class LariNeo4jMemoryExtensions
         string user = "neo4j",
         string password = "",
         string? name = null,
-        bool registerDefaultGraphStoreHandle = true)
+        bool registerDefaultGraphStoreHandle = true,
+        string? keywordAnalyzer = null)
     {
         var moduleName = string.IsNullOrWhiteSpace(name)
             ? "neo4j"
@@ -58,7 +59,11 @@ public static class LariNeo4jMemoryExtensions
                 uri, AuthTokens.Basic(user, password))));
             services.AddSingleton<IMemoryBackend, Neo4jMemoryBackend>();
             services.AddSingleton<IQueryLogStore, Neo4jQueryLogStore>();
-            services.AddSingleton<IKeywordRetrievalBackend, Neo4jKeywordRetrievalBackend>();
+            var analyzer = string.IsNullOrWhiteSpace(keywordAnalyzer)
+                ? Neo4jKeywordRetrievalBackend.DefaultAnalyzer
+                : keywordAnalyzer.Trim();
+            services.AddSingleton<IKeywordRetrievalBackend>(sp =>
+                new Neo4jKeywordRetrievalBackend(sp.GetRequiredService<IDriver>(), analyzer));
             // The Neo4j card of the Storage and health view reads the host-default instance only.
             services.AddSingleton<IStorageStatisticsSource>(sp =>
                 new Neo4jStorageStatisticsSource(sp.GetRequiredService<IDriver>(), sp.GetService<IGraphStoreResolver>()));

@@ -20,6 +20,8 @@ import { PermissionChecklist } from './PermissionChecklist';
 import { useAccessProfileUsage } from './useAccessProfileUsage';
 import { catalogueLabel, diffPermissions, indexCatalogue, isStrongerThanCaller } from './accessCatalog';
 import './accessProfiles.css';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
+import { t, tn } from '../../i18n';
 
 const NAME_MAX = 60;
 const NAME_MIN = 2;
@@ -33,6 +35,8 @@ type Step = 'form' | 'review';
 export interface AccessProfileEditorProps {
   /** The saved profile to edit or view; null creates a new one. */
   profile: AccessProfile | null;
+  /** The person may read profiles and change none: no clone and no list of holders. */
+  viewOnly?: boolean;
   catalogue: PermissionCatalogue;
   /** Every profile of the tenant, to tell which permissions the signed-in person keeps through their other profiles. */
   profiles: readonly AccessProfile[];
@@ -62,6 +66,7 @@ function lineCount(text: string): number {
  */
 export function AccessProfileEditor({
   profile,
+  viewOnly = false,
   catalogue,
   profiles,
   droppedPermissions = [],
@@ -76,10 +81,12 @@ export function AccessProfileEditor({
   const labelFor = (id: string) => catalogueLabel(index, id);
 
   const isNew = profile === null;
-  const readOnlyReason = profile?.builtIn
-    ? 'Built-in profiles are defined in code and cannot be changed. Clone it to make a custom profile.'
+  const readOnlyReason = viewOnly
+    ? t('You can read this profile. Changing it needs the permission to manage users and access profiles.')
+    : profile?.builtIn
+    ? t('Built-in profiles are defined in code and cannot be changed. Clone it to make a custom profile.')
     : profile && isStrongerThanCaller(index, profile.permissions)
-      ? 'You cannot change this profile because it grants permissions you do not hold. Clone it to get a copy with the ones you hold.'
+      ? t('You cannot change this profile because it grants permissions you do not hold. Clone it to get a copy with the ones you hold.')
       : null;
   const readOnly = readOnlyReason !== null;
 
@@ -95,7 +102,7 @@ export function AccessProfileEditor({
   const [conflict, setConflict] = useState<AccessProfile | null>(null);
   const [reloadedFrom, setReloadedFrom] = useState<AccessProfile | null>(null);
 
-  const usage = useAccessProfileUsage(profile?.id ?? null);
+  const usage = useAccessProfileUsage(viewOnly ? null : profile?.id ?? null);
 
   const trimmedName = name.trim();
   const changes = diffPermissions(base?.permissions ?? [], permissions);
@@ -117,7 +124,7 @@ export function AccessProfileEditor({
     return changes.removed.filter((id) => !others.has(id.toLowerCase()));
   }, [base, changes.removed, profiles, session?.profileIds]);
 
-  const missing = describeMissingFields([nameInvalid && `Name (${NAME_MIN} to ${NAME_MAX} characters)`]);
+  const missing = describeMissingFields([nameInvalid && t('Name ({min} to {max} characters)', { min: NAME_MIN, max: NAME_MAX })]);
 
   const fail = (error: unknown) => {
     if (isAccessApiError(error, 'version_conflict')) {
@@ -127,7 +134,7 @@ export function AccessProfileEditor({
       return;
     }
     if (error instanceof AccessApiError && (error.code === 'name_taken' || error.code === 'invalid_name' || error.code === 'reserved_name')) {
-      setFieldErrors({ name: error.code === 'name_taken' ? `An access profile named “${trimmedName}” already exists.` : error.message });
+      setFieldErrors({ name: error.code === 'name_taken' ? t('An access profile named “{name}” already exists.', { name: trimmedName }) : error.message });
       setStep('form');
       return;
     }
@@ -172,28 +179,28 @@ export function AccessProfileEditor({
 
   const theirs = reloadedFrom && base ? diffPermissions(reloadedFrom.permissions, base.permissions) : null;
 
-  const title = isNew ? 'New access profile' : readOnly ? 'Access profile' : 'Edit access profile';
+  const title = isNew ? t('New access profile') : readOnly ? t('Access profile') : t('Edit access profile');
 
   const footer = (() => {
     if (readOnly && profile) {
       return (
-        <FormFooter onCancel={onClose} cancelLabel="Close">
-          <Button type="primary" icon={<lariIcons.clone />} onClick={() => onClone(profile)}>Clone as custom profile</Button>
+        <FormFooter onCancel={onClose} cancelLabel={t('Close')}>
+          {viewOnly ? null : <Button type="primary" icon={<lariIcons.clone aria-hidden />} onClick={() => onClone(profile)}>{t('Clone as custom profile')}</Button>}
         </FormFooter>
       );
     }
     if (step === 'review') {
       return (
-        <FormFooter onCancel={() => setStep('form')} cancelLabel="Back" cancelDisabled={isSaving}>
-          <Button type="primary" icon={<SaveOutlined />} loading={isSaving} onClick={save}>Save changes</Button>
+        <FormFooter onCancel={() => setStep('form')} cancelLabel={t('Back')} cancelDisabled={isSaving}>
+          <Button type="primary" icon={<SaveOutlined aria-hidden />} loading={isSaving} onClick={save}>{t('Save changes')}</Button>
         </FormFooter>
       );
     }
     if (isNew) {
       return (
         <FormFooter onCancel={onClose} blockedReason={missing}>
-          <Button type="primary" icon={<SaveOutlined />} loading={isSaving} disabled={nameInvalid || descriptionTooLong} onClick={save}>
-            Create profile
+          <Button type="primary" icon={<SaveOutlined aria-hidden />} loading={isSaving} disabled={nameInvalid || descriptionTooLong} onClick={save}>
+            {t('Create profile')}
           </Button>
         </FormFooter>
       );
@@ -201,15 +208,15 @@ export function AccessProfileEditor({
     return (
       <FormFooter
         onCancel={onClose}
-        blockedReason={missing ?? (descriptionTooLong ? `The description can have ${DESCRIPTION_MAX_LINES} lines at most.` : hasChanges ? undefined : 'No changes to review.')}
+        blockedReason={missing ?? (descriptionTooLong ? t('The description can have {count} lines at most.', { count: DESCRIPTION_MAX_LINES }) : hasChanges ? undefined : t('No changes to review.'))}
       >
         <Button
           type="primary"
-          icon={<ArrowRightOutlined />}
+          icon={<ArrowRightOutlined aria-hidden />}
           disabled={!hasChanges || nameInvalid || descriptionTooLong}
           onClick={() => setStep('review')}
         >
-          Review changes
+          {t('Review changes')}
         </Button>
       </FormFooter>
     );
@@ -222,57 +229,57 @@ export function AccessProfileEditor({
       wide
       className="lari-access-editor-modal"
       title={title}
-      icon={<AccessProfileIcon />}
+      icon={<AccessProfileIcon aria-hidden />}
       subtitle={readOnlyReason ?? undefined}
       onClose={onClose}
       footer={footer}
       error={formError ?? undefined}
     >
       {droppedPermissions.length > 0 ? (
-        <LariAlert tone="info" heading="Copied with fewer permissions.">
-          {`You do not hold ${droppedPermissions.map(labelFor).join(', ')}, so ${droppedPermissions.length === 1 ? 'it was' : 'they were'} left out of the copy.`}
+        <LariAlert tone="info" heading={t('Copied with fewer permissions.')}>
+          {tn(droppedPermissions.length, 'You do not hold {names}, so it was left out of the copy.', 'You do not hold {names}, so they were left out of the copy.', { names: droppedPermissions.map(labelFor).join(', ') })}
         </LariAlert>
       ) : null}
 
       {conflict ? (
-        <LariAlert tone="warning" heading="Someone else changed this profile." action={{ label: 'Reload', onClick: reloadFromConflict }}>
-          Reload to see their version. Your unsaved selection stays here for comparison.
+        <LariAlert tone="warning" heading={t('Someone else changed this profile.')} action={{ label: t('Reload'), onClick: reloadFromConflict }}>
+          {t('Reload to see their version. Your unsaved selection stays here for comparison.')}
         </LariAlert>
       ) : null}
 
       {theirs && base ? (
         <LariAlert
           tone="info"
-          heading={`Showing the latest version (${base.version}).`}
-          action={{ label: 'Discard my changes', onClick: discardMine }}
+          heading={t('Showing the latest version ({version}).', { version: base.version })}
+          action={{ label: t('Discard my changes'), onClick: discardMine }}
         >
           {[
-            theirs.added.length > 0 ? `They added ${theirs.added.map(labelFor).join(', ')}.` : '',
-            theirs.removed.length > 0 ? `They removed ${theirs.removed.map(labelFor).join(', ')}.` : '',
-            reloadedFrom && reloadedFrom.name !== base.name ? `They renamed it to “${base.name}”.` : '',
-            'Your selection is unchanged. Saving applies it on top.',
+            theirs.added.length > 0 ? t('They added {names}.', { names: theirs.added.map(labelFor).join(', ') }) : '',
+            theirs.removed.length > 0 ? t('They removed {names}.', { names: theirs.removed.map(labelFor).join(', ') }) : '',
+            reloadedFrom && reloadedFrom.name !== base.name ? t('They renamed it to “{name}”.', { name: base.name }) : '',
+            t('Your selection is unchanged. Saving applies it on top.'),
           ].filter(Boolean).join(' ')}
         </LariAlert>
       ) : null}
 
       {step === 'review' && base ? (
-        <section className="lari-access-diff" aria-label="Review changes">
-          <Typography.Title level={5} className="lari-access-diff__title">Review changes</Typography.Title>
-          {nameChanged ? <p className="lari-access-diff__line">{`Renamed from “${base.name}” to “${trimmedName}”.`}</p> : null}
-          {descriptionChanged ? <p className="lari-access-diff__line">The description changed.</p> : null}
+        <section className="lari-access-diff" aria-label={t('Review changes')}>
+          <LariSectionTitle className="lari-access-diff__title">{t('Review changes')}</LariSectionTitle>
+          {nameChanged ? <p className="lari-access-diff__line">{t('Renamed from “{from}” to “{to}”.', { from: base.name, to: trimmedName })}</p> : null}
+          {descriptionChanged ? <p className="lari-access-diff__line">{t('The description changed.')}</p> : null}
           <DiffList kind="added" ids={changes.added} labelFor={labelFor} />
           <DiffList kind="removed" ids={changes.removed} labelFor={labelFor} />
           {changes.added.length === 0 && changes.removed.length === 0 ? (
-            <p className="lari-access-diff__line">The permissions are the same.</p>
+            <p className="lari-access-diff__line">{t('The permissions are the same.')}</p>
           ) : null}
           <p className="lari-access-diff__line lari-access-diff__applies">
             {holders === undefined
-              ? 'Applies to everyone who holds this profile on their next request.'
-              : `Applies to ${holders} ${holders === 1 ? 'user' : 'users'} on their next request.`}
+              ? t('Applies to everyone who holds this profile on their next request.')
+              : tn(holders, 'Applies to {count} user on their next request.', 'Applies to {count} users on their next request.')}
           </p>
           {ownLoss.length > 0 ? (
-            <LariAlert tone="warning" heading="This takes access from you.">
-              {`You hold this profile and no other profile of yours grants ${ownLoss.map(labelFor).join(', ')}. You would lose ${ownLoss.length === 1 ? 'it' : 'them'} on your next request.`}
+            <LariAlert tone="warning" heading={t('This takes access from you.')}>
+              {tn(ownLoss.length, 'You hold this profile and no other profile of yours grants {names}. You would lose it on your next request.', 'You hold this profile and no other profile of yours grants {names}. You would lose them on your next request.', { names: ownLoss.map(labelFor).join(', ') })}
             </LariAlert>
           ) : null}
         </section>
@@ -280,10 +287,10 @@ export function AccessProfileEditor({
         <div className="lari-access-editor">
           <FormGrid columns={1}>
             <FormField
-              label="Name"
+              label={t('Name')}
               required
               error={fieldErrors.name}
-              hint={readOnly ? undefined : `${NAME_MIN} to ${NAME_MAX} characters. It is unique in this tenant.`}
+              hint={readOnly ? undefined : t('{min} to {max} characters. It is unique in this organization.', { min: NAME_MIN, max: NAME_MAX })}
             >
               <FormInput
                 value={name}
@@ -295,9 +302,9 @@ export function AccessProfileEditor({
               />
             </FormField>
             <FormField
-              label="Description"
+              label={t('Description')}
               error={fieldErrors.description}
-              hint={readOnly ? undefined : `Optional. Up to ${DESCRIPTION_MAX} characters and ${DESCRIPTION_MAX_LINES} lines.`}
+              hint={readOnly ? undefined : t('Optional. Up to {max} characters and {lines} lines.', { max: DESCRIPTION_MAX, lines: DESCRIPTION_MAX_LINES })}
             >
               <FormTextarea
                 value={description}
@@ -311,11 +318,11 @@ export function AccessProfileEditor({
           </FormGrid>
 
           <div className="lari-access-editor__permissions">
-            <Typography.Title level={5} className="lari-access-editor__heading">Permissions</Typography.Title>
+            <LariSectionTitle className="lari-access-editor__heading">{t('Permissions')}</LariSectionTitle>
             <PermissionChecklist catalogue={catalogue} value={permissions} onChange={setPermissions} readOnly={readOnly} />
           </div>
 
-          {profile ? (
+          {profile && !viewOnly ? (
             <AccessProfileUsagePanel usage={usage.usage} status={usage.status} onRetry={usage.reload} onNavigate={onNavigate} />
           ) : null}
         </div>
@@ -326,7 +333,7 @@ export function AccessProfileEditor({
 
 function DiffList({ kind, ids, labelFor }: { kind: 'added' | 'removed'; ids: string[]; labelFor: (id: string) => string }) {
   if (ids.length === 0) return null;
-  const heading = kind === 'added' ? 'Added' : 'Removed';
+  const heading = kind === 'added' ? t('Added') : t('Removed');
   const symbol = kind === 'added' ? '+' : '−';
   return (
     <div className="lari-access-diff__group">

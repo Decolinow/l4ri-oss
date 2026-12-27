@@ -37,14 +37,14 @@ test('the default build generates what the spec expects of D4, D6, D7 and D8 and
   assert.equal(generatedIds('lari-infra').size, 36);
   // The RAG metrics and the Qdrant scrape are built: every panel of D4 is generated.
   const rag = generatedIds('lari-rag');
-  assert.equal(rag.size, 35);
+  assert.equal(rag.size, 37);
   for (const id of ['D4-13', 'D4-14', 'D4-15']) assert.ok(rag.has(id), `${id} reads the Qdrant scrape (default source)`);
-  for (const id of ['D4-01', 'D4-02', 'D4-03', 'D4-04', 'D4-07', 'D4-08', 'D4-20', 'D4-21', 'D4-22', 'D4-24', 'D4-26', 'D4-29', 'D4-33', 'D4-35']) assert.ok(rag.has(id), `${id} is generated`);
+  for (const id of ['D4-01', 'D4-02', 'D4-03', 'D4-04', 'D4-07', 'D4-08', 'D4-20', 'D4-21', 'D4-22', 'D4-24', 'D4-26', 'D4-29', 'D4-33', 'D4-35', 'D4-36', 'D4-37']) assert.ok(rag.has(id), `${id} is generated`);
   const api = generatedIds('lari-api');
   assert.ok(api.has('D6-05') && api.has('D6-13'), 'lari.auth.login is built');
   assert.equal(api.size, 29);
   assert.equal(generatedIds('lari-logs').size, 21, 'the log panels are built with the snake case field names');
-  assert.equal(expectedPanels(specOf('lari-rag'), { inventory, includePlanned: true }).generated.length, 35);
+  assert.equal(expectedPanels(specOf('lari-rag'), { inventory, includePlanned: true }).generated.length, 37);
   assert.ok(generatedIds('lari-overview').has('D1-13'), 'ALERTS exists once the alert rules ship');
 });
 

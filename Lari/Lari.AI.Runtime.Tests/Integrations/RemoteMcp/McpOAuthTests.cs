@@ -1,7 +1,11 @@
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Integrations.OAuth;
+using Lari.AI.Core.Secrets.Domain;
+using Lari.AI.Core.Secrets.Ports;
+using Lari.AI.Runtime.Integrations;
 using Lari.AI.Runtime.Integrations.Mcp.OAuth;
+using Lari.AI.Runtime.Secrets.Infrastructure;
 using Lari.AI.Testing.FakeOAuth;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -178,6 +182,17 @@ public sealed class McpOAuthFlowTests
         var stored = await h.Secrets.GetAsync(McpOAuthHarness.Tenant, McpOAuthSecretKeys.Client(server.Id), TestContext.Current.CancellationToken);
         Assert.NotNull(stored);
         Assert.Contains(h.Fake.RequestsTo("/token"), request => request.Form.ContainsKey("client_secret"));
+    }
+
+    [Fact]
+    public async Task TheRegistration_DoesNotSendTheTenantToTheAuthorizationServer()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer());
+        var server = await h.SaveServerAsync("anonymous-client");
+
+        await h.ConnectAsync(server.Id);
+
+        Assert.Equal("Lari.AI", h.Fake.LastRegistration!["client_name"]!.ToString());
     }
 
     [Fact]
@@ -535,6 +550,158 @@ public sealed class McpOAuthRefreshTests
     }
 
     [Fact]
+    public async Task ARefreshTokenThatAnotherNodeRotatedMeanwhile_IsReadAgainInsteadOfAskingForANewAuthorization()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
+        var server = await h.SaveServerAsync("rotated-elsewhere");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+        var connection = (await h.ConnectionAsync(server.Id))!;
+        h.Fake.RefreshFailure = "invalid_grant";
+        h.Fake.TokenDelayMilliseconds = 500;
+
+        var call = Task.Run(async () => await h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, TestContext.Current.CancellationToken));
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        // Another replica refreshed first and stored the rotated tokens while this one waited for the answer.
+        await h.Services.GetRequiredService<IntegrationSecrets>().StoreOAuthAsync(
+            McpOAuthHarness.Tenant,
+            connection.TokenSecretKey!,
+            new McpOAuthTokenSet("rotated-access", "rotated-refresh", DateTimeOffset.UtcNow.AddHours(1), "Bearer", 0),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("rotated-access", await call);
+        Assert.Equal(McpOAuthConnectionStatus.Connected, (await h.ConnectionAsync(server.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task AFailedWriteOfTheRefreshedToken_IsRepeatedBeforeGivingUp()
+    {
+        var flaky = new FlakySecretStore();
+        await using var h = McpOAuthHarness.Create(
+            new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 }, configureServices: s => s.AddSingleton<ISecretStore>(flaky));
+        var server = await h.SaveServerAsync("flaky-store");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+        h.Fake.AccessTokenLifetimeSeconds = 3600;
+
+        flaky.FailUpserts = 2;
+        var token = await h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, TestContext.Current.CancellationToken);
+
+        Assert.Equal(h.Fake.LastAccessToken, token);
+        Assert.Equal(0, flaky.FailUpserts);
+    }
+
+    [Fact]
+    public async Task ARefreshedTokenThatCannotBeWrittenAtAll_FailsWithoutDroppingTheConnection()
+    {
+        var flaky = new FlakySecretStore();
+        await using var h = McpOAuthHarness.Create(
+            new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 }, configureServices: s => s.AddSingleton<ISecretStore>(flaky));
+        var server = await h.SaveServerAsync("broken-store");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+
+        flaky.FailUpserts = 100;
+        await Assert.ThrowsAsync<McpOAuthException>(
+            async () => await h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, TestContext.Current.CancellationToken));
+
+        Assert.Equal(McpOAuthConnectionStatus.Connected, (await h.ConnectionAsync(server.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task ADisconnectDuringARefresh_LeavesTheServerDisconnected()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30, AdvertiseRevocation = false });
+        var server = await h.SaveServerAsync("disconnect-race");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+        var tokenKey = (await h.ConnectionAsync(server.Id))!.TokenSecretKey!;
+        h.Fake.TokenDelayMilliseconds = 1000;
+
+        var refresh = h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, TestContext.Current.CancellationToken).AsTask();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await h.Flow.DisconnectAsync(McpOAuthHarness.Tenant, McpOAuthHarness.Admin, server.Id, TestContext.Current.CancellationToken);
+        await Record.ExceptionAsync(async () => await refresh);
+
+        Assert.NotEqual(McpOAuthConnectionStatus.Connected, (await h.ConnectionAsync(server.Id))?.Status ?? McpOAuthConnectionStatus.NotConnected);
+        Assert.Null(await h.Secrets.GetAsync(McpOAuthHarness.Tenant, tokenKey, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ACallerThatGoesAwayAfterTheRefreshWasSent_DoesNotLoseTheRotatedToken()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
+        var server = await h.SaveServerAsync("aborted-caller");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+        h.Fake.AccessTokenLifetimeSeconds = 3600;
+        h.Fake.TokenDelayMilliseconds = 1000;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var refresh = h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, caller.Token).AsTask();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await caller.CancelAsync();
+
+        var token = await refresh;
+
+        Assert.Equal(h.Fake.LastAccessToken, token);
+        Assert.NotNull((await h.ConnectionAsync(server.Id))!.LastRefreshAt);
+        Assert.Equal(McpOAuthConnectionStatus.Connected, (await h.ConnectionAsync(server.Id))!.Status);
+    }
+
+    // The same without the lock: another replica removed the connection while this one was waiting for the authorization server.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid_grant")]
+    public async Task ARefreshThatFinishesAfterTheConnectionWasRemoved_WritesNothingBack(string? failure)
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
+        var server = await h.SaveServerAsync("removed-meanwhile");
+        await h.ConnectAsync(server.Id);
+        var record = await h.ServerAsync(server.Id);
+        var tokenKey = (await h.ConnectionAsync(server.Id))!.TokenSecretKey!;
+        h.Fake.TokenDelayMilliseconds = 1000;
+        h.Fake.RefreshFailure = failure;
+
+        var refresh = h.Tokens.GetAccessTokenAsync(McpOAuthHarness.Tenant, record, TestContext.Current.CancellationToken).AsTask();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await h.Secrets.DeleteAsync(McpOAuthHarness.Tenant, tokenKey, TestContext.Current.CancellationToken);
+        await h.Store.DeleteConnectionAsync(
+            McpOAuthHarness.Tenant, server.Id, McpOAuthTokenService.SubjectFor(McpOAuthHarness.Tenant), TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<McpOAuthAuthorizationRequiredException>(async () => await refresh);
+
+        Assert.Null(await h.ConnectionAsync(server.Id));
+        Assert.Null(await h.Secrets.GetAsync(McpOAuthHarness.Tenant, tokenKey, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class FlakySecretStore : ISecretStore
+    {
+        private readonly InMemorySecretStore _inner = new();
+
+        public int FailUpserts { get; set; }
+
+        public ValueTask<SecretRecord?> GetAsync(string tenantId, string key, CancellationToken cancellationToken = default)
+            => _inner.GetAsync(tenantId, key, cancellationToken);
+
+        public ValueTask<IReadOnlyList<SecretRecord>> ListAsync(string tenantId, CancellationToken cancellationToken = default)
+            => _inner.ListAsync(tenantId, cancellationToken);
+
+        public ValueTask UpsertAsync(SecretRecord secret, CancellationToken cancellationToken = default)
+        {
+            if (FailUpserts > 0)
+            {
+                FailUpserts--;
+                throw new IOException("The secret store is not reachable.");
+            }
+
+            return _inner.UpsertAsync(secret, cancellationToken);
+        }
+
+        public ValueTask<bool> DeleteAsync(string tenantId, string key, CancellationToken cancellationToken = default)
+            => _inner.DeleteAsync(tenantId, key, cancellationToken);
+    }
+
+    [Fact]
     public async Task ATransientRefreshFailure_ChangesNothing_AndIsNotRetriedBeforeTheSpacing()
     {
         await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
@@ -625,5 +792,65 @@ public sealed class McpOAuthRefreshTests
 
         Assert.Contains(tools, tool => tool.SourceName == "echo");
         Assert.Equal(1, h.Fake.TokenRequestCount("refresh_token"));
+    }
+}
+
+/// <summary>The per-connection gates and failure times of the token service do not outlive the work they guard.</summary>
+public sealed class McpOAuthTokenServiceBookkeepingTests
+{
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static McpOAuthTokenService ServiceOver(McpOAuthHarness h, Clock clock)
+        => new(
+            h.Services.GetRequiredService<Lari.AI.Runtime.Integrations.Mcp.McpRemoteOptions>().OAuth,
+            h.Store,
+            h.Services.GetService<IntegrationSecrets>() ?? new IntegrationSecrets(),
+            h.Services.GetRequiredService<McpOAuthTokenClient>(),
+            h.Services.GetRequiredService<McpOAuthAuditor>(),
+            clock: clock);
+
+    [Fact]
+    public async Task AfterRefreshesOfManyConnections_NoGateIsKept()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var service = ServiceOver(h, clock);
+        for (var index = 0; index < 5; index++)
+        {
+            var server = await h.SaveServerAsync($"gate-{index}");
+            await h.ConnectAsync(server.Id);
+            h.Fake.AccessTokenLifetimeSeconds = 3600;
+            await service.GetAccessTokenAsync(McpOAuthHarness.Tenant, await h.ServerAsync(server.Id), TestContext.Current.CancellationToken);
+            h.Fake.AccessTokenLifetimeSeconds = 30;
+        }
+
+        Assert.Equal(0, service.TrackedRefreshKeys);
+    }
+
+    [Fact]
+    public async Task AFailureTimeOlderThanTheSpacing_IsDroppedAtTheNextRefresh()
+    {
+        await using var h = McpOAuthHarness.Create(new FakeOAuthServer { AccessTokenLifetimeSeconds = 30 });
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var service = ServiceOver(h, clock);
+        var failing = await h.SaveServerAsync("failing");
+        await h.ConnectAsync(failing.Id);
+        h.Fake.RefreshFailure = "500";
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+            await service.GetAccessTokenAsync(McpOAuthHarness.Tenant, await h.ServerAsync(failing.Id), TestContext.Current.CancellationToken));
+        Assert.Equal(1, service.TrackedRefreshKeys);
+
+        clock.Now = clock.Now.AddSeconds(McpOAuthTokenService.MinimumRetrySpacing.TotalSeconds + 1);
+        h.Fake.RefreshFailure = null;
+        var other = await h.SaveServerAsync("other");
+        await h.ConnectAsync(other.Id);
+        h.Fake.AccessTokenLifetimeSeconds = 3600;
+        await service.GetAccessTokenAsync(McpOAuthHarness.Tenant, await h.ServerAsync(other.Id), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, service.TrackedRefreshKeys);
     }
 }

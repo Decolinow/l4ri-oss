@@ -63,13 +63,15 @@ public class AgentRunHubSubscribeTests
             return evt;
         }
 
+        public CancellationToken ConnectionAborted { get; set; }
+
         public AgentRunHub CreateHub()
         {
             var claims = new[] { new Claim(LariClaimTypes.TenantId, Tenant), new Claim(ClaimTypes.NameIdentifier, User) };
             var context = new Mock<HubCallerContext>();
             context.Setup(c => c.ConnectionId).Returns("connection-1");
             context.Setup(c => c.User).Returns(new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")));
-            context.Setup(c => c.ConnectionAborted).Returns(CancellationToken.None);
+            context.Setup(c => c.ConnectionAborted).Returns(ConnectionAborted);
 
             var caller = new Mock<ISingleClientProxy>();
             caller.Setup(p => p.SendCoreAsync("OnEvent", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()))
@@ -179,5 +181,23 @@ public class AgentRunHubSubscribeTests
         await subscription.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal([1L, 2L, 3L, 4L], f.ReceivedSequences());
+    }
+
+    [Fact]
+    public async Task ASubscriberThatDisconnects_EndsTheSubscriptionWithoutAnError()
+    {
+        var f = new Fixture();
+        await f.InitializeAsync();
+        await f.Publish(AgentRunEventType.RunStarted);
+        using var connection = new CancellationTokenSource();
+
+        f.ConnectionAborted = connection.Token;
+
+        var subscription = f.CreateHub().SubscribeRun(f.Root.Value);
+        await WaitUntil(() => f.ReceivedSequences().Count == 1);
+        await connection.CancelAsync();
+
+        // SignalR logs a hub method that throws at error level; a client that left is not an error.
+        await subscription.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 }

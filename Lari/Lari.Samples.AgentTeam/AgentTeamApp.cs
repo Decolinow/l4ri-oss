@@ -159,6 +159,15 @@ public static partial class AgentTeamApp
             notes[$"refusal-{agent}-parent"] = events.Last(e => e.SourceRunId is null && e.RunId == events[0].RunId).Type.ToString();
         }
 
+        console.Step("A copy of the agent, then the same copy continued");
+        var before = host.Tools.Log.Count;
+        var research = await host.RunAsync("researcher", TeamUsers.Staff, "go", cancellationToken);
+        PrintTree(console, research);
+        var ranByResearch = string.Join(", ", host.Tools.Log.Skip(before));
+        console.Line($"tools that ran: {ranByResearch} (once: the continued copy kept what it had read)");
+        notes["researchTools"] = ranByResearch;
+        notes["researchTree"] = string.Join(",", Natives(research).Select(n => n.AgentName));
+
         console.Step("Limits");
         await LimitsAsync(dataDirectory, console, notes, cancellationToken);
 

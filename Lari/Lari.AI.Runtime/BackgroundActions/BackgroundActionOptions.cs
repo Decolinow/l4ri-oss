@@ -31,6 +31,9 @@ public sealed class BackgroundActionOptions
     /// <summary>How long a claim lasts before another executor may treat the action as interrupted (10 seconds to 1 hour). The running executor renews it. Default 1 minute.</summary>
     public TimeSpan LeaseDuration { get; set; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>The shortest time between two progress reports of one action that are stored and published; closer ones are dropped (0 to 1 hour). Default 1 second.</summary>
+    public TimeSpan ProgressMinInterval { get; set; } = TimeSpan.FromSeconds(1);
+
     /// <summary>The longest one attempt may run when the tool declares no timeout of its own (1 second to 24 hours). Default 10 minutes.</summary>
     public TimeSpan ExecutionTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -43,8 +46,8 @@ public sealed class BackgroundActionOptions
     /// <summary>How often the expiry, crash-recovery and retention sweeps run (1 second to 1 hour). Default 30 seconds.</summary>
     public TimeSpan SweepInterval { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>The most characters of a result kept on the action (256 to 1,000,000). The rest is cut. Default 8000.</summary>
-    public int MaxResultCharacters { get; set; } = 8000;
+    /// <summary>The most characters of a result kept on the action (256 to 1,000,000). The rest is cut. Default 32000.</summary>
+    public int MaxResultCharacters { get; set; } = 32_000;
 
     /// <summary>How many actions of one user may wait for approval at once (1 to 200). A request over it is refused and the model is told. Default 100.</summary>
     public int MaxPendingPerUser { get; set; } = 100;
@@ -76,6 +79,7 @@ public sealed class BackgroundActionOptions
         Require(ResultRetention, TimeSpan.FromHours(1), TimeSpan.FromDays(3650), nameof(ResultRetention));
         Require(PollInterval, TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(5), nameof(PollInterval));
         Require(LeaseDuration, TimeSpan.FromSeconds(10), TimeSpan.FromHours(1), nameof(LeaseDuration));
+        Require(ProgressMinInterval, TimeSpan.Zero, TimeSpan.FromHours(1), nameof(ProgressMinInterval));
         Require(ExecutionTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromHours(24), nameof(ExecutionTimeout));
         Require(RetryBackoff, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(10), nameof(RetryBackoff));
         Require(SweepInterval, TimeSpan.FromSeconds(1), TimeSpan.FromHours(1), nameof(SweepInterval));
@@ -120,6 +124,7 @@ public sealed class BackgroundActionOptions
         options.ResultRetention = ReadSpan(section, nameof(ResultRetention), options.ResultRetention);
         options.PollInterval = ReadSpan(section, nameof(PollInterval), options.PollInterval);
         options.LeaseDuration = ReadSpan(section, nameof(LeaseDuration), options.LeaseDuration);
+        options.ProgressMinInterval = ReadSpan(section, nameof(ProgressMinInterval), options.ProgressMinInterval);
         options.ExecutionTimeout = ReadSpan(section, nameof(ExecutionTimeout), options.ExecutionTimeout);
         options.RetryBackoff = ReadSpan(section, nameof(RetryBackoff), options.RetryBackoff);
         options.SweepInterval = ReadSpan(section, nameof(SweepInterval), options.SweepInterval);

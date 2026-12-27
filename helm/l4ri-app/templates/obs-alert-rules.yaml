@@ -7,7 +7,8 @@
       docs/operations/alerts.md) and the Redis memory and event bus alerts below (docs/operations/redis-alerts.md).
   With observability.alerts.prometheusRule.enabled the same alert groups are also rendered as a PrometheusRule object for an operator's own
   Prometheus. The bundled stack has no Alertmanager: the rules show as firing in Prometheus and in Grafana's alert list; routing to a pager
-  belongs to the operator's Alertmanager. The rule files are read with .Files, never through tpl: their annotations contain Prometheus
+  belongs to the operator's Alertmanager. The container and volume alerts select the namespace of the release: the chart fills
+  __RELEASE_NAMESPACE__ in the alert files. The rule files are read with .Files, never through tpl: their annotations contain Prometheus
   label templates, which Helm must not expand.
 */ -}}
 {{- if include "l4ri-app.obs.prometheus.enabled" . }}
@@ -21,7 +22,7 @@ metadata:
 data:
   {{- (.Files.Glob "files/observability/rules/*.yaml").AsConfig | nindent 2 }}
   {{- if .Values.observability.alerts.enabled }}
-  {{- (.Files.Glob "files/observability/alerts/*.yaml").AsConfig | nindent 2 }}
+  {{- (.Files.Glob "files/observability/alerts/*.yaml").AsConfig | replace "__RELEASE_NAMESPACE__" .Release.Namespace | nindent 2 }}
   redis.yml: |
     groups:
     {{- include "l4ri-app.obs.redisAlertGroups" . | nindent 6 }}
@@ -43,7 +44,7 @@ spec:
   groups:
   {{- include "l4ri-app.obs.redisAlertGroups" . | nindent 4 }}
   {{- range $path, $_ := .Files.Glob "files/observability/alerts/*.yaml" }}
-  {{- $document := $.Files.Get $path | fromYaml }}
+  {{- $document := $.Files.Get $path | replace "__RELEASE_NAMESPACE__" $.Release.Namespace | fromYaml }}
   {{- toYaml $document.groups | nindent 4 }}
   {{- end }}
 {{- end }}

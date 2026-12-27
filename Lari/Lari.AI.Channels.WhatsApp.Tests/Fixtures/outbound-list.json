@@ -1,0 +1,32 @@
+{
+  "messaging_product": "whatsapp",
+  "recipient_type": "individual",
+  "to": "15550001111",
+  "context": null,
+  "type": "interactive",
+  "interactive": {
+    "type": "list",
+    "body": {
+      "text": "Qual marca?"
+    },
+    "action": {
+      "button": "Escolher",
+      "sections": [
+        {
+          "rows": [
+            {
+              "id": "brand:1",
+              "title": "Boreal"
+            },
+            {
+              "id": "brand:2",
+              "title": "Aurora",
+              "description": "Marca"
+            }
+          ],
+          "title": "Marcas"
+        }
+      ]
+    }
+  }
+}

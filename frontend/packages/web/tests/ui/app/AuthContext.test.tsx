@@ -169,3 +169,35 @@ describe('AuthContext refreshProfile', () => {
     expect(meCalls).toEqual(['Bearer token-1', 'Bearer token-1']);
   });
 });
+
+describe('AuthContext registration without a session', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    sessionStorage.clear();
+  });
+
+  function Register({ done }: { done: (value: boolean) => void }) {
+    const { register, profile } = useAuth();
+    return (
+      <div>
+        <span data-testid="profile">{profile ? profile.userName : 'none'}</span>
+        <button onClick={() => void register('default', 'ana', 'ana@example.test', 'Ana', 'StrongPass!123').then(done)}>register</button>
+      </div>
+    );
+  }
+
+  it('reports that the person has to sign in', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => (String(input).includes('/api/auth/status')
+      ? jsonResponse({ requiresBootstrap: false, registrationEnabled: true, passwordRegistrationEnabled: true })
+      : jsonResponse({ signInRequired: true }))) as unknown as typeof fetch;
+    const done = vi.fn();
+    render(<AuthProvider><Register done={done} /></AuthProvider>);
+
+    fireEvent.click(await screen.findByText('register'));
+
+    await waitFor(() => expect(done).toHaveBeenCalledWith(true));
+    expect(screen.getByTestId('profile').textContent).toBe('none');
+  });
+});

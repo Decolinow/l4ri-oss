@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 /**
  * The legacy colour variables (`--ink-*`, `--brand-*`, `--white`, `--line`, status colours) are
@@ -10,7 +11,7 @@ import { describe, expect, test } from 'vitest';
  * otherwise the value inherited from `:root` is the light fallback and a dark theme paints light
  * colours inside those surfaces.
  */
-const css = readFileSync(path.resolve(__dirname, '../../../../src/app/App.css'), 'utf8').replace(/\r\n/g, '\n');
+const css = readAppStyles('src').replace(/\r\n/g, '\n');
 const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const portalRoots = [

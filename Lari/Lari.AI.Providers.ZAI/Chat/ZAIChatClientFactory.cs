@@ -42,6 +42,12 @@ public sealed class ZAIChatClientFactory(
             Model = config["Model"],
             BaseUrl = config.TryGetValue("BaseUrl", out var baseUrl) ? baseUrl : ZAIOptions.DefaultBaseUrl
         };
+        if (config.TryGetValue("StreamIdleTimeoutSeconds", out var idle)
+            && int.TryParse(idle, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+            && seconds <= 3600)
+        {
+            options.StreamIdleTimeoutSeconds = seconds;
+        }
 
         ProviderEndpointPolicy.Validate(
             options.BaseUrl, (hostPolicy?.Value ?? new ZAIHostPolicy()).AllowedBaseHosts, "Z.AI");

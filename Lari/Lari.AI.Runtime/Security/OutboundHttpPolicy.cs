@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Lari.AI.Core.Generation.Download;
 
 namespace Lari.AI.Runtime.Security;
 
@@ -24,112 +25,138 @@ public static class OutboundHttpPolicy
     /// <summary>
     /// Creates a handler that refuses connections to blocked addresses, does not follow redirects and ignores an ambient proxy.
     /// </summary>
-    public static SocketsHttpHandler CreateSsrfSafeHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        // An ambient proxy (environment variables or system settings) would make
-        // the connection target the proxy address, so the address validated in
-        // ConnectCallback would be the proxy's rather than the requested host's.
-        UseProxy = false,
-        ConnectCallback = async (context, cancellationToken) =>
-        {
-            var addresses = await Dns.GetHostAddressesAsync(
-                context.DnsEndPoint.Host,
-                cancellationToken);
-            if (addresses.Length == 0)
-            {
-                throw new HttpRequestException(
-                    $"Could not resolve host '{context.DnsEndPoint.Host}'.");
-            }
-
-            if (Array.Exists(addresses, IsBlockedAddress))
-            {
-                throw new HttpRequestException(
-                    $"The host '{context.DnsEndPoint.Host}' resolves to a disallowed network address.");
-            }
-
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
-            {
-                NoDelay = true
-            };
-            try
-            {
-                await socket.ConnectAsync(
-                    new IPEndPoint(addresses[0], context.DnsEndPoint.Port),
-                    cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
-            }
-        }
-    };
+    public static SocketsHttpHandler CreateSsrfSafeHandler()
+        => CreateSsrfSafeHandler([]);
 
     /// <summary>
-    /// Whether the policy blocks the address: loopback, unspecified, private, link-local and unique-local ranges; IPv4-mapped, NAT64 and 6to4 addresses are judged by the IPv4 address they carry.
+    /// The handler of <see cref="CreateSsrfSafeHandler()"/> with the operator's exception list: a host named exactly in
+    /// <paramref name="allowedPrivateHosts"/> may resolve to a loopback or private address. Link-local, cloud metadata,
+    /// unspecified and multicast addresses stay blocked for every host. <paramref name="resolver"/> replaces DNS (for tests).
+    /// </summary>
+    public static SocketsHttpHandler CreateSsrfSafeHandler(
+        IReadOnlyCollection<string> allowedPrivateHosts,
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null)
+    {
+        ArgumentNullException.ThrowIfNull(allowedPrivateHosts);
+        var allowed = new HashSet<string>(
+            allowedPrivateHosts.Select(NormalizeHost).Where(name => name.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+        resolver ??= (host, token) => Dns.GetHostAddressesAsync(host, token);
+        return new()
+        {
+            AllowAutoRedirect = false,
+            // The client is shared by every tenant and user, so a cookie set by one call must not travel with another.
+            UseCookies = false,
+            // An ambient proxy (environment variables or system settings) would make
+            // the connection target the proxy address, so the address validated in
+            // ConnectCallback would be the proxy's rather than the requested host's.
+            UseProxy = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            ConnectCallback = async (context, cancellationToken) =>
+            {
+                var host = context.DnsEndPoint.Host;
+                var addresses = IPAddress.TryParse(NormalizeHost(host), out var literal)
+                    ? [literal]
+                    : await resolver(host, cancellationToken).ConfigureAwait(false);
+                if (addresses.Length == 0)
+                {
+                    throw new HttpRequestException($"Could not resolve host '{host}'.");
+                }
+
+                var privateAllowed = allowed.Contains(NormalizeHost(host));
+                if (Array.Exists(addresses, address => IsBlockedAddress(address)
+                        && !(privateAllowed && IsPrivateNetworkAddress(address))))
+                {
+                    throw new HttpRequestException($"The host '{host}' resolves to a disallowed network address.");
+                }
+
+                // Only the addresses just checked are tried: the name is not resolved a second time.
+                SocketException? last = null;
+                foreach (var address in addresses)
+                {
+                    var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), cancellationToken)
+                            .ConfigureAwait(false);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch (SocketException exception)
+                    {
+                        socket.Dispose();
+                        last = exception;
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                }
+
+                throw new HttpRequestException($"Could not connect to '{host}'.", last);
+            }
+        };
+    }
+
+    /// <summary>
+    /// Whether the policy blocks the address: everything that is not a public unicast destination. An IPv6 address that
+    /// embeds an IPv4 one (IPv4-mapped, IPv4-compatible, NAT64, 6to4, Teredo, ISATAP) is judged by the IPv4 address.
     /// </summary>
     public static bool IsBlockedAddress(IPAddress address)
     {
+        ArgumentNullException.ThrowIfNull(address);
+        if (DownloadDestinationGuard.IsForbidden(address))
+        {
+            return true;
+        }
+
         if (address.IsIPv4MappedToIPv6)
         {
             address = address.MapToIPv4();
         }
 
-        if (IPAddress.IsLoopback(address)
-            || address.Equals(IPAddress.Any)
-            || address.Equals(IPAddress.IPv6Any)
-            || address.Equals(IPAddress.None))
+        var bytes = address.GetAddressBytes();
+        if (address.AddressFamily == AddressFamily.InterNetwork)
         {
-            return true;
+            // 168.63.129.16 is the Azure platform address every virtual machine can reach.
+            return bytes is [168, 63, 129, 16];
         }
 
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        // 2001:db8::/32 documentation and 64:ff9b:1::/48 local-use NAT64.
+        return bytes is [0x20, 0x01, 0x0d, 0xb8, ..]
+            || bytes is [0x00, 0x64, 0xff, 0x9b, 0x00, 0x01, ..];
+    }
+
+    /// <summary>
+    /// Whether the address is in one of the ranges an operator may open for a listed host: loopback, private or unique-local.
+    /// Link-local and the metadata addresses inside these ranges are never among them.
+    /// </summary>
+    public static bool IsPrivateNetworkAddress(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.IsIPv4MappedToIPv6)
         {
-            var v6 = address.GetAddressBytes();
-
-            // NAT64 (64:ff9b::/96) and 6to4 (2002::/16) carry an IPv4 address; the embedded one decides.
-            var isNat64 = v6[0] == 0x00 && v6[1] == 0x64 && v6[2] == 0xff && v6[3] == 0x9b
-                && v6.Skip(4).Take(8).All(value => value == 0);
-            if (isNat64)
-            {
-                return IsBlockedAddress(new IPAddress(v6.AsSpan(12, 4)));
-            }
-
-            if (v6[0] == 0x20 && v6[1] == 0x02)
-            {
-                return IsBlockedAddress(new IPAddress(v6.AsSpan(2, 4)));
-            }
-
-            return address.IsIPv6LinkLocal
-                || address.IsIPv6SiteLocal
-                || address.IsIPv6UniqueLocal
-                || address.IsIPv6Multicast
-                || (v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x0d && v6[3] == 0xb8); // 2001:db8::/32 documentation
+            address = address.MapToIPv4();
         }
 
-        if (address.AddressFamily != AddressFamily.InterNetwork)
+        if (IPAddress.IsLoopback(address))
         {
             return true;
         }
 
         var bytes = address.GetAddressBytes();
-        return bytes[0] switch
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            0 => true,           // 0.0.0.0/8 - "this network"
-            10 => true,          // 10.0.0.0/8 - private
-            127 => true,         // 127.0.0.0/8 - loopback
-            169 => bytes[1] == 254, // 169.254.0.0/16 - link-local / cloud metadata
-            172 => bytes[1] is >= 16 and <= 31, // 172.16.0.0/12 - private
-            192 => bytes[1] == 168 // 192.168.0.0/16 - private
-                || (bytes[1] == 0 && bytes[2] is 0 or 2), // 192.0.0.0/24 protocol assignments, 192.0.2.0/24 documentation
-            198 => bytes[1] is 18 or 19 // 198.18.0.0/15 - benchmarking
-                || (bytes[1] == 51 && bytes[2] == 100), // 198.51.100.0/24 - documentation
-            203 => bytes[1] == 0 && bytes[2] == 113, // 203.0.113.0/24 - documentation
-            >= 224 => true, // 224.0.0.0/4 multicast and 240.0.0.0/4 reserved (includes broadcast)
-            100 => bytes[1] is >= 64 and <= 127, // 100.64.0.0/10 - carrier-grade NAT
-            _ => false
-        };
+            // fc00::/7, except the AWS metadata range fd00:ec2::/32.
+            return (bytes[0] & 0xFE) == 0xFC && bytes is not [0xfd, 0x00, 0x0e, 0xc2, ..];
+        }
+
+        return bytes is [10, ..]
+            || bytes is [172, >= 16 and <= 31, ..]
+            || bytes is [192, 168, ..]
+            || (bytes is [100, >= 64 and <= 127, ..] && bytes is not [100, 100, 100, 200]);
     }
+
+    private static string NormalizeHost(string? host)
+        => (host ?? string.Empty).Trim().Trim('[', ']').TrimEnd('.');
 }

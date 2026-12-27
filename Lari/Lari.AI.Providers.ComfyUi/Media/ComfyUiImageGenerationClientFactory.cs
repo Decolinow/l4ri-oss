@@ -36,19 +36,35 @@ public sealed class ComfyUiImageGenerationClientFactory(
         var policy = hostPolicy.Value;
         var options = BuildOptions(config, policy);
         EnsureAllowed(options.BaseUrl, policy);
+        var httpClient = httpClientFactory.CreateClient(ComfyUiServiceExtensions.HttpClientName);
         return new ComfyUiImageGenerationClient(
-            options, policy, httpClientFactory.CreateClient(ComfyUiServiceExtensions.HttpClientName), gate);
+            options, policy, httpClient, gate, null, null, null, ComfyUiEventListener.Connector(httpClient, options.AuthToken));
+    }
+
+    /// <summary>
+    /// Checks the server of a tenant configuration without queuing a job: it answers, a call without the token is refused,
+    /// the reference extension is installed, the workflow node types exist and the checkpoint is listed. Meant for the moment
+    /// the configuration is saved and for the module status screen.
+    /// </summary>
+    /// <param name="config">The module parameters of the tenant, by name.</param>
+    /// <param name="cancellationToken">Cancels the checks.</param>
+    public Task<ComfyUiStartupReport> CheckServerAsync(IReadOnlyDictionary<string, string> config, CancellationToken cancellationToken = default)
+    {
+        var policy = hostPolicy.Value;
+        var options = BuildOptions(config, policy);
+        return ComfyUiStartupCheck.RunAsync(
+            options, policy, httpClientFactory.CreateClient(ComfyUiServiceExtensions.HttpClientName), cancellationToken);
     }
 
     internal static void EnsureAllowed(string baseUrl, ComfyUiHostPolicy policy)
     {
-        if (!ComfyUiBaseUrl.TryParse(baseUrl, out var requested, out var reason))
+        if (!ComfyUiBaseUrl.TryParse(baseUrl, out var requested, out var reason, policy.PrivateHostNames))
         {
             throw new LariException(LariErrorCategory.InvalidRequest, reason);
         }
 
         var allowed = policy.AllowedBaseUrls.Any(entry =>
-            ComfyUiBaseUrl.TryParse(entry, out var candidate, out _) && ComfyUiBaseUrl.IsSameBase(requested!, candidate!));
+            ComfyUiBaseUrl.TryParse(entry, out var candidate, out _, policy.PrivateHostNames) && ComfyUiBaseUrl.IsSameBase(requested!, candidate!));
         if (!allowed)
         {
             throw new LariException(
@@ -88,7 +104,11 @@ public sealed class ComfyUiImageGenerationClientFactory(
             BaseUrl = ModuleConfigReader.Required(config, "BaseUrl"),
             AuthToken = ModuleConfigReader.Value(config, "AuthToken", string.Empty),
             WorkflowTemplate = ModuleConfigReader.Required(config, "WorkflowTemplate"),
+            WorkflowTemplateId = ModuleConfigReader.Value(config, "WorkflowTemplateId", string.Empty),
             ImageToImageWorkflowTemplate = ModuleConfigReader.Value(config, "ImageToImageWorkflowTemplate", string.Empty),
+            MultiReferenceWorkflowTemplate = ModuleConfigReader.Value(config, "MultiReferenceWorkflowTemplate", string.Empty),
+            InpaintWorkflowTemplate = ModuleConfigReader.Value(config, "InpaintWorkflowTemplate", string.Empty),
+            Profiles = ModuleConfigReader.Value(config, "Profiles", string.Empty),
             ImageToImageDenoise = ModuleConfigReader.Number(config, "ImageToImageDenoise", defaults.ImageToImageDenoise),
             Checkpoint = ModuleConfigReader.Value(config, "Checkpoint", string.Empty),
             Width = ModuleConfigReader.Positive(config, "Width", defaults.Width),

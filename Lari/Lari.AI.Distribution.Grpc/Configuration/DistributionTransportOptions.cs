@@ -34,9 +34,15 @@ public sealed class DistributionTransportOptions
     /// </summary>
     public TimeSpan ClaimClockSkew { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Largest message the server accepts, in bytes. Default 4 MiB (4194304). Bound from <c>Modules:distribution-grpc:MaxReceiveMessageSize</c>.</summary>
+    /// <summary>
+    /// How the calls of an outbound channel are spread over the addresses of an endpoint. Bound from
+    /// <c>Modules:distribution-grpc:LoadBalancing</c> (<c>none</c> or <c>round-robin</c>). Default <see cref="DistributionLoadBalancing.None"/>.
+    /// </summary>
+    public DistributionLoadBalancing LoadBalancing { get; set; } = DistributionLoadBalancing.None;
+
+    /// <summary>Largest message the server accepts, in bytes, and the largest answer the outbound client reads. Default 4 MiB (4194304). Bound from <c>Modules:distribution-grpc:MaxReceiveMessageSize</c>.</summary>
     public int MaxReceiveMessageSize { get; set; } = 4 * 1024 * 1024;
-    /// <summary>Largest message the server sends, in bytes. Default 4 MiB (4194304). Bound from <c>Modules:distribution-grpc:MaxSendMessageSize</c>.</summary>
+    /// <summary>Largest message the server sends, in bytes, and the largest request the outbound client sends. Default 4 MiB (4194304). Bound from <c>Modules:distribution-grpc:MaxSendMessageSize</c>.</summary>
     public int MaxSendMessageSize { get; set; } = 4 * 1024 * 1024;
 
     /// <summary>

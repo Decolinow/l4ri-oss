@@ -24,4 +24,5 @@ public sealed record ChannelOutboxEntry(
     DateTimeOffset CreatedAt,
     DateTimeOffset? NextAttemptAt,
     DateTimeOffset? SentAt,
-    string? LastError);
+    string? LastError,
+    string? HoldReason = null);

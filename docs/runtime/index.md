@@ -20,21 +20,36 @@ overview](../ARCHITECTURE.md#dependency-model).
 - [Execution Loop](execution-loop.md) — the `InMemoryAgentRuntime` loop,
   approval flow, timeout enforcement, distributed orchestration/recovery,
   multi-agent delegation, run cancellation
+- [Record and replay runs](record-and-replay.md) — record model calls with
+  secrets masked, replay them as a test, and the `dotnet new lari-agent` template
 - [Background tools](background-tools.md) — tools that return an action id at
   once and run later through a durable action, an approval that does not pause
   the run, the executor, its guarantees and configuration
-- [Background tools](background-tools.md) — tools that return an action id at
-  once and run later through a durable action, an approval that does not pause
-  the run, the executor, its guarantees and configuration
+- [Publishing into a conversation](conversation-publisher.md) — a host module
+  adds an assistant message with media to a session outside a run, reports job
+  progress, and the open chat receives both (session channel, history cursor)
 - [Built-in DefaultAgent orchestration](default-agent-orchestration.md) —
   host composition, first-level routing, prompt context, knowledge-base access,
   and the DefaultAgent tests
+- [Outcomes](outcomes.md) — the final answer is reviewed against a rubric and
+  rewritten until it passes, within attempt and cost limits
+- [Work plans](plans.md) — long tasks split into checked tasks: states, limits,
+  failures, permissions, scheduling and the cost of the planner model
 - [Built-in Tools](built-in-tools.md) — RAG, memory, file/network, and
   system tools registered automatically
 - [Long input as a file](long-chat-input.md) — a chat message over
   `Lari:Chat:InlineInputCharacters` is saved as a file and the model gets a
   preview and the path; keys, limits, how the agent reads it, delegation,
   retention and security notes
+- [Chat image attachments](chat-image-attachments.md) — attaching a PNG, JPEG
+  or WebP to a message: the upload checks, the re-encode, the `mediaIds` run
+  field and the reference an agent gets (never the bytes)
+- [Evaluation engine](evaluation.md) — contracts, graders, job service, store and quality dashboard for agent evaluations
+- [Code execution](code-execution.md) — running code on Anthropic's servers: off by default, data leaves the installation, which tools the code may call
+- [Asking the user during a run](user-questions.md) — the `ask_user_question`
+  tool: the `WaitingForInput` pause, answer and dismiss routes, expiry, limits
+- [Tool approval attestation](tool-approval-attestation.md) — statements a person
+  must make before a tool may run, and how they reach the tool
 - [MCP servers](mcp-servers.md) — the stdio, Streamable HTTP and HTTP with SSE
   transports, authentication from a secret, the operator host policy, limits
   and reconnect rules

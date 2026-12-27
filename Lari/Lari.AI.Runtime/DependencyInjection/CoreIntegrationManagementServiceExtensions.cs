@@ -59,7 +59,8 @@ public static class CoreIntegrationManagementServiceExtensions
             provider.GetRequiredService<McpRemoteOptions>(),
             provider.GetService<Lari.AI.Runtime.Integrations.IntegrationSecrets>(),
             http: null,
-            oauth: provider.GetRequiredService<McpOAuthTokenService>()));
+            oauth: provider.GetRequiredService<McpOAuthTokenService>(),
+            logger: provider.GetService<Microsoft.Extensions.Logging.ILogger<McpRemoteClientFactory>>()));
         services.TryAddSingleton(provider => new McpOAuthDiscoveryService(
             provider.GetRequiredService<McpRemoteClientFactory>(), provider.GetRequiredService<McpOAuthHttpClient>()));
         services.TryAddSingleton(provider => new McpOAuthFlowService(
@@ -75,7 +76,8 @@ public static class CoreIntegrationManagementServiceExtensions
             provider.GetService<Lari.AI.Core.Secrets.Ports.ISecretEncryptionService>(),
             provider.GetService<Lari.AI.Core.Shared.Concurrency.IDistributedLockService>(),
             provider.GetService<McpSessionPool>(),
-            provider.GetService<Lari.AI.Core.Identity.Ports.ITenantStore>()));
+            provider.GetService<Lari.AI.Core.Identity.Ports.ITenantStore>(),
+            provider.GetService<TimeProvider>()));
         return services;
     }
 }

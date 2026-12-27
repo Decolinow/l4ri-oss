@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { lariChartPalette } from '../../design-system/tokens/tokens';
 import type { UsageAnalyticsReport } from '../../types';
 import { buildCostSeries, niceTicks, type CostPoint } from './usageBreakdown';
+import { formatDisplayCostExact } from '../../utils/formatting';
 import { formatAxisCost, formatUsageCost } from './usageCost';
+import { showsInReais, useUsdToBrlRate } from '../../utils/reais';
+import { t, tn } from '../../i18n';
 
 type DailyBucket = UsageAnalyticsReport['dailyBuckets'][number];
 
@@ -42,7 +45,7 @@ function useElementSize<T extends HTMLElement>() {
 
 /** The placeholder shown while a new range loads: the same fixed height as the chart, so nothing jumps. */
 export function UsageCostChartSkeleton() {
-  return <div className="usage-chart__skeleton" role="status" aria-label="Loading the cost chart" data-testid="usage-chart-skeleton" />;
+  return <div className="usage-chart__skeleton" role="status" aria-label={t('Loading the cost chart')} data-testid="usage-chart-skeleton" />;
 }
 
 /**
@@ -54,8 +57,8 @@ export function UsageCostChartSkeleton() {
  * follows the pointer; the arrow keys move it for keyboard users.
  */
 export function UsageCostChart({
-  buckets,
-  currency,
+  buckets: storedBuckets,
+  currency: storedCurrency,
   since,
   until,
   loading = false,
@@ -66,9 +69,14 @@ export function UsageCostChart({
   until?: string | null;
   loading?: boolean;
 }) {
-  const { formatDate, formatNumber, locale } = useFormatters();
+  const { formatDate, formatNumber, locale } = useAdminFormatters();
   const [plotRef, size] = useElementSize<HTMLDivElement>();
   const [active, setActive] = useState<number | null>(null);
+  // Money is kept in dollars and drawn in reais when there is a rate; the dollars stay in the tooltips.
+  const usdToBrl = useUsdToBrlRate();
+  const reais = showsInReais(storedCurrency, usdToBrl) ? usdToBrl : null;
+  const currency = reais === null ? storedCurrency : 'BRL';
+  const buckets = useMemo(() => (reais === null ? storedBuckets : storedBuckets.map((bucket) => ({ ...bucket, totalCost: bucket.totalCost * reais }))), [storedBuckets, reais]);
 
   const { points, granularity } = useMemo(() => buildCostSeries(buckets, { since, until }), [buckets, since, until]);
   const maxCost = Math.max(0, ...points.map((point) => point.cost));
@@ -77,18 +85,20 @@ export function UsageCostChart({
   const top = ticks[ticks.length - 1];
   const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1;
   const money = useCallback((amount: number) => formatUsageCost(amount, currency, locale), [currency, locale]);
+  // The hover shows the exact figure; the totals around the plot are the two-decimal summary.
+  const exactMoney = useCallback((amount: number) => formatDisplayCostExact(amount, currency), [currency]);
   const axis = useCallback((amount: number) => formatAxisCost(amount, step, currency, locale), [currency, locale, step]);
 
   useEffect(() => { setActive(null); }, [points]);
 
   if (loading) return <UsageCostChartSkeleton />;
-  if (points.length === 0) return <p className="empty-state">No usage data in this range.</p>;
+  if (points.length === 0) return <p className="empty-state">{t('No usage data in this range.')}</p>;
 
-  const unit = granularity === 'week' ? 'week' : 'day';
+  const weekly = granularity === 'week';
   const dayLabel = (date: string, withYear = false) => formatDate(`${date}T00:00:00Z`, 'date', 'UTC', withYear ? { year: 'numeric', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' }) || date;
   const describe = (point: CostPoint) => (point.date === point.endDate
     ? dayLabel(point.date, true)
-    : `${dayLabel(point.date)} to ${dayLabel(point.endDate, true)}`);
+    : t('{from} to {to}', { from: dayLabel(point.date), to: dayLabel(point.endDate, true) }));
 
   const labelWidth = Math.max(...ticks.map((tick) => axis(tick).length)) * AXIS_CHAR_WIDTH + AXIS_LABEL_PADDING;
   const left = Math.max(MARGIN.left, labelWidth + 8);
@@ -129,9 +139,10 @@ export function UsageCostChart({
   const tooltipLines = activePoint
     ? [
         { label: describe(activePoint), value: '' },
-        { label: 'Cost', value: money(activePoint.cost) },
-        { label: 'Tokens', value: formatNumber(activePoint.tokens) },
-        { label: 'Sessions', value: formatNumber(activePoint.sessions) },
+        { label: t('Cost'), value: exactMoney(activePoint.cost) },
+        ...(reais === null ? [] : [{ label: 'US$', value: formatDisplayCostExact(activePoint.cost / reais, 'USD') }]),
+        { label: t('Tokens'), value: formatNumber(activePoint.tokens) },
+        { label: t('Sessions'), value: formatNumber(activePoint.sessions) },
       ]
     : [];
   // The box grows with its longest line (a week range in another language is longer), within the plot.
@@ -148,15 +159,17 @@ export function UsageCostChart({
   }
 
   return (
-    <figure className="usage-chart" aria-label={`Estimated cost per ${unit}`}>
+    <figure className="usage-chart" aria-label={weekly ? t('Estimated cost per week') : t('Estimated cost per day')}>
       <figcaption className="usage-chart__legend">
         <ul className="usage-chart__legend-items">
-          <li><svg className="usage-chart__swatch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect className="usage-chart__swatch-bar" fill={CHART_COLOR} x="1" y="1" width="10" height="10" rx="2" /></svg>Cost per {unit}</li>
+          <li><svg className="usage-chart__swatch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><rect className="usage-chart__swatch-bar" fill={CHART_COLOR} x="1" y="1" width="10" height="10" rx="2" /></svg>{weekly ? t('Cost per week') : t('Cost per day')}</li>
           {average !== null && (
-            <li><svg className="usage-chart__swatch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><line className="usage-chart__swatch-average" x1="0" y1="6" x2="12" y2="6" /></svg>Average {money(average)}</li>
+            <li><svg className="usage-chart__swatch" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><line className="usage-chart__swatch-average" x1="0" y1="6" x2="12" y2="6" /></svg>{t('Average {amount}', { amount: money(average) })}</li>
           )}
         </ul>
-        <span className="usage-chart__total">{money(totalCost)} in {formatNumber(points.length)} {unit}{points.length === 1 ? '' : 's'}</span>
+        <span className="usage-chart__total" title={reais === null ? undefined : formatDisplayCostExact(totalCost / reais, 'USD')}>{weekly
+          ? tn(points.length, '{amount} in {count} week', '{amount} in {count} weeks', { amount: money(totalCost), count: formatNumber(points.length) })
+          : tn(points.length, '{amount} in {count} day', '{amount} in {count} days', { amount: money(totalCost), count: formatNumber(points.length) })}</span>
       </figcaption>
 
       <div className="usage-chart__plot" ref={plotRef}>
@@ -166,7 +179,9 @@ export function UsageCostChart({
           height={size.height}
           viewBox={`0 0 ${size.width} ${size.height}`}
           role="group"
-          aria-label={`Estimated cost per ${unit}. Use the left and right arrow keys to read each ${unit}.`}
+          aria-label={weekly
+            ? t('Estimated cost per week. Use the left and right arrow keys to read each week.')
+            : t('Estimated cost per day. Use the left and right arrow keys to read each day.')}
           tabIndex={0}
           onPointerMove={(event) => setActive(indexAt(event.clientX, event.currentTarget))}
           onPointerLeave={() => setActive(null)}
@@ -204,7 +219,7 @@ export function UsageCostChart({
             <text key={point.date} className="usage-chart__tick" x={left + index * band + band / 2} y={MARGIN.top + plotHeight + 18} textAnchor="middle">{dayLabel(point.date)}</text>
           ) : null))}
 
-          {empty && <text className="usage-chart__empty" x={left + plotWidth / 2} y={MARGIN.top + plotHeight / 2} textAnchor="middle">No cost recorded in this range</text>}
+          {empty && <text className="usage-chart__empty" x={left + plotWidth / 2} y={MARGIN.top + plotHeight / 2} textAnchor="middle">{t('No cost recorded in this range')}</text>}
 
           {active !== null && (
             <g className="usage-chart__cursor" pointerEvents="none">
@@ -223,7 +238,7 @@ export function UsageCostChart({
         </svg>
       </div>
       <p className="sr-only" role="status">
-        {activePoint ? `${describe(activePoint)}: ${money(activePoint.cost)}, ${formatNumber(activePoint.tokens)} tokens, ${formatNumber(activePoint.sessions)} sessions` : ''}
+        {activePoint ? t('{period}: {cost}, {tokens} tokens, {sessions} sessions', { period: describe(activePoint), cost: exactMoney(activePoint.cost), tokens: formatNumber(activePoint.tokens), sessions: formatNumber(activePoint.sessions) }) : ''}
       </p>
     </figure>
   );

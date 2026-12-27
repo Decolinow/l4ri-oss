@@ -13,6 +13,8 @@ public sealed record AgentRunCheckpoint(
     long LastSequence,
     DateTimeOffset UpdatedAt)
 {
+    /// <summary>Tenant of the run; <c>null</c> on a checkpoint stored before it carried one.</summary>
+    public string? TenantId { get; init; }
     /// <summary>Type of the last event; <c>null</c> when there was none.</summary>
     public AgentRunEventType? LastEventType { get; init; }
     /// <summary>Message of the last event; <c>null</c> when there was none.</summary>

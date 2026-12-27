@@ -51,6 +51,12 @@ const exportStatus = {
   nextRunAt: '2026-07-01T02:30:00Z',
 };
 
+/** The two maintenance actions are in the Maintenance menu of the filter row. */
+async function chooseMaintenance(name: string) {
+  await userEvent.click(await screen.findByRole('button', { name: /Maintenance/ }));
+  await userEvent.click(await screen.findByRole('menuitem', { name }));
+}
+
 interface Calls {
   reprice: unknown[];
   recompute: unknown[];
@@ -160,14 +166,14 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
 
     expect(await screen.findByText('Aggregated usage and cost')).toBeInTheDocument();
     expect(screen.queryByTestId('usage-rollup-status')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reprice interval' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Maintenance/ })).toBeNull();
   });
 
   it('reprices only after a dry run: the preview counts the rows, the real run follows and the report is reloaded', async () => {
     const calls = mockServer();
     renderPanel();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Reprice interval' }));
+    await chooseMaintenance('Reprice interval');
     const dialog = await screen.findByRole('dialog');
     const apply = within(dialog).getByRole('button', { name: /^Reprice/ });
     expect(apply).toBeDisabled();
@@ -197,7 +203,7 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     mockServer({ reprice: (body) => jsonResponse({ rows: 10, changed: 0, skipped: 10, unavailable: 0, daysMarked: 0, dryRun: body.dryRun }) });
     renderPanel();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Reprice interval' }));
+    await chooseMaintenance('Reprice interval');
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: /Preview/ }));
 
@@ -212,7 +218,7 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     });
     renderPanel();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Reprice interval' }));
+    await chooseMaintenance('Reprice interval');
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: /Preview/ }));
 
@@ -223,7 +229,7 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     const calls = mockServer();
     renderPanel();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Recompute rollups' }));
+    await chooseMaintenance('Recompute rollups');
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: /Mark 31 days for rebuild/ }));
 
@@ -256,7 +262,7 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     expect(screen.getByText(/Force writes the days again even when nothing changed/)).toBeInTheDocument();
     // The host switch is on and the module too: nothing blocks the button.
     expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.queryByText(/switched off on this host/)).toBeNull();
+    expect(screen.queryByText(/switched off on this server/)).toBeNull();
 
     await userEvent.click(screen.getByRole('checkbox', { name: /Force/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
@@ -272,14 +278,14 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     expect(await screen.findByText(/has not enabled the Usage export \(Parquet\) module/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     // The reason stands beside the disabled button.
-    expect(screen.getByText('The Usage export module is off for this tenant.')).toBeInTheDocument();
+    expect(screen.getByText('The Usage export module is off for this organization.')).toBeInTheDocument();
   });
 
   it('says what to do when the host export is off and keeps the setting key in the technical details', async () => {
     mockServer({ exportStatus: { ...exportStatus, enabled: false } });
     renderPanel();
 
-    const alert = await screen.findByText(/Ask the host operator to switch it on/);
+    const alert = await screen.findByText(/Ask the server operator to switch it on/);
     const container = alert.closest('.lari-alert') as HTMLElement;
     expect(container).toHaveClass('lari-alert--note');
     const details = container.querySelector('details.lari-technical-details') as HTMLElement;
@@ -288,23 +294,23 @@ describe('Usage analytics: rollup status line, repricing and export card', () =>
     expect(details).not.toHaveAttribute('open');
     // The sentence outside the disclosure never prints the key.
     const sentence = Array.from(alert.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('');
-    expect(sentence).toContain('Ask the host operator');
+    expect(sentence).toContain('Ask the server operator');
     expect(sentence).not.toContain('Billing:Export:Enabled');
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByText('The export is switched off on this host.')).toBeInTheDocument();
+    expect(screen.getByText('The export is switched off on this server.')).toBeInTheDocument();
   });
 
   it('shows the last error of the export and reports a failed manual run through onError', async () => {
     const errors: Array<string | null> = [];
     mockServer({
       exportStatus: { ...exportStatus, lastError: 'The storage provider refused the write.' },
-      exportRun: () => jsonResponse({ error: 'export_in_progress', message: 'An export of this tenant is already running.' }, false, 409),
+      exportRun: () => jsonResponse({ error: 'export_in_progress', message: 'An export of this organization is already running.' }, false, 409),
     });
     renderPanel((message) => errors.push(message));
 
     expect(await screen.findByTestId('usage-export-error')).toHaveTextContent('The storage provider refused the write.');
     await userEvent.click(screen.getByRole('button', { name: 'Run now' }));
 
-    await waitFor(() => expect(errors).toContain('An export of this tenant is already running.'));
+    await waitFor(() => expect(errors).toContain('An export of this organization is already running.'));
   });
 });

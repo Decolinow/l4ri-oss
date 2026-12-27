@@ -272,6 +272,7 @@ describe('toolbar, filters and live region', () => {
         {...base}
         columns={textColumns}
         getSearchText={(item) => item.name}
+        searchMinItems={0}
         itemNoun="campaigns"
       />,
     );
@@ -311,7 +312,7 @@ describe('toolbar, filters and live region', () => {
     await userEvent.click(await screen.findByTitle('Campaign'));
     const names = screen.getAllByRole('listitem').map((item) => item.textContent ?? '');
     expect(names[0]).toContain('Autumn clearance');
-    await userEvent.click(screen.getByRole('button', { name: /Sort direction: ascending/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sort direction' }));
     expect(screen.getAllByRole('listitem')[0].textContent).toContain('Winter retargeting');
   });
 
@@ -364,7 +365,7 @@ describe('states', () => {
   });
 
   test('a search with no match says so and offers to clear it', async () => {
-    render(<LariDataTable {...base} columns={textColumns} getSearchText={(item) => item.name} />);
+    render(<LariDataTable {...base} columns={textColumns} getSearchText={(item) => item.name} searchMinItems={0} />);
     await userEvent.type(screen.getByRole('searchbox', { name: /Search/ }), 'zzz');
     expect(screen.getByText('Nothing matches')).toBeInTheDocument();
     expect(screen.getByText('No results for "zzz".')).toBeInTheDocument();
@@ -397,5 +398,41 @@ describe('compatibility', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Open c1' })).toBeInTheDocument();
+  });
+});
+
+describe('narrow lists keep the title readable', () => {
+  const queueColumns = [
+    { header: 'Case', render: (item: Campaign) => item.name },
+    { header: 'Status', render: (item: Campaign) => item.status },
+    { header: 'Amount', kind: 'money' as const, priority: 1 as const, render: (item: Campaign) => `$ ${item.budget}` },
+    { header: 'Exposure', kind: 'money' as const, priority: 1 as const, render: (item: Campaign) => `$ ${item.budget * 7}` },
+    { header: 'Opened', kind: 'date' as const, priority: 1 as const, render: (item: Campaign) => item.start },
+  ];
+
+  test('a table whose must-keep columns do not fit 375 px is shown as record rows, with every field under the title', () => {
+    const { container } = render(<LariDataTable {...base} columns={queueColumns} layout="table" containerWidth={375} aria-label="Queue" />);
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('.lari-data-table')).toHaveAttribute('data-layout', 'rows');
+    expect(container.querySelector('.lari-data-table')).toHaveAttribute('data-list-tier', 'xs');
+    expect(screen.getAllByText('Exposure')).toHaveLength(3);
+  });
+
+  test('the same table stays a table at 1280 px', () => {
+    const { container } = render(<LariDataTable {...base} columns={queueColumns} layout="table" containerWidth={1280} aria-label="Queue" />);
+    expect(container.querySelector('table')).not.toBeNull();
+    expect(container.querySelector('.lari-data-table')).toHaveAttribute('data-layout', 'table');
+  });
+
+  test('a table that fits a phone with its few priority 1 columns is unchanged', () => {
+    const { container } = render(<LariDataTable {...base} columns={numericColumns} layout="table" containerWidth={390} aria-label="Flow" />);
+    expect(container.querySelector('table')).not.toBeNull();
+  });
+
+  test('density="compact" marks the list so the phone stylesheet can shorten its rows', () => {
+    const { container, rerender } = render(<LariDataTable {...base} columns={textColumns} density="compact" containerWidth={375} />);
+    expect(container.querySelector('.lari-dt')).toHaveClass('lari-dt--compact');
+    rerender(<LariDataTable {...base} columns={textColumns} containerWidth={375} />);
+    expect(container.querySelector('.lari-dt')).not.toHaveClass('lari-dt--compact');
   });
 });

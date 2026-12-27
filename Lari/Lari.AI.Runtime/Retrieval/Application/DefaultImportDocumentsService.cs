@@ -152,7 +152,9 @@ public sealed class DefaultImportDocumentsService : IImportDocumentsService
                 content,
                 item.ContentSize,
                 CountLogicalLines(content),
-                pageSpans);
+                pageSpans,
+                item.Source,
+                item.SourceAccess);
 
             RagDocumentRecord document;
             string? warning = null;

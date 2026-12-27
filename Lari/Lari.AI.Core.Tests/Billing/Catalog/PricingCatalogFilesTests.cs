@@ -33,6 +33,21 @@ public sealed class PricingCatalogFilesTests
         }
     }
 
+    /// <summary>An unknown price counts as nothing under a spend cap, so each one says why and since when.</summary>
+    [Theory]
+    [MemberData(nameof(FileNames))]
+    public void EveryUnverifiedEntrySaysWhyAndSinceWhen(string fileName)
+    {
+        var entries = Files.Single(file => file.FileName == fileName).Document.Entries;
+        Assert.All(entries.Where(entry => !entry.IsVerified), entry =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(entry.UnverifiedReason), $"{entry.Id} has no reason");
+            Assert.True(
+                entry.AsOf is not null || System.Text.RegularExpressions.Regex.IsMatch(entry.UnverifiedReason!, @"\d{4}-\d{2}-\d{2}"),
+                $"{entry.Id} has no date");
+        });
+    }
+
     [Theory]
     [MemberData(nameof(FileNames))]
     public void FileNameMatchesProviderAndHeaderIsValid(string fileName)

@@ -1,27 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   LariFormField as FormField,
-  LariFormFooter as FormFooter,
   LariFormGrid as FormGrid,
   LariFormSection as FormSection,
 } from '../../design-system/components/LariForm';
-import { Alert, Button, Flex, Select, Typography } from 'antd';
+import { Alert, Flex, Select, Typography } from 'antd';
 import { LariLoader } from '../../design-system/components/LariLoader';
-import { SaveOutlined } from '@ant-design/icons';
+import { LariSaveBar } from '../../design-system/components/LariSaveBar';
 import { useAuth } from '../../app/AuthContext';
 import { LARI_CURRENCY_CODES } from '../../design-system/components/LariCurrencySelect';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import type { TenantPresentationSettings } from '../../types';
 import { formatDate, formatMoney, formatNumber } from '../../utils/formatting';
+import { msg, t } from '../../i18n';
 
 const LOCALE_OPTIONS = [
-  { value: 'en-US', label: 'English (United States)' },
-  { value: 'en-GB', label: 'English (United Kingdom)' },
-  { value: 'pt-BR', label: 'Portuguese (Brazil)' },
-  { value: 'pt-PT', label: 'Portuguese (Portugal)' },
-  { value: 'es-ES', label: 'Spanish (Spain)' },
-  { value: 'fr-FR', label: 'French (France)' },
-  { value: 'de-DE', label: 'German (Germany)' },
+  { value: 'en-US', label: msg('English (United States)') },
+  { value: 'en-GB', label: msg('English (United Kingdom)') },
+  { value: 'pt-BR', label: msg('Portuguese (Brazil)') },
+  { value: 'pt-PT', label: msg('Portuguese (Portugal)') },
+  { value: 'es-ES', label: msg('Spanish (Spain)') },
+  { value: 'fr-FR', label: msg('French (France)') },
+  { value: 'de-DE', label: msg('German (Germany)') },
 ];
 
 const NO_CURRENCY = '';
@@ -94,11 +94,13 @@ export function RegionalSettingsCard({
           currency: loaded.currency || null,
           timeZone: loaded.timeZone || defaultSettings.timeZone,
         };
-        setSettings(next);
+        // A tenant still on the server defaults never chose: offer the browser's zone instead of UTC, to be saved by the person.
+        const untouched = next.locale === defaultSettings.locale && next.currency === null && next.timeZone === defaultSettings.timeZone;
+        setSettings(untouched ? { ...next, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || next.timeZone } : next);
         setStored(next);
       })
       .catch((error) => {
-        if (active) setMessage(error instanceof Error ? error.message : 'Failed to load regional settings.');
+        if (active) setMessage(error instanceof Error ? error.message : t('Failed to load regional settings.'));
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -106,10 +108,10 @@ export function RegionalSettingsCard({
     return () => { active = false; };
   }, [requestJson]);
 
-  const localeOptions = useMemo(() => withCurrent(LOCALE_OPTIONS, settings.locale), [settings.locale]);
+  const localeOptions = useMemo(() => withCurrent(LOCALE_OPTIONS.map((option) => ({ value: option.value, label: t(option.label) })), settings.locale), [settings.locale]);
   const currencyOptions = useMemo(
     () => withCurrent(
-      [{ value: NO_CURRENCY, label: 'None' }, ...LARI_CURRENCY_CODES.map((code) => ({ value: code, label: code }))],
+      [{ value: NO_CURRENCY, label: t('None') }, ...LARI_CURRENCY_CODES.map((code) => ({ value: code, label: code }))],
       settings.currency ?? NO_CURRENCY,
     ),
     [settings.currency],
@@ -139,9 +141,9 @@ export function RegionalSettingsCard({
       onSaved?.(saved);
       // The signed-in profile carries the effective values every screen formats with.
       await refreshProfile().catch(() => undefined);
-      onNotice('Regional settings saved.');
+      onNotice(t('Regional settings saved.'));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Failed to save regional settings.');
+      setMessage(error instanceof Error ? error.message : t('Failed to save regional settings.'));
     } finally {
       setIsSaving(false);
     }
@@ -158,27 +160,27 @@ export function RegionalSettingsCard({
   return (
     <FormSection
       variant="card"
-      title="Display formats"
-      description="How numbers, amounts and dates are shown to everyone in this tenant. Saved on its own and takes effect immediately."
+      title={t('Display formats')}
+      description={t('How numbers, amounts and dates are shown to everyone in this organization. Saved on its own and takes effect immediately.')}
     >
       {isLoading ? (
-        <LariLoader variant="page" label="Loading regional settings…" />
+        <LariLoader variant="page" label={t('Loading regional settings…')} />
       ) : (
         <Flex vertical gap="middle">
           {message && <Alert type="error" showIcon role="alert" message={message} />}
           <FormGrid columns={3}>
-            <FormField label="Locale" hint="Language of dates and the way numbers are written.">
+            <FormField label={t('Locale')} hint={t('Dates follow this language everywhere, in the time zone below. Numbers on the workspace screens are written this way too; on the Administration screens they follow the interface language.')}>
               <Select
-                aria-label="Locale"
+                aria-label={t('Locale')}
                 className="lari-u-width-100-percent"
                 options={localeOptions}
                 value={settings.locale}
                 onChange={(locale) => setSettings({ ...settings, locale })}
               />
             </FormField>
-            <FormField label="Currency" hint="Used for amounts that do not name their own currency.">
+            <FormField label={t('Currency')} hint={t('Used for amounts that do not name their own currency.')}>
               <Select
-                aria-label="Currency"
+                aria-label={t('Currency')}
                 className="lari-u-width-100-percent"
                 showSearch
                 options={currencyOptions}
@@ -186,9 +188,9 @@ export function RegionalSettingsCard({
                 onChange={(currency) => setSettings({ ...settings, currency: currency || null })}
               />
             </FormField>
-            <FormField label="Time zone" hint="Used to show dates and times.">
+            <FormField label={t('Time zone')} hint={t('Used to show dates and times.')}>
               <Select
-                aria-label="Time zone"
+                aria-label={t('Time zone')}
                 className="lari-u-width-100-percent"
                 showSearch
                 options={timeZoneOptions}
@@ -197,12 +199,8 @@ export function RegionalSettingsCard({
               />
             </FormField>
           </FormGrid>
-          <Typography.Text type="secondary">Preview: {preview}</Typography.Text>
-          <FormFooter blockedReason={isDirty ? undefined : 'No changes to save.'}>
-            <Button type="primary" icon={<SaveOutlined />} onClick={save} loading={isSaving} disabled={!isDirty}>
-              Save regional settings
-            </Button>
-          </FormFooter>
+          <Typography.Text type="secondary">{t('Preview: {preview}', { preview })}</Typography.Text>
+          <LariSaveBar section={t('Regional')} dirty={isDirty} saving={isSaving} onSave={() => void save()} onDiscard={() => { setSettings(stored); setMessage(null); }} />
         </Flex>
       )}
     </FormSection>

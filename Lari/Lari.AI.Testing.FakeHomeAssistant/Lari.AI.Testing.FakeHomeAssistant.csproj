@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Description>An in-process fake Home Assistant (REST and WebSocket API) for the tests of the home integration. Not packed.</Description>
+  </PropertyGroup>
+</Project>

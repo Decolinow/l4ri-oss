@@ -18,7 +18,7 @@ The host must register the service implementations required by every controller 
 - Memory and retrieval: IMemoryPolicyStore, IMemoryAuditStore, IMemoryRankingPolicyStore, IMemoryPolicyTemplateStore, IRagPolicyStore, IRagCatalogStore, IRagManagementService.
 - Modules and storage: IModuleRegistry, IModuleEnablementStore, IModuleConfigStore, ICapabilityBackendBindingStore, IStoragePreferenceStore, IStorageProviderRegistry.
 - Catalogs: IPromptCatalog, IPlaceholderRegistry, applicable IRuntimePlaceholderProvider services, ISkillCatalog, ISkillMarkdownCodec.
-- Documents: IDocumentContentExtractor, IImportDocumentsService, IRagImportSettingsStore, IRagDocumentPreviewService.
+- Documents: IDocumentContentExtractor, IImportDocumentsService, IRagImportSettingsStore, IRagDocumentPreviewService; for source downloads also IRagSourceSettingsStore and IRagSourceFileStore.
 - Agent execution: IAgentRegistry, IToolRegistry, IChatClientProvider, IAgentRuntime, IAgentRunOrchestrator, IRunStore, IRunEventBus, IAgentRunEventStore, IChatSessionStore, IChatMessageStore, IRunCancellationStore and IAgentFileStore.
 - Optional agent features: `CliExecutionCatalog` (the execution-options and provider-catalog routes answer an empty list without it), `ICliApprovalStore` and `IRunArtifactStore` (the CLI approval and artifact routes answer `404` without them) and `HookCommandAllowlist` (command hooks on agents; `GET /api/admin/hook-commands` reports `allowed: false` without it).
 
@@ -35,7 +35,7 @@ The method orders authentication and authorization before rate limiting. Pass `e
 
 The Web package includes `LariBearerAuthenticationHandler`, which asks `ILariAuthenticationService` to validate a bearer token and copies user, tenant, role and permission data into claims. The host registers that handler under `LariBearerAuthenticationHandler.SchemeName`, supplies `ILariAuthenticationService`, chooses its default scheme, and owns any alternative session scheme, credential delivery, OAuth callback origins, tenant-resolution policy, CORS and durable identity stores. Issue `LariClaimTypes.TenantId` and `ClaimTypes.NameIdentifier` from the authenticated identity source. Administrative controllers require `LariRoles.Administrator`, except tenant catalog/access operations which use the named `TenantCatalogManage` policy and Core permission `LariPermissions.TenantsManage`.
 
-Login and MFA verification use `LariRateLimitPolicyNames.AuthPolicy`. `AddLariCoreRateLimiting()` registers the generic policies and `Retry-After` response (10 auth requests/minute per IP, 30 run creations/minute, 10 uploads/minute and 5 RAG descriptions/minute per tenant/user). A host can add policies through its optional configuration callback. `UseLariWebApi()` applies rate limiting after authentication and authorization so authenticated requests use tenant/user claims and anonymous callers do not consume those partitions before receiving `401`.
+Login and MFA verification use `LariRateLimitPolicyNames.AuthPolicy`. `AddLariCoreRateLimiting()` registers the generic policies and `Retry-After` response (10 auth requests/minute per IP, 30 run creations/minute, 10 uploads/minute and 5 RAG descriptions/minute per tenant/user). The overload that takes `IConfiguration` reads `Lari:RateLimiting:*` ([keys](index.md#configuration)). A host can add policies through its optional configuration callback. `UseLariWebApi()` applies rate limiting after authentication and authorization so authenticated requests use tenant/user claims and anonymous callers do not consume those partitions before receiving `401`.
 
 The host should provide both tenant and user claims. Every tenant-scoped controller answers `401` when the tenant claim is absent (`[RequireTenantClaim]`; there is no `default` tenant fallback, and the sign-in and tenant-switching controllers are the only exceptions); run/session user IDs can fall back to an empty string and uploads to anonymous. GET /api/lari/budgets/status is stricter and returns 401 when tenant or user identity is missing. Validate the claim behavior of each enabled controller in host-level HTTP tests.
 
@@ -83,7 +83,9 @@ AddLariWeb() registers an in-memory IModuleRegistry fallback but does not regist
 
 | Method | Route | Access | Behavior |
 |---|---|---|---|
-| GET | /api/lari/status | Anonymous | Returns `LariSystemStatus` (version, host-wide agent/tool/provider counts, RAG flag, registered modules). Mapped by `MapLariStatus()`. |
+| GET | /api/lari/status | Mixed | Signed in: `LariSystemStatus` (version, host-wide agent/tool/provider counts, RAG flag, registered modules). Anonymous: only `{"status":"up"}`. Mapped by `MapLariStatus()`. |
+| POST | /api/lari/mcp | Personal access token with `lari.runs.execute`; off by default | MCP server over the caller's agents; see [Agents over MCP and A2A](agent-protocols.md). |
+| GET / POST | /api/lari/a2a/agents/{agentId}/.well-known/agent-card.json, /api/lari/a2a/agents/{agentId} | Personal access token with `lari.runs.execute`; off by default | A2A 1.0 agent card and JSON-RPC interface of one agent; see [Agents over MCP and A2A](agent-protocols.md). |
 | GET | /health, /health/ready, /health/live | Anonymous | Every check that is `ready` or not `status`-only, checks tagged `ready`, and no checks. |
 | GET | /api/modules/enabled | Authenticated user | Lists registered modules enabled for the caller's tenant. |
 | GET / PUT | /api/admin/modules, /api/admin/modules/{name} | Administrator | Lists modules and changes tenant enablement; core and required-category rules can reject a change. |
@@ -106,6 +108,10 @@ AddLariWeb() registers an in-memory IModuleRegistry fallback but does not regist
 | POST | /api/admin/skills/import | Administrator | Imports SKILL.md files and returns per-file results. |
 | GET / POST | /api/admin/memory/policies | Administrator | Lists or creates tenant memory-policy templates. |
 | GET / PUT / DELETE | /api/admin/memory/policies/{policyId} | Administrator | Reads, updates or removes one template. |
+| POST | /api/lari/knowledge/sources/lookup | Signed in | Which of the given documents the caller can download. |
+| GET | /api/lari/knowledge/documents/{documentId}/source | Signed in, with access to the collection | Downloads a source file; the same 404 for every refusal. |
+| GET / PUT | /api/admin/rag/source-settings | Administrator | Reads or sets whether the tenant allows source downloads. |
+| PUT | /api/admin/rag/documents/{documentId}/source-access | Administrator | Makes a document reference only, or follow the tenant. |
 | GET / POST | /api/admin/rag/policies | Administrator | Lists or creates tenant RAG policy templates. |
 | GET / PUT / DELETE | /api/admin/rag/policies/{policyId} | Administrator | Reads, updates or removes one template. |
 | GET / POST | /api/admin/rag/collections | Administrator | Lists or creates tenant collections. |
@@ -152,20 +158,29 @@ AddLariWeb() registers an in-memory IModuleRegistry fallback but does not regist
 | POST | /api/auth/external/exchange | Anonymous | Redeems the hashed one-time code and issues a host session. |
 | GET | /api/auth/status | Anonymous | Reports bootstrap, registration and configured external providers without exposing credentials. |
 | POST | /api/auth/bootstrap | Anonymous | Creates the first tenant and administrator once. |
+| POST | /api/auth/password/forgot | Anonymous | Sends a reset token when the host registers a notifier. |
+| POST | /api/auth/password/reset | Anonymous | Sets a password with a single-use reset token. |
 | POST | /api/auth/register | Anonymous | Creates an account only when tenant self-registration and password registration are enabled. |
 | POST | /api/auth/login and /api/auth/mfa/verify | Anonymous; lari-auth policy | Authenticates or verifies MFA; tenant validation occurs before credentials are checked. |
-| POST | /api/auth/mfa/enroll, /api/auth/mfa/enroll/confirm, /api/auth/mfa/disable | Authenticated user | Enrolls, confirms or disables MFA for the claim-derived tenant/user. |
+| POST | /api/auth/mfa/enroll, /api/auth/mfa/enroll/confirm, /api/auth/mfa/replace, /api/auth/mfa/disable | Authenticated user | Enrolls, confirms, moves to another device or disables MFA for the claim-derived tenant/user. |
 | GET | /api/auth/me, /api/auth/roles, /api/auth/tenants | Authenticated user | Returns profile, roles or memberships. |
 | GET / PUT | /api/auth/me/preferences | Authenticated user | Reads or replaces the caller's display preferences for the claim-derived tenant and user (whitelisted keys and values, 4 KB limit); 501 when the host registers no `IUserPreferencesStore`. |
 | POST | /api/auth/switch-tenant | Authenticated user with active membership | Issues a session for the selected tenant and revokes the prior tenant session (not when the target is the current tenant: nothing is left, so the current token stays valid). |
 | GET / POST | /api/auth/profiles | Administrator | Lists or registers user profiles for the current tenant. |
 | POST | /api/auth/logout | Authenticated user | Signs out the current session. |
+| POST | /api/auth/logout-all | Authenticated user | Signs out every session of the caller in the current tenant. |
 | GET / PUT | /api/admin/settings and /api/admin/context-settings | Administrator | Reads or updates tenant settings and context assembly controls. |
 | GET / PUT | /api/admin/presentation-settings | Administrator | Reads or replaces the tenant locale, currency and time zone; invalid values return a 400 problem. |
 | GET / PUT | /api/admin/users and /api/admin/users/{userId} | Administrator | Lists profiles or updates a user's role/permission access. |
 | GET / POST | /api/admin/agents | Administrator | Lists or creates tenant agents; the list also carries the host-defined (system-shared) agents with `origin`, `isCustomized`, `customizedFields` and `hostDefault`. Agents carry an optional `hooks` list (all action types; command hooks return `403` for a tenant not in `Runtime:Hooks:CommandHookTenants`); see the [API reference](../api/index.md#hooks-on-an-agent). |
 | PUT / DELETE | /api/admin/agents/{agentId:guid} | Administrator | Updates or removes a tenant agent. `hooks` omitted keeps the stored hooks, `[]` clears them. `PUT` on a host-defined agent saves a per-tenant override (the shared definition is never rewritten); `DELETE` on one is `409` (disable it instead). |
 | DELETE | /api/admin/agents/{agentId:guid}/override | Administrator | Reset to default: removes the tenant's override of a host-defined agent (`204`; `404` when not customized; `409` for an agent created in the tenant). Audited as `AgentOverrideReset`. See [Host-defined agents](../api/index.md#host-defined-agents-and-overrides). |
+| GET | /api/admin/agent-limits | Administrator | Ceilings of an agent definition and the default run limits. |
+| GET / PUT | /api/admin/run-limits | Administrator | Run limits of the organization's agents (tool calls, time, cost, delegation, tools, skills, retries, instruction size). |
+| POST | /api/admin/agents/{agentId:guid}/draft-test | Administrator | Keeps an unsaved edit of an agent for a test run. |
+| GET | /api/admin/agent-references | Administrator | Names of what an agent may point to. |
+| GET | /api/admin/agents/{agentId:guid}/versions | Administrator | Saved versions of a tenant agent. |
+| POST | /api/admin/agents/{agentId:guid}/versions/{versionId:guid}/restore | Administrator | Saves an earlier version as the newest one. |
 | GET | /api/admin/hook-commands | Administrator | Whether command hooks can be authored for the tenant and the registered command ids (ids only, never command text). |
 | POST | /api/admin/agents/{agentId}/reset | Administrator | Resets an agent to its registered module default. |
 | GET | /api/admin/agent-providers and /api/admin/tools | Administrator | Lists configured providers and tools exposed by this host. `agent-providers` accepts the optional `executionKind` (`lari`, `claude-code`, `codex`, `opencode`) and `executionProfileId` filters; a call with `executionKind` answers with the header `X-Lari-Catalog-Version: 2` (see the [API reference](../api/index.md#get-apiadminagent-providers)). |
@@ -181,25 +196,34 @@ AddLariWeb() registers an in-memory IModuleRegistry fallback but does not regist
 | POST | /api/admin/memory/embedding/jobs/requeue | Administrator | Puts failed and dead vector jobs back to pending. |
 | GET | /api/admin/memory-policy/audit | Administrator | Lists tenant memory write, search and delete audit entries; accepts an optional user filter and caps the result at 500. |
 | GET | /api/admin/analytics/usage | Administrator | Returns tenant usage analytics (`source=auto` or `raw`). |
+| GET | /api/admin/analytics/usage/runs | Administrator | Returns the cost run by run (model and media), plus what belongs to no run, to reconcile the report with the run list (31 days at most). The sums are in one currency (`currency`); prices in other currencies are listed apart (`otherCurrencies`). |
 | GET | /api/admin/analytics/usage/rollups | Administrator | Returns the state of the daily usage rollups. |
 | POST | /api/admin/analytics/usage/rollups/recompute | Administrator | Marks rolled days dirty so the job rebuilds them from the raw rows. |
 | POST | /api/admin/analytics/usage/reprice | Administrator | Reprices the token rows of an interval at today's prices (dry run supported), audited. |
 | GET | /api/admin/security-audit | Administrator | Returns the tenant security audit trail. |
 | GET | /api/lari/agents | Authenticated user with RunsExecute permission or Administrator | Lists agents available to the caller; the default agent carries `resolvedProvider` (the provider and model the chat will use for the tenant: pinned, automatic or none). |
-| GET | /api/lari/runs | Authenticated user | Lists the caller's own runs, delegated children included, with optional filters (`agentId`, `agentName`, `state`, `from`, `to`, `q`, `sessionId`, `provider`, `model`, `includeChildren`, `sort`, `count`) and keyset paging (`limit` 1–100, default 50; `cursor` and `nextCursor`; no `offset`). See [the API reference](../api/index.md#get-apilariruns). |
+| GET | /api/lari/runs | Authenticated user | Lists the caller's own runs, delegated children included, with optional filters (`agentId`, `agentName`, `state`, `from`, `to`, `q`, `sessionId`, `provider`, `model`, `brandId`, `includeChildren`, `sort`, `count`) and keyset paging (`limit` 1–100, default 50; `cursor` and `nextCursor`; no `offset`). See [the API reference](../api/index.md#get-apilariruns). |
 | GET | /api/admin/runs and /api/admin/runs/filters | Administrator with `lari.runs.read_all` | The same list across the users of the tenant (plus `userId`, one audit entry per request), and the agents and users that fill its filter controls. |
 | POST | /api/lari/runs | Authenticated user with RunsExecute permission or Administrator | Starts an agent run for the claim-derived tenant/user. |
 | POST | /api/lari/runs/{runId}/cancel | Owner or administrator | Requests cancellation of an active run. |
 | GET | /api/lari/runs/{runId}/events | Owner or administrator | Lists durable run events after a sequence number. |
 | GET | /api/lari/runs/{runId}/artifacts and /api/lari/runs/{runId}/artifacts/{fileId} | Owner or administrator | Lists the files a CLI run handed back and streams one of them as a `text/plain` attachment; `404` when the run is not accessible or the host registered no artifact store. |
 | GET / POST | /api/lari/sessions | Authenticated user | Lists sessions, or creates one (`201 Created` with a `Location` header) in the tenant/user scope. |
-| GET | /api/lari/sessions/{id}/history and /api/lari/sessions/{id}/history/events | Authenticated user | Reads session messages or event history. |
+| GET | /api/lari/sessions/{id}/history and /api/lari/sessions/{id}/history/events | Authenticated user | Reads session messages (optionally `after={cursor}&limit=`) or event history. |
+| POST | /api/lari/sessions/{id}/history/discard | Authenticated user (session owner) | Discards an answer, or a turn and everything after it (`{ "messageId" }` or `{ "runId" }`); `409` while the conversation is answering. |
+| GET | /api/lari/sessions/{id}/active-run | Authenticated user (session owner) | The run answering the conversation (`{ runId, state, input, createdAt }`), or `204` when there is none. |
 | GET | /api/lari/sessions/{id}/large-inputs/{fileId} | Authenticated user (session owner) | The saved text of a chat message that was too long for the model (line endings normalized, very long lines wrapped), with `modifiedSinceSent` when the file changed after it was sent; `404` with `code: "large_input_not_found"` once it expired ([Long input as a file](../runtime/long-chat-input.md)). History marks such a message with `largeInput` and returns only its preview. |
 | PATCH | /api/lari/sessions/{id} | Authenticated user (session owner) | Renames a conversation (`{ "title": "..." }`, trimmed, 1 to 120 characters; `400` otherwise, `404` for another user's or tenant's session). Only the title changes. |
 | DELETE | /api/lari/sessions/{id} | Authenticated user | Removes a session in the caller scope and the long messages saved for it. |
+| GET | /api/lari/media | Authenticated user | The caller's own media metadata ([User media store](../storage/user-media.md)); never the bytes or the storage key. |
+| GET | /api/lari/media/{mediaId}/content | Authenticated user (media owner) | The bytes with `Range` (`206`, `416`), `nosniff`, `no-store` and a sandbox content security policy; `404` for another user's media, `410` once expired or deleted. |
+| POST | /api/lari/media/{mediaId}/access | Authenticated user (media owner) | A short access: the provider signed URL, or a host token URL for the route below. |
+| GET | /api/lari/media/{mediaId}/shared | Anonymous with a valid access token | The same delivery for an element that cannot send a bearer header; a bad or expired token answers `404`. |
+| DELETE | /api/lari/media/{mediaId} | Authenticated user (media owner) | Deletes the bytes at once; `204`, or `404`. |
 | POST | /api/fileupload/parse | Authenticated user; lari-fileupload policy | Stores and parses a file up to 25 MiB in the caller's tenant/user partition. |
 | POST | /api/lari/runs/{runId}/approvals/{toolCallId}/approve or /reject | Owner or administrator | Approves or rejects a pending tool invocation, records audit and starts run continuation. |
 | POST | /api/lari/runs/{runId}/approvals/resume | Owner or administrator | Starts continuation when a run is waiting for approval. |
+| POST | /api/lari/runs/{runId}/questions/{toolCallId}/answer or /dismiss | Run owner only | Answers or skips a question of [`ask_user_question`](../runtime/user-questions.md) and resumes the run. |
 
 Runs are started and resumed in a background task by `BackgroundRunDispatch.RunAsync`, shared by the runs controller, the
 approvals controller and the SignalR hub. If the orchestrator throws, the helper ends a run that is still `Running` as `Failed`
@@ -221,6 +245,18 @@ Price overrides (any model kind) are host-wide; reads need `lari.billing.manage`
 
 `GET /api/lari/budgets/status` uses `IBudgetService` to evaluate the authenticated tenant and user budgets. It accepts no tenant identifier from the request (only the optional `agentId` that selects which agent-scoped budgets also apply) and returns `401` when either identity claim is missing. Product-specific budget administration is outside this framework endpoint.
 The Web package provides a bearer handler and, through `AddLariWebApi()`, a module-gate 403 handler and generic ProblemDetails services. It does not register authentication schemes/services, tenant policy, durable stores, CORS or product-specific error formatting. It supplies generic health probes and rate-limit defaults; the host chooses whether to add application policies. The host remains responsible for exposing only routes whose services are configured. See the [API reference](../api/index.md) for the community host surface.
+
+## Optional host extension points
+
+A host or module registers these in dependency injection; without one the behaviour is unchanged. All contracts are in `Lari.AI.Core`.
+
+| Contract | What it adds |
+| --- | --- |
+| `IApprovalPreviewSource` | Shows the approver what a waiting call would make (subject, version, script, length). It applies the access rules of its records to the reader and returns null when that person may not see them. |
+| `ITurnFactsProvider` | Facts the server knows for certain about a person, given to the model at the start of each turn and hidden from the history. |
+| `IUserQuestionGuard` | Refuses a question of the agent that would offer the person something that must not be done; the reason goes back to the model. |
+| `IRagCollectionKeeperSource` | Names the module record that keeps a retrieval collection; a kept collection is read only for people. |
+| `IHomeProfileDirectory` | Says which profile a person has in the home, so the smart home screen can warn about device lists that are not used. |
 
 ## Host composition packages
 

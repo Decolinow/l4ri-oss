@@ -52,6 +52,7 @@ different provider without touching consumer code.
   provider
 - [Channel Integration](channel-integration.md) — media downloads and the
   optional blob-backed WhatsApp inbox/outbox/processed-event stores
+- [User media store](user-media.md) — `IUserMediaStore`: owner-only, expiring user files in the `user-media` usage, quota, `Range`, short access grants
 - [Admin and Tenant Preferences](admin-and-preferences.md) — per-tenant usage
   overrides, the admin API, and the shared web panel
 

@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace Lari.AI.Providers.Amazon.Embeddings;
 
-/// <summary>Embedding generator over Bedrock <c>InvokeModel</c> (Titan-style request <c>{"inputText": ...}</c>), one call per input.</summary>
+/// <summary>Embedding generator over Bedrock <c>InvokeModel</c> (Titan-style request <c>{"inputText": ...}</c>), one call per input, a few at a time.</summary>
 public sealed class BedrockEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
     private readonly BedrockOptions _options;
@@ -50,8 +50,8 @@ public sealed class BedrockEmbeddingGenerator : IEmbeddingGenerator<string, Embe
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Invokes the model once per input, sequentially. The response must hold an <c>embedding</c> array or an <c>embeddings</c> array of arrays, otherwise <see cref="InvalidOperationException"/> is thrown.
-    /// Usage is an estimate (one token per four characters, at least 1), not a value reported by the service. SDK exceptions are not mapped.
+    /// Invokes the model once per input, up to four calls at a time; the embeddings come back in the order of the inputs. The response must hold a non-empty <c>embedding</c> array or an <c>embeddings</c> array of arrays, otherwise <see cref="InvalidOperationException"/> is thrown.
+    /// Usage is the <c>inputTextTokenCount</c> the service reports for an input, and an estimate (one token per four characters, at least 1) for an input whose response has none. SDK exceptions are not mapped.
     /// </remarks>
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values,
@@ -61,50 +61,71 @@ public sealed class BedrockEmbeddingGenerator : IEmbeddingGenerator<string, Embe
         var inputs = values.ToList();
         var model = options?.ModelId ?? _options.EmbedModel;
 
-        var embeddings = new List<Embedding<float>>(inputs.Count);
-        long totalTokens = 0;
-        foreach (var input in inputs)
-        {
-            var body = JsonSerializer.SerializeToUtf8Bytes(new { inputText = input });
-            var invokeRequest = new InvokeModelRequest
+        // The model takes one text per call, so the inputs are sent a few at a time; the results keep the order of the inputs.
+        var vectors = new float[inputs.Count][];
+        var tokenCounts = new long[inputs.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, inputs.Count),
+            new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentCalls, CancellationToken = cancellationToken },
+            async (index, token) =>
             {
-                ModelId = model,
-                ContentType = "application/json",
-                Accept = "application/json",
-                Body = new MemoryStream(body)
-            };
+                var input = inputs[index];
+                var body = JsonSerializer.SerializeToUtf8Bytes(new { inputText = input });
+                var invokeRequest = new InvokeModelRequest
+                {
+                    ModelId = model,
+                    ContentType = "application/json",
+                    Accept = "application/json",
+                    Body = new MemoryStream(body)
+                };
 
-            var invokeResponse = await _client.InvokeModelAsync(invokeRequest, cancellationToken);
-            var vector = ReadEmbedding(invokeResponse.Body)
-                ?? throw new InvalidOperationException("Bedrock returned a response without an embedding array.");
+                var invokeResponse = await _client.InvokeModelAsync(invokeRequest, token);
+                var (vector, reportedTokens) = ReadEmbedding(invokeResponse.Body);
+                if (vector is null || vector.Length == 0)
+                {
+                    throw new InvalidOperationException("Bedrock returned a response without an embedding array.");
+                }
 
+                vectors[index] = vector;
+                tokenCounts[index] = reportedTokens ?? EstimateTokenCount(input);
+            });
+
+        var embeddings = new List<Embedding<float>>(inputs.Count);
+        foreach (var vector in vectors)
+        {
             embeddings.Add(new Embedding<float>(vector) { ModelId = model });
-            totalTokens += EstimateTokenCount(input);
         }
 
+        var totalTokens = tokenCounts.Sum();
         return new GeneratedEmbeddings<Embedding<float>>(embeddings)
         {
             Usage = totalTokens > 0
-                ? new UsageDetails { InputTokenCount = (int)totalTokens, TotalTokenCount = (int)totalTokens }
+                ? new UsageDetails { InputTokenCount = (int)Math.Min(totalTokens, int.MaxValue), TotalTokenCount = (int)Math.Min(totalTokens, int.MaxValue) }
                 : null
         };
     }
 
-    private static float[]? ReadEmbedding(MemoryStream body)
+    /// <summary>The most calls to the model in flight at once for one request.</summary>
+    private const int MaxConcurrentCalls = 4;
+
+    private static (float[]? Vector, long? InputTokens) ReadEmbedding(MemoryStream body)
     {
         if (body is null)
         {
-            return null;
+            return (null, null);
         }
 
         using var reader = new StreamReader(body, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
         var json = reader.ReadToEnd();
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
+        long? tokens = root.TryGetProperty("inputTextTokenCount", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt64(out var reported) && reported > 0
+            ? reported
+            : null;
 
         if (root.TryGetProperty("embedding", out var embedding) && embedding.ValueKind == JsonValueKind.Array)
         {
-            return ReadFloatArray(embedding);
+            return (ReadFloatArray(embedding), tokens);
         }
 
         if (root.TryGetProperty("embeddings", out var embeddings) && embeddings.ValueKind == JsonValueKind.Array)
@@ -113,12 +134,12 @@ public sealed class BedrockEmbeddingGenerator : IEmbeddingGenerator<string, Embe
             {
                 if (item.ValueKind == JsonValueKind.Array)
                 {
-                    return ReadFloatArray(item);
+                    return (ReadFloatArray(item), tokens);
                 }
             }
         }
 
-        return null;
+        return (null, tokens);
     }
 
     private static float[] ReadFloatArray(JsonElement array)

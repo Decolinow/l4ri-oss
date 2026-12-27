@@ -274,6 +274,183 @@ public sealed class UsageRetentionTests
         Assert.Equal(1, await world.LedgerCountAsync());
     }
 
+    [Fact]
+    public async Task ALateRowThatLandsBetweenTheRecountAndTheDelete_IsReportedAsDeletedUnseen()
+    {
+        var world = await ReadyWorldAsync();
+        var racing = new RacingLedger(world.Ledger, () => world.LedgerRowAsync(0, hour: 9)) { InsertOnDelete = true };
+        var service = new UsageRetentionService(world.Rollups, racing, world.Generation, world.Export, world.Options, world.Clock);
+
+        var result = await service.RunTenantAsync(Tenant, Ct);
+
+        Assert.Equal(1, result.UnseenRowsDeleted);
+    }
+
+    [Fact]
+    public async Task ALateRowThatLandsAfterTheCheckButBeforeTheDelete_BlocksTheDayInstead()
+    {
+        var world = await ReadyWorldAsync();
+        var racing = new RacingLedger(world.Ledger, () => world.LedgerRowAsync(0, hour: 9)) { InsertAfterFirstCount = true };
+        var service = new UsageRetentionService(world.Rollups, racing, world.Generation, world.Export, world.Options, world.Clock);
+
+        var result = await service.RunTenantAsync(Tenant, Ct);
+
+        Assert.Equal(0, result.DaysPurged);
+        Assert.Equal(D(0), result.BlockedDay);
+        Assert.Contains("late row", result.BlockedReason);
+        Assert.Equal(0, result.UnseenRowsDeleted);
+        Assert.Equal(6, await world.LedgerCountAsync());
+    }
+
+    /// <summary>A late row marks its day dirty. After the purge the rollup is the only record of the day, so the readers keep reading it.</summary>
+    [Fact]
+    public async Task ALateRowOnAPurgedDay_DoesNotHideTheDayFromReportsAndBudgets()
+    {
+        var world = await ReadyWorldAsync();
+        await world.Service().RunTenantAsync(Tenant, Ct);
+        await world.LedgerRowAsync(1, hour: 9);
+        await world.Rollups.MarkDirtyAsync(Tenant, [D(1)], Ct); // what the ledger writer does after a late row
+
+        var reports = new UsageAnalyticsService(world.Sessions, world.Ledger, world.Generation, world.Rollups, world.Options);
+        var report = await reports.GetReportAsync(Tenant, Day0, Day0.AddDays(3).AddTicks(-1), Ct);
+
+        // Days 0 to 2: four ledger rows of 0.1 and one generation row of 0.1.
+        Assert.Equal(0.5m, report.TotalCost);
+
+        var budgets = new InMemoryBudgetStore();
+        await budgets.UpsertAsync(
+            new LariBudget(Guid.NewGuid(), Tenant, LimitType: BudgetLimitType.Currency, Limit: 100m, Currency: "USD", Period: BudgetPeriod.Lifetime), Ct);
+        var service = new BudgetService(
+            budgets, world.Ledger, world.Generation, usageCacheTtl: TimeSpan.Zero, clock: world.Clock,
+            rollupStore: world.Rollups, analyticsOptions: world.Options);
+
+        // The same five rows plus the ledger row of day 25, still raw.
+        Assert.Equal(0.6m, Assert.Single(await service.GetStatusesAsync(Tenant, Ct)).CurrentUsage);
+    }
+
+    [Fact]
+    public async Task ARowWrittenWhileTheDayIsDeleted_IsKept_WhenTheStoreDeletesById()
+    {
+        var world = await ReadyWorldAsync();
+        var racing = new IdRacingLedger(world.Ledger) { OnDelete = () => world.LedgerRowAsync(0, hour: 9) };
+        var service = new UsageRetentionService(world.Rollups, racing, world.Generation, world.Export, world.Options, world.Clock);
+
+        var result = await service.RunTenantAsync(Tenant, Ct);
+
+        Assert.Equal((20, 5L, 0L), (result.DaysPurged, result.RowsDeleted, result.UnseenRowsDeleted));
+        Assert.Equal(2, await world.LedgerCountAsync()); // the late row and day 25
+    }
+
+    [Fact]
+    public async Task ARowWrittenBeforeTheRowsOfTheDayAreListed_BlocksTheDay_WhenTheStoreDeletesById()
+    {
+        var world = await ReadyWorldAsync();
+        var racing = new IdRacingLedger(world.Ledger) { OnList = () => world.LedgerRowAsync(0, hour: 9) };
+        var service = new UsageRetentionService(world.Rollups, racing, world.Generation, world.Export, world.Options, world.Clock);
+
+        var result = await service.RunTenantAsync(Tenant, Ct);
+
+        Assert.Equal((0, D(0)), (result.DaysPurged, result.BlockedDay));
+        Assert.Contains("late row", result.BlockedReason);
+        Assert.Equal(6, await world.LedgerCountAsync());
+    }
+
+    /// <summary>A store that deletes by id, with a late row written just before it lists the rows of a day or just before it deletes.</summary>
+    private sealed class IdRacingLedger(InMemoryEmbeddingUsageStore inner) : IEmbeddingUsageStore
+    {
+        public Func<Task>? OnList { get; set; }
+        public Func<Task>? OnDelete { get; set; }
+
+        public bool SupportsDeleteByIds => true;
+
+        public ValueTask RecordAsync(EmbeddingUsageRecord record, CancellationToken cancellationToken = default) => inner.RecordAsync(record, cancellationToken);
+
+        public ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListAsync(
+            string tenantId, string? userId = null, string? agentId = null, DateTimeOffset? since = null, DateTimeOffset? until = null, int limit = 5000,
+            CancellationToken cancellationToken = default)
+            => inner.ListAsync(tenantId, userId, agentId, since, until, limit, cancellationToken);
+
+        public async ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListPageAsync(
+            string tenantId, DateTimeOffset? since, DateTimeOffset? until, UsagePageCursor? after, int pageSize, CancellationToken cancellationToken = default)
+        {
+            if (OnList is { } write)
+            {
+                OnList = null;
+                await write();
+            }
+
+            return await inner.ListPageAsync(tenantId, since, until, after, pageSize, cancellationToken);
+        }
+
+        public ValueTask<IReadOnlyList<UsageDayCount>> CountByDayAsync(
+            string tenantId, DateTimeOffset since, DateTimeOffset untilExclusive, CancellationToken cancellationToken = default)
+            => inner.CountByDayAsync(tenantId, since, untilExclusive, cancellationToken);
+
+        public ValueTask<UsageLedgerBounds?> GetBoundsAsync(string tenantId, CancellationToken cancellationToken = default)
+            => inner.GetBoundsAsync(tenantId, cancellationToken);
+
+        public async ValueTask<int> DeleteBeforeAsync(string tenantId, DateTimeOffset before, int limit, CancellationToken cancellationToken = default)
+        {
+            await RaceAsync();
+            return await inner.DeleteBeforeAsync(tenantId, before, limit, cancellationToken);
+        }
+
+        public async ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+        {
+            await RaceAsync();
+            return await inner.DeleteByIdsAsync(tenantId, ids, cancellationToken);
+        }
+
+        private async Task RaceAsync()
+        {
+            if (OnDelete is { } write)
+            {
+                OnDelete = null;
+                await write();
+            }
+        }
+    }
+
+    private sealed class RacingLedger(InMemoryEmbeddingUsageStore inner, Func<Task> lateWrite) : IEmbeddingUsageStore
+    {
+        private int _counts;
+        public bool InsertOnDelete { get; set; }
+        public bool InsertAfterFirstCount { get; init; }
+
+        public ValueTask RecordAsync(EmbeddingUsageRecord record, CancellationToken cancellationToken = default) => inner.RecordAsync(record, cancellationToken);
+
+        public ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListAsync(
+            string tenantId, string? userId = null, string? agentId = null, DateTimeOffset? since = null, DateTimeOffset? until = null, int limit = 5000,
+            CancellationToken cancellationToken = default)
+            => inner.ListAsync(tenantId, userId, agentId, since, until, limit, cancellationToken);
+
+        public async ValueTask<IReadOnlyList<UsageDayCount>> CountByDayAsync(
+            string tenantId, DateTimeOffset since, DateTimeOffset untilExclusive, CancellationToken cancellationToken = default)
+        {
+            var counts = await inner.CountByDayAsync(tenantId, since, untilExclusive, cancellationToken);
+            if (InsertAfterFirstCount && _counts++ == 0)
+            {
+                await lateWrite();
+            }
+
+            return counts;
+        }
+
+        public ValueTask<UsageLedgerBounds?> GetBoundsAsync(string tenantId, CancellationToken cancellationToken = default)
+            => inner.GetBoundsAsync(tenantId, cancellationToken);
+
+        public async ValueTask<int> DeleteBeforeAsync(string tenantId, DateTimeOffset before, int limit, CancellationToken cancellationToken = default)
+        {
+            if (InsertOnDelete)
+            {
+                InsertOnDelete = false;
+                await lateWrite();
+            }
+
+            return await inner.DeleteBeforeAsync(tenantId, before, limit, cancellationToken);
+        }
+    }
+
     private sealed class FailingDeleteLedger(InMemoryEmbeddingUsageStore inner) : IEmbeddingUsageStore
     {
         public ValueTask RecordAsync(EmbeddingUsageRecord record, CancellationToken cancellationToken = default) => inner.RecordAsync(record, cancellationToken);

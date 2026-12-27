@@ -15,4 +15,16 @@ public sealed class AzureBlobStorageOptions
     /// strings). Declared secret.
     /// </summary>
     public string ConnectionString { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Largest object, in bytes, that <c>GetAsync</c> reads into memory in one piece (default 256 MiB). A larger object is
+    /// refused there with an <see cref="InvalidOperationException"/>; <c>OpenReadAsync</c> streams any size.
+    /// </summary>
+    public long MaxBufferedReadBytes { get; set; } = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// Most keys one <c>ListAsync</c> call returns (default 1,000,000). A listing that would be longer fails with an
+    /// <see cref="InvalidOperationException"/> instead of returning part of it.
+    /// </summary>
+    public int MaxListedKeys { get; set; } = 1_000_000;
 }

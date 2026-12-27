@@ -9,25 +9,30 @@ namespace Lari.AI.Social.Meta.Application;
 /// limitation as <c>TikTokAssetSpec</c>/<c>YouTubeAssetSpec</c>:
 /// <see cref="PublishableContent" /> carries no width/height/duration metadata, so
 /// aspect-ratio checks (feed 1:1/4:5, Reels 9:16) cannot be validated here
-/// yet. What is checked: exactly one media attachment, its content type is
-/// an image or a video (not both mixed), and the caption is within
-/// Instagram's documented limit.
+/// yet. What is checked: one media attachment or a carousel of 2–20 media
+/// attachments, supported image/video content types, and the caption limit.
 /// </summary>
 public static class InstagramAssetSpec
 {
     /// <summary>Per Instagram's Content Publishing API documentation for the caption field.</summary>
     public const int MaxCaptionLength = 2200;
 
-    /// <summary>Checks the parts of a post this project can observe: exactly one media key and a caption within <see cref="MaxCaptionLength"/>.</summary>
+    /// <summary>Instagram's maximum number of items in one carousel.</summary>
+    public const int MaxCarouselItems = 20;
+
+    /// <summary>Checks the post shape this project can observe: one media key or 2–20 carousel keys and a caption within <see cref="MaxCaptionLength"/>.</summary>
     /// <param name="content">The content to check.</param>
     /// <returns>An English problem description, or <c>null</c> when the content passes.</returns>
     public static string? Validate(PublishableContent content)
     {
-        if (content.MediaStorageKeys.Count != 1)
+        if (content.MediaStorageKeys.Count == 0)
         {
-            return content.MediaStorageKeys.Count == 0
-                ? "An Instagram post requires exactly one media attachment; none was provided."
-                : $"An Instagram post requires exactly one media attachment; {content.MediaStorageKeys.Count} were provided.";
+            return "An Instagram post requires one media attachment or a carousel of 2–20 attachments; none was provided.";
+        }
+
+        if (content.MediaStorageKeys.Count > MaxCarouselItems)
+        {
+            return $"An Instagram carousel supports at most {MaxCarouselItems} media attachments; {content.MediaStorageKeys.Count} were provided.";
         }
 
         if (content.Caption.Length > MaxCaptionLength)
@@ -38,7 +43,7 @@ public static class InstagramAssetSpec
         return null;
     }
 
-    /// <summary>Returns whether the content type is a video, or <c>null</c> when it is neither a supported image nor video type.</summary>
+    /// <summary>Returns whether the content type is a video, or <c>null</c> when it is neither an image nor a video type.</summary>
     public static bool? ClassifyContentType(string contentType)
     {
         if (contentType.StartsWith("video/", StringComparison.OrdinalIgnoreCase))
@@ -53,4 +58,8 @@ public static class InstagramAssetSpec
 
         return null;
     }
+
+    /// <summary>Checks whether an image MIME type is accepted by Instagram's Content Publishing API.</summary>
+    public static bool IsSupportedImageContentType(string contentType)
+        => contentType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase);
 }

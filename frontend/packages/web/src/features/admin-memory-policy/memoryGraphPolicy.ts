@@ -5,6 +5,7 @@ import type {
 } from '../../types';
 import type { AgentProvider, AgentProviderModel } from '../../types';
 import type { MemoryGraphEffectiveTarget, MemoryGraphSettingSource } from './graph/memoryGraphTypes';
+import { msg, t } from '../../i18n';
 
 /** The form state of the "Memory graph extraction" section: text and choices, empty meaning "follow the host default". */
 export interface GraphExtractionDraft {
@@ -66,14 +67,14 @@ export const modelOptions = (provider: AgentProvider | undefined) =>
   }));
 
 export const SOURCE_LABELS: Record<MemoryGraphSettingSource, string> = {
-  policy: 'memory policy',
-  host: 'host setting',
-  'tenant-default': 'default provider of the tenant',
+  policy: msg('memory policy'),
+  host: msg('server setting'),
+  'tenant-default': msg('default provider of the organization'),
 };
 
 /** "anthropic · claude-small (memory policy)": what serves a pass and where that choice comes from. */
 export function describeTarget(target: MemoryGraphEffectiveTarget | null | undefined): string {
-  if (!target) return 'not known';
-  const name = [target.provider, target.model].filter((part) => part && part.trim()).join(' · ') || 'the provider default';
-  return `${name} (${SOURCE_LABELS[target.source] ?? target.source})`;
+  if (!target) return t('not known');
+  const name = [target.provider, target.model].filter((part) => part && part.trim()).join(' · ') || t('the provider default');
+  return `${name} (${SOURCE_LABELS[target.source] ? t(SOURCE_LABELS[target.source]) : target.source})`;
 }

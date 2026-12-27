@@ -1,4 +1,5 @@
 using Lari.AI.Core.Memory.Ports;
+using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Runtime.Memory.Ranking;
 using Lari.AI.Runtime.Retrieval.Fusion;
 
@@ -12,5 +13,5 @@ namespace Lari.AI.ContractTests;
 /// </summary>
 public sealed class FusedMemoryRankerContractTests : MemoryResultRankerContractTests
 {
-    protected override IMemoryResultRanker CreateRanker() => new FusedMemoryRanker(new ReciprocalRankFusion());
+    protected override IMemoryResultRanker CreateRanker() => new FusedMemoryRanker(new ReciprocalRankFusion(), MemoryRankingStrategyKind.ReciprocalRankFusion);
 }

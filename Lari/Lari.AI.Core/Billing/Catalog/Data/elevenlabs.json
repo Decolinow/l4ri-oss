@@ -4,7 +4,7 @@
   "aliases": [
     "elevenlabs-media"
   ],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-23",
   "currency": "USD",
   "sources": [
     "https://elevenlabs.io/pricing/api"
@@ -20,7 +20,7 @@
         "per_1k_characters": 0.04
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Page lists \"Flash / Turbo\" at one rate. List USD rate identical on all plans; self-serve plans deduct credits at plan-specific rates."
     },
     {
@@ -28,12 +28,12 @@
       "displayName": "Eleven Multilingual TTV v2 (voice design)",
       "kind": "voice",
       "status": "unverified",
-      "unverifiedReason": "Checked https://elevenlabs.io/pricing/api on 2026-11-26: the page has no pricing row for voice design, voice cloning or text-to-voice (only Voice Changer at $0.12 per minute, a different product), so no price is published for this model.",
+      "unverifiedReason": "Checked https://elevenlabs.io/pricing/api on 2026-11-26: the page has no pricing row for voice design, voice cloning or text-to-voice (only Voice Changer at $0.12 per minute, a different product), so no price is published for this model. Re-checked on 2026-12-23: https://elevenlabs.io/pricing/api still lists no voice design price.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://elevenlabs.io/pricing/api",
       "notes": "Voice design model id used by the adapter.",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "eleven_multilingual_v2",
@@ -45,7 +45,7 @@
         "per_1k_characters": 0.08
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "List USD rate identical on all plans; self-serve plans deduct credits at plan-specific rates."
     },
     {
@@ -53,12 +53,12 @@
       "displayName": "Eleven TTV v3 (voice design)",
       "kind": "voice",
       "status": "unverified",
-      "unverifiedReason": "Checked https://elevenlabs.io/pricing/api on 2026-11-26: the page has no pricing row for voice design, voice cloning or text-to-voice (only Voice Changer at $0.12 per minute, a different product), so no price is published for this model.",
+      "unverifiedReason": "Checked https://elevenlabs.io/pricing/api on 2026-11-26: the page has no pricing row for voice design, voice cloning or text-to-voice (only Voice Changer at $0.12 per minute, a different product), so no price is published for this model. Re-checked on 2026-12-23: https://elevenlabs.io/pricing/api still lists no voice design price.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://elevenlabs.io/pricing/api",
       "notes": "Referenced in adapter tests.",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-23"
     },
     {
       "id": "eleven_turbo_v2_5",
@@ -70,7 +70,7 @@
         "per_1k_characters": 0.04
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Page lists \"Flash / Turbo\" at one rate. List USD rate identical on all plans; self-serve plans deduct credits at plan-specific rates."
     },
     {
@@ -83,8 +83,47 @@
         "per_1k_characters": 0.08
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-24",
-      "notes": "v3 Conversational is 0.04 per 1K chars. List USD rate identical on all plans; self-serve plans deduct credits at plan-specific rates."
+      "asOf": "2026-12-23",
+      "notes": "List USD rate identical on all plans; self-serve plans deduct credits at plan-specific rates."
+    },
+    {
+      "id": "eleven_v3_conversational",
+      "displayName": "Eleven v3 Conversational",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.04
+      },
+      "sourceUrl": "https://elevenlabs.io/pricing/api",
+      "asOf": "2026-12-23",
+      "notes": "List USD rate from the API pricing page; model id from https://elevenlabs.io/docs/overview/models. Self-serve plans deduct credits at plan-specific rates."
+    },
+    {
+      "id": "eleven_v4",
+      "displayName": "Eleven v4",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.08
+      },
+      "sourceUrl": "https://elevenlabs.io/pricing/api",
+      "asOf": "2026-12-23",
+      "notes": "List USD rate from the API pricing page; model id from https://elevenlabs.io/docs/overview/models. Self-serve plans deduct credits at plan-specific rates."
+    },
+    {
+      "id": "eleven_v4_turbo",
+      "displayName": "Eleven v4 Turbo",
+      "kind": "speech",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1k_characters": 0.04
+      },
+      "sourceUrl": "https://elevenlabs.io/pricing/api",
+      "asOf": "2026-12-23",
+      "notes": "List USD rate from the API pricing page; model id from https://elevenlabs.io/docs/overview/models. Self-serve plans deduct credits at plan-specific rates."
     },
     {
       "id": "scribe_v2",
@@ -96,7 +135,7 @@
         "per_hour": 0.2
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Batch 0.20/hour, billed per second, no minimum. Realtime variant (Scribe v2 Realtime) 0.22/hour. Keyterm prompting +0.05/hour. Model id scribe_v2 confirmed in the speech-to-text API reference (https://elevenlabs.io/docs/api-reference/speech-to-text/convert)."
     },
     {
@@ -109,7 +148,7 @@
         "per_hour": 0.2
       },
       "sourceUrl": "https://elevenlabs.io/pricing/api",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Batch 0.20/hour; Scribe v3 Live 0.22/hour. Billed per second. Model id scribe_v3 confirmed in the speech-to-text API reference (https://elevenlabs.io/docs/api-reference/speech-to-text/convert)."
     }
   ]

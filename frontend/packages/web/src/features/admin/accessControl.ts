@@ -1,5 +1,8 @@
 import type { AdminPermissionGroup } from '../../app/frontend/frontendContracts';
 import { ADMIN_TAB_LANDING_ORDER, canOpenAdminTab } from './adminPermissions';
+import { humanize } from '../../utils/labels';
+import { msg, t } from '../../i18n';
+import { moduleLabel } from '../admin-agents/moduleNames';
 
 export const ROLES = ['Administrator', 'Developer', 'Operator', 'Viewer'];
 export const TENANTS_MANAGE_PERMISSION = 'lari.tenants.manage';
@@ -91,27 +94,32 @@ export const canAccessAdmin = (
  * the catalogue from GET /api/admin/permissions wins when it lists the id).
  */
 const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  'lari.runs.execute': 'Run agents',
-  'lari.runs.read_all': 'Read every user\'s runs',
-  'lari.runs.manage_all': 'Act on other users\' runs',
-  'lari.memories.manage_all': 'Manage other users\' memories',
-  'lari.memories.read_all': 'Read the memory graph of other users',
-  'lari.tools.execute': 'Use tools',
-  'lari.tools.privileged': 'Approve privileged tools',
-  'lari.tools.files.write': 'Write and edit files',
-  'lari.tools.files.manage': 'Delete and move files',
-  'lari.agents.manage': 'Manage agents',
-  'lari.knowledge.manage': 'Manage knowledge',
-  'lari.integrations.manage': 'Manage integrations',
-  'lari.profiles.manage': 'Manage users and access profiles',
-  'lari.audit.read': 'Read the security audit trail',
-  'lari.billing.manage': 'Manage budgets and pricing',
-  'lari.usage.read': 'Read usage analytics',
-  'lari.system.configure': 'Configure the system',
-  'lari.secrets.manage': 'Manage secrets',
-  'lari.status.view': 'View system status',
-  'lari.tenants.manage': 'Manage tenants',
-  'lari.platform.view': 'View platform health',
+  'lari.runs.execute': msg('Run agents'),
+  'lari.runs.fork': msg('Repeat a run from a step'),
+  'lari.runs.read_all': msg('Read every user\'s runs'),
+  'lari.runs.manage_all': msg('Act on other users\' runs'),
+  'lari.memories.manage_all': msg('Manage other users\' memories'),
+  'lari.memories.read_all': msg('Read the memory graph of other users'),
+  'lari.media.manage_all': msg('Manage other users\' media'),
+  'lari.tools.execute': msg('Use tools'),
+  'lari.tools.privileged': msg('Approve privileged tools'),
+  'lari.tools.files.write': msg('Write and edit files'),
+  'lari.tools.files.manage': msg('Delete and move files'),
+  'lari.agents.manage': msg('Manage agents'),
+  'lari.knowledge.manage': msg('Manage knowledge'),
+  'lari.integrations.manage': msg('Manage integrations'),
+  'lari.profiles.manage': msg('Manage users and access profiles'),
+  'lari.audit.read': msg('Read the security audit trail'),
+  'lari.billing.manage': msg('Manage budgets and pricing'),
+  'lari.plans.manage': msg('Manage plans'),
+  'lari.usage.read': msg('Read usage analytics'),
+  'lari.system.configure': msg('Configure the system'),
+  'lari.secrets.manage': msg('Manage secrets'),
+  'lari.channels.manage': msg('Manage channels'),
+  'lari.status.view': msg('View system status'),
+  'lari.channels.simulate': msg('Use the channel simulator'),
+  'lari.tenants.manage': msg('Manage organizations'),
+  'lari.platform.view': msg('View platform health'),
 };
 
 /**
@@ -122,7 +130,13 @@ const PERMISSION_LABELS: Readonly<Record<string, string>> = {
 export function permissionLabel(permission: string): string {
   const key = permission.trim();
   const known = PERMISSION_LABELS[key.toLowerCase()];
-  if (known) return known;
-  const words = key.replace(/^lari\./i, '').replace(/[._-]+/g, ' ').trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+  if (known) return t(known);
+  // A module outside `lari.` names its permissions <vendor>.<area>.read or .manage.
+  const product = /^(?!lari\.)[a-z][a-z0-9-]*\.(.+)\.(read|manage)$/i.exec(key);
+  if (product) {
+    const area = moduleLabel(product[1], humanize(product[1].replace(/[._-]+/g, '_')));
+    return product[2].toLowerCase() === 'read' ? t('{area}: view', { area }) : t('{area}: manage', { area });
+  }
+  const words = key.replace(/^lari\./i, '').split(/[._-]+/).filter(Boolean).join('_');
+  return words ? humanize(words) : key;
 }

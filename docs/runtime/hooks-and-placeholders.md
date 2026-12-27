@@ -83,9 +83,67 @@ Global hooks run first, followed by the current agent's hooks, in event order.
 cancellation, not a hard wall-clock limit for a custom hook that ignores its
 token; such a hook can still block the event-emitting call. The default command
 executor propagates cancellation into tool calls and terminates an allowlisted
-child process. Its command timeout defaults to 30 seconds, while the runtime
-hook timeout normally cancels it first. The same internal timeout applies to a
+child process. A command without a time limit of its own is stopped after 30
+seconds, while the runtime hook timeout normally cancels a waited one first. A
+command whose hook has a limit (`Timeout`, `DefaultHookTimeout`, or the queue's
+`QueuedHookTimeout`) runs for that limit, also above 30 seconds; a waited hook is
+still bounded by the pass limit. A `commandTimeout` passed to
+`DefaultHookExecutor` stays a ceiling for every command. The same internal timeout applies to a
 terminal event, which is published without a caller token.
+
+### Time limit per hook and the hook queue
+
+The 10 second limit above bounds the whole pass of one event, so a slow first hook used to cancel the hooks after it. A hook can now
+carry its own limit (`AgentHookDefinition.Timeout`, or `HookServiceOptions.DefaultHookTimeout` for the hooks that set none): a hook
+that passes it is stopped, reported as `HookFailed` with the outcome `timeout`, and the hooks after it still run. The caller's
+cancellation and the pass limit of the runtime still end the pass as before.
+
+A hook that only observes (a notice, a log line) need not hold the run. Set `AgentHookDefinition.Queued = true`, or
+`HookServiceOptions.QueueHooks = true` for every hook that does not say, and `DefaultHookService` writes it to a bounded queue (1000
+hooks by default, `QueueCapacity`) that one background worker drains; the event-emitting call returns at once. Each tenant may hold only a
+share of the queue (`QueueTenantShare`, a quarter of the capacity by default, at least 1: 250 of 1000), and the worker takes the hooks one
+tenant after the other, so a tenant with many slow hooks neither fills the queue nor makes the others wait for all of its queued hooks (the order
+inside one tenant is still the order of arrival). A queued hook has
+its own limit (its `Timeout`, else `DefaultHookTimeout`, else `QueuedHookTimeout`, 30 seconds). A full queue, or a tenant whose share is full, drops the hook,
+logs it (the reason says which) and counts it in `lari.hook.executions` with the outcome `dropped`; the run is not told. Queuing is off by default, so a host that does nothing sees no change: the queue is in memory and what still waits in it is dropped when the
+process stops, so a hook whose effect must happen stays waited for. A host turns it on without code with `Runtime:Hooks:QueueHooks` (and sizes
+it with `Runtime:Hooks:QueueCapacity` and `Runtime:Hooks:QueueTenantShare`). A
+queued hook cannot decide anything for the run: use a before-tool hook for that. `WaitForQueuedHooksAsync` waits for the queue to empty
+(shutdown, tests); disposing the service stops it and drops what is still waiting.
+
+### Before-tool hooks
+
+The hooks above run after an event was published and cannot change the call that caused it. A rule such as "before `send_email`, check the
+recipient's domain" is an `IBeforeToolHook` (`Lari.AI.Core.Tools.Ports`), registered in dependency injection (any number):
+
+```csharp
+public sealed class RecipientDomainHook : IBeforeToolHook
+{
+    public string Name => "recipient-domain";
+    public TimeSpan? Timeout => TimeSpan.FromSeconds(2);
+    public bool AppliesTo(ToolDescriptor tool) => tool.Name == "send_email";
+
+    public ValueTask<BeforeToolHookDecision> EvaluateAsync(BeforeToolHookContext context, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(IsAllowed(context.Invocation.Arguments)
+            ? BeforeToolHookDecision.Allow
+            : BeforeToolHookDecision.Deny("The recipient domain is not on the allowed list. Ask the user for another address."));
+}
+```
+
+The tool-call pipeline, which every origin shares (the model loop, the CLI bridge, background actions), asks each hook that applies
+after the schema check, the authorization and the preflights and before the approval stage, in registration order:
+
+| Decision | Effect |
+|---|---|
+| `Allow` | The call goes on. |
+| `Deny(reason)` | The call is not run. The model reads `Tool '<name>' was not run: a check refused it (<reason>).` as the result, with the error code `hook_denied`, and the run emits `ToolAuthorizationDenied`. The first deny ends the question. |
+| `RequireApproval(reason)` | The call waits for a person, like a tool with `RequiresApproval`, and the reason is part of the approval message. A deny from a later hook still wins. When the approved call resumes the hooks are asked again, and a call the reviewer rejected is not asked again and stays rejected. |
+
+Each hook answers within its own `Timeout` (else `BeforeToolHookOptions.DefaultTimeout`, 5 seconds). A hook that throws or does not
+answer counts as `BeforeToolHookOptions.OnFailure`: `Deny` by default (error code `hook_failed`, so a broken guard never lets a call
+through), or `Allow`, or `RequireApproval`. Nothing of the exception reaches the model. A hook cannot change the arguments, and it must be
+fast and read-only. Register `BeforeToolHookOptions` as a singleton to change the defaults. The agent-defined hooks of the admin API stay
+observation-only; a before-tool hook is written in code by the host.
 
 ### The `ApprovalDecided` trigger
 
@@ -145,6 +203,8 @@ In short:
   run continue). The request, the stored hook, responses, events and logs carry
   the command id only, never the command text. `GET /api/admin/hook-commands`
   returns `{ allowed, commands: [{ id }] }` for the caller's tenant.
+- A command runs in a restricted process (see [How a command hook runs](#how-a-command-hook-runs)); a hook that relied on the host's
+  environment or on the temp folder breaks, unless the operator lists the tenant in `Runtime:Hooks:InheritHostEnvironmentTenants`.
 - Not editable over HTTP: global hooks, the allowlist, per-tenant allowlists and
   hooks of system-shared agents.
 
@@ -153,6 +213,33 @@ the executor also requires the run's tenant in
 `Runtime:Hooks:CommandHookTenants` before it runs a command hook, including
 hooks defined by code. A host that builds `DefaultHookExecutor` itself without
 `HookAuthoringOptions` applies no tenant check.
+
+### How a command hook runs
+
+A command hook does not run with the host's full surroundings:
+
+- **Environment.** The process starts with an empty environment plus the `LARI_HOOK_*` variables (event type, run id, and the tenant,
+  agent and session names with shell syntax replaced by `_`), a minimal `PATH` (`/usr/local/bin:/usr/bin:/bin`; on Windows
+  `%SystemRoot%\System32;%SystemRoot%`) and, on Windows, `SystemRoot`. `HOME`, `TEMP`, `ComSpec`, `PATHEXT`, locale variables and
+  every other variable of the host are not passed. A command that needs a tool outside that `PATH` names it with its full path.
+- **Working folder.** Each run gets a new empty folder under `Runtime:Hooks:ScratchRoot` (default: `lari-hooks` in the system temp
+  folder), deleted when the command ends.
+- **Input and output.** Standard input is closed. Standard output and error together are capped at `Runtime:Hooks:MaxCommandOutputBytes`
+  (16 MiB by default); past it the command is killed and the hook fails. The error text kept for the failure is at most 4,096 characters.
+- **Time and processes.** The command time limit (30 seconds by default) kills the whole process tree. At most
+  `Runtime:Hooks:MaxConcurrentCommandsPerTenant` commands (2 by default) of one tenant run at once, inside the host cap of 4; a command
+  that finds no free slot within 5 seconds fails the hook and the run goes on. The tenant cap is kept per executor instance, which is one
+  per host when it comes from dependency injection.
+- **Windows.** The command is put in a job object that is killed when the hook ends, that a child cannot leave, and that denies access to
+  the desktop, the clipboard, the display settings, global atoms and the user's handles. The process is assigned to the job right after
+  it starts, so a process that starts a child within that first instant can escape it.
+- **Linux and macOS.** .NET cannot start a process with a reduced token, `no_new_privs`, a resource limit or a new session without native
+  calls, so none of these is applied: the command still runs as the host user and can read what that user can read. Run the host in a
+  container or under a restricted account when a command must not.
+
+`Runtime:Hooks:InheritHostEnvironmentTenants` (an array of tenant ids, default empty) restores the earlier environment for the listed
+tenants only: `PATH`, `HOME`, `LANG` and `TZ`, and on Windows `PATH`, `SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP` and `TMP`. It is read from
+configuration only and no request or agent can set it; the host's other variables are never passed.
 
 Any event, including `BudgetExceeded`, `ToolCallCompleted`, or `RunFailed`,
 can trigger automated recovery or notification workflows. See [Core: Tools,

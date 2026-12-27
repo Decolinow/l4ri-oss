@@ -47,6 +47,8 @@
     <PackageReference Include="Lari.AI.Providers.Runway" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Providers.VoiceStudio\Lari.AI.Providers.VoiceStudio.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Providers.VoiceStudio" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Providers.LocalSpeech\Lari.AI.Providers.LocalSpeech.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Providers.LocalSpeech" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Providers.ZAI\Lari.AI.Providers.ZAI.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Providers.ZAI" Condition="'$(LariUseModulePackages)' == 'true'" />
   </ItemGroup>

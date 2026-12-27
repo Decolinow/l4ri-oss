@@ -138,4 +138,15 @@ public sealed class FusedMemoryRankerTests
         Assert.Equal(4, result.Importance);
         Assert.Equal(createdAt, result.CreatedAt);
     }
+
+    [Fact]
+    public void TheStrategyIsWeightedFusionUnlessTheRankerIsCreatedForAnother()
+    {
+        var fusion = new ReciprocalRankFusion();
+
+        Assert.Equal(MemoryRankingStrategyKind.WeightedFusion, new FusedMemoryRanker(fusion).Strategy);
+        Assert.Equal(
+            MemoryRankingStrategyKind.ReciprocalRankFusion,
+            new FusedMemoryRanker(fusion, MemoryRankingStrategyKind.ReciprocalRankFusion).Strategy);
+    }
 }

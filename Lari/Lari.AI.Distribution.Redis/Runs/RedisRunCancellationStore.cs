@@ -15,10 +15,10 @@ public sealed class RedisRunCancellationStore : IRunCancellationStore
     private const string KeyPrefix = "lari:run:cancel:";
 
     // Bounds how long a stale flag can outlive a run that never observed it
-    // (e.g. it completed on its own in the same instant): matches the
-    // distributed orchestrator's lease duration, well past any run's
-    // realistic polling interval.
-    private static readonly TimeSpan FlagTtl = TimeSpan.FromMinutes(10);
+    // (e.g. it completed on its own in the same instant). A run that waits in a
+    // queue reads the flag when a worker takes it, so the flag has to outlast
+    // any realistic wait; the worker that ends the run clears it.
+    private static readonly TimeSpan FlagTtl = TimeSpan.FromHours(24);
 
     private readonly IConnectionMultiplexer _redis;
 
@@ -30,7 +30,7 @@ public sealed class RedisRunCancellationStore : IRunCancellationStore
     }
 
     /// <inheritdoc/>
-    /// <remarks>Sets <c>lari:run:cancel:{runId}</c> with a 10 minute TTL; asking again renews the TTL.</remarks>
+    /// <remarks>Sets <c>lari:run:cancel:{runId}</c> with a 24 hour TTL; asking again renews the TTL.</remarks>
     public async ValueTask RequestCancellationAsync(AgentRunId runId, CancellationToken cancellationToken = default)
     {
         var db = _redis.GetDatabase();

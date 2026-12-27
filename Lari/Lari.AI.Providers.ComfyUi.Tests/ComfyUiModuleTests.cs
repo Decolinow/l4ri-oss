@@ -53,7 +53,7 @@ public sealed class ComfyUiModuleTests
         Assert.Equal("comfyui-media", descriptor.Name);
         Assert.Equal(ModuleCategory.ModelProvider, descriptor.Category);
         Assert.Equal(
-            ["BaseUrl", "AuthToken", "WorkflowTemplate", "ImageToImageWorkflowTemplate", "ImageToImageDenoise", "Checkpoint", "Width", "Height", "Steps", "Cfg", "Sampler", "NegativePrompt",
+            ["BaseUrl", "AuthToken", "WorkflowTemplate", "WorkflowTemplateId", "ImageToImageWorkflowTemplate", "MultiReferenceWorkflowTemplate", "InpaintWorkflowTemplate", "Profiles", "ImageToImageDenoise", "Checkpoint", "Width", "Height", "Steps", "Cfg", "Sampler", "NegativePrompt",
                 "AspectRatioSizes", "TimeoutSeconds", "PollIntervalSeconds", "MaxQueueDepth", "MaxDownloadBytes", "MaxConcurrency"],
             descriptor.Parameters.Select(p => p.Name).ToArray());
         Assert.Equal(["AuthToken"], descriptor.Parameters.Where(p => p.IsSecret).Select(p => p.Name).ToArray());
@@ -180,6 +180,10 @@ public sealed class ComfyUiModuleTests
         using var provider = BuildProvider(new()
         {
             ["Lari:Providers:ComfyUi:AllowedClassTypes"] = "KSampler,SaveImage",
+            ["Lari:Providers:ComfyUi:AllowedDiffusionModels"] = "z_image_turbo_nvfp4.safetensors",
+            ["Lari:Providers:ComfyUi:AllowedTextEncoders"] = "qwen_3_4b_fp4_mixed.safetensors",
+            ["Lari:Providers:ComfyUi:AllowedVaes"] = "ae.safetensors",
+            ["Lari:Providers:ComfyUi:AllowedLoras"] = "persona/style.safetensors",
             ["Lari:Providers:ComfyUi:AllowedBaseUrls:0"] = "http://127.0.0.1:8188",
             ["Lari:Providers:ComfyUi:MaxPixels"] = "1000000",
             ["Lari:Providers:ComfyUi:AllowInterrupt"] = "true",
@@ -200,8 +204,33 @@ public sealed class ComfyUiModuleTests
         Assert.Equal(1_000_000, policy.MaxPixels);
         Assert.True(policy.AllowInterrupt);
         Assert.Empty(policy.AllowedCheckpoints);
+        Assert.Equal(["z_image_turbo_nvfp4.safetensors"], policy.AllowedDiffusionModels);
+        Assert.Equal(["qwen_3_4b_fp4_mixed.safetensors"], policy.AllowedTextEncoders);
+        Assert.Equal(["ae.safetensors"], policy.AllowedVaes);
+        Assert.Equal(["persona/style.safetensors"], policy.AllowedLoras);
         Assert.Equal((2, 3, 5, 77), (policy.MaxSamplerNodes, policy.MaxSaveNodes, policy.MaxLatentNodes, policy.MaxTotalSteps));
         Assert.Equal((120, 2, 9, 5_000_000L), (policy.MaxTimeoutSeconds, policy.MaxConcurrency, policy.MaxQueueDepth, policy.MaxDownloadBytes));
+    }
+
+    [Fact]
+    public void HostPolicy_ClassTypePresetIsOptInAndAddsToTheDefaultList()
+    {
+        using var provider = BuildProvider(new() { ["Lari:Providers:ComfyUi:AllowedClassTypePresets"] = "flux2-unet" });
+
+        var policy = provider.GetRequiredService<IOptions<ComfyUiHostPolicy>>().Value;
+
+        Assert.All(ComfyUiHostPolicy.DefaultAllowedClassTypes.Concat(ComfyUiHostPolicy.Flux2UnetClassTypes), type => Assert.Contains(type, policy.AllowedClassTypes));
+        Assert.Empty(policy.AllowedDiffusionModels);
+    }
+
+    [Fact]
+    public void HostPolicy_UnknownClassTypePresetFailsClosed()
+    {
+        using var provider = BuildProvider(new() { ["Lari:Providers:ComfyUi:AllowedClassTypePresets"] = "everything" });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IOptions<ComfyUiHostPolicy>>().Value);
+
+        Assert.Contains("everything", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -213,6 +242,10 @@ public sealed class ComfyUiModuleTests
 
         Assert.Empty(policy.AllowedBaseUrls);
         Assert.Empty(policy.AllowedCheckpoints);
+        Assert.Empty(policy.AllowedDiffusionModels);
+        Assert.Empty(policy.AllowedTextEncoders);
+        Assert.Empty(policy.AllowedVaes);
+        Assert.Empty(policy.AllowedLoras);
         Assert.False(policy.AllowInterrupt);
         Assert.Equal(ComfyUiHostPolicy.DefaultAllowedClassTypes, policy.AllowedClassTypes);
     }

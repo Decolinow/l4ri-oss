@@ -55,6 +55,18 @@ public sealed class RedisFirstLoginAttemptStoreTests
     }
 
     [Fact]
+    public async Task RedisDown_CountsTheFailureInTheDurableStore()
+    {
+        var durable = new FakeStore();
+        ILoginAttemptStore store = new RedisFirstLoginAttemptStore(new FakeStore { Failure = new TimeoutException() }, durable);
+
+        var result = await store.IncrementAsync("k", 5, TimeSpan.FromMinutes(15), Ct);
+
+        Assert.Equal(1, result.State.FailureCount);
+        Assert.Equal(1, (await durable.GetAsync("k", Ct))!.FailureCount);
+    }
+
+    [Fact]
     public async Task RedisTimeout_FallsBackToo()
     {
         var durable = new FakeStore();

@@ -21,7 +21,10 @@ internal static class ChunkingTextUtilities
         {
             var previous = chunks[index - 1];
             var current = chunks[index];
-            var overlap = TakeLastApproximateTokens(previous.Content, overlapTokens);
+            // A chunk that opens a new section is not given the tail of the previous one: that text belongs to another heading.
+            var overlap = StartsWithHeading(current.Content)
+                ? string.Empty
+                : TakeLastApproximateTokens(previous.Content, overlapTokens);
             var combined = string.IsNullOrWhiteSpace(overlap)
                 ? current.Content
                 : $"{overlap}\n{current.Content}";
@@ -39,6 +42,17 @@ internal static class ChunkingTextUtilities
         }
 
         return result;
+    }
+
+    private static bool StartsWithHeading(string content)
+    {
+        var level = 0;
+        while (level < content.Length && content[level] == '#')
+        {
+            level++;
+        }
+
+        return level is >= 1 and <= 6 && level < content.Length && content[level] is ' ' or '\t';
     }
 
     private static string TakeLastApproximateTokens(string text, int tokenCount)

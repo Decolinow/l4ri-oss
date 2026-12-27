@@ -1,4 +1,4 @@
-﻿using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Persistence.MongoDB.Migrations;
 using MongoDB.Bson.Serialization.Attributes;
@@ -12,7 +12,7 @@ namespace Lari.AI.Persistence.MongoDB.Agents;
 /// <c>agents</c> collection, where older installations stored the <see cref="AgentDefinition"/> directly, and a tenant sees
 /// its own agents plus system-shared ones (empty tenant id).
 /// </summary>
-public sealed class MongoAgentRegistry : IMutableAgentRegistry, IMongoCollectionMigration
+public sealed class MongoAgentRegistry : IMutableAgentRegistry, IAgentVersionHistory, IMongoCollectionMigration
 {
     private readonly IMongoCollection<AgentDefinition> _legacyAgents;
     private readonly IMongoCollection<MongoAgentVersion> _agentVersions;
@@ -106,8 +106,15 @@ public sealed class MongoAgentRegistry : IMutableAgentRegistry, IMongoCollection
         var versionFilter = Builders<MongoAgentVersion>.Filter.Or(
             Builders<MongoAgentVersion>.Filter.Eq(document => document.Agent.TenantId, tenantId),
             Builders<MongoAgentVersion>.Filter.Eq(document => document.Agent.TenantId, string.Empty));
+        // The server keeps one document per agent, so older versions never cross the wire. The sort follows the
+        // (agent id, creation time) index.
         var versionDocuments = await _agentVersions
-            .Find(versionFilter)
+            .Aggregate(new AggregateOptions { AllowDiskUse = true })
+            .Match(versionFilter)
+            .Sort(Builders<MongoAgentVersion>.Sort
+                .Ascending(document => document.Agent.Id)
+                .Descending(document => document.Agent.CreatedAt))
+            .Group(document => document.Agent.Id, group => new { Latest = group.First() })
             .ToListAsync(cancellationToken);
 
         var legacyFilter = Builders<AgentDefinition>.Filter.Or(
@@ -118,11 +125,37 @@ public sealed class MongoAgentRegistry : IMutableAgentRegistry, IMongoCollection
             .ToListAsync(cancellationToken);
 
         return versionDocuments
-            .Select(document => document.Agent)
+            .Select(document => document.Latest.Agent)
             .Concat(legacyAgents)
             .OrderByDescending(agent => agent.CreatedAt)
             .GroupBy(agent => agent.Id.Value)
             .Select(group => group.First())
+            .ToArray();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<AgentDefinition>> ListVersionsAsync(
+        AgentId agentId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<MongoAgentVersion>.Filter.And(
+            Builders<MongoAgentVersion>.Filter.Eq(document => document.Agent.Id, agentId),
+            Builders<MongoAgentVersion>.Filter.Or(
+                Builders<MongoAgentVersion>.Filter.Eq(document => document.Agent.TenantId, tenantId),
+                Builders<MongoAgentVersion>.Filter.Eq(document => document.Agent.TenantId, string.Empty)));
+        var versions = await _agentVersions
+            .Find(filter)
+            .SortByDescending(document => document.Agent.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var legacy = await _legacyAgents
+            .Find(agent => agent.Id == agentId && (agent.TenantId == tenantId || agent.TenantId == string.Empty))
+            .ToListAsync(cancellationToken);
+        return versions.Select(document => document.Agent)
+            .Concat(legacy)
+            .GroupBy(agent => agent.VersionId.Value)
+            .Select(group => group.First())
+            .OrderByDescending(agent => agent.CreatedAt)
             .ToArray();
     }
 

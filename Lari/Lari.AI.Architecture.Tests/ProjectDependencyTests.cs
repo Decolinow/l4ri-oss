@@ -127,7 +127,8 @@ public sealed class ProjectDependencyTests
             "Lari/Lari.AI.Runtime/Tools/Pipeline/ToolCallPipelineFactory.cs",
             "Lari/Lari.AI.Runtime/DependencyInjection/CoreToolingServiceExtensions.cs",
             "Lari/Lari.AI.Runtime/Agents/Application/AgentExecutionRuntimeServiceExtensions.cs",
-            "Lari/Lari.AI.Runtime/Agents/Application/InMemoryAgentRuntime.cs"
+            "Lari/Lari.AI.Runtime/Agents/Application/InMemoryAgentRuntime.cs",
+            "Lari/Lari.AI.Runtime/Agents/Application/InMemoryAgentRuntime.ToolSelection.cs"
         ];
         var repositoryRoot = FindRepositoryRoot();
         var productionFiles = Directory
@@ -142,8 +143,9 @@ public sealed class ProjectDependencyTests
             .ToArray();
         Assert.Empty(violations);
 
-        var runtimeSource = File.ReadAllText(Path.Combine(
-            repositoryRoot, "Lari", "Lari.AI.Runtime", "Agents", "Application", "InMemoryAgentRuntime.cs"));
+        var runtimeSource = string.Concat(Directory
+            .EnumerateFiles(Path.Combine(repositoryRoot, "Lari", "Lari.AI.Runtime", "Agents", "Application"), "InMemoryAgentRuntime*.cs")
+            .Select(File.ReadAllText));
         Assert.DoesNotContain("_toolInvoker.InvokeAsync(", runtimeSource, StringComparison.Ordinal);
 
         // The admin "test this tool" endpoint runs outside the pipeline on purpose.
@@ -239,6 +241,11 @@ public sealed class ProjectDependencyTests
                 var allowed = project.Name == "Lari.AI.Channels"
                     ? new HashSet<string> { "Lari.AI.Core" }
                     : new HashSet<string> { "Lari.AI.Core", "Lari.AI.Channels", "Lari.AI.Storage" };
+                // The simulator plays Meta for the WhatsApp channel, so it speaks that adapter's types.
+                if (project.Name == "Lari.AI.Channels.WhatsApp.Simulator")
+                {
+                    allowed.Add("Lari.AI.Channels.WhatsApp");
+                }
                 return project.ProjectReferences.Except(allowed).Count() > 0;
             })
             .Select(project =>

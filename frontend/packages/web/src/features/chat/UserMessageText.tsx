@@ -15,6 +15,7 @@ import {
   windowOf,
   type LoadedLargeInput,
 } from './longInput';
+import { t } from '../../i18n';
 
 /**
  * The text of a message the user sent. A short message reads as before. A long one is shown collapsed with "Show more", and
@@ -123,16 +124,16 @@ export function UserMessageText({
       link.remove();
       URL.revokeObjectURL(url);
     } catch {
-      setStatus('The full text could not be downloaded.');
+      setStatus(t('The full text could not be downloaded.'));
     }
   };
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(await wholeText());
-      setStatus('Copied the full text.');
+      setStatus(t('Copied the full text.'));
     } catch {
-      setStatus('The full text could not be copied.');
+      setStatus(t('The full text could not be copied.'));
     }
   };
 
@@ -146,14 +147,14 @@ export function UserMessageText({
           <FileText size={14} strokeWidth={1.8} aria-hidden="true" />
           <span className="message__file-badge__title">
             {expired
-              ? 'Saved as file, no longer available'
+              ? t('Saved as file, no longer available')
               : summary.delivery === 'PreviewOnly'
-                ? 'Saved as file, agent saw only the start'
-                : 'Saved as file'}
+                ? t('Saved as file, agent saw only the start')
+                : t('Saved as file')}
           </span>
           {summary.fileName && <span className="message__file-badge__name">{summary.fileName}</span>}
           <span className="message__file-badge__size">
-            {formatNumber(summary.characters)} characters · {formatNumber(summary.lines)} lines
+            {t('{characters} characters · {lines} lines', { characters: formatNumber(summary.characters), lines: formatNumber(summary.lines) })}
           </span>
         </div>
       )}
@@ -171,28 +172,28 @@ export function UserMessageText({
 
       {windowed && fullContent !== null && (
         <p className="user-text__state">
-          Showing the first {formatNumber(EXPANDED_WINDOW_CHARACTERS)} of {formatNumber(fullContent.length)} characters. Download the full text to read the rest.
+          {t('Showing the first {shown} of {total} characters. Download the full text to read the rest.', { shown: formatNumber(EXPANDED_WINDOW_CHARACTERS), total: formatNumber(fullContent.length) })}
         </p>
       )}
-      {loading && <LariLoader variant="inline" label="Loading the full message…" />}
+      {loading && <LariLoader variant="inline" label={t('Loading the full message…')} />}
       {failed && (
         <p className="user-text__state user-text__state--error" role="alert">
-          The full message could not be loaded.{' '}
+          {t('The full message could not be loaded.')}{' '}
           <button type="button" className="user-text__toggle" onClick={() => load().catch(() => undefined)}>
-            Retry
+            {t('Retry')}
           </button>
         </p>
       )}
       {expanded && expired && (
         <p className="user-text__state" role="status">
-          The full text is no longer available: the saved file was removed after its retention period. Only the start of the message is shown.
+          {t('The full text is no longer available: the saved file was removed after its retention period. Only the start of the message is shown.')}
         </p>
       )}
       {expanded && modified && (
-        <p className="user-text__state" role="status">This file was modified after it was sent.</p>
+        <p className="user-text__state" role="status">{t('This file was modified after it was sent.')}</p>
       )}
       {expanded && summary && fullyLoaded && !expired && (
-        <p className="user-text__state">Line endings are normalized and very long lines are wrapped in the saved file.</p>
+        <p className="user-text__state">{t('Line endings are normalized and very long lines are wrapped in the saved file.')}</p>
       )}
 
       {(collapsible || showActions) && (
@@ -205,16 +206,16 @@ export function UserMessageText({
               aria-expanded={expanded}
               aria-controls={bodyId}
             >
-              {expanded ? 'Show less' : 'Show more'}
+              {expanded ? t('Show less') : t('Show more')}
             </button>
           )}
           {showActions && (
             <>
               <button type="button" className="user-text__toggle" onClick={() => void download()}>
-                Download full text
+                {t('Download full text')}
               </button>
               <button type="button" className="user-text__toggle" onClick={() => void copy()}>
-                Copy
+                {t('Copy')}
               </button>
             </>
           )}

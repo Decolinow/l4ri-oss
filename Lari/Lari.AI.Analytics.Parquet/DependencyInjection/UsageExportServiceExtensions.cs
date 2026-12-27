@@ -30,7 +30,7 @@ public static class UsageExportServiceExtensions
         ModuleName,
         ModuleCategory.Export,
         "Usage export (Parquet)",
-        "Exports the usage ledger, the generation rows and the daily rollups as Parquet files to the storage provider chosen for the usage-export storage usage, one folder per UTC day. The host switch is Billing:Export:Enabled.")
+        "Exports the usage ledger, the generation rows and the daily rollups as Parquet files to the storage provider chosen for the usage-export storage usage, one folder per UTC day.")
     {
         Parameters =
         [

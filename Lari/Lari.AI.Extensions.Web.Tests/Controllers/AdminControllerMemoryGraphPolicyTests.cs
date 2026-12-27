@@ -149,7 +149,51 @@ public sealed class AdminControllerMemoryGraphPolicyTests
     private static UpdateMemoryPolicyRequest Save(MemoryGraphExtractionPolicyRequest? graph, bool isEnabled = true, int? retention = null)
         => new(isEnabled, retention, graph);
 
+    [Theory]
+    [InlineData(36501)]
+    [InlineData(1_000_000)]
+    [InlineData(int.MaxValue)]
+    public async Task ARetentionAboveTheMaximum_IsRefused_AndNothingIsSaved(int days)
+    {
+        var f = new Fixture();
+
+        var result = await f.Controller.UpdateMemoryPolicy(null, Save(null, retention: days), Ct);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null((await f.Policies.GetAsync(Tenant, Ct)).RetentionPeriod);
+    }
+
     // ---- the round trip ------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TheMemoryScope_IsSharedUntilAnAgentIsGivenItsOwn_AndASaveWithoutItKeepsWhatIsStored()
+    {
+        var f = new Fixture();
+        var agent = Guid.NewGuid();
+
+        var initial = Body(await f.Controller.GetMemoryPolicy(agent, Ct));
+        var saved = Body(await f.Controller.UpdateMemoryPolicy(agent, Save(null) with { Scope = "agent" }, Ct));
+        var kept = Body(await f.Controller.UpdateMemoryPolicy(agent, Save(null, retention: 5), Ct));
+        var tenant = Body(await f.Controller.GetMemoryPolicy(null, Ct));
+
+        Assert.Equal("Shared", initial.GetProperty("scope").GetString());
+        Assert.Equal("Agent", saved.GetProperty("scope").GetString());
+        Assert.Equal("Agent", kept.GetProperty("scope").GetString());
+        Assert.Equal("Shared", tenant.GetProperty("scope").GetString());
+    }
+
+    [Theory]
+    [InlineData("everyone")]
+    [InlineData("1")]
+    public async Task AnUnknownMemoryScope_IsRefused_AndNothingIsSaved(string scope)
+    {
+        var f = new Fixture();
+
+        var rejected = Rejected(await f.Controller.UpdateMemoryPolicy(null, Save(null) with { Scope = scope }, Ct));
+
+        Assert.Equal("memory_scope_invalid", rejected.Body.GetProperty("code").GetString());
+        Assert.Equal(MemoryScope.Shared, (await f.Policies.GetAsync(Tenant, Ct)).Scope);
+    }
 
     [Fact]
     public async Task TheTenantPolicy_StartsWithNoChoice_AndReportsTheInheritedShape()
@@ -157,6 +201,10 @@ public sealed class AdminControllerMemoryGraphPolicyTests
         var f = new Fixture();
 
         var body = Body(await f.Controller.GetMemoryPolicy(null, Ct));
+
+        // A default nobody saved has no date and no author.
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("updatedAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("updatedBy").ValueKind);
 
         var graph = body.GetProperty("graphExtraction");
         Assert.Equal("inherit", graph.GetProperty("enabled").GetString());

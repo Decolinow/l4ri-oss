@@ -194,6 +194,43 @@ public sealed class DefaultHookServiceTests
     private static System.Text.Json.JsonElement Data(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
 
     [Fact]
+    public async Task AFailedCommandHook_LogsOnlyTheFirstSentence_NotTheErrorOutput()
+    {
+        var logger = new RecordingLogger();
+        var service = new DefaultHookService(
+            new ScriptedExecutor(_ => Task.FromException(new InvalidOperationException(
+                "Hook command failed with exit code 3. password=hunter2\nsecond line of stderr " + new string('x', 400)))),
+            logger);
+        var hook = new AgentHookDefinition(
+            "cmd", AgentRunEventType.ToolCallCompleted, new HookAction(HookActionType.BashCommand, "do-it"), true, null);
+
+        await service.ProcessEventAsync(Context(hook), Event("m"), TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("exit code 3", entry.Message);
+        Assert.DoesNotContain("hunter2", entry.Message);
+        Assert.DoesNotContain("second line", entry.Message);
+        Assert.DoesNotContain("\n", entry.Message);
+        Assert.True(entry.Message.Length < 300);
+    }
+
+    [Fact]
+    public async Task AFailedToolHook_LogsARedactedAndClippedReasonOnOneLine()
+    {
+        var logger = new RecordingLogger();
+        var service = new DefaultHookService(
+            new ScriptedExecutor(_ => Task.FromException(new InvalidOperationException(
+                "tool refused\nline two " + new string('y', 900)))),
+            logger);
+
+        await service.ProcessEventAsync(Context(Hook("broken")), Event("m"), TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.DoesNotContain("\n", entry.Message);
+        Assert.True(entry.Message.Length < 450);
+    }
+
+    [Fact]
     public async Task ASuccessfulHook_ReportsStartedThenCompleted_WithoutArgumentsOrCommandText()
     {
         var service = new DefaultHookService(new RecordingExecutor());

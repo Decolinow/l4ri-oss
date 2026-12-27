@@ -144,6 +144,12 @@ public sealed class MongoMemoryGraphJobStore : IMemoryGraphJobStore, IMongoColle
         string tenantId, string? userId, IReadOnlyCollection<MemoryGraphJobState>? states, int limit, int offset,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
         var filters = Builders<JobDocument>.Filter;
         var filter = filters.Eq(j => j.TenantId, tenantId);
         if (userId is not null)
@@ -190,6 +196,12 @@ public sealed class MongoMemoryGraphJobStore : IMemoryGraphJobStore, IMongoColle
         string tenantId, string? userId, IReadOnlyCollection<string>? jobIds, int limit, DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return 0;
+        }
+
         var filters = Builders<JobDocument>.Filter;
         var filter = filters.Eq(j => j.TenantId, tenantId) & filters.In(j => j.State, Retryable);
         if (userId is not null)

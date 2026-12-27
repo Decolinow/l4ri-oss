@@ -16,7 +16,7 @@ public class MemoryConfigTests
         Assert.Equal(5, config.FinalTopK);
         Assert.Null(config.MinScore);
         Assert.Equal(0, config.RecencyHalfLifeHours);
-        Assert.Equal(0, config.ImportanceWeight);
+        Assert.Equal(MemoryRetrievalLimits.DefaultImportanceWeight, config.ImportanceWeight);
         Assert.False(config.EnableCrossEncoderRerank);
         Assert.Null(config.RerankModelId);
         Assert.False(config.AutoInjectIntoContext);

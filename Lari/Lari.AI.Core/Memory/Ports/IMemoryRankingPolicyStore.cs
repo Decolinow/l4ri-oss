@@ -14,4 +14,7 @@ public interface IMemoryRankingPolicyStore
 
     /// <summary>Stores the policy, replacing the one of the same tenant and agent.</summary>
     Task UpsertAsync(MemoryRankingPolicy policy, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes the policy of one agent, which then follows the tenant's. A missing policy is not an error.</summary>
+    Task DeleteAsync(string tenantId, AgentId agentId, CancellationToken cancellationToken = default);
 }

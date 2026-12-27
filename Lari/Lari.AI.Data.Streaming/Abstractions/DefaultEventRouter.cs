@@ -55,6 +55,64 @@ public sealed class DefaultEventRouter : ILariEventRouter
         await Task.WhenAll(writes);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Each sink gets the events that one of its routes accepts, in the order of the batch (an event accepted by two routes of one sink is
+    /// written twice, as in <see cref="RouteEventAsync"/>); the sinks are written concurrently. A sink that is an <see cref="IBatchLariEventSink"/>
+    /// gets them in one call, any other one is written event by event and stops at the first failure.
+    /// </remarks>
+    public async ValueTask RouteEventsAsync(IReadOnlyList<AgentRunEvent> events, CancellationToken ct = default)
+    {
+        if (events.Count == 1)
+        {
+            await RouteEventAsync(events[0], ct).ConfigureAwait(false);
+            return;
+        }
+
+        var routes = _options.Value.Routes;
+        var bySink = new Dictionary<ILariEventSink, List<AgentRunEvent>>(ReferenceEqualityComparer.Instance);
+        foreach (var @event in events)
+        {
+            foreach (var route in routes)
+            {
+                if (!ShouldRoute(@event, route))
+                {
+                    continue;
+                }
+
+                var sink = _sinks.FirstOrDefault(s => s.Name == route.SinkName);
+                if (sink is null)
+                {
+                    continue;
+                }
+
+                if (!bySink.TryGetValue(sink, out var list))
+                {
+                    list = [];
+                    bySink[sink] = list;
+                }
+
+                list.Add(@event);
+            }
+        }
+
+        await Task.WhenAll(bySink.Select(pair => WriteToSinkAsync(pair.Key, pair.Value, ct))).ConfigureAwait(false);
+    }
+
+    private static async Task WriteToSinkAsync(ILariEventSink sink, List<AgentRunEvent> events, CancellationToken ct)
+    {
+        if (sink is IBatchLariEventSink batchSink)
+        {
+            await batchSink.WriteBatchAsync(events, ct).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var @event in events)
+        {
+            await sink.WriteAsync(@event, ct).ConfigureAwait(false);
+        }
+    }
+
     private bool ShouldRoute(AgentRunEvent @event, SinkRouteOptions route)
     {
         // Filter by event type

@@ -19,12 +19,17 @@ namespace Lari.AI.Providers.HeyGen.Media;
 /// </summary>
 public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient httpClient) :
     ITalkingAvatarGenerationClient,
-    IAsyncGenerationClient<TalkingAvatarGenerationRequest, TalkingAvatarGenerationResult>
+    IAsyncGenerationClient<TalkingAvatarGenerationRequest, TalkingAvatarGenerationResult>,
+    IDeletableGenerationClient
 {
     private const string ProviderName = "heygen";
+
+    // The model id of a video that names no engine: the catalog's price for HeyGen's default engine.
+    private const string DefaultModelId = "heygen-video";
     private const int MaxScriptCharacters = 5000;
     private const string ResolutionNoteKey = "resolutionNote";
     private const string DurationKey = "durationSeconds";
+    private const int DefaultDurationSeconds = 5;
 
     private static readonly string[] AllowedAspectRatios = ["16:9", "9:16"];
     private static readonly string[] AllowedResolutions = ["720p", "1080p"];
@@ -50,25 +55,47 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
     {
         var handle = await SubmitAsync(request, null, cancellationToken).ConfigureAwait(false);
         var interval = TimeSpan.FromSeconds(Math.Max(0, options.PollIntervalSeconds));
-        for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
+        var failedChecks = 0;
+        try
         {
-            var status = await GetStatusAsync(handle, cancellationToken).ConfigureAwait(false);
-            switch (status.State)
+            for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
             {
-                case GenerationJobState.Completed:
-                    return await GetResultAsync(handle, cancellationToken).ConfigureAwait(false);
-                case GenerationJobState.Failed:
-                    throw new HeyGenException(
-                        $"The HeyGen video failed ({status.FailureCode}): {status.FailureMessage}",
-                        HeyGenErrorCategory.Unknown,
-                        errorCode: status.FailureCode,
-                        handle: handle);
-            }
+                GenerationJobStatus status;
+                try
+                {
+                    status = await GetStatusAsync(handle, cancellationToken).ConfigureAwait(false);
+                    failedChecks = 0;
+                }
+                catch (HeyGenException exception) when (IsTransient(exception) && ++failedChecks <= MaxTransientPollFailures)
+                {
+                    // One failed check among many must not abort a paid video.
+                    await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
 
-            if (interval > TimeSpan.Zero)
-            {
-                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                switch (status.State)
+                {
+                    case GenerationJobState.Completed:
+                        return await GetResultAsync(handle, cancellationToken).ConfigureAwait(false);
+                    case GenerationJobState.Failed:
+                        throw new HeyGenException(
+                            $"The HeyGen video failed ({status.FailureCode}): {status.FailureMessage}",
+                            HeyGenErrorCategory.Unknown,
+                            errorCode: status.FailureCode,
+                            handle: handle);
+                }
+
+                if (interval > TimeSpan.Zero)
+                {
+                    await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                }
             }
+        }
+        catch (HeyGenException exception) when (exception.Handle is null)
+        {
+            // The video is submitted and billed: the caller needs its handle to fetch it instead of paying again.
+            exception.Handle = handle;
+            throw;
         }
 
         throw new HeyGenException(
@@ -78,6 +105,12 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
             innerException: new TimeoutException("HeyGen video did not complete before the polling deadline."),
             handle: handle);
     }
+
+    private const int MaxTransientPollFailures = 3;
+
+    private static bool IsTransient(HeyGenException exception)
+        => exception.IsOutcomeUnknown || exception.Category
+            is HeyGenErrorCategory.NotReady or HeyGenErrorCategory.RateLimited or HeyGenErrorCategory.Unavailable;
 
     /// <summary>
     /// Validates the request, uploads image or audio bytes as assets when needed and creates the video. A video reference, a
@@ -110,8 +143,7 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
             data[ResolutionNoteKey] = created.ResolutionNote;
         }
 
-        var engine = Engine(request);
-        return new GenerationJobHandle(created.VideoId, ProviderName, engine, data);
+        return new GenerationJobHandle(created.VideoId, ProviderName, Engine(request) ?? DefaultModelId, data);
     }
 
     /// <inheritdoc />
@@ -136,6 +168,11 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
         GenerationJobHandle handle, CancellationToken cancellationToken = default)
     {
         var reading = await ReadAsync(handle, cancellationToken).ConfigureAwait(false);
+        if (reading.Status.State == GenerationJobState.Completed && !Uri.TryCreate(reading.VideoUrl, UriKind.Absolute, out _))
+        {
+            throw new InvalidOperationException("HeyGen reports the video as completed but returned no video URL; try again shortly.");
+        }
+
         if (reading.Status.State != GenerationJobState.Completed || !Uri.TryCreate(reading.VideoUrl, UriKind.Absolute, out var videoUrl))
         {
             throw new InvalidOperationException(
@@ -145,20 +182,25 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds)));
         var video = await _downloader.DownloadAsync(videoUrl, MediaKind.Video, timeout.Token).ConfigureAwait(false);
-        DownloadedMedia? thumbnail = Uri.TryCreate(reading.ThumbnailUrl, UriKind.Absolute, out var thumbnailUrl)
-            ? await _downloader.DownloadAsync(thumbnailUrl, MediaKind.Image, timeout.Token).ConfigureAwait(false)
-            : null;
-        DownloadedMedia? subtitle = Uri.TryCreate(reading.SubtitleUrl, UriKind.Absolute, out var subtitleUrl)
-            ? await _downloader.DownloadAsync(subtitleUrl, MediaKind.Subtitle, timeout.Token).ConfigureAwait(false)
-            : null;
+        // The thumbnail and the subtitle are extras of an already paid video: when one cannot be fetched or fails its checks (a GIF
+        // thumbnail, a host outside the allowlist) the video is still returned without it.
+        var thumbnail = await TryDownloadAsync(reading.ThumbnailUrl, MediaKind.Image, timeout.Token, cancellationToken).ConfigureAwait(false);
+        var subtitle = await TryDownloadAsync(reading.SubtitleUrl, MediaKind.Subtitle, timeout.Token, cancellationToken).ConfigureAwait(false);
 
-        var duration = reading.DurationSeconds is { } seconds
-            ? (int)Math.Round(seconds, MidpointRounding.AwayFromZero)
-            : handle.ProviderData is not null
-                && handle.ProviderData.TryGetValue(DurationKey, out var stored)
-                && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
-                    ? parsed
-                    : 0;
+        // The length the provider reports wins, then the length of the file; the length that was asked for (or 5 seconds) is the
+        // last resort and the result then says it is an estimate, instead of a zero that would price the video at nothing.
+        int? reported = reading.DurationSeconds is > 0
+            ? (int)Math.Max(1, Math.Round(reading.DurationSeconds.Value, MidpointRounding.AwayFromZero))
+            : null;
+        var fromFile = reported is null ? Mp4Duration.TryReadSeconds(video.Content) : null;
+        var requested = handle.ProviderData is not null
+            && handle.ProviderData.TryGetValue(DurationKey, out var stored)
+            && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            && parsed > 0
+                ? parsed
+                : (int?)null;
+        var measured = reported ?? fromFile;
+        var duration = measured ?? requested ?? DefaultDurationSeconds;
         return new TalkingAvatarGenerationResult(
             new GeneratedTalkingAvatar(
                 video.Content,
@@ -169,9 +211,57 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
                 ThumbnailContentType: thumbnail?.ContentType,
                 Subtitle: subtitle?.Content,
                 SubtitleContentType: subtitle?.ContentType,
-                Usage: reading.DurationSeconds is { } reported ? new GenerationUsage(DurationSeconds: reported) : null),
+                Usage: reading.DurationSeconds is { } providerSeconds ? new GenerationUsage(DurationSeconds: providerSeconds) : null)
+            {
+                DurationIsEstimated = measured is null
+            },
             ProviderName,
             handle.ModelId);
+    }
+
+    private async Task<DownloadedMedia?> TryDownloadAsync(
+        string? url, MediaKind kind, CancellationToken cancellationToken, CancellationToken callerToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _downloader.DownloadAsync(uri, kind, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or HttpRequestException or IOException or ArgumentException or InvalidOperationException
+            || (exception is OperationCanceledException && !callerToken.IsCancellationRequested))
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Permanently deletes the video and its files (<c>DELETE /v3/videos/{id}</c>). HeyGen documents no way to cancel a video,
+    /// so one that is still being made is left alone and reported as <see cref="GenerationJobDeletion.JobActive"/>.
+    /// </remarks>
+    public async Task<GenerationJobDeletion> DeleteAsync(
+        GenerationJobHandle handle, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var reading = await ReadAsync(handle, cancellationToken).ConfigureAwait(false);
+            if (reading.Status.State == GenerationJobState.InProgress)
+            {
+                return GenerationJobDeletion.JobActive;
+            }
+
+            await _videos.DeleteAsync(handle.ProviderRequestId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HeyGenException exception) when (exception.Category == HeyGenErrorCategory.NotFound)
+        {
+            // Already gone: the call can be repeated.
+        }
+
+        return GenerationJobDeletion.Deleted;
     }
 
     private Task<HeyGenVideoReading> ReadAsync(GenerationJobHandle handle, CancellationToken cancellationToken)
@@ -238,7 +328,7 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
         // These are sent only when someone configured or asked for them: the accepted values depend on the account.
         if (Engine(request) is { } engine)
         {
-            body["engine"] = engine;
+            body["engine"] = new Dictionary<string, string> { ["type"] = engine };
         }
 
         var expressiveness = Configured(request.Expressiveness) ?? Configured(options.Expressiveness);
@@ -266,7 +356,9 @@ public sealed class HeyGenTalkingAvatarClient(HeyGenOptions options, HttpClient 
 
         HeyGenAssetClient.EnsureWithinLimits(content, isImage, what);
         var extension = contentType.Contains('/') ? contentType[(contentType.IndexOf('/') + 1)..] : "bin";
-        return await _assets.UploadAsync(content, contentType, $"{what}.{extension}", null, cancellationToken).ConfigureAwait(false);
+        // Each upload derives its own key from the request key, so a replay uploads once and the create call keeps the original key.
+        var uploadKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : $"{idempotencyKey}:upload-{what}";
+        return await _assets.UploadAsync(content, contentType, $"{what}.{extension}", uploadKey, cancellationToken).ConfigureAwait(false);
     }
 
     private string? Engine(TalkingAvatarGenerationRequest request)

@@ -104,6 +104,13 @@ describe('chat formatting', () => {
       expect(formatMoney(1500, null, 'pt-BR')).toBe('1.500,00');
     });
 
+    it('does not write an amount under the smallest unit of the currency as zero', () => {
+      expect(formatMoney(0.0005, 'USD', 'en-US')).toBe('$0.0005');
+      expect(formatCost(0.0005, 'USD', 'en-US')).toBe('$0.0005');
+      expect(formatMoney(0.0005, undefined, 'en-US')).toBe('0.0005');
+      expect(formatMoney(0, 'USD', 'en-US')).toBe('$0.00');
+    });
+
     it('formats dates in the requested kind and time zone', () => {
       const instant = '2026-11-18T01:30:00Z';
       expect(formatDate(instant, 'en-US', 'date', 'UTC')).toBe('11/18/2026');

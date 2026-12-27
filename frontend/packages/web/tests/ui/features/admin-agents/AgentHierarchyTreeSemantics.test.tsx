@@ -134,7 +134,7 @@ describe('node meta line, markers and role labels', () => {
     const beta = screen.getByTitle('Open Beta');
     expect(within(beta).getByText('CLI')).toHaveAttribute('title', 'Claude Code');
     expect(beta).not.toHaveClass('agent-hierarchy-node--disabled');
-    expect(within(screen.getByTitle('Open DefaultAgent')).queryByText('CLI')).toBeNull();
+    expect(within(screen.getByTitle('Open Assistant')).queryByText('CLI')).toBeNull();
   });
 
   test('an agent with targets and no parent is labelled by what it does, not as first-level', () => {
@@ -181,7 +181,7 @@ describe('search, expand and collapse, size', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search agents' }), { target: { value: 'invoice' } });
     expect(screen.getByText('Beta')).toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
-    expect(screen.getByText('DefaultAgent')).toBeInTheDocument();
+    expect(screen.getByText('Assistant')).toBeInTheDocument();
     expect(screen.queryByText('Gamma')).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Search agents' }), { target: { value: 'zzz' } });
     expect(screen.getByText('No agent matches')).toBeInTheDocument();
@@ -204,16 +204,14 @@ describe('search, expand and collapse, size', () => {
     expect(screen.getByText('Delegation hierarchy')).toBeInTheDocument();
   });
 
-  test('a large hierarchy scrolls inside a fixed height', () => {
+  test('a large hierarchy grows with the page, with no scroll box of its own', () => {
     const many = [
       agent('root', 'DefaultAgent', { hierarchyRole: 'RootOrchestrator', childAgentIds: Array.from({ length: 40 }, (_, i) => `n${i}`) }),
       ...Array.from({ length: 40 }, (_, i) => agent(`n${i}`, `Node ${String(i).padStart(2, '0')}`, { parentAgentIds: ['root'] })),
     ];
     const { container } = render3(many);
-    expect(container.querySelector('.ant-tree-list-holder')).toHaveStyle({ maxHeight: '560px' });
-    // A small tree is not boxed.
-    const small = render3([agent('r', 'R', { childAgentIds: ['s'] }), agent('s', 'S', { parentAgentIds: ['r'] })]);
-    expect(small.container.querySelector('.ant-tree-list-holder')?.getAttribute('style') ?? '').not.toContain('max-height');
+    expect(container.querySelector('.ant-tree-list-holder')?.getAttribute('style') ?? '').not.toContain('max-height');
+    expect(screen.getByText('Node 39')).toBeInTheDocument();
   });
 });
 

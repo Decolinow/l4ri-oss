@@ -7,12 +7,12 @@ import {
 } from '../../design-system/components/LariForm';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
-import { AuditTrailPanel } from '../../components/admin/AuditTrailPanel';
+import { LariAuditTrailPanel } from '../../design-system/components/LariAuditTrailPanel';
 import { useTenantUserOptions } from '../admin/useTenantUserOptions';
 import {
   LariAdminCard,
   LariFormSelect as FormSelect,
-  LariLoading,
+  LariLoader,
   LariSettingToggle,
   LariTabs,
   lariIcons,
@@ -52,20 +52,23 @@ import { STATUS_URL } from './graph/memoryGraphApi';
 import type { MemoryGraphStatus } from './graph/memoryGraphTypes';
 import { Button, Input, Space } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
+import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
 import { LoadingOutlined as Loader2, SaveOutlined as Save } from '@ant-design/icons';
 import { describeMemoryAuditDetail } from './memoryAuditDetail';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
+import { msg, t } from '../../i18n';
 
 type MemoryTab = 'tenant' | 'agent' | 'audit';
 
 const PolicyIcon = lariIcons.policy;
 const AuditIcon = lariIcons.audit;
 
-interface PolicyDraft { isEnabled: boolean; retentionDays: string; }
+interface PolicyDraft { isEnabled: boolean; isPrivate: boolean; retentionDays: string; }
 type RankingDraft = RetrievalDraft;
 
 const toDraft = (policy: MemoryGovernancePolicy | null): PolicyDraft => ({
   isEnabled: policy?.isEnabled ?? true,
+  isPrivate: policy?.scope === 'Agent',
   retentionDays: policy?.retentionDays != null ? String(policy.retentionDays) : '',
 });
 
@@ -80,7 +83,7 @@ interface EmbeddingState {
   refreshKey: number;
 }
 
-const HOST_DEFAULT_WARNING = 'The host default embedding (Rag:DefaultEmbeddingModule, Memory:EmbeddingDimensions) is no longer the one the vectors of this tenant were made with. The recorded embedding stays in use. Restore the host setting, or set the embedding in this policy and start a re-embedding to adopt the new one.';
+const HOST_DEFAULT_WARNING = msg('The server default embedding (Rag:DefaultEmbeddingModule, Memory:EmbeddingDimensions) is no longer the one the vectors of this organization were made with. The recorded embedding stays in use. Restore the server setting, or set the embedding in this policy and start a re-embedding to adopt the new one.');
 
 function MemoryPolicyForm({
   scope,
@@ -136,7 +139,7 @@ function MemoryPolicyForm({
     onStartReindex: () => void;
   };
 }) {
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   const isTenant = scope === 'tenant';
   const errors = validateRetrieval(rankingDraft, {
     limits: ranking?.limits,
@@ -145,22 +148,30 @@ function MemoryPolicyForm({
   });
   return (
     <LariAdminCard
-      title={<Space><PolicyIcon /> {isTenant ? 'Tenant memory policy' : 'Per-agent override (optional)'}</Space>}
+      title={<Space><PolicyIcon aria-hidden /> {isTenant ? t('Organization memory policy') : t('Per-agent override (optional)')}</Space>}
       description={isTenant
-        ? 'Controls whether agents can save and recall durable per-user memories (save_memory/search_memory), and how long they are retained before expiring automatically.'
-        : 'An agent without its own override inherits the tenant policy above. Configure a policy specific to the selected agent.'}
+        ? t('Controls whether agents can save and recall durable per-user memories, and how long they are retained before expiring automatically.')
+        : t('An agent without its own override inherits the organization policy above. Configure a policy specific to the selected agent.')}
     >
-      <LariFormSection title="Retention">
+      <LariFormSection title={t('Retention')}>
         <div className="memory-policy__stack">
           <LariSettingToggle
-            title={isTenant ? 'Durable memory enabled' : 'Durable memory enabled for this agent'}
-            description={isTenant ? 'Agents can save and recall memories for each user.' : 'Turn off to stop this agent from saving and recalling memories.'}
+            title={isTenant ? t('Durable memory enabled') : t('Durable memory enabled for this agent')}
+            description={isTenant ? t('Agents can save and recall memories for each user.') : t('Turn off to stop this agent from saving and recalling memories.')}
             checked={draft.isEnabled}
             onChange={(isEnabled) => onDraftChange({ isEnabled })}
           />
+          <LariSettingToggle
+            title={isTenant ? t('Keep memories private to each agent') : t("Keep this agent's memories private")}
+            description={isTenant
+              ? t('A memory saved from now on is recalled only by the agent that saved it. Memories already saved stay shared.')
+              : t('A memory this agent saves from now on is recalled only by it. Memories already saved stay shared.')}
+            checked={draft.isPrivate}
+            onChange={(isPrivate) => onDraftChange({ isPrivate })}
+          />
           <FormGrid columns={2}>
-            <FormField label="Retention (days)" hint={isTenant ? 'How long a memory is kept before it expires.' : 'Leave empty to use the tenant value.'}>
-              <Input type="number" min={1} value={draft.retentionDays} onChange={(event) => onDraftChange({ retentionDays: event.target.value })} placeholder={isTenant ? 'No expiration' : 'Inherit from tenant'} />
+            <FormField label={t('Retention (days)')} hint={isTenant ? t('How long a memory is kept before it expires.') : t('Leave empty to use the organization value.')}>
+              <Input type="number" min={1} value={draft.retentionDays} onChange={(event) => onDraftChange({ retentionDays: event.target.value })} placeholder={isTenant ? t('No expiration') : t('Inherit from organization')} />
             </FormField>
           </FormGrid>
         </div>
@@ -177,8 +188,8 @@ function MemoryPolicyForm({
         chatClients={chatClients}
         rerankClients={ranking?.rerankClients}
         graphRecallEnabled={graphRecallEnabled}
-        rankingTitle={isTenant ? 'Ranking strategy' : 'Ranking strategy override'}
-        rankingDescription={isTenant ? 'How memory search results are ranked and fused across active tiers.' : 'Override the tenant ranking strategy for this agent. Leave as default to inherit.'}
+        rankingTitle={isTenant ? t('Ranking strategy') : t('Ranking strategy override')}
+        rankingDescription={isTenant ? t('How memory search results are ranked and fused across active tiers.') : t('Override the organization ranking strategy for this agent. Leave as default to inherit.')}
       />
 
       {isTenant && embedding && (
@@ -187,7 +198,7 @@ function MemoryPolicyForm({
           view={embedding.view ?? null}
           embeddingModules={embedding.embeddingModules}
           guardMessage={embedding.guardMessage}
-          hostDefaultWarning={embedding.view?.hostDefaultChanged ? HOST_DEFAULT_WARNING : null}
+          hostDefaultWarning={embedding.view?.hostDefaultChanged ? t(HOST_DEFAULT_WARNING) : null}
           busy={embedding.busy}
           canStartReindex={embedding.canStartReindex}
           onChange={embedding.onChange}
@@ -197,14 +208,15 @@ function MemoryPolicyForm({
 
       {isTenant && graph && <MemoryGraphExtractionSection draft={graph.draft} providers={graph.providers} status={graph.status} onChange={graph.onChange} />}
 
-      {policy?.updatedAt && <p className="admin-card__meta">Last updated: {formatDate(policy.updatedAt)}{policy.updatedBy ? <> by <LariUserLabel userId={policy.updatedBy} users={users} /></> : null}</p>}
-      <FormFooter sticky><Button type="primary" icon={isSaving ? <Loader2  className="spin lari-u-font-size-16px" /> : <Save className="lari-u-font-size-16px" />} onClick={onSave} disabled={isSaving}>{isTenant ? 'Save tenant policy' : 'Save agent override'}</Button></FormFooter>
+      {isTenant && policy && !policy.updatedAt && <p className="admin-card__meta">{t('Using the default settings. Nobody has changed them.')}</p>}
+      {policy?.updatedAt && <p className="admin-card__meta">{t('Last updated: {date}', { date: formatDate(policy.updatedAt) })}{policy.updatedBy ? <> {t('by')} <LariUserLabel userId={policy.updatedBy} users={users} /></> : null}</p>}
+      <FormFooter sticky><Button type="primary" icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" /> : <Save aria-hidden className="lari-u-font-size-16px" />} onClick={onSave} disabled={isSaving}>{isTenant ? t('Save organization policy') : t('Save agent override')}</Button></FormFooter>
     </LariAdminCard>
   );
 }
 
 export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: { modules: ModuleStatus[]; onNotice: (message: string) => void; onError: (message: string | null) => void }) {
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   const [agents, setAgents] = useState<AdminAgent[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [tenantPolicy, setTenantPolicy] = useState<MemoryGovernancePolicy | null>(null);
@@ -236,9 +248,9 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
   const hasVector = hasEnabledModuleOfCategory('VectorStorage');
   const hasGraph = hasEnabledModuleOfCategory('GraphStorage');
   const memoryTiers = [
-    { label: 'Full-text', detail: 'always on', active: true },
-    { label: 'Vector (semantic search)', detail: modules.find((module) => module.category === 'VectorStorage' && module.isEnabled)?.displayName ?? 'no module enabled', active: hasVector },
-    { label: 'Graph', detail: modules.find((module) => module.category === 'GraphStorage' && module.isEnabled)?.displayName ?? 'no module enabled', active: hasGraph },
+    { label: t('Full-text'), detail: t('always on'), active: true },
+    { label: t('Vector (semantic search)'), detail: modules.find((module) => module.category === 'VectorStorage' && module.isEnabled)?.displayName ?? t('no module enabled'), active: hasVector },
+    { label: t('Graph'), detail: modules.find((module) => module.category === 'GraphStorage' && module.isEnabled)?.displayName ?? t('no module enabled'), active: hasGraph },
   ];
   const availableStrategies = STRATEGIES.filter((strategy) => (!strategy.requiresGraph || hasGraph) && (!strategy.requiresVector || hasVector));
   const activeTiers: TierKey[] = ['fulltext', ...(hasVector ? ['vector' as const] : []), ...(hasGraph ? ['graph' as const] : [])];
@@ -250,7 +262,7 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
       const query = new URLSearchParams({ limit: String(auditLimit) });
       if (userIdFilter.trim()) query.set('userId', userIdFilter.trim());
       setAuditEntries(await requestJson(`/api/admin/memory-policy/audit?${query.toString()}`) as MemoryAuditEntry[]);
-    } catch (error) { onError(error instanceof Error ? error.message : 'Failed to load the audit trail.'); }
+    } catch (error) { onError(error instanceof Error ? error.message : t('Failed to load the audit trail.')); }
     finally { setIsLoadingAudit(false); }
   }, [auditLimit, auditUserId, onError, requestJson]);
 
@@ -284,7 +296,7 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
       requestJson(`/api/admin/memory-policy?agentId=${selectedAgentId}`) as Promise<MemoryGovernancePolicy>,
       requestJson(`/api/admin/memory/ranking-policy?agentId=${selectedAgentId}`) as Promise<MemoryRankingPolicy>,
     ]).then(([policy, ranking]) => { setAgentPolicy(policy); setAgentDraft(toDraft(policy)); setAgentRanking(ranking); setAgentRankingDraft(toRankingDraft(ranking)); })
-      .catch((error) => onError(error instanceof Error ? error.message : 'Failed to load the agent policy.'))
+      .catch((error) => onError(error instanceof Error ? error.message : t('Failed to load the agent policy.')))
       .finally(() => setIsLoadingAgentPolicy(false));
   }, [onError, requestJson, selectedAgentId]);
 
@@ -317,7 +329,7 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
     let policySaved = false;
     try {
       // The embedding goes only when the form changed it: an untouched section keeps what is stored.
-      const policy = await requestJson(`/api/admin/memory-policy${query}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isEnabled: draft.isEnabled, retentionDays: draft.retentionDays.trim() ? Number(draft.retentionDays) : null, ...(isTenant ? { graphExtraction: toGraphRequest(graphDraft) } : {}), ...(isTenant && embeddingChanged ? { embedding: toEmbeddingRequest(embedding.draft) } : {}) }) }) as MemoryGovernancePolicy;
+      const policy = await requestJson(`/api/admin/memory-policy${query}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ isEnabled: draft.isEnabled, scope: draft.isPrivate ? 'Agent' : 'Shared', retentionDays: draft.retentionDays.trim() ? Number(draft.retentionDays) : null, ...(isTenant ? { graphExtraction: toGraphRequest(graphDraft) } : {}), ...(isTenant && embeddingChanged ? { embedding: toEmbeddingRequest(embedding.draft) } : {}) }) }) as MemoryGovernancePolicy;
       // The policy is saved now: the form shows it before the second request, so a failure of that one leaves the screen true to what is stored.
       policySaved = true;
       if (isTenant) {
@@ -330,14 +342,14 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
         setTenantRanking(ranking); setTenantRankingDraft(toRankingDraft(ranking));
         (requestJson(STATUS_URL) as Promise<MemoryGraphStatus>).then(setGraphStatus).catch(() => undefined);
       } else { setAgentRanking(ranking); setAgentRankingDraft(toRankingDraft(ranking)); }
-      onNotice(isTenant ? 'Tenant memory policy saved.' : 'Agent memory policy saved.');
+      onNotice(isTenant ? t('Organization memory policy saved.') : t('Agent memory policy saved.'));
     } catch (error) {
       if (isTenant && error instanceof ApiRequestError && error.code === EMBEDDING_CHANGE_REQUIRES_REINDEX) {
         // Not a failure of the form: the change needs a re-embedding, which the section offers.
         setEmbedding((current) => ({ ...current, guardMessage: error.message }));
       } else {
-        const reason = error instanceof Error ? error.message : 'Failed to save the policy.';
-        onError(policySaved ? `The memory policy was saved, but the retrieval settings were not: ${reason}` : reason);
+        const reason = error instanceof Error ? error.message : t('Failed to save the policy.');
+        onError(policySaved ? t('The memory policy was saved, but the retrieval settings were not: {reason}', { reason }) : reason);
       }
     }
     finally { isTenant ? setIsSavingTenant(false) : setIsSavingAgent(false); }
@@ -354,20 +366,22 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
       const policy = await requestJson('/api/admin/memory-policy') as MemoryGovernancePolicy;
       setTenantPolicy(policy);
       setEmbedding((current) => ({ ...current, draft: toEmbeddingDraft(policy.embedding), guardMessage: null, refreshKey: current.refreshKey + 1 }));
-      onNotice('Re-embedding started. Memories keep being searched with the current vectors until it completes.');
+      onNotice(t('Re-embedding started. Memories keep being searched with the current vectors until it completes.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'The re-embedding could not be started.');
+      onError(error instanceof Error ? error.message : t('The re-embedding could not be started.'));
     } finally {
       setEmbedding((current) => ({ ...current, busy: false }));
     }
   };
 
-  if (isLoading) return <div className="admin-stack"><LariLoading className="admin-loading-inline" label="Loading memory policy..." /></div>;
-  if (loadFailure.failure) return <AdminLoadFailure error={loadFailure.failure.error} subject="Memory policy" onRetry={loadFailure.retry} />;
+  if (isLoading) return <div className="admin-stack"><LariLoader variant="page" delayMs={0} label={t('Loading memory policy...')} /></div>;
+  if (loadFailure.failure) return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Memory policy')} onRetry={loadFailure.retry} />;
 
   return <div className="admin-stack">
-    <LariTabs level="secondary" ariaLabel="Memory policy views" tabs={[{ id: 'tenant', label: 'Tenant policy' }, { id: 'agent', label: 'Agent override' }, { id: 'audit', label: 'Audit trail' }]} activeId={activeTab} onChange={(id) => setActiveTab(id as MemoryTab)} />
-    <div className="memory-tier-summary" role="group" aria-label="Active memory tiers"><span className="memory-tier-summary__label">Active memory tiers</span>{memoryTiers.map((tier) => <LariStatusTag key={tier.label} status={`${tier.label} (${tier.detail})`} tone={tier.active ? 'success' : 'neutral'} />)}</div>
+    <LariTabs level="secondary" ariaLabel={t('Memory policy views')} tabs={[{ id: 'tenant', label: t('Organization policy') }, { id: 'agent', label: t('Agent override') }, { id: 'audit', label: t('Audit trail') }]} activeId={activeTab} onChange={(id) => setActiveTab(id as MemoryTab)} />
+    <div className="memory-tier-summary" role="group" aria-label={t('Active memory tiers')}><span className="memory-tier-summary__label">{t('Active memory tiers')}</span>{memoryTiers.map((tier) => <LariStatusTag key={tier.label} status={tier.active ? tier.label : `${tier.label} (${t('no module enabled')})`} tone={tier.active ? 'success' : 'neutral'} />)}</div>
+    {/* The products behind the tiers are for who runs the server. */}
+    <LariTechnicalDetails>{memoryTiers.filter((tier) => tier.active).map((tier) => `${tier.label}: ${tier.detail}`).join(' · ')}</LariTechnicalDetails>
     {activeTab === 'tenant' && <>
       <MemoryPolicyForm
         scope="tenant"
@@ -408,7 +422,7 @@ export default function MemoryPolicyAdminPanel({ modules, onNotice, onError }: {
         }}
       />
     </>}
-    {activeTab === 'agent' && <LariAdminCard title="Choose an agent" description="Configure an override only when this agent should differ from the tenant policy."><FormGrid columns={2}><FormField label="Agent" span={2}><FormSelect aria-label="Agent policy target" value={selectedAgentId} onChange={(event) => setSelectedAgentId(event.target.value)}><option value="">— Select an agent —</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</FormSelect></FormField></FormGrid>{selectedAgentId && (isLoadingAgentPolicy ? <LariLoading className="admin-loading-inline" label="Loading agent policy..." /> : <MemoryPolicyForm scope="agent" policy={agentPolicy} ranking={agentRanking} graphRecallEnabled={recallEnabled(agentRanking)} draft={agentDraft} rankingDraft={agentRankingDraft} availableStrategies={availableStrategies} activeTiers={activeTiers} chatClients={chatClients} isSaving={isSavingAgent} onDraftChange={(patch) => setAgentDraft((current) => ({ ...current, ...patch }))} onRankingChange={(patch) => setAgentRankingDraft((current) => ({ ...current, ...patch }))} onSave={() => savePolicy('agent')} users={auditUsers} />)}</LariAdminCard>}
-    {activeTab === 'audit' && <AuditTrailPanel icon={<AuditIcon />} title="Audit trail" description="Memory searches, writes, and deletions recorded for this tenant." isRefreshing={isLoadingAudit} onRefresh={() => void loadAudit()} userIdFilter={auditUserId} onUserIdFilterChange={setAuditUserId} onFilterBlur={() => void loadAudit()} onFilterKeyDown={(event) => { if (event.key === 'Enter') void loadAudit(); }} users={auditUsers} onUserIdFilterCommit={(userId) => void loadAudit(userId)} limit={auditLimit} onLimitChange={setAuditLimit} entries={auditEntries} columns={[{ header: 'When', render: (entry: MemoryAuditEntry) => formatDate(entry.timestamp) }, { header: 'User', render: (entry: MemoryAuditEntry) => <LariUserLabel userId={entry.userId} users={auditUsers} /> }, { header: 'Action', render: (entry: MemoryAuditEntry) => <LariStatusTag status={entry.action} tone="neutral" /> }, { header: 'Detail', render: (entry: MemoryAuditEntry) => describeMemoryAuditDetail(entry) }]} />}
+    {activeTab === 'agent' && <LariAdminCard title={t('Choose an agent')} description={t('Configure an override only when this agent should differ from the organization policy.')}><FormGrid columns={2}><FormField label={t('Agent')} span={2}><FormSelect aria-label={t('Agent policy target')} value={selectedAgentId} onChange={(event) => setSelectedAgentId(event.target.value)}><option value="">{t('— Select an agent —')}</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</FormSelect></FormField></FormGrid>{selectedAgentId && (isLoadingAgentPolicy ? <LariLoader variant="page" delayMs={0} label={t('Loading agent policy...')} /> : <MemoryPolicyForm scope="agent" policy={agentPolicy} ranking={agentRanking} graphRecallEnabled={recallEnabled(agentRanking)} draft={agentDraft} rankingDraft={agentRankingDraft} availableStrategies={availableStrategies} activeTiers={activeTiers} chatClients={chatClients} isSaving={isSavingAgent} onDraftChange={(patch) => setAgentDraft((current) => ({ ...current, ...patch }))} onRankingChange={(patch) => setAgentRankingDraft((current) => ({ ...current, ...patch }))} onSave={() => savePolicy('agent')} users={auditUsers} />)}</LariAdminCard>}
+    {activeTab === 'audit' && <LariAuditTrailPanel icon={<AuditIcon aria-hidden />} title={t('Audit trail')} description={t('Memory searches, writes, and deletions recorded for this organization.')} isRefreshing={isLoadingAudit} onRefresh={() => void loadAudit()} userIdFilter={auditUserId} onUserIdFilterChange={setAuditUserId} onFilterBlur={() => void loadAudit()} onFilterKeyDown={(event) => { if (event.key === 'Enter') void loadAudit(); }} users={auditUsers} onUserIdFilterCommit={(userId) => void loadAudit(userId)} limit={auditLimit} onLimitChange={setAuditLimit} entries={auditEntries} columns={[{ header: t('When'), render: (entry: MemoryAuditEntry) => formatDate(entry.timestamp) }, { header: t('User'), render: (entry: MemoryAuditEntry) => <LariUserLabel userId={entry.userId} users={auditUsers} /> }, { header: t('Action'), render: (entry: MemoryAuditEntry) => <LariStatusTag status={entry.action} tone="neutral" /> }, { header: t('Detail'), render: (entry: MemoryAuditEntry) => describeMemoryAuditDetail(entry) }]} />}
   </div>;
 }

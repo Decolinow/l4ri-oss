@@ -14,9 +14,9 @@ namespace Lari.AI.VectorStorage.Qdrant.Storage;
 /// <see cref="IVectorStore"/> over a Qdrant gRPC client. Every call is timed into <c>lari.store.duration</c> and <c>lari.store.errors</c> (<c>store=qdrant</c>, with a command from the fixed list of
 /// <see cref="StoreMetricLabels"/>). A record id that is a GUID is used as the point id; any other id is mapped to a GUID derived from its SHA-256 hash, the original id is kept in the payload
 /// key <c>__lari_id</c> and is what searches and reads return. A search, point read, collection-info read or delete by filter on a collection that does not exist (gRPC <c>NotFound</c>) answers empty, null or nothing instead of failing. The store holds
-/// no state besides the client and is safe to share; it does not dispose the client.
+/// no state besides the client and is safe to share; disposing it closes the client only when the store created it, never a client the caller passed in.
 /// </summary>
-public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent
+public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent, IDisposable
 {
     /// <inheritdoc/>
     public string DurableComponentName => "Qdrant vector store";
@@ -28,12 +28,24 @@ public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent
     private const string RecordIdKey = "__lari_id";
 
     private readonly QdrantClient _client;
+    private readonly bool _ownsClient;
 
     /// <summary>Creates the store over an existing client; the store never disposes it.</summary>
     /// <param name="client">Qdrant gRPC client of the cluster this store reads and writes.</param>
     public QdrantVectorStore(QdrantClient client)
     {
         _client = client;
+    }
+
+    internal QdrantVectorStore(QdrantClient client, bool ownsClient) : this(client) => _ownsClient = ownsClient;
+
+    /// <summary>Closes the client of a store built from configuration. A client passed to the constructor stays open.</summary>
+    public void Dispose()
+    {
+        if (_ownsClient)
+        {
+            _client.Dispose();
+        }
     }
 
     // Every call is timed at this boundary into lari.store.duration and lari.store.errors (store=qdrant, a command from the fixed list in
@@ -100,6 +112,7 @@ public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent
         if (await _client.CollectionExistsAsync(collectionName, cancellationToken))
         {
             await EnsureCompatibleAsync(collectionName, dimensions, qDistance, cancellationToken);
+            await EnsurePayloadIndexAsync(collectionName, cancellationToken);
             return;
         }
 
@@ -121,10 +134,24 @@ public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent
             if (await _client.CollectionExistsAsync(collectionName, cancellationToken))
             {
                 await EnsureCompatibleAsync(collectionName, dimensions, qDistance, cancellationToken);
+                await EnsurePayloadIndexAsync(collectionName, cancellationToken);
                 return;
             }
 
             throw;
+        }
+
+        await EnsurePayloadIndexAsync(collectionName, cancellationToken);
+    }
+
+    // Every delete and search of one document filters on its id; without a payload index Qdrant reads every point for that.
+    private async Task EnsurePayloadIndexAsync(string collectionName, CancellationToken cancellationToken)
+    {
+        var info = await _client.GetCollectionInfoAsync(collectionName, cancellationToken);
+        if (!info.PayloadSchema.ContainsKey(RagMetadataKeys.DocumentId))
+        {
+            await _client.CreatePayloadIndexAsync(
+                collectionName, RagMetadataKeys.DocumentId, PayloadSchemaType.Keyword, cancellationToken: cancellationToken);
         }
     }
 
@@ -144,12 +171,23 @@ public sealed class QdrantVectorStore : IVectorStore, IDurableMemoryComponent
         }
     }
 
-    private Task DeleteCollectionCoreAsync(
+    private async Task DeleteCollectionCoreAsync(
         string collectionName,
         CancellationToken cancellationToken = default)
-        => _client.DeleteCollectionAsync(
-            collectionName,
-            cancellationToken: cancellationToken);
+    {
+        try
+        {
+            await _client.DeleteCollectionAsync(collectionName, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (exception is QdrantException or RpcException)
+        {
+            // Qdrant reports a collection that is not there as a failed delete; a delete of nothing is not an error.
+            if (await _client.CollectionExistsAsync(collectionName, cancellationToken))
+            {
+                throw;
+            }
+        }
+    }
 
     private async Task UpsertCoreAsync(string collectionName, IEnumerable<VectorRecord> records, CancellationToken cancellationToken)
     {

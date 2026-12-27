@@ -155,6 +155,9 @@ public abstract class MemoryGraphJobStoreContractTests : IAsyncLifetime
         Assert.Equal((2, 2, 1), (counts.Get(MemoryGraphJobState.Pending), counts.Get(MemoryGraphJobState.Dead), counts.Get(MemoryGraphJobState.Done)));
         Assert.Equal(1, (await store.CountAsync(tenant, "u2", ct)).Get(MemoryGraphJobState.Pending));
         Assert.Equal(["a", "b", "new", "old", "oldDone"], (await store.ListAsync(tenant, null, null, 10, 0, ct)).Select(job => job.Id).Order().ToArray());
+        Assert.Empty(await store.ListAsync(tenant, null, null, 0, 0, ct));
+        Assert.Equal(0, await store.RequeueAsync(tenant, null, null, 0, Now, ct));
+        Assert.Equal(2, (await store.CountAsync(tenant, null, ct)).Get(MemoryGraphJobState.Dead));
         Assert.Equal(2, (await store.ListAsync(tenant, null, [MemoryGraphJobState.Dead], 10, 0, ct)).Count);
         Assert.Single(await store.ListAsync(tenant, "u2", null, 10, 0, ct));
         Assert.Single(await store.ListAsync(tenant, null, null, 1, 1, ct));

@@ -6,6 +6,7 @@ import {
   RagDescriptionSuggestionResponse,
   RagDocumentPreview,
 } from '../types';
+import { t } from '../i18n';
 
 export type RagDocumentPreviewStatus =
   | 'empty'
@@ -93,7 +94,7 @@ export function useRagDocumentPreview() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Failed to preview the document.'
+          : t('Failed to preview the document.')
       );
     }
   }, [requestJson]);
@@ -156,7 +157,7 @@ export function useRagDocumentPreview() {
       setDescriptionError(
         requestError instanceof Error
           ? requestError.message
-          : 'Failed to generate a description.'
+          : t('Failed to generate a description.')
       );
     }
   }, [preview?.previewId, requestJson]);

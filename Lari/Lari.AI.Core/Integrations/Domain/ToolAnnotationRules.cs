@@ -82,6 +82,12 @@ public static partial class ToolAnnotationRules
         var current = root;
         foreach (var key in path.Split('.'))
         {
+            if (current.ValueKind == JsonValueKind.Array && key == "count")
+            {
+                // The number of items of an array argument, for a label such as "Analyzing images (3)".
+                return JsonSerializer.SerializeToElement(current.GetArrayLength());
+            }
+
             if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(key, out current))
             {
                 return null;

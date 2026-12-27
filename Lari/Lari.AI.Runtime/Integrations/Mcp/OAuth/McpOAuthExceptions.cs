@@ -1,3 +1,5 @@
+using Lari.AI.Core.Integrations.Domain;
+
 namespace Lari.AI.Runtime.Integrations.Mcp.OAuth;
 
 /// <summary>
@@ -24,7 +26,7 @@ public sealed class McpOAuthNotRequiredException : McpOAuthException
 }
 
 /// <summary>
-/// The connection cannot give a token until an administrator authorizes the server (again). Thrown to the tool call or the
+/// The connection cannot give a token until it is authorized (again): by an administrator, or by the user for a per-user server. Thrown to the tool call or the
 /// discovery that needed the token; the message names the server only.
 /// </summary>
 public sealed class McpOAuthAuthorizationRequiredException : McpOAuthException
@@ -38,6 +40,18 @@ public sealed class McpOAuthAuthorizationRequiredException : McpOAuthException
             : $"MCP server '{serverName}' needs to be authorized. An administrator must connect it in Integrations.")
     {
     }
+
+    private McpOAuthAuthorizationRequiredException(string message)
+        : base(message)
+    {
+    }
+
+    // For a per-user server the person to act is the user, not an administrator.
+    internal static McpOAuthAuthorizationRequiredException For(McpServerRecord server, bool again)
+        => !McpOAuthTokenService.IsPerUser(server)
+            ? new McpOAuthAuthorizationRequiredException(server.Name, again)
+            : new McpOAuthAuthorizationRequiredException(
+                $"MCP server '{server.Name}' needs your own account to be connected{(again ? " again" : string.Empty)}. Connect it under Connected accounts in Preferences.");
 }
 
 /// <summary>The route or the call needs the OAuth sign-in, and the host operator has not enabled it.</summary>

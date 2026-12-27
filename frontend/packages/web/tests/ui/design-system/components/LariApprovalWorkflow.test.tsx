@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { LariApprovalWorkflow } from '../../../../dist/design-system/components/LariApprovalWorkflow.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 test('wraps the status row so a long status and extra children never widen the card', () => {
   const { container } = render(
@@ -16,7 +17,7 @@ test('wraps the status row so a long status and extra children never widen the c
   expect(statusRow).toHaveStyle({ flexWrap: 'wrap' });
   expect(container.firstElementChild).toHaveClass('lari-u-min-width-0');
 
-  const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8');
+  const css = readAppStyles('dist');
   const rule = css.match(/\.lari-approval-workflow \.ant-tag\s*\{([^}]*)\}/);
   expect(rule).not.toBeNull();
   expect(rule![1]).toMatch(/max-width:\s*100%/);

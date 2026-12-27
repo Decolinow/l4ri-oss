@@ -1,6 +1,8 @@
+import type { ApprovalValues, UserQuestionAnswer } from '../types/chat';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HubConnection } from '@microsoft/signalr';
 import { HUB_STATE, loadSignalR } from '../services/realtime/signalr';
+import { fetchHubTicket } from '../services/realtime/hubTicket';
 import {
   AgentRunEvent,
   AgentRunEventType,
@@ -11,8 +13,10 @@ import {
 import { API_URL } from '../services/http/api';
 import { ApiRequestError, friendlyErrorMessage } from '../services/http/apiError';
 import { parseRetryAfter, RateLimitError } from '../services/http/retryAfter';
+import { guardrailBlockedMessage } from '../utils/guardrailMessage';
 import { getAgentRunEventIdentity } from '../utils/runEventIdentity';
 import { normalizeAgentRunEvent } from '../utils/normalizeRunEvent';
+import { t, getLanguage } from '../i18n';
 
 const terminalEvents = new Set<AgentRunEventType>([
   AgentRunEventType.RunCompleted,
@@ -22,10 +26,35 @@ const terminalEvents = new Set<AgentRunEventType>([
   AgentRunEventType.ContextLimitExceeded,
 ]);
 
+/** Waits before each new try to open the live connection when a message is sent. */
+const SEND_CONNECT_DELAYS = [0, 1_000, 3_000];
+const MAX_RECONNECT_DELAY = 30_000;
+
+/** The host refused a new message because the conversation is still busy with the run named here. */
+export class ConversationBusyError extends ApiRequestError {
+  constructor(message: string, readonly runId: string) {
+    super(message, { status: 409, code: 'conversation_busy' });
+    this.name = 'ConversationBusyError';
+  }
+}
+
 export interface UseLariOptions {
   /** Called when the API rejects the access token (HTTP 401), so the host can end the stale session. */
   onUnauthorized?: () => void;
+  /**
+   * Extra headers for the request that starts a run (`POST /api/lari/runs`), read each time a run starts, for example the
+   * active brand and channel of a host (`X-Lari-Brand-Id`). It may return a promise. The package's own `Authorization` and
+   * `Content-Type` always win, and a hook that throws only means no extra header: the run still starts.
+   */
+  getRunHeaders?: () => Record<string, string> | undefined | Promise<Record<string, string> | undefined>;
 }
+
+// SignalR logs an error when a connection is stopped while it still starts, so a pending start is waited for first.
+const stopAfterStart = (connection: HubConnection, starting: Promise<void> | null) => {
+  const stop = () => connection.stop().catch(() => undefined);
+  if (starting) void starting.then(stop, stop);
+  else void stop();
+};
 
 export const useLari = (
   accessToken: string | null,
@@ -34,6 +63,8 @@ export const useLari = (
 ) => {
   const onUnauthorizedRef = useRef(options?.onUnauthorized);
   onUnauthorizedRef.current = options?.onUnauthorized;
+  const getRunHeadersRef = useRef(options?.getRunHeaders);
+  getRunHeadersRef.current = options?.getRunHeaders;
   const [isRunning, setIsRunning] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +90,18 @@ export const useLari = (
     runId: string;
   } | null>(null);
   const onEventRef = useRef<((event: AgentRunEvent) => void) | null>(null);
+
+  // The hub runs one call of a connection at a time, and SubscribeRun lasts as long as its run. A run that is left behind
+  // while it waits (for an answer, for hours) would hold back the next subscription, so its connection is dropped.
+  const releaseSubscription = useCallback(() => {
+    if (!subscriptionRef.current) return;
+    subscriptionRef.current = null;
+    const connection = connectionRef.current;
+    connectionRef.current = null;
+    connectionTokenRef.current = null;
+    connectionStartRef.current = null;
+    connection?.stop().catch(() => undefined);
+  }, []);
 
   // One entry point for events that arrive over the hub and for events recovered from the
   // durable history, so both end a run the same way.
@@ -146,7 +189,7 @@ export const useLari = (
     }
   }, [baseUrl, processEvent]);
 
-  const scheduleReconnect = useCallback((delay = 1_000) => {
+  const scheduleReconnect: (delay?: number) => void = useCallback((delay = 1_000) => {
     if (
       !accessToken
       || !activeRunIdRef.current
@@ -159,7 +202,8 @@ export const useLari = (
     reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       if (!activeRunIdRef.current || document.visibilityState === 'hidden') return;
-      connectRef.current?.().catch(() => undefined);
+      // A start that fails raises no close event, so the next try is booked here.
+      connectRef.current?.().catch(() => scheduleReconnect(Math.min(delay * 2, MAX_RECONNECT_DELAY)));
     }, delay);
   }, [accessToken]);
 
@@ -197,12 +241,12 @@ export const useLari = (
           // cannot help: recover what the history knows, otherwise end the run as failed.
           void recoverTerminalEvent(runId, accessToken).then((recovered) => {
             if (!recovered) {
-              failActiveRun(runId, 'The run could not be followed. Try sending the message again.');
+              failActiveRun(runId, t('The run could not be followed. Try sending the message again.'));
             }
           });
           return;
         }
-        setError('The real-time run subscription is unavailable.');
+        setError(t('The real-time run subscription is unavailable.'));
         scheduleReconnect();
       });
     subscriptionRef.current = { connection, runId };
@@ -251,7 +295,7 @@ export const useLari = (
     setError(null);
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(`${baseUrl}/hubs/lari/runs`, {
-        accessTokenFactory: () => accessToken,
+        accessTokenFactory: () => fetchHubTicket(baseUrl, accessToken),
         // The hub authenticates with the bearer token; credentialed requests would need a credentialed CORS policy.
         withCredentials: false,
         // WebSockets only, with no negotiate request: a connection token is valid only on the replica that issued it, so a
@@ -306,7 +350,7 @@ export const useLari = (
     } catch (connectionError) {
       if (connectionRef.current === connection) {
         setConnectionStatus('disconnected');
-        setError('The real-time connection is unavailable.');
+        setError(t('The connection to the server is unavailable.'));
       }
       throw connectionError;
     } finally {
@@ -383,11 +427,12 @@ export const useLari = (
 
     if (!accessToken) {
       const connection = connectionRef.current;
+      const starting = connectionStartRef.current;
       connectionRef.current = null;
       connectionTokenRef.current = null;
       connectionStartRef.current = null;
       subscriptionRef.current = null;
-      if (connection) connection.stop().catch(() => undefined);
+      if (connection) stopAfterStart(connection, starting);
       setConnectionStatus('disconnected');
       return;
     }
@@ -404,18 +449,43 @@ export const useLari = (
           && connectionRef.current === connection
           && connectionTokenRef.current === token
         ) {
+          const starting = connectionStartRef.current;
           connectionRef.current = null;
           connectionTokenRef.current = null;
           connectionStartRef.current = null;
-          connection.stop().catch(() => undefined);
+          stopAfterStart(connection, starting);
         }
       }, 0);
     };
   }, [accessToken, connect]);
 
+  // Opens the live connection before a message is sent, trying again when the server is slow. Nothing has been sent yet,
+  // so a new try cannot send a message twice.
+  const connectForSend = useCallback(async () => {
+    for (const delay of SEND_CONNECT_DELAYS) {
+      if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay));
+      const current = connectionRef.current;
+      if (current?.state === HUB_STATE.Reconnecting) {
+        // SignalR waits up to 30 s between its own tries: the person is waiting now, so a new connection is opened.
+        connectionRef.current = null;
+        connectionTokenRef.current = null;
+        connectionStartRef.current = null;
+        subscriptionRef.current = null;
+        await current.stop().catch(() => undefined);
+      }
+      try {
+        await connect();
+      } catch (connectionError) {
+        console.warn('The live connection could not be opened.', connectionError);
+      }
+      if (connectionRef.current?.state === HUB_STATE.Connected) return;
+    }
+    throw new ApiRequestError(t('The connection to the server was lost, so your message was not sent. Try again in a moment.'), { status: 0, code: 'connection_lost' });
+  }, [connect]);
+
   const startRun = useCallback(
     async (request: CreateRunRequest, onEvent: (event: AgentRunEvent) => void) => {
-      if (!accessToken) throw new Error('Authentication is required.');
+      if (!accessToken) throw new Error(t('Authentication is required.'));
 
       setIsRunning(true);
       setIsCancelling(false);
@@ -427,20 +497,23 @@ export const useLari = (
       contiguousSequenceRef.current = 0;
       receivedSequencesRef.current.clear();
       seenEventIdsRef.current.clear();
-      subscriptionRef.current = null;
+      releaseSubscription();
 
+      let posted = false;
       try {
-        await connect();
-        if (
-          connectionRef.current?.state
-          !== HUB_STATE.Connected
-        ) {
-          throw new Error('The real-time connection is not yet available.');
-        }
+        await connectForSend();
 
+        let hostHeaders: Record<string, string> = {};
+        try {
+          hostHeaders = (await getRunHeadersRef.current?.()) ?? {};
+        } catch {
+          // A host hook that fails only means no extra header; the run still starts.
+        }
+        posted = true;
         const response = await fetch(`${baseUrl}/api/lari/Runs`, {
           method: 'POST',
           headers: {
+            ...hostHeaders,
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
@@ -448,27 +521,40 @@ export const useLari = (
         });
         if (response.status === 401) {
           onUnauthorizedRef.current?.();
-          throw new ApiRequestError('Your session has expired. Sign in again.', { status: 401 });
+          throw new ApiRequestError(t('Your session has expired. Sign in again.'), { status: 401 });
         }
         if (response.status === 429) {
           const retryAt = parseRetryAfter(response.headers.get('Retry-After'));
-          throw new RateLimitError('Too many requests. Please wait before sending another message.', retryAt);
+          throw new RateLimitError(t('Too many requests. Please wait before sending another message.'), retryAt);
         }
         if (response.status === 413) {
           // The host's own message names the limit (Lari:Chat:MaxInputCharacters), which is more useful than a status code.
           const body = await response.json().catch(() => null) as { message?: string } | null;
           throw new ApiRequestError(
-            body?.message ?? 'The message is too large to send. Split it or attach it as a file.',
+            body?.message ?? t('The message is too large to send. Split it or attach it as a file.'),
             { status: 413 },
           );
         }
         if (response.status === 503) {
           // `large_input_unavailable`: the host could not save the long message and says so in its own words.
           const body = await response.json().catch(() => null) as { message?: string } | null;
-          throw new ApiRequestError(body?.message ?? 'The service is unavailable. Try again.', { status: 503 });
+          throw new ApiRequestError(body?.message ?? t('The service is unavailable. Try again.'), { status: 503 });
+        }
+        if (response.status === 409) {
+          const body = await response.json().catch(() => null) as { code?: string; message?: string; runId?: string } | null;
+          if (body?.code === 'conversation_busy' && body.runId) {
+            throw new ConversationBusyError(body.message ?? t('This conversation is still answering a previous message.'), body.runId);
+          }
+          throw new ApiRequestError(body?.message ?? t('Failed to start the run ({status}).', { status: 409 }), { status: 409 });
+        }
+        if (response.status === 400) {
+          const body = await response.json().catch(() => null) as { code?: string; reasons?: string[] } | null;
+          if (body?.code === 'guardrail_blocked') {
+            throw new ApiRequestError(guardrailBlockedMessage(body.reasons, getLanguage()), { status: 400, code: body.code });
+          }
         }
         if (!response.ok) {
-          throw new ApiRequestError(`Failed to start the run (${response.status}).`, { status: response.status });
+          throw new ApiRequestError(t('Failed to start the run ({status}).', { status: response.status }), { status: response.status });
         }
 
         const { runId, sessionId, largeInput, inlineInputCharacters } = await response.json() as CreateRunResult;
@@ -479,12 +565,17 @@ export const useLari = (
         if (runError instanceof RateLimitError) {
           setRunsThrottledUntil(runError.retryAt);
         }
-        setError(friendlyErrorMessage(runError, 'Failed to start the run.'));
+        // The request is never repeated on its own: the server may have accepted it before the answer was lost.
+        setError(runError instanceof ApiRequestError && runError.code === 'connection_lost'
+          ? runError.message
+          : posted && runError instanceof TypeError
+            ? t('The server did not answer. Check the conversation before you send the message again.')
+            : friendlyErrorMessage(runError, t('Failed to start the run.')));
         setIsRunning(false);
         throw runError;
       }
     },
-    [accessToken, baseUrl, connect, subscribeActiveRun]
+    [accessToken, baseUrl, connectForSend, releaseSubscription, subscribeActiveRun]
   );
 
   const cancelRun = useCallback(
@@ -515,7 +606,7 @@ export const useLari = (
         return;
       }
       if (!response.ok) {
-        const message = 'Could not cancel the run.';
+        const message = t('Could not cancel the run.');
         if (activeRunIdRef.current === runId) {
           setIsCancelling(false);
           setError(message);
@@ -538,8 +629,10 @@ export const useLari = (
     contiguousSequenceRef.current = 0;
     receivedSequencesRef.current.clear();
     seenEventIdsRef.current.clear();
-    subscriptionRef.current = null;
+    releaseSubscription();
     onEventRef.current = null;
+    // A dropped connection is opened again, so the status on screen stays true.
+    if (!connectionRef.current) connectRef.current?.().catch(() => undefined);
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -548,27 +641,31 @@ export const useLari = (
     setIsCancelling(false);
     setError(null);
     setRunsThrottledUntil(null);
-  }, []);
+  }, [releaseSubscription]);
 
   const approveTool = useCallback(
     async (
       runId: string,
       toolCallId: string,
       approved: boolean,
-      onEvent?: (event: AgentRunEvent) => void
+      onEvent?: (event: AgentRunEvent) => void,
+      values?: ApprovalValues,
+      // The run whose events are followed: the root run when the call belongs to a delegated agent's run.
+      followRunId: string = runId
     ) => {
-      if (!accessToken) throw new Error('Authentication is required.');
+      if (!accessToken) throw new Error(t('Authentication is required.'));
 
       // Approval can be clicked after a page reload, when this hook has no
       // active run yet. Bind the run and callback before subscribing so the
       // durable replay and the continuation land in the current chat.
-      if (activeRunIdRef.current !== runId) {
-        activeRunIdRef.current = runId;
+      if (activeRunIdRef.current !== followRunId) {
+        activeRunIdRef.current = followRunId;
         afterSequenceRef.current = null;
         contiguousSequenceRef.current = 0;
         receivedSequencesRef.current.clear();
         seenEventIdsRef.current.clear();
-        subscriptionRef.current = null;
+        // The connection runs one subscription at a time, so one that is left behind is dropped with its connection.
+        releaseSubscription();
       }
       if (onEvent) onEventRef.current = onEvent;
       setIsRunning(true);
@@ -578,16 +675,26 @@ export const useLari = (
         await subscribeActiveRun();
 
         const action = approved ? 'approve' : 'reject';
+        // A refusal carries its reason in the address and no body; only an approval carries statements.
+        // The requester's own authenticator code and reason travel beside the statements, not among them.
+        const { 'sole.code': code, 'sole.reason': reason, ...rest } = approved ? (values ?? {}) : {} as ApprovalValues;
+        const statements = approved && values && !code ? rest : undefined;
+        const body = code ? { code, reason } : statements ? { values: statements } : undefined;
+        const why = !approved && values?.reason ? `?reason=${encodeURIComponent(values.reason)}` : '';
         const response = await fetch(
-          `${baseUrl}/api/lari/runs/${runId}/approvals/${toolCallId}/${action}`,
+          `${baseUrl}/api/lari/runs/${runId}/approvals/${toolCallId}/${action}${why}`,
           {
             method: 'POST',
-            headers: { Authorization: `Bearer ${accessToken}` },
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              ...(body ? { 'Content-Type': 'application/json' } : {}),
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
           }
         );
         if (response.status === 401) onUnauthorizedRef.current?.();
         if (!response.ok) {
-          throw new ApiRequestError(`Could not record the decision (${response.status}).`, { status: response.status });
+          throw new ApiRequestError(t('Could not record the decision ({status}).', { status: response.status }), { status: response.status });
         }
 
         // The backend dispatches the continuation atomically after recording
@@ -598,14 +705,104 @@ export const useLari = (
         // a phantom running state. The card remains retryable and the durable
         // run remains authoritative if the server had already accepted it.
         setIsRunning(false);
-        setError(friendlyErrorMessage(decisionError, 'Could not record the decision.'));
+        setError(friendlyErrorMessage(decisionError, t('Could not record the decision.')));
         throw decisionError;
       }
     },
-    [accessToken, baseUrl, connect, subscribeActiveRun]
+    [accessToken, baseUrl, connect, releaseSubscription, subscribeActiveRun]
+  );
+
+  // Follows a run this hook did not start: one that was going when the page was loaded, or that another screen started on the
+  // same conversation. Its events are replayed from the beginning. An error on screen (a refused message) stays.
+  const followRun = useCallback(
+    async (runId: string, onEvent: (event: AgentRunEvent) => void) => {
+      if (!accessToken || activeRunIdRef.current === runId) return;
+      activeRunIdRef.current = runId;
+      afterSequenceRef.current = null;
+      contiguousSequenceRef.current = 0;
+      receivedSequencesRef.current.clear();
+      seenEventIdsRef.current.clear();
+      releaseSubscription();
+      onEventRef.current = onEvent;
+      setIsRunning(true);
+      setIsCancelling(false);
+      try {
+        await connect();
+        await subscribeActiveRun();
+      } catch {
+        // The reconnect cycle subscribes again, and replays what was missed.
+        scheduleReconnect();
+      }
+    },
+    [accessToken, connect, releaseSubscription, scheduleReconnect, subscribeActiveRun]
+  );
+
+  // Records the answers to a question, or dismisses it when `answers` is null. With `follow`, the root run is followed
+  // from the question on, which is needed after a reload, when this hook has no active run yet.
+  const respondToQuestion = useCallback(
+    async (
+      runId: string,
+      toolCallId: string,
+      answers: UserQuestionAnswer[] | null,
+      follow?: { runId: string; afterSequence: number; onEvent: (event: AgentRunEvent) => void }
+    ) => {
+      if (!accessToken) throw new Error(t('Authentication is required.'));
+
+      const startsFollowing = !!follow && activeRunIdRef.current !== follow.runId;
+      if (follow && startsFollowing) {
+        activeRunIdRef.current = follow.runId;
+        afterSequenceRef.current = follow.afterSequence;
+        contiguousSequenceRef.current = follow.afterSequence;
+        receivedSequencesRef.current.clear();
+        seenEventIdsRef.current.clear();
+        releaseSubscription();
+        onEventRef.current = follow.onEvent;
+        setIsRunning(true);
+        setIsCancelling(false);
+      }
+      try {
+        if (follow) {
+          await connect();
+          await subscribeActiveRun();
+        }
+        const response = await fetch(
+          `${baseUrl}/api/lari/runs/${runId}/questions/${encodeURIComponent(toolCallId)}/${answers ? 'answer' : 'dismiss'}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              ...(answers ? { 'Content-Type': 'application/json' } : {}),
+            },
+            ...(answers ? { body: JSON.stringify({ answers }) } : {}),
+          }
+        );
+        if (response.status === 401) onUnauthorizedRef.current?.();
+        if (!response.ok) {
+          const message = response.status === 409
+            ? t('This question is no longer waiting for an answer.')
+            : response.status === 404
+              ? t('This question was not found.')
+              : response.status === 400
+                ? t('The answer was not accepted. Check it and try again.')
+                : t('Could not send your answer ({status}).', { status: response.status });
+          throw new ApiRequestError(message, { status: response.status });
+        }
+      } catch (answerError) {
+        if (startsFollowing) {
+          activeRunIdRef.current = null;
+          onEventRef.current = null;
+          subscriptionRef.current = null;
+          setIsRunning(false);
+        }
+        throw answerError;
+      }
+    },
+    [accessToken, baseUrl, connect, releaseSubscription, subscribeActiveRun]
   );
 
   return {
+    followRun,
+    respondToQuestion,
     isRunning,
     isCancelling,
     error,

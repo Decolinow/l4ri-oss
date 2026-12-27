@@ -46,4 +46,17 @@ public sealed class PollinationsOptions
     public int MaxRetries { get; set; } = 3;
     /// <summary>Base delay in seconds for the exponential retry backoff (doubles per attempt, capped at 60 s; a <c>Retry-After</c> header takes precedence). Default 2; must be positive.</summary>
     public int RetryBaseDelaySeconds { get; set; } = 2;
+    /// <summary>Largest image, video or audio result in bytes that the media clients read; a larger body is refused while it is read. Default 100,000,000.</summary>
+    public long MaxDownloadBytes { get; set; } = 100_000_000;
+    /// <summary>Largest non-streaming chat answer in bytes; a larger body is refused while it is read instead of being held whole. Default 16,000,000; must be positive.</summary>
+    public long MaxChatResponseBytes { get; set; } = 16_000_000;
+    /// <summary>Default <see cref="DownloadHostAllowlist"/>: <c>pollinations.ai</c> and its subdomains.</summary>
+    public static readonly IReadOnlyList<string> DefaultDownloadHostAllowlist = ["pollinations.ai"];
+    /// <summary>
+    /// Hosts an image result URL named by a response may be fetched from (a host and its subdomains), besides the host of <see cref="BaseUrl"/>. A URL on any other host
+    /// is refused. The host operator sets the list in <c>Lari:Providers:Pollinations:DownloadHostAllowlist</c>; a tenant cannot change it.
+    /// </summary>
+    public IReadOnlyList<string> DownloadHostAllowlist { get; set; } = DefaultDownloadHostAllowlist;
+    /// <summary>Largest total size in bytes of the reference images of a video request. They travel inline in the request URL, so the limit is small; a larger set fails before any call. Default 100,000.</summary>
+    public long MaxVideoReferenceBytes { get; set; } = 100_000;
 }

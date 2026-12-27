@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { LariDataTable, type LariDataTableColumn } from '../../design-system/components/LariDataTable';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { lariChartPalette } from '../../design-system/tokens/tokens';
 import type { SortDirection, SortValue } from './usageBreakdown';
+import { t } from '../../i18n';
 
 export interface UsageColumn<T> {
   id: string;
@@ -50,8 +51,8 @@ export function UsageBreakdownTable<T>({
   label,
   defaultSort,
   pageSize = USAGE_TABLE_PAGE_SIZE,
-  emptyText = 'No data in this range.',
-  noun = { one: 'row', other: 'rows' },
+  emptyText = t('No data in this range.'),
+  noun = { one: t('row'), other: t('rows') },
 }: UsageBreakdownTableProps<T>) {
   const tableColumns = useMemo<LariDataTableColumn<T>[]>(() => columns.map((column, index) => ({
     header: column.header,
@@ -80,6 +81,7 @@ export function UsageBreakdownTable<T>({
         density="compact"
         aria-label={label}
         itemNoun={noun.other}
+        itemNounSingular={noun.one}
         pageSize={pageSize}
         defaultSort={defaultSort ? { key: defaultSort.id, direction: defaultSort.direction === 'asc' ? 'ascend' : 'descend' } : undefined}
       />
@@ -89,7 +91,7 @@ export function UsageBreakdownTable<T>({
 
 /** A share of a total as a thin bar and a percentage; the bar is an SVG shape because the package forbids inline styles. */
 export function UsageShareBar({ share }: { share: number }) {
-  const { locale } = useFormatters();
+  const { locale } = useAdminFormatters();
   const clamped = Math.min(1, Math.max(0, Number.isFinite(share) ? share : 0));
   const text = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: clamped > 0 && clamped < 0.001 ? 2 : 1 }).format(clamped);
   return (

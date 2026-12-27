@@ -11,13 +11,14 @@ import { lariIcons } from '../../design-system/icons/lariIcons';
 import type { AccessProfile, ClonedAccessProfile } from '../../types';
 import { AccessApiError, describeAccessError, useAccessProfilesApi } from './accessProfilesApi';
 import './accessProfiles.css';
+import { t } from '../../i18n';
 
 const NAME_MAX = 60;
 const CloneIcon = lariIcons.clone;
 
 /** "Copy of Viewer", cut to the 60 characters a name can have. */
 export function defaultCloneName(source: string): string {
-  return `Copy of ${source}`.slice(0, NAME_MAX);
+  return t('Copy of {name}', { name: source }).slice(0, NAME_MAX);
 }
 
 /**
@@ -48,7 +49,7 @@ export function CloneAccessProfileDialog({
       onCloned(await api.clone(source.id, trimmed));
     } catch (error) {
       if (error instanceof AccessApiError && ['name_taken', 'invalid_name', 'reserved_name'].includes(error.code ?? '')) {
-        setNameError(error.code === 'name_taken' ? `An access profile named “${trimmed}” already exists.` : error.message);
+        setNameError(error.code === 'name_taken' ? t('An access profile named “{name}” already exists.', { name: trimmed }) : error.message);
       } else {
         setFormError(describeAccessError(error));
       }
@@ -59,20 +60,20 @@ export function CloneAccessProfileDialog({
 
   return (
     <LariModal
-      title="Clone access profile"
-      icon={<CloneIcon />}
-      subtitle={`The copy starts with the permissions of “${source.name}” that you hold.`}
+      title={t('Clone access profile')}
+      icon={<CloneIcon aria-hidden />}
+      subtitle={t('The copy starts with the permissions of “{name}” that you hold.', { name: source.name })}
       onClose={onClose}
       error={formError ?? undefined}
       footer={(
-        <FormFooter onCancel={onClose} cancelDisabled={isSaving} blockedReason={describeMissingFields([trimmed.length < 2 && 'Name (2 to 60 characters)'])}>
-          <Button type="primary" icon={<CloneIcon />} loading={isSaving} disabled={trimmed.length < 2} onClick={clone}>
-            Clone profile
+        <FormFooter onCancel={onClose} cancelDisabled={isSaving} blockedReason={describeMissingFields([trimmed.length < 2 && t('Name (2 to 60 characters)')])}>
+          <Button type="primary" icon={<CloneIcon aria-hidden />} loading={isSaving} disabled={trimmed.length < 2} onClick={clone}>
+            {t('Clone profile')}
           </Button>
         </FormFooter>
       )}
     >
-      <FormField label="Name of the copy" required error={nameError ?? undefined} hint="2 to 60 characters. It is unique in this tenant.">
+      <FormField label={t('Name of the copy')} required error={nameError ?? undefined} hint={t('2 to 60 characters. It is unique in this organization.')}>
         <FormInput
           value={name}
           maxLength={NAME_MAX}

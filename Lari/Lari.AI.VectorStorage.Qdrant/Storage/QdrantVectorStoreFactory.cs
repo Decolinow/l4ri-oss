@@ -8,20 +8,34 @@ internal sealed class QdrantVectorStoreFactory : IVectorStoreFactory, IDurableMe
 {
     public string DurableComponentName => "Qdrant vector store";
 
+    private const string DefaultHost = "localhost";
+    private const int DefaultPort = 6334;
+
     private readonly string _moduleName;
 
-    public QdrantVectorStoreFactory(string moduleName = "qdrant")
+    private readonly QdrantConnection? _hostConnection;
+
+    public QdrantVectorStoreFactory(string moduleName = "qdrant", QdrantConnection? hostConnection = null)
     {
         _moduleName = moduleName;
+        _hostConnection = hostConnection;
     }
 
     public string ModuleName => _moduleName;
 
     public IVectorStore CreateStore(string moduleName, IReadOnlyDictionary<string, string> config)
     {
+        var connection = ResolveConnection(config);
+        var client = new QdrantClient(connection.Host, connection.Port, connection.Https, connection.ApiKey);
+        // The store owns this client: the module cache disposes the store when the configuration it was built from is replaced.
+        return new QdrantVectorStore(client, ownsClient: true);
+    }
+
+    internal QdrantConnection ResolveConnection(IReadOnlyDictionary<string, string> config)
+    {
         var host = config.TryGetValue("Host", out var hostValue) && !string.IsNullOrWhiteSpace(hostValue)
             ? hostValue
-            : "localhost";
+            : DefaultHost;
         if (host.Contains("://", StringComparison.Ordinal)
             || host.StartsWith('[')
             || host.Count(c => c == ':') == 1)
@@ -32,16 +46,21 @@ internal sealed class QdrantVectorStoreFactory : IVectorStoreFactory, IDurableMe
 
         var port = config.TryGetValue("Port", out var portValue) && int.TryParse(portValue, out var parsedPort)
             ? parsedPort
-            : 6334;
+            : DefaultPort;
         var https = TryParseBool(config, "Https");
         var apiKey = config.TryGetValue("ApiKey", out var apiKeyValue) && !string.IsNullOrWhiteSpace(apiKeyValue)
             ? apiKeyValue
             : null;
         var allowInsecureApiKey = TryParseBool(config, "AllowInsecureApiKey") ?? false;
 
-        var connection = QdrantConnectionPolicy.Resolve(host, port, https, apiKey, allowInsecureApiKey);
-        var client = new QdrantClient(connection.Host, connection.Port, connection.Https, connection.ApiKey);
-        return new QdrantVectorStore(client);
+        // Host and port left at the declared defaults mean that nobody chose an endpoint for this module: it is the server the
+        // host wired (for example from a connection string), not whatever listens on localhost.
+        if (_hostConnection is not null && apiKey is null && host == DefaultHost && port == DefaultPort)
+        {
+            return _hostConnection;
+        }
+
+        return QdrantConnectionPolicy.Resolve(host, port, https, apiKey, allowInsecureApiKey);
     }
 
     private static bool? TryParseBool(IReadOnlyDictionary<string, string> config, string key)

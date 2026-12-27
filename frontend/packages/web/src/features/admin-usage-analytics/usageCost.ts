@@ -1,24 +1,19 @@
-/**
- * How the usage screens print a cost. A cost from one call can be a fraction of a cent, so it cannot always have two decimals, but it
- * never needs eight: an amount of one cent or more has the two decimals of its currency, a smaller one keeps four significant digits
- * ($0.00001725, never $0.00001725000).
- */
-const SMALL_COST_THRESHOLD = 0.01;
-const SMALL_COST_SIGNIFICANT_DIGITS = 4;
+import { DISPLAY_LOCALE, formatDisplayCost, formatDisplayCurrency } from '../../utils/formatting';
 
-export function formatUsageCost(amount: number, currency: string | null | undefined, locale = 'en-US'): string {
+/**
+ * How the usage screens print a cost: the digits of its currency (two for USD, none for JPY, three for KWD) and `< US$ 0.01` for an
+ * amount under the smallest unit. The exact amount is the tooltip (`formatDisplayCostExact`), so nothing is lost and nothing is noisy.
+ */
+export function formatUsageCost(amount: number, currency: string | null | undefined, _locale = DISPLAY_LOCALE): string {
   const code = currency?.trim();
-  const small = amount !== 0 && Math.abs(amount) < SMALL_COST_THRESHOLD;
-  const plain: Intl.NumberFormatOptions = small
-    ? { maximumSignificantDigits: SMALL_COST_SIGNIFICANT_DIGITS }
-    : { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-  if (!code) return new Intl.NumberFormat(locale, plain).format(amount);
-  if (code.toUpperCase() === 'TOKENS') return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(amount)} tokens`;
-  try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency: code, ...plain }).format(amount);
-  } catch {
-    return `${code} ${new Intl.NumberFormat(locale, plain).format(amount)}`;
+  if (code && code.toUpperCase() !== 'TOKENS') {
+    try {
+      return formatDisplayCost(amount, code);
+    } catch {
+      return `${code} ${new Intl.NumberFormat(DISPLAY_LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)}`;
+    }
   }
+  return formatDisplayCost(amount, code);
 }
 
 /** The smallest "round" number at or above `value` (1, 2, 5 times a power of ten), the top of a chart axis. */
@@ -35,7 +30,7 @@ export function niceCeiling(value: number): number {
  * A cost on a chart axis: compact (1.2K, 3.4M) from ten thousand up, and only as many decimals as the tick step needs, so the ticks
  * of a 0 to 5 axis read $0, $1, $2 and those of a 0 to 0.0005 axis read $0.0001 ... instead of every tick repeating ".00".
  */
-export function formatAxisCost(amount: number, step: number, currency: string | null | undefined, locale = 'en-US'): string {
+export function formatAxisCost(amount: number, step: number, currency: string | null | undefined, locale = DISPLAY_LOCALE): string {
   const code = currency?.trim();
   const compact = Math.abs(amount) >= 10_000;
   const decimals = compact || step >= 1 || amount === 0 ? 0 : Math.min(8, Math.max(1, Math.ceil(-Math.log10(step) - 1e-9)));
@@ -44,7 +39,7 @@ export function formatAxisCost(amount: number, step: number, currency: string | 
     : { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
   if (!code || code.toUpperCase() === 'TOKENS') return new Intl.NumberFormat(locale, compact ? plain : { maximumFractionDigits: decimals }).format(amount);
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency: code, ...plain }).format(amount);
+    return formatDisplayCurrency(amount, code, plain);
   } catch {
     return `${code} ${new Intl.NumberFormat(locale, plain).format(amount)}`;
   }

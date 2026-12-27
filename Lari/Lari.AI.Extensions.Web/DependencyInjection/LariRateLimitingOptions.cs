@@ -6,7 +6,7 @@ namespace Lari.AI.Extensions.Web;
 /// Rate limits of the generic HTTP endpoints (<c>Lari:RateLimiting:*</c>). The defaults are the limits the host always had:
 /// 30 run starts per user per minute and 10 authentication requests per client address per minute. A load test from few users
 /// raises <see cref="RunsPermitPerMinute"/>; <see cref="Enabled"/> = false turns every limit off (tests, a trusted gateway that
-/// limits in front of the API). The partition keys (tenant and user for runs, client address for authentication) are fixed.
+/// limits in front of the API). The partition keys (tenant and user for runs, client address for authentication, and the typed identifier for sign-ins) are fixed.
 /// </summary>
 public sealed class LariRateLimitingOptions
 {
@@ -14,6 +14,8 @@ public sealed class LariRateLimitingOptions
     public const int DefaultRunsPermitPerMinute = 30;
     /// <summary>Default of <see cref="AuthPermitPerMinute"/>: 10 authentication requests per client address per minute.</summary>
     public const int DefaultAuthPermitPerMinute = 10;
+    /// <summary>Default of <see cref="AuthPermitPerIdentifier"/>: 10 sign-ins per identifier every 15 minutes.</summary>
+    public const int DefaultAuthPermitPerIdentifier = 10;
     /// <summary>Default of <see cref="MemoryGraphPermitPerMinute"/>: 120 memory-graph reads per tenant and user per minute.</summary>
     public const int DefaultMemoryGraphPermitPerMinute = 120;
     /// <summary>Default of <see cref="MemoryGraphWritePermitPerMinute"/>: 6 memory-graph retries and extraction previews per tenant and user per minute.</summary>
@@ -43,6 +45,12 @@ public sealed class LariRateLimitingOptions
     /// <summary><c>Lari:RateLimiting:Auth:PermitPerMinute</c>: authentication requests per client address per minute (fixed window), default 10.</summary>
     public int AuthPermitPerMinute { get; init; } = DefaultAuthPermitPerMinute;
 
+    /// <summary>
+    /// <c>Lari:RateLimiting:Auth:PermitPerIdentifier</c>: password sign-ins per tenant and identifier every 15 minutes (fixed window),
+    /// from any address, default 10. It applies besides <see cref="AuthPermitPerMinute"/>.
+    /// </summary>
+    public int AuthPermitPerIdentifier { get; init; } = DefaultAuthPermitPerIdentifier;
+
     /// <summary><c>Lari:RateLimiting:MemoryGraph:PermitPerMinute</c>: reads of the memory graph per tenant and user per minute (sliding window), default 120.</summary>
     public int MemoryGraphPermitPerMinute { get; init; } = DefaultMemoryGraphPermitPerMinute;
 
@@ -63,6 +71,7 @@ public sealed class LariRateLimitingOptions
             Enabled = ReadBool(section, "Enabled", true),
             RunsPermitPerMinute = ReadPermit(section, "Runs:PermitPerMinute", DefaultRunsPermitPerMinute),
             AuthPermitPerMinute = ReadPermit(section, "Auth:PermitPerMinute", DefaultAuthPermitPerMinute),
+            AuthPermitPerIdentifier = ReadPermit(section, "Auth:PermitPerIdentifier", DefaultAuthPermitPerIdentifier),
             MemoryGraphPermitPerMinute = ReadPermit(section, "MemoryGraph:PermitPerMinute", DefaultMemoryGraphPermitPerMinute),
             MemoryGraphWritePermitPerMinute = ReadPermit(section, "MemoryGraphWrite:PermitPerMinute", DefaultMemoryGraphWritePermitPerMinute),
             Store = ReadStore(section),

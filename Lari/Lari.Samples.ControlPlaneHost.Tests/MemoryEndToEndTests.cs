@@ -146,7 +146,7 @@ public sealed class MemoryEndToEndTests : IAsyncLifetime
             ["Modules:distribution-control-plane:ServiceToken"] = serviceToken,
         });
 
-        builder.Services.AddSingleton<IMemoryResultRanker>(new FusedMemoryRanker(new ReciprocalRankFusion()));
+        builder.Services.AddSingleton<IMemoryResultRanker>(new FusedMemoryRanker(new ReciprocalRankFusion(), MemoryRankingStrategyKind.ReciprocalRankFusion));
         builder.Services.AddDistributionModuleWorker(builder.Configuration);
 
         var app = builder.Build();

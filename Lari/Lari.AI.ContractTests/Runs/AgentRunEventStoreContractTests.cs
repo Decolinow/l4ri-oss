@@ -42,6 +42,34 @@ public abstract class AgentRunEventStoreContractTests : IAsyncLifetime
         };
 
     [Fact]
+    public async Task GetByRunAsync_ForATenant_ReturnsNothingOfAnotherTenant()
+    {
+        var store = RequireStore();
+        var root = AgentRunId.Create();
+        var child = AgentRunId.Create();
+        var ct = TestContext.Current.CancellationToken;
+        await store.AppendAsync(Event(root, 1, message: "mine"), ct);
+        await store.AppendAsync(Event(child, 1, rootRunId: root, message: "nested"), ct);
+
+        Assert.Equal(["mine"], (await store.GetByRunAsync("tenant-a", root, 0, ct)).Select(e => e.Message));
+        Assert.Equal(["mine"], (await store.GetByRunAsync("tenant-a", child, 0, ct)).Select(e => e.Message));
+        Assert.Empty(await store.GetByRunAsync("tenant-b", root, 0, ct));
+        Assert.Empty(await store.GetByRunAsync("tenant-b", child, 0, ct));
+    }
+
+    [Fact]
+    public async Task GetByRunAsync_ForATenant_ReturnsNoUnassignedEvent()
+    {
+        var store = RequireStore();
+        var runId = AgentRunId.Create();
+        var ct = TestContext.Current.CancellationToken;
+        await store.AppendAsync(Event(runId, 1, tenantId: ""), ct);
+
+        Assert.Empty(await store.GetByRunAsync("tenant-a", runId, 0, ct));
+        Assert.Empty(await store.GetByRunAsync("", runId, 0, ct));
+    }
+
+    [Fact]
     public async Task AppendAsync_ThenGetByRunAsync_ReturnsItOrderedBySequence()
     {
         var store = RequireStore();
@@ -155,6 +183,24 @@ public abstract class AgentRunEventStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheTenantScopedSessionReads_NeverReturnTheEventsOfAnotherTenantThatSharesTheSessionId()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var sessionId = Guid.NewGuid().ToString();
+        var runA = AgentRunId.Create();
+        var runB = AgentRunId.Create();
+        await store.AppendAsync(Event(runA, 1, rootRunId: runA, sessionId: sessionId, tenantId: "tenant-a", message: "of a"), ct);
+        await store.AppendAsync(Event(runB, 1, rootRunId: runB, sessionId: sessionId, tenantId: "tenant-b", message: "of b"), ct);
+
+        Assert.Equal(["of a"], (await store.GetBySessionNewestAsync("tenant-a", sessionId, 10, ct)).Select(e => e.Message));
+        Assert.Equal(["of b"], (await store.GetBySessionNewestAsync("tenant-b", sessionId, 10, ct)).Select(e => e.Message));
+        Assert.Equal(["of a"], (await store.GetBySessionAsync("tenant-a", sessionId, 10, ct)).Select(e => e.Message));
+        Assert.Empty(await store.GetBySessionNewestAsync("tenant-c", sessionId, 10, ct));
+        Assert.Empty(await store.GetBySessionAsync("tenant-c", sessionId, 10, ct));
+    }
+
+    [Fact]
     public async Task GetBySessionAsync_ForUnknownSession_ReturnsEmpty()
     {
         var store = RequireStore();
@@ -202,6 +248,132 @@ public abstract class AgentRunEventStoreContractTests : IAsyncLifetime
         var store = RequireStore();
 
         Assert.Equal(0, await store.GetLastSequenceAsync(AgentRunId.Create(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task DeleteBySessionAsync_RemovesTheSessionsEventsAndTheChildRunsOfItsRoots()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var session = Guid.NewGuid().ToString();
+        var otherSession = Guid.NewGuid().ToString();
+        var root = AgentRunId.Create();
+        var child = AgentRunId.Create();
+        var other = AgentRunId.Create();
+        await store.AppendAsync(Event(root, 1, sessionId: session), cancellation);
+        await store.AppendAsync(Event(child, 1, rootRunId: root), cancellation);
+        await store.AppendAsync(Event(other, 1, sessionId: otherSession), cancellation);
+
+        var removed = await store.DeleteBySessionAsync("tenant-a", session, cancellation);
+
+        Assert.Equal(2, removed);
+        Assert.Empty(await store.GetBySessionAsync(session, cancellationToken: cancellation));
+        Assert.Empty(await store.GetByRunAsync(root, cancellationToken: cancellation));
+        Assert.Single(await store.GetBySessionAsync(otherSession, cancellationToken: cancellation));
+    }
+
+    [Fact]
+    public async Task DeleteByRunsAsync_RemovesTheEventsOfTheListedRootRunsAndTheirChildren()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var session = Guid.NewGuid().ToString();
+        var discarded = AgentRunId.Create();
+        var child = AgentRunId.Create();
+        var kept = AgentRunId.Create();
+        await store.AppendAsync(Event(discarded, 1, sessionId: session), cancellation);
+        await store.AppendAsync(Event(child, 1, rootRunId: discarded), cancellation);
+        await store.AppendAsync(Event(kept, 1, sessionId: session), cancellation);
+
+        Assert.Equal(0, await store.DeleteByRunsAsync("tenant-b", [discarded], cancellation));
+        var removed = await store.DeleteByRunsAsync("tenant-a", [discarded], cancellation);
+
+        Assert.Equal(2, removed);
+        Assert.Empty(await store.GetByRunAsync(discarded, cancellationToken: cancellation));
+        Assert.Equal(kept, Assert.Single(await store.GetBySessionAsync(session, cancellationToken: cancellation)).RunId);
+    }
+
+    [Fact]
+    public async Task DeleteBySessionAsync_LeavesTheSameSessionIdOfAnotherTenant()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var session = Guid.NewGuid().ToString();
+        await store.AppendAsync(Event(AgentRunId.Create(), 1, sessionId: session, tenantId: "tenant-b"), cancellation);
+
+        var removed = await store.DeleteBySessionAsync("tenant-a", session, cancellation);
+
+        Assert.Equal(0, removed);
+        Assert.Single(await store.GetBySessionAsync(session, cancellationToken: cancellation));
+    }
+
+    [Fact]
+    public async Task AppendBatchAsync_StoresEveryEventOfTheBatchOfManyRunsSessionsAndSources()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var root = AgentRunId.Create();
+        var child = AgentRunId.Create();
+        var other = AgentRunId.Create();
+        var session = $"session-{Guid.NewGuid():N}";
+
+        await store.AppendBatchAsync(
+            [
+                Event(root, 2, message: "second", sessionId: session),
+                Event(other, 1, message: "other run"),
+                Event(root, 1, message: "first", sessionId: session),
+                Event(child, 3, rootRunId: root, message: "projected", sessionId: session, sourceRunId: child),
+                Event(root, 3, message: "third", sessionId: session)
+            ],
+            cancellation);
+
+        Assert.Equal(["first", "second", "third"], (await store.GetByRunAsync(root, cancellationToken: cancellation)).Select(e => e.Message));
+        Assert.Equal(["other run"], (await store.GetByRunAsync(other, cancellationToken: cancellation)).Select(e => e.Message));
+        Assert.Equal(3, (await store.GetBySessionAsync(session, cancellationToken: cancellation)).Count);
+        Assert.Equal(3, await store.GetLastSequenceAsync(root, cancellation));
+    }
+
+    [Fact]
+    public async Task AppendBatchAsync_AnEmptyBatchStoresNothing()
+    {
+        var store = RequireStore();
+
+        await store.AppendBatchAsync([], TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AppendBatchAsync_DeliveredAgain_DoesNotDuplicateAndTheLaterEventOfARepeatedIdWins()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var runId = AgentRunId.Create();
+        var first = Event(runId, 1, message: "first");
+        var second = Event(runId, 2, message: "second");
+        var secondRewritten = second with { Message = "second, rewritten" };
+
+        await store.AppendBatchAsync([first, second, secondRewritten], cancellation);
+        // The feed delivers the same batch again, and overlapping with one event of its own.
+        await store.AppendBatchAsync([first, second, secondRewritten], cancellation);
+        await store.AppendAsync(first, cancellation);
+
+        var events = await store.GetByRunAsync(runId, cancellationToken: cancellation);
+        Assert.Equal([1L, 2L], events.Select(e => e.Sequence));
+        Assert.Equal(first.EventId, events[0].EventId);
+        Assert.Equal(second.EventId, events[1].EventId);
+    }
+
+    [Fact]
+    public async Task AppendBatchAsync_ABatchAndASingleAppendOfTheSameIdLeaveOneEvent()
+    {
+        var store = RequireStore();
+        var cancellation = TestContext.Current.CancellationToken;
+        var runId = AgentRunId.Create();
+        var single = Event(runId, 1, message: "single");
+
+        await store.AppendAsync(single, cancellation);
+        await store.AppendBatchAsync([single, Event(runId, 2, message: "batched")], cancellation);
+
+        Assert.Equal(2, (await store.GetByRunAsync(runId, cancellationToken: cancellation)).Count);
     }
 
     private IAgentRunEventStore RequireStore()

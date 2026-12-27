@@ -1,9 +1,11 @@
 using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Core.Memory.Vector;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Retrieval.Domain;
+using Lari.AI.Runtime.Shared;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -29,7 +31,9 @@ public sealed class MemoryVectorJobWorker(
     IReadOnlyList<IMemoryBackend> memoryReaders,
     MemoryVectorJobOptions options,
     ILogger<MemoryVectorJobWorker>? logger = null,
-    TimeProvider? clock = null) : BackgroundService
+    TimeProvider? clock = null,
+    IMemoryAuditStore? audit = null,
+    ITenantStore? tenants = null) : BackgroundService
 {
     private static readonly TimeSpan QueueFiguresLifetime = TimeSpan.FromSeconds(5);
 
@@ -187,6 +191,16 @@ public sealed class MemoryVectorJobWorker(
             return;
         }
 
+        // An inactive tenant makes no paid call. The job keeps its attempts and runs when the tenant is active again.
+        if (await TenantActivity.IsInactiveAsync(tenants, job.TenantId, cancellationToken))
+        {
+            var held = _clock.GetUtcNow();
+            await jobs.UpdateAsync(
+                job with { State = MemoryVectorJobState.Pending, NextAttemptAt = held + TenantActivity.DeferralDelay, UpdatedAt = held },
+                cancellationToken);
+            return;
+        }
+
         var profile = await ProfileOfGenerationAsync(job, cancellationToken);
         if (profile is null)
         {
@@ -237,6 +251,22 @@ public sealed class MemoryVectorJobWorker(
             logger?.LogWarning(exception, "The memory of vector job {JobId} could not be checked after the write.", job.Id);
             await FinishFailedAsync(job, MemoryVectorWriteDeferredException.StoreUnavailable, final: false, budget: false, cancellationToken);
             return;
+        }
+
+        // The audit entry says which tiers hold the memory (the memory map and its tier filter read it). A failure leaves the job
+        // open: the upsert changes nothing the second time and the entry is written then.
+        if (audit is not null)
+        {
+            try
+            {
+                await audit.MarkTierWrittenAsync(job.TenantId, job.MemoryId, MemoryTierKind.Vector, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger?.LogWarning(exception, "The vector tier of job {JobId} could not be recorded on the memory.", job.Id);
+                await FinishFailedAsync(job, MemoryVectorWriteDeferredException.StoreUnavailable, final: false, budget: false, cancellationToken);
+                return;
+            }
         }
 
         await FinishAsync(job, MemoryVectorJobState.Done, "done", cancellationToken);

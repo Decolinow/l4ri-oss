@@ -106,6 +106,44 @@ public class ProviderEmbeddingGeneratorsTests
     }
 
     [Fact]
+    public async Task VertexAIEmbeddingGenerator_GenerateAsync_SplitsALargeInputIntoBatchesAndKeepsTheOrder()
+    {
+        var sizes = new List<int>();
+        var client = new Mock<PredictionServiceClient>();
+        client
+            .Setup(c => c.PredictAsync(It.IsAny<PredictRequest>(), It.IsAny<CallSettings>()))
+            .ReturnsAsync((PredictRequest request, CallSettings callSettings) =>
+            {
+                lock (sizes)
+                {
+                    sizes.Add(request.Instances.Count);
+                }
+
+                var response = new PredictResponse();
+                foreach (var instance in request.Instances)
+                {
+                    // The vector carries the input number, so the order of the result can be checked.
+                    response.Predictions.Add(EmbeddingsPrediction([float.Parse(instance.StructValue!.Fields["content"].StringValue)]));
+                }
+
+                return response;
+            });
+        var generator = new VertexAIEmbeddingGenerator(new VertexAIOptions
+        {
+            ProjectId = "project-1",
+            Location = "us-central1",
+            EmbedModel = "text-embedding-004"
+        }, client.Object);
+
+        var result = await generator.GenerateAsync(
+            Enumerable.Range(0, 250).Select(i => i.ToString()).ToList(),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal([100, 100, 50], sizes);
+        Assert.Equal(Enumerable.Range(0, 250).Select(i => (float)i), result.Select(e => e.Vector.Span[0]));
+    }
+
+    [Fact]
     public async Task VertexAIEmbeddingGenerator_GenerateAsync_LegacyEmbeddingContainer_IsParsed()
     {
         var client = new Mock<PredictionServiceClient>();
@@ -180,20 +218,22 @@ public class ProviderEmbeddingGeneratorsTests
     [Fact]
     public async Task BedrockEmbeddingGenerator_GenerateAsync_InvokesPerInputAndParsesEmbeddings()
     {
-        var responses = new Queue<string>(new[]
-        {
-            "{\"embedding\":[0.1,0.2,0.3]}",
-            "{\"embedding\":[0.4,0.5]}"
-        });
         var client = new Mock<AmazonBedrockRuntimeClient>(RegionEndpoint.USEast1);
         client
             .Setup(c => c.InvokeModelAsync(It.IsAny<InvokeModelRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InvokeModelRequest request, CancellationToken cancellationToken) =>
-                new InvokeModelResponse
+            {
+                // The calls run in parallel, so the reply depends on the input, not on the call order.
+                using var reader = new StreamReader(request.Body);
+                var reply = reader.ReadToEnd().Contains("hello", StringComparison.Ordinal)
+                    ? "{\"embedding\":[0.1,0.2,0.3]}"
+                    : "{\"embedding\":[0.4,0.5]}";
+                return new InvokeModelResponse
                 {
                     HttpStatusCode = HttpStatusCode.OK,
-                    Body = new MemoryStream(Encoding.UTF8.GetBytes(responses.Dequeue()))
-                });
+                    Body = new MemoryStream(Encoding.UTF8.GetBytes(reply))
+                };
+            });
 
         var generator = new BedrockEmbeddingGenerator(new BedrockOptions
         {

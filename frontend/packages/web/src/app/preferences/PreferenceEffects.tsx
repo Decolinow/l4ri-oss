@@ -9,6 +9,10 @@ export function PreferenceEffects() {
   const [preferences] = useUserPreferences();
 
   useLayoutEffect(() => {
+    document.documentElement.lang = preferences.language;
+  }, [preferences.language]);
+
+  useLayoutEffect(() => {
     const root = document.documentElement;
     const previous = {
       motion: root.getAttribute('data-lari-motion'),

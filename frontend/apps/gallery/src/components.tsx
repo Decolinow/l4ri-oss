@@ -3,14 +3,15 @@ import { Button, Flex, Input, Tag, Space } from 'antd';
 import { RobotOutlined, ApiOutlined, ArrowUpOutlined, DatabaseOutlined, SafetyOutlined, PlusOutlined, FileTextOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import {
-  LariAdminCard, LariLoading, LariEmptyState, LariAlert, LariErrorState, LariModal, AdminModalErrorProvider, LariDrawer,
+  LariAdminCard, LariLoader, LariEmptyState, LariAlert, LariErrorState, LariModal, AdminModalErrorProvider, LariDrawer,
   LariFormInput, LariFormTextarea, LariFormCheckbox, LariFormRadio, LariFormField, LariFormSelect, InfoTooltip,
   LariEntitySelect, LariMultiSelect, LariChoiceGroup, LariSettingToggle, LariRepeatableFieldList,
   LariDataTable, LariTableTitle, LariAuditTrailPanel, LariMetricCard, LariFilterBar, LariTabs, LariExpandableCard,
   LariCodeBlock, LariApprovalWorkflow, LariLineChart, LariColumnChart, LariStackedAreaChart, LariHorizontalBarChart,
   LariStatusTag, LariCopyChip, LariDecimalInput, LariBadgeCount, LariRowActions, LariTechnicalDetails, humanize,
 } from '@lari/web/ui';
-import { useLariConfirm } from '@lari/web/ui';
+import { useLariConfirm, StatusTag } from '@lari/web/ui';
+import { ToolCallView } from '@lari-internal/features/chat/ToolCallView';
 import { Block, LONG, LONGWORD, rows, Row } from './common';
 
 const noop = () => {};
@@ -49,14 +50,14 @@ export function Alerts() {
           <div className="gallery-util-flex-1-634a28b gallery-util-min-width-0-33f2a66" ><LariErrorState variant="page" title="Access denied" message={LONG} /></div>
         </Flex>
       </Block>
-      <Block title="LariEmptyState (short / long / with child action) and LariLoading (default / long label / no label-ish)">
+      <Block title="LariEmptyState (short / long / with child action) and LariLoader (default / long label / no label-ish)">
         <Flex gap="large" wrap align="start">
           <div className="gallery-util-width-100-16000cc gallery-util-max-width-280px-20af1c2" ><LariEmptyState>No agents yet.</LariEmptyState></div>
           <div className="gallery-util-width-100-16000cc gallery-util-max-width-280px-20af1c2" ><LariEmptyState>{LONG}</LariEmptyState></div>
           <div className="gallery-util-width-100-16000cc gallery-util-max-width-280px-20af1c2" ><LariEmptyState><div>No documents found<br /><Button className="gallery-util-margin-top-8px-0d69e4b" type="primary" icon={<PlusOutlined />} >Upload document</Button></div></LariEmptyState></div>
-          <div className="gallery-util-width-100-16000cc gallery-util-max-width-200px-99b2da2" ><LariLoading label="Loading agents…" /></div>
-          <div className="gallery-util-width-100-16000cc gallery-util-max-width-280px-20af1c2" ><LariLoading label={LONG.slice(0, 70)} ariaLabel="Busy" /></div>
-          <div className="gallery-util-width-100-16000cc gallery-util-max-width-120px-376cffd" ><LariLoading label="" /></div>
+          <div className="gallery-util-width-100-16000cc gallery-util-max-width-200px-99b2da2" ><LariLoader variant="page" delayMs={0} label="Loading agents…" /></div>
+          <div className="gallery-util-width-100-16000cc gallery-util-max-width-280px-20af1c2" ><LariLoader variant="page" delayMs={0} label={LONG.slice(0, 70)} /></div>
+          <div className="gallery-util-width-100-16000cc gallery-util-max-width-120px-376cffd" ><LariLoader variant="page" delayMs={0} hiddenLabel="Busy" /></div>
         </Flex>
       </Block>
     </>
@@ -128,6 +129,9 @@ export function Status() {
           <LariStatusTag status="Failed" icon={<SafetyOutlined />} />
           <LariStatusTag status={LONG.slice(0, 60)} />
         </Flex>
+      </Block>
+      <Block title="StatusTag (registry) - Stale (warning, transient) and Expired (error, needs action) never share a colour">
+        <Flex gap="small" wrap>{['Stale', 'Expired', 'Revoked', 'Suspended', 'Active'].map((s) => <StatusTag key={s} status={s} />)}</Flex>
       </Block>
       <Block title="humanize - identifiers become readable text; GUIDs and sentences pass through">
         <Flex vertical gap="small">{raw.map((v) => <span key={v}><code>{v}</code> to {humanize(v)}</span>)}</Flex>
@@ -487,12 +491,54 @@ const campaignList = {
   itemNoun: 'campaigns',
 };
 
+type Review = { id: string; subject: string; reason: string; status: string; amount: number; country: string; opened: string; assignee: string };
+const reviews: Review[] = [
+  { id: 'rv-1', subject: 'Review of order ord-0001 (synthetic)', reason: 'Velocity: five orders from one device in ten minutes', status: 'Pending', amount: 1234.5, country: 'Brazil', opened: '2027-01-12 09:15', assignee: 'ada.admin@example.test' },
+  { id: 'rv-2', subject: 'Case case-0002', reason: 'Mismatch between billing and shipping country', status: 'Pending', amount: 87, country: 'Portugal', opened: '2027-01-12 10:40', assignee: 'ben.kim@example.test' },
+];
+const reviewColumns = [
+  { header: 'Subject', render: (r: Review) => r.subject },
+  { header: 'Status', render: (r: Review) => <LariStatusTag status={r.status} /> },
+  { header: 'Reason', render: (r: Review) => r.reason },
+  { header: 'Amount', kind: 'money' as const, render: (r: Review) => `US$ ${r.amount.toLocaleString('en-US')}` },
+  { header: 'Country', render: (r: Review) => r.country },
+  { header: 'Opened', kind: 'date' as const, render: (r: Review) => r.opened },
+  { header: 'Assignee', render: (r: Review) => r.assignee },
+];
+const queueColumns = [
+  { header: 'Case', render: (r: Review) => r.subject },
+  { header: 'Status', render: (r: Review) => <LariStatusTag status={r.status} /> },
+  { header: 'Amount', kind: 'money' as const, priority: 1 as const, render: (r: Review) => `US$ ${(r.amount * 1000).toLocaleString('en-US')}.00` },
+  { header: 'Exposure', kind: 'money' as const, priority: 1 as const, render: (r: Review) => `US$ ${(r.amount * 7000).toLocaleString('en-US')}.00` },
+  { header: 'Opened', kind: 'date' as const, priority: 1 as const, render: (r: Review) => r.opened },
+];
+const reviewList = {
+  getKey: (r: Review) => r.id,
+  getRowLabel: (r: Review) => r.subject,
+  items: reviews,
+  columns: reviewColumns,
+  layout: 'rows' as const,
+  rowActions: () => [
+    { key: 'approve', label: 'Approve', primary: true, showLabel: true, onClick: noop },
+    { key: 'deny', label: 'Deny', danger: true, keepInline: true, showLabel: true, onClick: noop },
+  ],
+  maxRowActions: 3,
+  itemNoun: 'reviews',
+};
+
 /** The three adaptive layouts of LariDataTable at the container widths of the console, with extreme data. */
 export function AdaptiveLists() {
   return (
     <>
       <Block title="Record rows (layout A) in a 320 px container: stacked, primary action as an icon, long name and 60 character word wrap">
         <div className="gallery-adaptive gallery-adaptive--w320"><LariDataTable {...campaignList} aria-label="Campaigns 320" /></div>
+      </Block>
+      <Block title="Record rows with wide fields and inline decisions at 375 and 390 px: the title keeps a readable width, the decisions go under it, density compact is shorter">
+        <Flex vertical gap="large">
+          <div className="gallery-adaptive gallery-adaptive--w375"><LariDataTable {...reviewList} aria-label="Reviews 375" /></div>
+          <div className="gallery-adaptive gallery-adaptive--w390"><LariDataTable {...reviewList} aria-label="Reviews 390 compact" density="compact" /></div>
+          <div className="gallery-adaptive gallery-adaptive--w375"><LariDataTable {...reviewList} columns={queueColumns} layout="table" aria-label="Queue 375" /></div>
+        </Flex>
       </Block>
       <Block title="Record rows in a 672 px container (768 px window): title, status and action, fields on the second line">
         <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} aria-label="Campaigns 672" onSelect={noop} /></div>
@@ -501,7 +547,7 @@ export function AdaptiveLists() {
         <div className="gallery-adaptive gallery-adaptive--w1232"><LariDataTable {...campaignList} aria-label="Campaigns 1232" getSearchText={(c: Campaign) => c.name}
           chipFilter={{ label: 'Status filter', get: (c: Campaign) => c.status, options: [{ value: 'Active', label: 'Active' }, { value: 'Paused', label: 'Paused' }, { value: 'Draft', label: 'Draft' }] }} /></div>
       </Block>
-      <Block title="Priority table (layout B): 320, 604, 892 and 1232 px containers; low-priority columns move to the row detail">
+      <Block title="Priority table (layout B): 320 (too narrow for the title, so record rows), 604, 892 and 1232 px containers; low-priority columns move to the row detail">
         <Flex vertical gap="large">
           {([['w320', 320], ['w604', 604], ['w892', 892], ['w1232', 1232]] as const).map(([cls, width]) => (
             <div key={cls} className={`gallery-adaptive gallery-adaptive--${cls}`}>
@@ -527,6 +573,30 @@ export function AdaptiveLists() {
           <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} state={{ status: 'partial', error: 'One source did not answer, so the list may be incomplete.' }} /></div>
           <div className="gallery-adaptive gallery-adaptive--w672"><LariDataTable {...campaignList} items={[]} state={{ status: 'ready', empty: { title: 'No campaigns yet', description: 'A campaign groups content, budget and channels.', action: { label: 'New campaign', onClick: noop } } }} /></div>
         </Flex>
+      </Block>
+    </>
+  );
+}
+
+export function ApprovalCard() {
+  const paused = (overrides: Record<string, unknown>) => ({ id: 'call', toolName: 'media_generate_image', arguments: '', sequence: 1, status: 'pending_approval' as const, ...overrides });
+  const longPrompt = `Photorealistic portrait of a scientist reading a paper under warm morning light, shallow depth of field, ${LONG}`;
+  return (
+    <>
+      <Block title="Paused tool call: sentence from the arguments, labelled rows, raw JSON under Technical details">
+        <ToolCallView
+          tool={paused({ arguments: JSON.stringify({ brandId: '3f2b8c1e-5a4d-4c6e-9b7a-1d2e3f4a5b6c', aspectRatio: '4:5', prompt: longPrompt }) })}
+          onApprove={noop}
+        />
+      </Block>
+      <Block title="Paused tool call with a label written for the call">
+        <ToolCallView
+          tool={paused({ toolName: 'api_issue_refund_01a2144487f9', annotationText: 'Refund order 1042 for 5.00 USD', arguments: JSON.stringify({ orderId: 1042, amount: 5, currency: 'USD' }) })}
+          onApprove={noop}
+        />
+      </Block>
+      <Block title="Paused tool call without arguments">
+        <ToolCallView tool={paused({ toolName: 'generate_guid', arguments: '{}' })} onApprove={noop} />
       </Block>
     </>
   );

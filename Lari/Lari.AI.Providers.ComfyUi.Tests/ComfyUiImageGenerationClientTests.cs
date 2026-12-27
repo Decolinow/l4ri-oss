@@ -6,6 +6,7 @@ using Lari.AI.Providers.ComfyUi.Concurrency;
 using Lari.AI.Providers.ComfyUi.Configuration;
 using Lari.AI.Providers.ComfyUi.Exceptions;
 using Lari.AI.Providers.ComfyUi.Media;
+using Lari.AI.Providers.ComfyUi.Workflow;
 using Lari.AI.Testing.Http;
 using Xunit;
 using static Lari.AI.Providers.ComfyUi.Tests.ComfyUiTestSupport;
@@ -47,6 +48,44 @@ public sealed class ComfyUiImageGenerationClientTests
             paths);
         Assert.All(server.Handler.Requests, r => Assert.Equal($"Bearer {Token}", r.Header("Authorization")));
         Assert.DoesNotContain(server.Handler.Requests, r => r.Uri!.ToString().Contains(Token));
+    }
+
+    [Fact]
+    public async Task Generate_ReportsTheDiffusionModelFromTheWorkflowInsteadOfTheUnusedCheckpointOption()
+    {
+        const string workflow = """
+            {
+              "1":{"class_type":"UNETLoader","inputs":{"unet_name":"z_image_turbo_nvfp4.safetensors","weight_dtype":"default"}},
+              "2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen_3_4b_fp4_mixed.safetensors","type":"lumina2","device":"default"}},
+              "3":{"class_type":"VAELoader","inputs":{"vae_name":"ae.safetensors"}},
+              "4":{"class_type":"CLIPTextEncode","inputs":{"text":"{{prompt}}","clip":["2",0]}},
+              "5":{"class_type":"EmptySD3LatentImage","inputs":{"width":"{{width}}","height":"{{height}}","batch_size":"{{count}}"}},
+              "6":{"class_type":"KSampler","inputs":{"model":["1",0],"positive":["4",0],"latent_image":["5",0],"seed":"{{seed}}","steps":"{{steps}}","cfg":"{{cfg}}","sampler_name":"{{sampler}}","scheduler":"simple","denoise":1.0}},
+              "7":{"class_type":"VAEDecode","inputs":{"samples":["6",0],"vae":["3",0]}},
+              "8":{"class_type":"SaveImage","inputs":{"images":["7",0],"filename_prefix":"{{output_prefix}}"}}
+            }
+            """;
+        var server = new FakeComfyServer();
+        var options = Options(o => o.WorkflowTemplate = workflow);
+        var policy = Policy(p =>
+        {
+            p.AllowedClassTypes = [.. p.AllowedClassTypes, "UNETLoader", "CLIPLoader", "VAELoader"];
+            p.AllowedDiffusionModels = ["z_image_turbo_nvfp4.safetensors"];
+            p.AllowedTextEncoders = ["qwen_3_4b_fp4_mixed.safetensors"];
+            p.AllowedVaes = ["ae.safetensors"];
+        });
+
+        var result = await server.Client(options, policy).GenerateAsync(Request());
+
+        Assert.Equal("z_image_turbo_nvfp4.safetensors", result.ModelId);
+        Assert.Equal("z_image_turbo_nvfp4.safetensors", (string)Graph(server)["1"]!["inputs"]!["unet_name"]!);
+
+        var asyncServer = new FakeComfyServer();
+        var asyncClient = asyncServer.Client(options, policy);
+        var handle = await asyncClient.SubmitAsync(Request());
+        Assert.Equal("z_image_turbo_nvfp4.safetensors", handle.ModelId);
+        var resumedResult = await asyncClient.GetResultAsync(handle);
+        Assert.Equal("z_image_turbo_nvfp4.safetensors", resumedResult.ModelId);
     }
 
     [Fact]
@@ -94,7 +133,7 @@ public sealed class ComfyUiImageGenerationClientTests
     }
 
     [Fact]
-    public async Task Edit_RefusesAMaskBecauseTheWorkflowDoesNotSupportInpainting()
+    public async Task Edit_RefusesAMaskWithoutAnInpaintWorkflow()
     {
         var server = new FakeComfyServer();
         var client = server.Client(options: Img2ImgOptions());
@@ -121,6 +160,48 @@ public sealed class ComfyUiImageGenerationClientTests
 
         Assert.Equal(1, server.ReferenceUploads);
         Assert.Equal(1, server.ReferenceDeletes);
+    }
+
+    [Fact]
+    public async Task Generate_WhenOnlyTheReferenceCleanupFails_StillReturnsTheImage()
+    {
+        var server = new FakeComfyServer
+        {
+            Override = request => request.Method == HttpMethod.Delete && request.RequestUri!.AbsolutePath.StartsWith("/lari/references/", StringComparison.Ordinal)
+                ? HttpResponses.Status(HttpStatusCode.InternalServerError)
+                : null
+        };
+        var reference = new ReferenceAsset("key", "image/png", Content: FixtureFile.ReadBytes("output.png"));
+
+        var result = await server.Client(options: Img2ImgOptions())
+            .GenerateAsync(new ImageGenerationRequest("a portrait", [reference]), TestContext.Current.CancellationToken);
+
+        Assert.Single(result.Images);
+    }
+
+    [Fact]
+    public async Task Generate_WhenTheServerGoesQuietWhileWaiting_KeepsPollingInsteadOfAbandoningTheJob()
+    {
+        var failures = 0;
+        var server = new FakeComfyServer
+        {
+            Override = request =>
+            {
+                if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.StartsWith("/history/", StringComparison.Ordinal)
+                    && Interlocked.Increment(ref failures) <= 6)
+                {
+                    return HttpResponses.Status(HttpStatusCode.ServiceUnavailable);
+                }
+
+                return null;
+            }
+        };
+
+        var result = await server.Client().GenerateAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Single(result.Images);
+        Assert.Single(server.Posts("/prompt"));
+        Assert.Empty(server.Posts("/queue"));
     }
 
     [Fact]
@@ -184,7 +265,7 @@ public sealed class ComfyUiImageGenerationClientTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(new(" ", [])));
         await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(new("p", [reference])));
-        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request("4:3")));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request("wide")));
         await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request(count: 9)));
         await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(new("p", [], OutputFormat: "jpeg")));
 
@@ -228,9 +309,139 @@ public sealed class ComfyUiImageGenerationClientTests
         var server = new FakeComfyServer();
         var client = server.Client(Options(o => o.WorkflowTemplate = template));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request(count: 2)));
         await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(Request("16:9")));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SubmitAsync(Request(count: 2)));
         Assert.Empty(server.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Generate_WithManyImagesAndNoBatchMarker_RunsOneJobPerImage()
+    {
+        var template = FixtureFile.ReadText("workflow-sdxl.json").Replace("\"{{count}}\"", "1");
+        var server = new FakeComfyServer();
+
+        var result = await server.Client(Options(o => o.WorkflowTemplate = template))
+            .GenerateAsync(Request(count: 3) with { Seed = 10 }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, result.Images.Count);
+        Assert.Equal(3, server.Posts("/prompt").Count());
+        Assert.Equal([10L, 11L, 12L], result.Images.Select(image => image.Seed!.Value).ToArray());
+        Assert.Contains(result.Warnings, warning => warning.Contains("one at a time", StringComparison.Ordinal));
+    }
+
+    private static string PrefixTemplate()
+        => FixtureFile.ReadText("workflow-sdxl.json").Replace("\"filename_prefix\": \"lari\"", "\"filename_prefix\": \"{{output_prefix}}\"");
+
+    [Fact]
+    public async Task Generate_WithAnOutputPrefix_NamesTheFilesByScopeAndJobAndDeletesThemAfterTheDownload()
+    {
+        var server = new FakeComfyServer();
+
+        var result = await server.Client(Options(o => o.WorkflowTemplate = PrefixTemplate()))
+            .GenerateAsync(Request(), TestContext.Current.CancellationToken);
+
+        var prefix = (string)Graph(server)["9"]!["inputs"]!["filename_prefix"]!;
+        Assert.Equal($"lari/{ScopeFingerprint[..16]}/{server.LastPromptId}", prefix);
+        Assert.Single(server.OutputDeletes);
+        Assert.StartsWith(server.LastPromptId!, server.OutputDeletes[0], StringComparison.Ordinal);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Fact]
+    public void OutputPrefix_IsRefusedOutsideASaveNode()
+    {
+        var template = FixtureFile.ReadText("workflow-sdxl.json").Replace("\"ckpt_name\"", "\"filename_prefix\"");
+        template = template.Replace("{{checkpoint}}", "{{output_prefix}}");
+
+        Assert.Throws<ComfyUiException>(() => ComfyUiWorkflowTemplate.Parse(template, Policy()));
+    }
+
+    [Fact]
+    public async Task Generate_WhenTheOutputDeleteFails_ReturnsTheImageWithAWarning()
+    {
+        var server = new FakeComfyServer { FailOutputDelete = true };
+
+        var result = await server.Client(Options(o => o.WorkflowTemplate = PrefixTemplate()))
+            .GenerateAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Single(result.Images);
+        Assert.Contains(result.Warnings, warning => warning.Contains("could not be deleted", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Generate_WithoutAnOutputPrefixOrWithTheOptionOff_DoesNotAskForADelete()
+    {
+        var server = new FakeComfyServer();
+        await server.Client().GenerateAsync(Request(), TestContext.Current.CancellationToken);
+        await server.Client(Options(o =>
+        {
+            o.WorkflowTemplate = PrefixTemplate();
+            o.DeleteOutputsAfterDownload = false;
+        })).GenerateAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Empty(server.OutputDeletes);
+    }
+
+    [Fact]
+    public async Task Generate_UsesTheSeedOfTheRequestAndReturnsItOnTheImages()
+    {
+        var server = new FakeComfyServer();
+
+        var result = await server.Client().GenerateAsync(Request() with { Seed = 777 }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(777, (long)Graph(server)["3"]!["inputs"]!["seed"]!);
+        Assert.Equal(777, result.Images[0].Seed);
+    }
+
+    [Fact]
+    public async Task Generate_WithoutASeed_ReturnsTheOneThatWasDrawn()
+    {
+        var server = new FakeComfyServer();
+
+        var result = await server.Client().GenerateAsync(Request(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(12345, result.Images[0].Seed);
+    }
+
+    [Fact]
+    public async Task Generate_RefusesASeedOutOfRange()
+    {
+        var server = new FakeComfyServer();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => server.Client().GenerateAsync(Request() with { Seed = -1 }));
+        Assert.Empty(server.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Generate_WithAnUnlistedRatio_UsesTheNearestSizeAndReportsAWarning()
+    {
+        var server = new FakeComfyServer();
+
+        var result = await server.Client().GenerateAsync(Request("21:9"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1344, (int)Graph(server)["5"]!["inputs"]!["width"]!);
+        Assert.Single(result.Warnings);
+    }
+
+    [Fact]
+    public async Task Generate_EscapesParenthesesSoThePromptCannotChangeWordWeights()
+    {
+        var server = new FakeComfyServer();
+
+        await server.Client().GenerateAsync(new ImageGenerationRequest("a (red) door", []), TestContext.Current.CancellationToken);
+
+        Assert.Contains("a \\(red\\) door", Graph(server).ToJsonString().Replace("\\\\", "\\"));
+    }
+
+    [Fact]
+    public async Task Generate_KeepsParenthesesWhenEscapingIsOff()
+    {
+        var server = new FakeComfyServer();
+
+        await server.Client(Options(o => o.EscapePromptWeights = false))
+            .GenerateAsync(new ImageGenerationRequest("a (red) door", []), TestContext.Current.CancellationToken);
+
+        Assert.Contains("a (red) door", Graph(server).ToJsonString());
     }
 
     [Fact]
@@ -293,7 +504,7 @@ public sealed class ComfyUiImageGenerationClientTests
 
         var failure = await Assert.ThrowsAsync<ComfyUiException>(() => server.Client().GenerateAsync(Request()));
 
-        Assert.Equal(ComfyUiErrorCategory.Unavailable, failure.Category);
+        Assert.Equal(ComfyUiErrorCategory.OutOfMemory, failure.Category);
         Assert.True(failure.IsTransient);
     }
 
@@ -333,6 +544,25 @@ public sealed class ComfyUiImageGenerationClientTests
         Assert.True(failure.IsTransient);
         Assert.Equal(server.LastPromptId, failure.Handle!.ProviderRequestId);
         Assert.Single(server.Posts("/prompt"));
+    }
+
+    [Fact]
+    public async Task Deadline_SaysHowManyJobsWereAheadInTheServerQueue()
+    {
+        var server = new FakeComfyServer
+        {
+            History = ["{}"],
+            QueueFor = id => $$"""
+                {"queue_running":[[1,"other-job-0001",{},{},[]]],"queue_pending":[[2,"other-job-0002",{},{},[]],[3,"{{id}}",{},{},[]]]}
+                """
+        };
+        var client = server.Client(Options(o => o.TimeoutSeconds = 5), time: new StepTimeProvider(TimeSpan.FromSeconds(1)));
+
+        var failure = await Assert.ThrowsAsync<ComfyUiException>(() => client.GenerateAsync(Request()));
+
+        Assert.Equal(ComfyUiErrorCategory.Timeout, failure.Category);
+        Assert.Equal(2, failure.JobsAhead);
+        Assert.Contains("behind 2 other job(s)", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -575,5 +805,16 @@ public sealed class ComfyUiImageGenerationClientTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         public override long GetTimestamp() => _ticks += step.Ticks;
+    }
+
+    internal sealed class ManualTimeProvider : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public void Advance(TimeSpan span) => Interlocked.Add(ref _ticks, span.Ticks);
     }
 }

@@ -27,6 +27,29 @@ public sealed class HeyGenErrorTests
     }
 
     [Fact]
+    public async Task AFinishedVideoIsDeleted_AndOneStillBeingMadeIsLeftAlone()
+    {
+        var finished = new FakeHttpMessageHandler(request => request.Method == HttpMethod.Delete
+            ? HttpResponses.Status(HttpStatusCode.OK)
+            : Json(HttpStatusCode.OK, "get-completed.json"));
+        var running = new FakeHttpMessageHandler(_ => Json(HttpStatusCode.OK, "get-processing.json"));
+
+        Assert.Equal(GenerationJobDeletion.Deleted, await Client(finished).DeleteAsync(StoredHandle(), TestContext.Current.CancellationToken));
+        Assert.Equal(GenerationJobDeletion.JobActive, await Client(running).DeleteAsync(StoredHandle(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpMethod.Delete, finished.Requests[^1].Method);
+        Assert.Single(running.Requests);
+    }
+
+    [Fact]
+    public async Task AVideoHeyGenNoLongerKnowsCountsAsDeleted()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.NotFound));
+
+        Assert.Equal(GenerationJobDeletion.Deleted, await Client(handler).DeleteAsync(StoredHandle(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A401IsPermanent()
     {
         var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.Unauthorized));
@@ -115,6 +138,44 @@ public sealed class HeyGenErrorTests
 
         Assert.Equal(HeyGenErrorCategory.Unavailable, exception.Category);
         Assert.Equal(4, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task AServerErrorOnACreateWithoutAKeyIsNotRepeatedBecauseItMayAlreadyBeBilled()
+    {
+        var handler = new FakeHttpMessageHandler(_ => Retry(HttpResponses.Status(HttpStatusCode.BadGateway)));
+
+        var exception = await Assert.ThrowsAsync<HeyGenException>(
+            () => Client(handler).SubmitAsync(UrlAudioRequest(), null, TestContext.Current.CancellationToken));
+
+        Assert.Equal(HeyGenErrorCategory.Unavailable, exception.Category);
+        Assert.True(exception.IsOutcomeUnknown);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheCapFailsAtOnceWithoutWaiting()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)));
+
+        var exception = await Assert.ThrowsAsync<HeyGenException>(
+            () => Client(handler).SubmitAsync(UrlAudioRequest(), "k", TestContext.Current.CancellationToken));
+
+        Assert.Equal(HeyGenErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheConfiguredCapFailsAtOnce()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(10)));
+
+        var exception = await Assert.ThrowsAsync<HeyGenException>(
+            () => Client(handler, new Lari.AI.Providers.HeyGen.Configuration.HeyGenOptions { ApiKey = "secret", MaxRetryAfterSeconds = 5 })
+                .SubmitAsync(UrlAudioRequest(), "k", TestContext.Current.CancellationToken));
+
+        Assert.Equal(HeyGenErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

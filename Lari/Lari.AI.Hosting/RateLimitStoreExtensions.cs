@@ -5,6 +5,7 @@ using Lari.AI.Extensions.Web.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 
 namespace Lari.AI.Hosting;
@@ -42,8 +43,9 @@ public static class RateLimitStoreExtensions
 
         // The connection is the one the host shares for the locks (registered because ConnectionStrings:Redis is set). It is resolved on
         // the first limited request, inside the limiter's timeout and failure handling, so a Redis that is down never fails a request.
+        var redis = RedisLimiterSettings.FromConfiguration(configuration);
         services.TryAddSingleton<ILariRateLimiterFactory>(provider => new RedisRateLimiterFactory(
-            provider, provider.GetService<TimeProvider>()));
+            provider, redis, provider.GetService<TimeProvider>(), provider.GetService<ILoggerFactory>()?.CreateLogger("Lari.AI.Hosting.RedisRateLimiter")));
         return services;
     }
 }
@@ -53,14 +55,19 @@ public static class RateLimitStoreExtensions
 /// Redis fails no limiter asks it again for a moment. The multiplexer is resolved on first use, off the request thread (creating a
 /// connection to a Redis that is down can block for the connect timeout), and is then reused.
 /// </summary>
-internal sealed class RedisRateLimiterFactory(IServiceProvider services, TimeProvider? clock = null) : ILariRateLimiterFactory
+internal sealed class RedisRateLimiterFactory(
+    IServiceProvider services,
+    RedisLimiterSettings settings,
+    TimeProvider? clock = null,
+    ILogger? logger = null) : ILariRateLimiterFactory
 {
-    private readonly RedisRateLimiterCircuit _circuit = new(clock);
+    private readonly RedisRateLimiterCircuit _circuit = new(clock, settings.FailuresBeforeOpen, logger);
     private IConnectionMultiplexer? _redis;
 
     public RateLimiter Create(string policyName, string partitionKey, int permitLimit, TimeSpan window, int segmentsPerWindow)
         => new RedisSlidingWindowRateLimiter(
-            Database, policyName, partitionKey, permitLimit, window, segmentsPerWindow, clock: clock, circuit: _circuit);
+            Database, policyName, partitionKey, permitLimit, window, segmentsPerWindow,
+            timeout: settings.Timeout, cooldown: settings.Cooldown, clock: clock, circuit: _circuit);
 
     private ValueTask<IDatabase> Database()
         => _redis is { } connected
@@ -71,4 +78,27 @@ internal sealed class RedisRateLimiterFactory(IServiceProvider services, TimePro
                 _redis = redis;
                 return redis.GetDatabase();
             }));
+}
+
+/// <summary>
+/// <c>Lari:RateLimiting:Redis</c>: how long a Redis call may take before the request is judged by the local limiter
+/// (<c>TimeoutMilliseconds</c>, 50), how long every policy then counts locally (<c>CooldownSeconds</c>, 2), and how many failures in a row
+/// open that switch (<c>FailuresBeforeOpen</c>, 3).
+/// </summary>
+internal sealed record RedisLimiterSettings(TimeSpan Timeout, TimeSpan Cooldown, int FailuresBeforeOpen)
+{
+    public static RedisLimiterSettings FromConfiguration(IConfiguration configuration)
+    {
+        var section = configuration.GetSection("Lari:RateLimiting:Redis");
+        var timeoutMs = section.GetValue("TimeoutMilliseconds", (int)RedisSlidingWindowRateLimiter.DefaultTimeout.TotalMilliseconds);
+        var cooldownSeconds = section.GetValue("CooldownSeconds", RedisSlidingWindowRateLimiter.DefaultCooldown.TotalSeconds);
+        var failures = section.GetValue("FailuresBeforeOpen", RedisRateLimiterCircuit.DefaultFailuresBeforeOpen);
+        if (timeoutMs < 1 || cooldownSeconds <= 0 || failures < 1)
+        {
+            throw new InvalidOperationException(
+                "Lari:RateLimiting:Redis needs TimeoutMilliseconds of at least 1, CooldownSeconds above 0 and FailuresBeforeOpen of at least 1.");
+        }
+
+        return new RedisLimiterSettings(TimeSpan.FromMilliseconds(timeoutMs), TimeSpan.FromSeconds(cooldownSeconds), failures);
+    }
 }

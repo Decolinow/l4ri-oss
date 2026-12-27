@@ -28,7 +28,8 @@ internal sealed class GeminiStream(HttpResponseMessage response, Stream body, Ca
 /// <summary>
 /// Sends the Gemini API calls with the rules every call shares. One deadline covers the whole call, retries and waits
 /// included. A 429 or 5xx answer is retried up to <see cref="GeminiOptions.MaxRetries"/> times after <c>Retry-After</c> or
-/// an exponential delay, but a wait longer than the host ceiling or than what is left of the deadline ends the call with
+/// an exponential delay (a caller that pays per call can ask for a 5xx to count as an unknown outcome, which is never
+/// retried), but a wait longer than the host ceiling or than what is left of the deadline ends the call with
 /// the failure instead. A timeout, or a transport failure after a connection existed, is never retried: the call may
 /// already have been processed and billed, so it surfaces with <see cref="GeminiException.IsOutcomeUnknown"/> set.
 /// A redirect is refused because the key would travel with it. The body is read within a byte cap.
@@ -40,7 +41,8 @@ internal sealed class GeminiRequestSender(GeminiOptions options, HttpClient http
         int timeoutSeconds,
         long maxBodyBytes,
         CancellationToken cancellationToken,
-        Func<HttpStatusCode, bool>? accept = null)
+        Func<HttpStatusCode, bool>? accept = null,
+        bool serverErrorIsOutcomeUnknown = false)
     {
         var total = TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -52,7 +54,7 @@ internal sealed class GeminiRequestSender(GeminiOptions options, HttpClient http
                 var body = await ReadBoundedAsync(response.Content, maxBodyBytes, deadline.Token).ConfigureAwait(false);
                 return new GeminiHttpResponse(response.StatusCode, body);
             }
-        }).ConfigureAwait(false);
+        }, serverErrorIsOutcomeUnknown).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -99,7 +101,8 @@ internal sealed class GeminiRequestSender(GeminiOptions options, HttpClient http
         CancellationTokenSource deadline,
         Func<HttpStatusCode, bool>? accept,
         CancellationToken cancellationToken,
-        Func<HttpResponseMessage, Task<T>> onSuccess)
+        Func<HttpResponseMessage, Task<T>> onSuccess,
+        bool serverErrorIsOutcomeUnknown = false)
     {
         var clock = Stopwatch.StartNew();
         for (var attempt = 0; ; attempt++)
@@ -128,6 +131,12 @@ internal sealed class GeminiRequestSender(GeminiOptions options, HttpClient http
                     }
 
                     failure = await GeminiErrorMapper.MapAsync(response, options.ApiKey, deadline.Token).ConfigureAwait(false);
+                    if (serverErrorIsOutcomeUnknown && (int)response.StatusCode >= 500)
+                    {
+                        // The work may have been done and billed before the failure answer: never send it again.
+                        failure = new GeminiException(
+                            failure.Category, failure.Message, failure.StatusCode, failure.RetryAfter, isOutcomeUnknown: true);
+                    }
                 }
                 finally
                 {

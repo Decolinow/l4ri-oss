@@ -10,6 +10,8 @@ using Lari.AI.Core.Modules.Ports;
 using Lari.AI.Core.Placeholders.Ports;
 using Lari.AI.Core.Prompts.Ports;
 using Lari.AI.Core.Runs.Ports;
+using Lari.AI.Core.Scheduling.Ports;
+using Lari.AI.Persistence.MongoDB.Scheduling;
 using Lari.AI.Core.Secrets.Ports;
 using Lari.AI.Core.Skills.Ports;
 using Lari.AI.Persistence.MongoDB.Auditing;
@@ -27,6 +29,8 @@ using Lari.AI.Persistence.MongoDB.Runs;
 using Lari.AI.Persistence.MongoDB.Secrets;
 using Lari.AI.Persistence.MongoDB.Serialization;
 using Lari.AI.Persistence.MongoDB.Skills;
+using Lari.AI.Persistence.MongoDB.UserMedia;
+using Lari.AI.Core.UserMedia.Ports;
 using Lari.AI.Persistence.MongoDB.Statistics;
 using Lari.AI.Core.Status.Ports;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -38,6 +42,32 @@ namespace Lari.AI.Persistence.MongoDB.DependencyInjection;
 /// <summary>Service registration for the MongoDB persistence adapters.</summary>
 public static class LariMongoExtensions
 {
+    /// <summary>
+    /// Registers the MongoDB stores of personal access tokens (<c>personal_access_tokens</c>) and outbound webhooks
+    /// (<c>webhook_subscriptions</c>, <c>webhook_deliveries</c>) with their index migrations. They win over the in-memory
+    /// defaults of <c>AddLariPersonalAccessTokens</c> and <c>AddLariWebhooks</c> in either call order.
+    /// </summary>
+    public static IServiceCollection AddLariMongoTokenAndWebhookStores(this IServiceCollection services)
+    {
+        services.AddMongoStore<Lari.AI.Core.Identity.PersonalTokens.IPersonalAccessTokenStore, Lari.AI.Persistence.MongoDB.Identity.MongoPersonalAccessTokenStore>();
+        services.AddMongoStore<Lari.AI.Core.Webhooks.IWebhookStore, Lari.AI.Persistence.MongoDB.Webhooks.MongoWebhookStore>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the MongoDB stores of the home: connection, granted entities, limits and audit, with their index migrations.
+    /// </summary>
+    public static IServiceCollection AddLariMongoHomeStores(this IServiceCollection services)
+    {
+        services.AddSingleton<Lari.AI.Core.Home.Ports.IHomeConnectionStore, Lari.AI.Persistence.MongoDB.Home.MongoHomeConnectionStore>();
+        services.AddMongoStore<Lari.AI.Core.Home.Ports.IHomeEntityGrantStore, Lari.AI.Persistence.MongoDB.Home.MongoHomeEntityGrantStore>();
+        services.AddSingleton<Lari.AI.Core.Home.Ports.IHomeLimitsStore, Lari.AI.Persistence.MongoDB.Home.MongoHomeLimitsStore>();
+        services.AddMongoStore<Lari.AI.Core.Home.Ports.IHomeAuditStore, Lari.AI.Persistence.MongoDB.Home.MongoHomeAuditStore>();
+        services.AddSingleton<Lari.AI.Core.Home.Ports.IHomeAuditSink>(
+            provider => provider.GetRequiredService<Lari.AI.Core.Home.Ports.IHomeAuditStore>());
+        return services;
+    }
+
     /// <summary>Registers the optional Mongo-backed security audit store and migration.</summary>
     public static IServiceCollection AddLariMongoSecurityAuditStore(this IServiceCollection services)
         => services.AddMongoStore<ISecurityAuditStore, MongoSecurityAuditStore>();
@@ -52,12 +82,28 @@ public static class LariMongoExtensions
         => services.AddMongoStore<IStoragePreferenceStore, MongoStoragePreferenceStore>();
 
     /// <summary>
+    /// Registers the optional Mongo-backed <see cref="IUserMediaRecordStore"/> (collections <c>user_media</c> and
+    /// <c>user_media_leases</c>) and its migration. It wins over the in-memory index that <c>AddLariStorage()</c> registers with
+    /// <c>TryAddSingleton</c>, in either call order, so the expiry dates and the sweeper lease are shared by every replica.
+    /// </summary>
+    public static IServiceCollection AddLariMongoUserMediaRecordStore(this IServiceCollection services)
+        => services.AddMongoStore<IUserMediaRecordStore, MongoUserMediaRecordStore>();
+
+    /// <summary>
     /// Registers the durable <see cref="ILoginAttemptStore"/> (collection <c>login_attempts</c>, TTL index) so failed-login
     /// counters and lockouts survive a restart. It wins over the in-memory default of
     /// <c>AddLariInMemoryCorePersistenceStores()</c> in either call order.
     /// </summary>
     public static IServiceCollection AddLariMongoLoginAttemptStore(this IServiceCollection services)
         => services.AddMongoStore<ILoginAttemptStore, MongoLoginAttemptStore>();
+
+    /// <summary>
+    /// Registers the durable <see cref="IScheduledTriggerRunStore"/> (collection <c>scheduled_trigger_runs</c>, unique-key claim and
+    /// TTL index) so that replicas run each scheduled trigger once per interval and a restart does not reset the clock. It wins over
+    /// the in-memory default of <c>AddScheduledTriggerDispatcher()</c> in either call order.
+    /// </summary>
+    public static IServiceCollection AddLariMongoScheduledTriggerRunStore(this IServiceCollection services)
+        => services.AddMongoStore<IScheduledTriggerRunStore, MongoScheduledTriggerRunStore>();
 
     /// <summary>Registers the Mongo-backed module enablement store and migration.</summary>
     public static IServiceCollection AddLariMongoModuleEnablementStore(this IServiceCollection services)
@@ -133,7 +179,17 @@ public static class LariMongoExtensions
         services.AddMongoStore<IRunCheckpointStore, MongoRunCheckpointStore>();
         services.AddMongoStore<IRunStepIdempotencyStore, MongoRunStepIdempotencyStore>();
         services.AddMongoStore<IRunArtifactStore, MongoRunArtifactStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelApprovals.IChannelApprovalPromptStore, Lari.AI.Persistence.MongoDB.ChannelApprovals.MongoChannelApprovalPromptStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelApprovals.IChannelSenderLinkStore, Lari.AI.Persistence.MongoDB.ChannelApprovals.MongoChannelSenderLinkStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelSettings.IWhatsAppSettingsStore, Lari.AI.Persistence.MongoDB.ChannelSettings.MongoWhatsAppSettingsStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelSettings.IWhatsAppSpendStore, Lari.AI.Persistence.MongoDB.ChannelSettings.MongoWhatsAppSpendStore>();
+        services.AddSingleton<Lari.AI.Core.ChannelSettings.IWhatsAppRulesStore, Lari.AI.Persistence.MongoDB.ChannelSettings.MongoWhatsAppRulesStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelSettings.IChannelConversationStore, Lari.AI.Persistence.MongoDB.ChannelSettings.MongoChannelConversationStore>();
+        services.AddMongoStore<Lari.AI.Core.ChannelSettings.IChannelUnknownSenderCounter, Lari.AI.Persistence.MongoDB.ChannelSettings.MongoChannelUnknownSenderCounter>();
+        services.AddLariMongoHomeStores();
         services.AddMongoStore<IBackgroundActionStore, MongoBackgroundActionStore>();
+        services.AddMongoStore<Lari.AI.Core.Tools.Ports.IProblemReportStore, Lari.AI.Persistence.MongoDB.Tools.MongoProblemReportStore>();
+        services.AddLariMongoVoiceStores();
         services.AddLariMongoBudgetReservationStore();
         services.AddLariMongoLargeInputQuotaStore();
         services.AddMongoStore<IUserAccessStore, MongoUserAccessStore>();
@@ -146,10 +202,13 @@ public static class LariMongoExtensions
         services.AddMongoStore<IAccessProfileStore, MongoAccessProfileStore>();
         services.AddMongoStore<IUserPreferencesStore, MongoUserPreferencesStore>();
         services.AddMongoStore<IExternalSignInCodeStore, MongoExternalSignInCodeStore>();
+        services.AddMongoStore<Lari.AI.Core.Identity.OAuthServer.IOAuthServerStore, Lari.AI.Persistence.MongoDB.Identity.MongoOAuthServerStore>();
+        services.AddMongoStore<Lari.AI.Core.Voice.Links.IVoiceLinkStore, Lari.AI.Persistence.MongoDB.Identity.MongoVoiceLinkStore>();
         services.AddMongoStore<ISecretStore, MongoSecretStore>();
         services.AddMongoStore<IBudgetStore, MongoBudgetStore>();
         services.AddMongoStore<IEmbeddingUsageStore, MongoEmbeddingUsageStore>();
         services.AddMongoStore<IGenerationUsageStore, MongoGenerationUsageStore>();
+        services.AddMongoStore<IGenerationJobLedger, MongoGenerationJobLedger>();
         services.AddMongoStore<IUsageRollupStore, MongoUsageRollupStore>();
         services.AddMongoStore<IUsageExportStateStore, MongoUsageExportStateStore>();
         services.AddMongoStore<IPlaceholderRegistry, MongoPlaceholderRegistry>();

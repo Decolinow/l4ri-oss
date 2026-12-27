@@ -1,6 +1,9 @@
+import { t } from '../../i18n';
 import type { ModuleStatus } from '../../types';
 import React, { useCallback, useEffect, useState } from 'react';
 import RagAdminPanel from './RagAdminPanel';
+import RagCollectionsReadOnly from './RagCollectionsReadOnly';
+import { useCanUse } from '../admin/useCanUse';
 import RagPoliciesPanel from './RagPoliciesPanel';
 import RagGraphTab, { type RagGraphSelection } from './RagGraphTab';
 import RagGraphEntities from './RagGraphEntities';
@@ -41,7 +44,11 @@ export default function RagAdminSection({
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const activeTab: RagView = navigation.view === 'graph' && !graphEnabled ? 'collections' : navigation.view;
+  // Who only manages agents reads the collections and search rules an agent may use.
+  const readOnly = !useCanUse()('lari.knowledge.manage');
+  const showGraph = graphEnabled && !readOnly;
+
+  const activeTab: RagView = navigation.view === 'graph' && !showGraph ? 'collections' : navigation.view;
 
   const go = useCallback((next: RagNavigation, replace = false) => {
     setNavigation(next);
@@ -77,30 +84,32 @@ export default function RagAdminSection({
   }, [go]);
 
   const tabs = [
-    { id: 'collections', label: 'Collections', icon: <lariIcons.knowledge /> },
-    { id: 'policies', label: 'Policies', icon: <lariIcons.policy /> },
-    ...(graphEnabled ? [{ id: 'graph', label: 'Graph', icon: <lariIcons.graph /> }] : []),
+    { id: 'collections', label: t('Collections'), icon: <lariIcons.knowledge aria-hidden /> },
+    { id: 'policies', label: t('Search rules'), icon: <lariIcons.policy aria-hidden /> },
+    ...(showGraph ? [{ id: 'graph', label: t('Graph'), icon: <lariIcons.graph aria-hidden /> }] : []),
   ];
 
   return (
     <Flex vertical gap="middle">
       <LariTabs
-        ariaLabel="RAG views"
+        ariaLabel={t('RAG views')}
         activeId={activeTab}
         onChange={(id) => go({ view: id as RagView, graphMode: 'documents', collectionId: '', documentId: '', chunkIndex: null, entityId: '' })}
         tabs={tabs}
       />
-      {activeTab === 'collections' ? (
+      {activeTab === 'collections' && readOnly ? (
+        <RagCollectionsReadOnly />
+      ) : activeTab === 'collections' ? (
         <RagAdminPanel modules={modules} onNotice={onNotice} onError={onError} onSelectedCollectionChange={setLastCollectionId} />
       ) : activeTab === 'policies' ? (
-        <RagPoliciesPanel modules={modules} onNotice={onNotice} onError={onError} />
+        <RagPoliciesPanel readOnly={readOnly} modules={modules} onNotice={onNotice} onError={onError} />
       ) : (
         <Flex vertical gap="middle">
           <Segmented<RagGraphMode>
             value={navigation.graphMode}
             onChange={handleMode}
-            aria-label="Graph view"
-            options={[{ value: 'documents', label: 'Documents' }, { value: 'entities', label: 'Entities' }]}
+            aria-label={t('Graph view')}
+            options={[{ value: 'documents', label: t('Documents') }, { value: 'entities', label: t('Entities') }]}
           />
           {navigation.graphMode === 'entities' ? (
             <RagGraphEntities

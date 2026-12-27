@@ -259,6 +259,30 @@ public sealed class AnthropicStreamingFailureTests
     }
 
     [Fact]
+    public async Task AStreamedRefusalWithAToolCallStillOpenRunsNoTool()
+    {
+        using var client = Client(Sse("""
+            data: {"type":"message_start","message":{"id":"m","model":"claude-haiku-5-5","usage":{"input_tokens":1,"output_tokens":1}}}
+
+            data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"lookup","input":{}}}
+
+            data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"abc"}}
+
+            data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_sequence":null},"usage":{"output_tokens":4}}
+
+            data: {"type":"message_stop"}
+
+
+            """));
+
+        var (updates, error) = await Collect(client);
+
+        Assert.Null(error);
+        Assert.Empty(updates.SelectMany(u => u.Contents.OfType<FunctionCallContent>()));
+        Assert.Equal(ChatFinishReason.ContentFilter, updates.Single(u => u.FinishReason is not null).FinishReason);
+    }
+
+    [Fact]
     public async Task ANonStreamingRefusalCarriesTheStopDetails()
     {
         var body = """

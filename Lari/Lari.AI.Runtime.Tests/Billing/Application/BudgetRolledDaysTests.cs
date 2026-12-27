@@ -29,9 +29,11 @@ public sealed class BudgetRolledDaysTests
         public InMemoryUsageRollupStore Rollups { get; } = new();
         public InMemoryBudgetStore Budgets { get; } = new();
 
+        public TimeSpan Ttl { get; set; } = TimeSpan.Zero;
+
         public BudgetService Service(bool rollups, DateTimeOffset? now = null)
             => new(
-                Budgets, Ledger, Generation, usageCacheTtl: TimeSpan.Zero, clock: new FixedClock(now ?? Now),
+                Budgets, Ledger, Generation, usageCacheTtl: Ttl, clock: new FixedClock(now ?? Now),
                 rollupStore: Rollups, analyticsOptions: new UsageAnalyticsOptions { RollupsEnabled = rollups });
 
         public async Task RollAsync(params DateOnly[] days)
@@ -83,6 +85,21 @@ public sealed class BudgetRolledDaysTests
         await world.Budgets.UpsertAsync(new LariBudget(Id(5), Tenant, null, BudgetLimitType.Currency, Limit: 10_000_000, Currency: "USD", Period: BudgetPeriod.Lifetime, AgentId: "a1"), Ct);
         var statuses = await world.Service(rollups).GetStatusesAsync(Tenant, Ct);
         return statuses.OrderBy(status => status.Budget.Id).Select(status => status.CurrentUsage).ToArray();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASettledTotalPlusTheRecentRowsEqualsOneSum(bool rollups)
+    {
+        var world = await SeedAsync();
+        await world.RollAsync(Day(3), Day(4), Day(10), Day(18), Day(19));
+        var whole = await UsageAsync(world, rollups: false);
+
+        // With a cache on, the settled part of the period and the recent rows are summed apart.
+        world.Ttl = TimeSpan.FromSeconds(5);
+
+        Assert.Equal(whole, await UsageAsync(world, rollups));
     }
 
     [Fact]

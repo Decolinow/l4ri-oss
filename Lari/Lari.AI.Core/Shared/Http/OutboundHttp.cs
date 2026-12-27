@@ -1,3 +1,4 @@
+using Lari.AI.Core.Generation.Download;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -40,6 +41,24 @@ public static partial class OutboundHttp
         AllowAutoRedirect = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
     };
+
+    /// <summary>
+    /// The handler of <see cref="CreateNoRedirectHandler"/> for a client that also connects to an address a provider names
+    /// in a response (an upload or media URL): every connection outside the operator's <paramref name="configuredBase"/> is
+    /// refused when it resolves to a private, link-local or metadata address. An ambient proxy of the host is still used;
+    /// the destination rule then belongs to the proxy.
+    /// </summary>
+    public static SocketsHttpHandler CreateResponseUrlHandler(Uri configuredBase)
+    {
+        ArgumentNullException.ThrowIfNull(configuredBase);
+        var trusted = new List<Uri> { configuredBase };
+        if (HttpClient.DefaultProxy.GetProxy(configuredBase) is { } proxy)
+        {
+            trusted.Add(proxy);
+        }
+
+        return SafeMediaHttpHandler.Create(trustedOrigins: trusted);
+    }
 
     /// <summary>
     /// Sends the request under its own deadline and reads the body within <see cref="MaxResponseBytes"/>.

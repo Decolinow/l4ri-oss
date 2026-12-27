@@ -151,6 +151,7 @@
         var MIN_VISIBLE_MS = 250;
         var FADE_MS = 300;
         var SLOW_AFTER_MS = 15000;
+        var STYLES_WAIT_MS = 10000;
         var finished = false;
         var failed = false;
         var slowTimer;
@@ -168,16 +169,24 @@
           if (style && style.parentNode) style.parentNode.removeChild(style);
           root.removeAttribute('data-splash-theme');
         }
+        // The build loads the stylesheet without blocking (media="print" until it arrives): never uncover an unstyled page.
+        // A stylesheet that never arrives does not hold the splash for ever.
+        function fadeWhenStyled(deadline) {
+          if (Date.now() < deadline && doc.querySelector('link[rel="stylesheet"][media="print"]')) {
+            window.setTimeout(function () { fadeWhenStyled(deadline); }, 50);
+            return;
+          }
+          var element = splash();
+          if (!element) return;
+          element.className += ' is-done';
+          window.setTimeout(remove, FADE_MS + 50);
+        }
         window.__lariSplashDone = function () {
           if (finished) return;
           finished = true;
           window.clearTimeout(slowTimer);
-          window.setTimeout(function () {
-            var element = splash();
-            if (!element) return;
-            element.className += ' is-done';
-            window.setTimeout(remove, FADE_MS + 50);
-          }, Math.max(0, MIN_VISIBLE_MS - (Date.now() - started)));
+          window.setTimeout(function () { fadeWhenStyled(Date.now() + STYLES_WAIT_MS); },
+            Math.max(0, MIN_VISIBLE_MS - (Date.now() - started)));
         };
         window.__lariSplashFail = function () {
           if (finished || failed) return;

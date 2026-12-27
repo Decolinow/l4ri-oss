@@ -37,7 +37,7 @@ public sealed class UsageExportHostedServiceTests
         var second = await hosted.RunPassAsync(Ct);
 
         Assert.Equal((1, 0), (first, second));
-        Assert.Contains(await world.KeysAsync(), key => key.EndsWith("part-000001.parquet", StringComparison.Ordinal));
+        Assert.Contains(await world.KeysAsync(), key => key.EndsWith("part-v1-000001.parquet", StringComparison.Ordinal));
         world.Clock.Now = world.Clock.Now.AddDays(1);
         await world.AddLedgerAsync(new DateOnly(2026, 11, 26), 2);
         Assert.Equal(1, await hosted.RunPassAsync(Ct)); // the next day's schedule
@@ -102,11 +102,11 @@ public sealed class UsageExportHostedServiceTests
     {
         var day = new DateOnly(2026, 11, 25);
 
-        Assert.Equal("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet", UsageExportKeys.Part("usage", UsageExportDataset.Ledger, day, 1));
-        Assert.Equal("analytics/exports/v1/dataset=rollup/date=2026-11-25/part-000012.parquet", UsageExportKeys.Part("analytics/exports/", UsageExportDataset.Rollup, day, 12));
+        Assert.Equal("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet", UsageExportKeys.Part("usage", UsageExportDataset.Ledger, day, 1, 1));
+        Assert.Equal("analytics/exports/v1/dataset=rollup/date=2026-11-25/part-v3-000012.parquet", UsageExportKeys.Part("analytics/exports/", UsageExportDataset.Rollup, day, 3, 12));
         Assert.Equal("usage/v1/dataset=generation/date=2026-11-25/", UsageExportKeys.DayFolder("usage", UsageExportDataset.Generation, day));
         Assert.Equal("usage/v1/_manifest/date=2026-11-25.json", UsageExportKeys.Manifest("usage", day));
-        Assert.True(UsageExportKeys.IsPartKey("usage/v1/dataset=ledger/date=2026-11-25/part-000009.parquet"));
+        Assert.True(UsageExportKeys.IsPartKey("usage/v1/dataset=ledger/date=2026-11-25/part-v2-000009.parquet"));
         Assert.False(UsageExportKeys.IsPartKey("usage/v1/_manifest/date=2026-11-25.json"));
     }
 

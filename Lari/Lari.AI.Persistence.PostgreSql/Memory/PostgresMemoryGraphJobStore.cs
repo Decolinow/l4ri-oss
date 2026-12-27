@@ -77,19 +77,22 @@ public sealed class PostgresMemoryGraphJobStore : PostgresStoreBase, IMemoryGrap
                 WHERE (state IN ('Pending','Failed') AND next_attempt_at <= @now)
                    OR (state = 'Running' AND lease_until < @now)
             ), picked AS (
-                SELECT j.tenant_id, j.job_id
+                SELECT j.tenant_id, j.job_id, r.rn, r.next_attempt_at AS ord
                 FROM lari_memory_graph_jobs j
-                JOIN (SELECT tenant_id, job_id FROM ranked ORDER BY rn, next_attempt_at LIMIT @limit) r
+                JOIN (SELECT tenant_id, job_id, rn, next_attempt_at FROM ranked ORDER BY rn, next_attempt_at LIMIT @limit) r
                   ON r.tenant_id = j.tenant_id AND r.job_id = j.job_id
                 WHERE (j.state IN ('Pending','Failed') AND j.next_attempt_at <= @now)
                    OR (j.state = 'Running' AND j.lease_until < @now)
                 FOR UPDATE OF j SKIP LOCKED
+            ), claimed AS (
+                UPDATE lari_memory_graph_jobs t
+                SET state = 'Running', lease_until = @lease, updated_at = @now
+                FROM picked
+                WHERE t.tenant_id = picked.tenant_id AND t.job_id = picked.job_id
+                RETURNING t.data, t.state, t.next_attempt_at, t.lease_until, t.updated_at, picked.rn, picked.ord
             )
-            UPDATE lari_memory_graph_jobs t
-            SET state = 'Running', lease_until = @lease, updated_at = @now
-            FROM picked
-            WHERE t.tenant_id = picked.tenant_id AND t.job_id = picked.job_id
-            RETURNING t.data, t.state, t.next_attempt_at, t.lease_until, t.updated_at
+            -- RETURNING has no order of its own: the round-robin rank of the claim is the order of the answer.
+            SELECT data, state, next_attempt_at, lease_until, updated_at FROM claimed ORDER BY rn, ord
             """,
             connection);
         command.Parameters.Add(PostgresSql.Timestamp("now", now));

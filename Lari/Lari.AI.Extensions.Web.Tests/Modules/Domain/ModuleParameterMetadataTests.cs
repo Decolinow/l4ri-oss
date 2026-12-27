@@ -163,6 +163,7 @@ public sealed class ModuleParameterMetadataTests
                 {
                     Type = ModuleParameterType.Enum,
                     OptionsSource = ModuleParameterOptionsSources.ModelCatalog,
+                    ModelKind = "image",
                     AllowCustomValue = true
                 },
                 Param("MaxRetries", "2") with { Type = ModuleParameterType.Int, Min = 0, Max = 5, Unit = "attempts" },
@@ -176,6 +177,8 @@ public sealed class ModuleParameterMetadataTests
         var parameters = ((IEnumerable)Get(body, "parameters")!).Cast<object>().ToList();
         Assert.Equal("enum", Get(parameters[0], "type"));
         Assert.Equal("model-catalog", Get(parameters[0], "optionsSource"));
+        Assert.Equal("image", Get(parameters[0], "modelKind"));
+        Assert.Null(Get(parameters[1], "modelKind"));
         Assert.Equal(true, Get(parameters[0], "allowCustomValue"));
         Assert.Equal("int", Get(parameters[1], "type"));
         Assert.Equal(5m, Get(parameters[1], "max"));

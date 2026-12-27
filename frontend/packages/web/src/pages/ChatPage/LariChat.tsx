@@ -1,101 +1,118 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  ArrowDown,
-  Compass,
-  Loader2,
-  Menu,
-  MessageSquare,
-  Paperclip,
-  Pencil,
-  Send,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Square,
-  Trash2,
-  Workflow,
-  X,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useStableCallback } from '../../hooks/useStableCallback';
+import type { LariChatOptions } from '../../app/frontend/frontendContracts';
+import { ArrowLeft, AudioLines, Compass, FileText, Home, Lightbulb, Loader2, ShieldCheck, Sparkles, Workflow, History } from 'lucide-react';
 import logo from '../../assets/logo.svg';
 import logoLight from '../../assets/logo-light.svg';
 import { useOptionalLariTheme } from '../../design-system/theme/LariThemeProvider';
-import { AgentRunEventType, ChatAgent, ChatMessage, ChatSession, FileContent, ToolCall } from '../../types';
+import { AgentRunEventType, ChatAgent, ChatMessage, ChatSession } from '../../types';
 import { useLari } from '../../hooks/useLari';
+import { findPendingQuestions } from '../../features/chat/userQuestions';
 import { useAuth } from '../../app/AuthContext';
+import { permissionLabel } from '../../features/admin/accessControl';
+import { holdsPermission, PERMISSIONS } from '../../features/admin/adminPermissions';
 import { useLariConfirm } from '../../design-system/hooks';
 import { LariAlert, LariEmptyState, LariLoader } from '../../design-system/components';
 import { UserMenu } from '../../app/UserMenu';
+import { useFrontendHost } from '../../app/frontend/frontendHostContext';
 import { useUserPreferences, type ChatDisplayMode } from '../../app/preferences/userPreferences';
 import { ConnectionIndicator } from '../../features/chat/ConnectionIndicator';
-import { getInitials } from '../../utils/formatting';
 import { useFormatters } from '../../hooks/useFormatters';
-import { mergeAdjacentTimelineText, messageContainsRunEvent, reduceRunEvent } from '../../features/chat/runEventReducer';
+import { messageContainsRunEvent, reduceRunEvent } from '../../features/chat/runEventReducer';
 import { RawHistoryMessage, reconstructHistory } from '../../features/chat/reconstructHistory';
-import { MarkdownContent } from '../../features/chat/MarkdownContent';
-import { FilePreview } from '../../features/chat/FilePreview';
-import { ComposerInput } from '../../features/chat/ComposerInput';
-import { NewConversationButton } from '../../features/chat/NewConversationButton';
-import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { MediaJobProgressCard } from '../../features/chat/media';
+import { useSessionChannel } from '../../hooks/useSessionChannel';
+import { useChatAttachments } from '../../features/chat/useChatAttachments';
+import { useBackgroundJobPolling } from '../../features/chat/useBackgroundJobPolling';
+import { parseStartedRun, StartedRun } from '../../features/chat/media/jobProgress';
+import { ChatHeaderMenu } from '../../features/chat/ChatHeaderMenu';
+import { useConversationMemory } from '../../features/chat/useConversationMemory';
 import { RenameConversationDialog } from '../../features/chat/RenameConversationDialog';
-import { UserMessageText } from '../../features/chat/UserMessageText';
-import {
-  counterStartsAt,
-  parseChatLimits,
-  LONG_INPUT_FILE_CHARACTERS,
-  LargeInputExpiredError,
-  type LoadedLargeInput,
-  largeInputFromRun,
-  approximateTokens,
-} from '../../features/chat/longInput';
-import { RagSourcesView } from '../../features/chat/RagSourcesView';
-import { ToolCallView } from '../../features/chat/ToolCallView';
-import { ThinkingView } from '../../features/chat/ThinkingView';
-import { DelegationView } from '../../features/chat/DelegationView';
-import { LariChatMessage } from '../../features/chat/LariChatMessage';
-import { AgentActivityView } from '../../features/chat/AgentActivityView';
-import { parseRetryAfter } from '../../services/http/retryAfter';
+import { parseChatLimits, LONG_INPUT_FILE_CHARACTERS } from '../../features/chat/longInput';
 import { useCountdown } from '../../hooks/useCountdown';
-import { Popover, Select } from 'antd';
+import { Button, Select } from 'antd';
 import { lariIcons } from '../../design-system/icons/lariIcons';
-import { TruncatedText } from '../../features/chat/TruncatedText';
-import { AgentActionGroupView, formatToolAnnotation, groupTimelineActions } from '../../features/chat/AgentActionGroupView';
+import { PendingDecisionChip } from '../../features/chat/PendingDecisionChip';
+import { ChatComposer } from '../../features/chat/ChatComposer';
+import { SpendNotice } from '../../features/chat/SpendNotice';
+import { findAdjustableApproval, MAX_ADJUSTMENT_CHARACTERS } from '../../features/chat/pendingAdjustment';
+import { useSpeechPlayer } from '../../features/chat/voice/useSpeechPlayer';
+import { useVoiceSetup } from '../../features/chat/voice/useVoiceSetup';
+import { VoiceContext } from '../../features/chat/voice/VoiceContext';
+import { useVoiceMessage, VoiceConsentModal, VoiceDraftPanel } from '../../features/chat/voice/VoiceMessageControls';
+import type { VoiceNote } from '../../features/chat/voice/voiceClient';
+import { ConversationStrip } from '../../features/chat/voice/conversation/ConversationStrip';
+import { useVoiceConversation } from '../../features/chat/voice/conversation/useVoiceConversation';
+import { guardrailChatText } from '../../utils/guardrailMessage';
+import { subscribeComposerPrefill } from '../../features/chat/composerPrefill';
+import { ChatMessageItem } from '../../features/chat/ChatMessageItem';
+import { ConversationSidebar } from '../../features/chat/ConversationSidebar';
+import { useChatRunActions, type EditedMessage } from '../../features/chat/useChatRunActions';
+import { useChatSessions } from '../../features/chat/useChatSessions';
+import { agentDisplayName } from '../../utils/agentName';
+import { t, msg, getLanguage } from '../../i18n';
 
 /** Each suggestion has its own icon, so the three cards read as three different starting points. */
-const suggestions = [
+const suggestionIcons = [Compass, ShieldCheck, Workflow, FileText, Lightbulb];
+const defaultSuggestions = [
   {
     Icon: Compass,
-    title: 'Explore the framework',
-    description: 'Explain the Lari.AI architecture and its main components.',
+    title: msg('Explore the framework'),
+    description: msg('Explain the Lari.AI architecture and its main components.'),
   },
   {
     Icon: ShieldCheck,
-    title: 'Review an implementation',
-    description: 'Analyze this code and suggest quality and security improvements.',
+    title: msg('Review an implementation'),
+    description: msg('Analyze this code and suggest quality and security improvements.'),
   },
   {
     Icon: Workflow,
-    title: 'Plan an automation',
-    description: 'Create a plan to automate this workflow using agents and tools.',
+    title: msg('Plan an automation'),
+    description: msg('Create a plan to automate this workflow using agents and tools.'),
   },
 ];
 
-const MAX_ATTACHMENTS = 10;
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** The events after which a run followed from here has nothing more to say. */
+const RUN_ENDED = new Set<AgentRunEventType>([
+  AgentRunEventType.RunCompleted,
+  AgentRunEventType.RunFailed,
+  AgentRunEventType.RunCancelled,
+  AgentRunEventType.BudgetExceeded,
+  AgentRunEventType.ContextLimitExceeded,
+]);
+
+/** The picker value of the agent a conversation has been with: the agent's id, or `automatic` for the default agent or none. */
+export const resolveSessionAgentOption = (session: ChatSession | undefined, agents: ChatAgent[]): string => {
+  if (!session) return 'automatic';
+  const sessionAgentId = typeof session.defaultAgentId === 'string'
+    ? session.defaultAgentId
+    : session.defaultAgentId?.value;
+  if (!sessionAgentId && !session.agentName) return 'automatic';
+  const sessionAgent = (sessionAgentId ? agents.find((agent) => agent.id === sessionAgentId) : undefined)
+    ?? agents.find((agent) => agent.name.localeCompare(session.agentName || '', undefined, { sensitivity: 'accent' }) === 0);
+  return sessionAgent?.isDefault ? 'automatic' : sessionAgent?.id || 'automatic';
+};
 
 /**
  * The label of the "Automatic" choice of the agent selector: the default agent and, when the host reports it, the provider and
  * model it uses for this tenant ("Automatic — DefaultAgent (OpenRouter · model)"), or that none is configured yet.
  */
 export const describeAutomaticAgent = (agent: ChatAgent | undefined): string => {
-  if (!agent) return 'Automatic';
+  if (!agent) return t('Automatic');
   const resolved = agent.resolvedProvider;
-  if (!resolved) return `Automatic — ${agent.name}`;
-  if (resolved.source === 'none') return `Automatic — ${agent.name} (no model provider configured)`;
+  const name = agentDisplayName(agent.name);
+  if (!resolved) return `${t('Automatic')} — ${name}`;
+  if (resolved.source === 'none') return `${t('Automatic')} — ${name} (${t('no model provider configured')})`;
   const provider = resolved.displayName || resolved.provider || '';
   const detail = [provider, resolved.model].filter(Boolean).join(' · ');
-  return detail ? `Automatic — ${agent.name} (${detail})` : `Automatic — ${agent.name}`;
+  return detail ? `${t('Automatic')} — ${name} (${detail})` : `${t('Automatic')} — ${name}`;
 };
+
+/** After a run ends, the history is polled this long (while the session channel is not live) in case a job it started delivers a result. */
+const PUBLISHED_RESULT_POLL_WINDOW_MS = 10 * 60 * 1000;
+/** The cursor of the page before the one the response holds, or null when the response says nothing older exists. */
+const readOlderCursor = (response: Response): string | null =>
+  response.headers?.get?.('X-Lari-Has-More') === 'true' ? response.headers.get('X-Lari-Next-Before') : null;
 
 const scrollMessagesToBottom = (element: HTMLDivElement, behavior: ScrollBehavior) => {
   if (typeof element.scrollTo === 'function') {
@@ -111,14 +128,46 @@ export default function LariChat({
   onOpenAdmin,
   onOpenPreferences,
   onOpenRun,
+  onOpenPlan,
   initialSessionId,
   onSessionChange,
+  getRunHeaders,
+  onCancelMediaJob,
+  returnLink,
+  onOpenHome,
+  onOpenSpendCeiling,
+  suggestions: hostSuggestions,
+  contextLabel,
+  isAutomaticTest,
+  agentChoice = 'composer',
 }: {
+  /** Where the agent choice sits (see `LariChatOptions.agentChoice`). */
+  agentChoice?: LariChatOptions['agentChoice'];
+  /** The host's starting points (see `LariChatOptions.suggestions`). */
+  suggestions?: LariChatOptions['suggestions'];
+  /** What the assistant is working for, shown on a new conversation (see `LariChatOptions.getContextLabel`). */
+  contextLabel?: string;
+  /** See `LariChatOptions.isAutomaticTest`. */
+  isAutomaticTest?: LariChatOptions['isAutomaticTest'];
   /** Present only when the user may open administration; it appears in the account menu. */
   onOpenAdmin?: () => void;
   /** Opens the Preferences screen from the account menu. */
   onOpenPreferences?: () => void;
   onOpenRun?: (runId: string) => void;
+  onOpenPlan?: (planId: string) => void;
+  /** A link above the title that leads back to the screen the conversation was opened from (the approvals inbox). */
+  returnLink?: { label: string; onClick: () => void };
+  /**
+   * Present when the host names a landing route: the header keeps a link to it (a `returnLink` takes its place) and the
+   * account menu an entry.
+   */
+  onOpenHome?: () => void;
+  /** Opens where the brand's spending ceiling is changed; a reached ceiling then offers it in place of trying again. */
+  onOpenSpendCeiling?: () => void;
+  /** Extra headers for the request that starts a run (see `LariChatOptions.getRunHeaders`). */
+  getRunHeaders?: LariChatOptions['getRunHeaders'];
+  /** Cancels a long job of the open conversation (see `LariChatOptions.onCancelMediaJob`). */
+  onCancelMediaJob?: LariChatOptions['onCancelMediaJob'];
   /**
    * The conversation the address names (`/chat/<id>`). The chat opens it when the chat mounts and whenever it changes (Back and
    * Forward included); without it the chat is on a new conversation.
@@ -131,39 +180,42 @@ export default function LariChat({
    */
   onSessionChange?: (sessionId: string | null, options?: { replace?: boolean }) => void;
 }) {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [isSessionsLoading, setIsSessionsLoading] = useState(true);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
   // The address named a conversation that does not exist (or is another person's): the chat says so instead of an error to retry.
   const [isSessionNotFound, setIsSessionNotFound] = useState(false);
+  const renameReturnRef = useRef<HTMLElement | null>(null);
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   const [input, setInput] = useState('');
+  // A text another screen asked to have written here (see prefillChatComposer); what is already being written is kept.
+  useEffect(() => subscribeComposerPrefill((text) => {
+    setInput((current) => (current.trim() ? current : text));
+    window.setTimeout(() => document.getElementById('composer-input')?.focus(), 0);
+  }), []);
   // The host's own inline limit, learned from the create-run response; until then the default it ships with.
   const [inlineThreshold, setInlineThreshold] = useState(LONG_INPUT_FILE_CHARACTERS);
   // The absolute limit of a message, learned from the host before the first send; unknown (no check) until then.
   const [maxInputCharacters, setMaxInputCharacters] = useState<number | null>(null);
-  const [attachments, setAttachments] = useState<FileContent[]>([]);
-  const [isUploading, setIsUploading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isChatSettingsOpen, setIsChatSettingsOpen] = useState(false);
-  const chatSettingsButtonRef = useRef<HTMLButtonElement>(null);
-  // The conversation list is off-canvas on narrow screens (same breakpoint as the CSS), so the header offers the new-conversation button.
-  const isNarrowLayout = useMediaQuery('(max-width: 920px)');
   const [preferences, updatePreferences] = useUserPreferences();
   const chatDisplayMode = preferences.chatDisplayMode;
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
-  const [uploadThrottledUntil, setUploadThrottledUntil] = useState<Date | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   const [chatAgents, setChatAgents] = useState<ChatAgent[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('automatic');
   const selectableChatAgents = chatAgents.filter((agent) => !agent.isDefault);
-
+  // The agent a conversation ran its latest message with, when that was not the agent it started with (the stored conversation keeps
+  // the starting agent), so a switch is noticed once and not again after the message is sent.
+  const [agentUsedBySession, setAgentUsedBySession] = useState<Record<string, string>>({});
+  const agentUsedBySessionRef = useRef(agentUsedBySession);
+  agentUsedBySessionRef.current = agentUsedBySession;
   const { profile, accessToken, apiFetch, expireSession } = useAuth();
-  const { formatNumber, formatTime } = useFormatters();
+  // Starting a run needs "Run agents". A profile that carries neither roles nor permissions says nothing, so it is not restricted.
+  const canRun = !profile || (!profile.roles?.length && !profile.permissions?.length)
+    || holdsPermission(profile.roles, profile.permissions, PERMISSIONS.runsExecute);
+  const homeLabel = useFrontendHost().navigation?.homeLabel ?? t('Back to home');
+  const { formatTime } = useFormatters();
   const {
     isRunning,
     isCancelling,
@@ -172,41 +224,83 @@ export default function LariChat({
     runsThrottledUntil,
     startRun,
     approveTool,
+    respondToQuestion,
+    followRun,
     cancelRun,
     resetRunState,
     reconnect,
-  } = useLari(accessToken, undefined, { onUnauthorized: expireSession });
+  } = useLari(accessToken, undefined, { onUnauthorized: expireSession, getRunHeaders });
+  const {
+    sessions, setSessions, sessionsNextOffset, showArchived, setShowArchived, isSessionsLoading, isLoadingMoreSessions,
+    sessionQuery, setSessionQuery, sessionError, setSessionError, loadMoreSessions, fetchSessions, renameSession,
+    discardSessionsRequest,
+  } = useChatSessions(apiFetch, profile?.tenantId);
+  const conversationMemory = useConversationMemory(apiFetch, currentSessionId);
+  // The agent the open conversation has been with, as a picker value.
+  const conversationAgentId = currentSessionId
+    ? agentUsedBySession[currentSessionId]
+      ?? resolveSessionAgentOption(sessions.find((candidate) => candidate.id === currentSessionId), chatAgents)
+    : 'automatic';
+
+  // A host module can publish a result (a finished video) into the open conversation, outside any run. The channel delivers it and the
+  // progress of its job; while it is not live and a run just ended, the history is polled for a few minutes instead.
+  const [lastRunEndedAt, setLastRunEndedAt] = useState<number | null>(null);
+  const wasRunningRef = useRef(false);
+  useEffect(() => {
+    if (wasRunningRef.current && !isRunning) setLastRunEndedAt(Date.now());
+    wasRunningRef.current = isRunning;
+  }, [isRunning]);
+  const appendPublishedMessage = useCallback((raw: RawHistoryMessage) => {
+    setMessages((current) => (current.some((message) => message.id === raw.id)
+      ? current
+      : [...current, ...reconstructHistory([raw], [])]));
+  }, []);
+  const runStartedElsewhereRef = useRef<(run: StartedRun) => void>(() => undefined);
+  const sessionChannel = useSessionChannel({
+    onRunStarted: (run) => runStartedElsewhereRef.current(run),
+    sessionId: currentSessionId,
+    accessToken,
+    apiFetch,
+    onMessage: appendPublishedMessage,
+    pollUntil: lastRunEndedAt === null ? null : lastRunEndedAt + PUBLISHED_RESULT_POLL_WINDOW_MS,
+  });
   const themeMode = useOptionalLariTheme()?.mode ?? 'light';
   const throttledSecondsRemaining = useCountdown(runsThrottledUntil);
   const isThrottled = throttledSecondsRemaining !== null;
-  const uploadThrottledSecondsRemaining = useCountdown(uploadThrottledUntil);
-  const isUploadThrottled = uploadThrottledSecondsRemaining !== null;
   const { confirm } = useLariConfirm();
   const hasPendingApproval = messages.some((message) =>
     message.role === 'assistant'
     && message.toolCalls?.some((tool) => tool.status === 'pending_approval')
   );
-  const isChatBusy = isRunning || hasPendingApproval;
-  // The counter only shows for long text; the note that the text becomes a file follows the host's inline limit.
-  const showComposerCounter = input.length >= counterStartsAt(inlineThreshold);
-  const composerWillAttachFile = input.length > inlineThreshold;
+  // A run that waits for an answer does not hold the composer: a new message dismisses the question.
+  const pendingQuestions = findPendingQuestions(messages);
+  const hasPendingQuestion = pendingQuestions.length > 0;
+  const isChatBusy = (isRunning && !hasPendingQuestion) || hasPendingApproval;
+  const isAdjusting = !hasPendingQuestion && findAdjustableApproval(messages) !== null;
+  const pendingApprovals = messages.reduce((count, message) => count + (message.toolCalls ?? []).filter((tool) => tool.status === 'pending_approval').length, 0);
+  const decideFirst = pendingApprovals > 0 && !hasPendingQuestion ? t('Decide the request above or write the change') : undefined;
+  const attachmentState = useChatAttachments(apiFetch, isChatBusy);
+  const {
+    attachments, setAttachments, images, setImages, setImageUpload, setUploadError, setUploadThrottledUntil,
+  } = attachmentState;
   // Once the person is writing their own message the starter cards step aside: a growing composer never covers them. A card that
   // was just chosen keeps the grid, so the person can still pick another one.
+  const suggestions = hostSuggestions?.length
+    ? hostSuggestions.map((item, index) => ({ Icon: suggestionIcons[index % suggestionIcons.length], title: item.title, description: item.prompt }))
+    : defaultSuggestions;
   const showSuggestions = input.trim() === '' || suggestions.some((suggestion) => suggestion.description === input);
-  // Over the host's absolute limit the send would be refused with 413, so the composer says so and holds the send.
-  const composerOverLimit = maxInputCharacters !== null && input.length > maxInputCharacters;
-  const composerDescribedBy = ['composer-help', showComposerCounter ? 'composer-counter' : '', composerWillAttachFile ? 'composer-notice' : '']
-    .filter(Boolean)
-    .join(' ');
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowMessagesRef = useRef(true);
+  // A conversation that was just opened jumps to its end: a smooth scroll is read as the person scrolling up half way through.
+  const jumpToEndRef = useRef(false);
   const activeAssistantIdRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const previousTenantIdRef = useRef<string | undefined>(profile?.tenantId);
-  const sessionsRequestRef = useRef<AbortController | null>(null);
-  const sessionsRequestIdRef = useRef(0);
   const historyRequestRef = useRef<AbortController | null>(null);
   const historyRequestIdRef = useRef(0);
+  // Older messages than the page on screen: the cursor of the next older page (null when there are none) and the pages already loaded.
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const olderMessagesRef = useRef<ChatMessage[]>([]);
   // The address is the source of truth for which conversation is open. These refs let the effects below read the latest values
   // without running again when they change.
   const routeSessionId = initialSessionId ?? null;
@@ -220,6 +314,8 @@ export default function LariChat({
   onSessionChangeRef.current = onSessionChange;
   const isSessionNotFoundRef = useRef(false);
   isSessionNotFoundRef.current = isSessionNotFound;
+  // Leaving the open conversation ends the voice conversation.
+  const stopConversationRef = useRef<() => void>(() => undefined);
 
   const selectChatDisplayMode = (mode: ChatDisplayMode) => updatePreferences({ chatDisplayMode: mode });
 
@@ -233,6 +329,121 @@ export default function LariChat({
       return next;
     });
   }, []);
+  useBackgroundJobPolling(messages, apiFetch, handleRunEvent);
+
+  // The run this screen follows without having started it: found after a reload, or announced for another screen.
+  const followedRunRef = useRef<string | null>(null);
+  // False while a conversation's history is still being put on screen, which would replace what is attached to it.
+  const historySettledRef = useRef(true);
+  const sendCountRef = useRef(0);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const isRunningRef = useRef(isRunning);
+  isRunningRef.current = isRunning;
+
+  // Loads the page of messages before the oldest one on screen and puts it above, keeping what the person is reading in place.
+  const loadOlderMessages = async () => {
+    const sessionId = currentSessionIdRef.current;
+    if (!sessionId || !olderCursor || isLoadingOlder) return;
+    setIsLoadingOlder(true);
+    try {
+      const response = await apiFetch(`/api/lari/Sessions/${sessionId}/history?limit=50&before=${encodeURIComponent(olderCursor)}`);
+      if (!response.ok) throw new Error(`History request failed with status ${response.status}`);
+      const raw: RawHistoryMessage[] = await response.json();
+      if (currentSessionIdRef.current !== sessionId) return;
+      const older = reconstructHistory(raw, []);
+      const scroller = scrollRef.current;
+      const heightBefore = scroller?.scrollHeight ?? 0;
+      olderMessagesRef.current = [...older, ...olderMessagesRef.current];
+      setMessages((current) => [...older, ...current]);
+      setOlderCursor(readOlderCursor(response));
+      requestAnimationFrame(() => {
+        if (scroller) scroller.scrollTop += scroller.scrollHeight - heightBefore;
+      });
+    } catch (olderError) {
+      console.error('Error loading older messages', olderError);
+      setHistoryError(t('Could not load older messages. Please try again.'));
+    } finally {
+      setIsLoadingOlder(false);
+    }
+  };
+
+  // Reads the conversation again without clearing the screen, to show what the server saved for a run followed from here.
+  const reloadHistory = async (sessionId: string) => {
+    const sends = sendCountRef.current;
+    try {
+      const [historyResponse, eventsResponse] = await Promise.all([
+        apiFetch(`/api/lari/Sessions/${sessionId}/history`),
+        apiFetch(`/api/lari/Sessions/${sessionId}/history/events`),
+      ]);
+      if (!historyResponse.ok) return;
+      const raw: RawHistoryMessage[] = await historyResponse.json();
+      const events = eventsResponse.ok ? await eventsResponse.json() : [];
+      // A message sent meanwhile is newer than what was read.
+      if (currentSessionIdRef.current !== sessionId || sendCountRef.current !== sends) return;
+      const reconstructed = reconstructHistory(raw, events);
+      setMessages([...olderMessagesRef.current, ...reconstructed]);
+      sessionChannel.advanceCursor(Math.max(0, ...raw.map((message) => message.sequence ?? 0)));
+      activeAssistantIdRef.current = reconstructed.find((message) => message.role === 'assistant'
+        && message.toolCalls?.some((tool) => tool.status === 'pending_approval'))?.id ?? activeAssistantIdRef.current;
+    } catch (reloadError) {
+      console.error(reloadError);
+    }
+  };
+
+  const followActiveRun = (sessionId: string, run: StartedRun) => {
+    if (followedRunRef.current === run.runId) return;
+    followedRunRef.current = run.runId;
+    const assistantId = `run-${run.runId}`;
+    activeAssistantIdRef.current = assistantId;
+    setMessages((current) => {
+      const asked = current.some((message) => message.role === 'user' && message.runId === run.runId);
+      return [
+        ...current.filter((message) => !(message.role === 'assistant' && message.runId === run.runId)),
+        ...(asked || !run.input ? [] : [{
+          id: `${assistantId}-input`, role: 'user' as const, content: run.input, runId: run.runId, createdAt: new Date().toISOString(),
+        }]),
+        { id: assistantId, role: 'assistant' as const, content: '', runId: run.runId, toolCalls: [], timeline: [] },
+      ];
+    });
+    void followRun?.(run.runId, (event) => {
+      handleRunEvent(event);
+      if (event.runId === run.runId && !event.sourceRunId && RUN_ENDED.has(event.type)) {
+        followedRunRef.current = null;
+        void reloadHistory(sessionId);
+      }
+    });
+  };
+
+  // Asks the host which run is answering the conversation, and follows it. `known` skips the idle check for a caller that has
+  // just been told the conversation is busy.
+  const syncActiveRun = async (sessionId: string, known = false) => {
+    try {
+      const response = await apiFetch(`/api/lari/Sessions/${sessionId}/active-run`);
+      const run = response.ok && response.status !== 204 ? parseStartedRun(await response.json()) : null;
+      if (currentSessionIdRef.current !== sessionId || (!known && isRunningRef.current)) return;
+      if (run) followActiveRun(sessionId, run);
+      // Nothing is running any more, so whatever was in the way is in the history now (an approval to decide, an answer).
+      else if (known) void reloadHistory(sessionId);
+    } catch (syncError) {
+      console.error(syncError);
+    }
+  };
+
+  runStartedElsewhereRef.current = (run) => {
+    const sessionId = currentSessionIdRef.current;
+    if (!sessionId || !historySettledRef.current || isChatBusyRef.current || isRunningRef.current
+      || messagesRef.current.some((message) => message.runId === run.runId)) return;
+    followActiveRun(sessionId, run);
+  };
+
+  // The channel announces a run only while it is connected: whatever started before that is asked for here.
+  useEffect(() => {
+    if (sessionChannel.status !== 'live' || !currentSessionId) return;
+    if (historySettledRef.current && !isChatBusyRef.current && !isRunningRef.current) void syncActiveRun(currentSessionId);
+    // syncActiveRun is recreated on every render; only the channel and the conversation matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionChannel.status, currentSessionId]);
 
   useEffect(() => {
     const tenantChanged = Boolean(
@@ -242,9 +453,8 @@ export default function LariChat({
     );
 
     if (tenantChanged) {
-      sessionsRequestRef.current?.abort();
+      discardSessionsRequest();
       historyRequestRef.current?.abort();
-      sessionsRequestIdRef.current += 1;
       historyRequestIdRef.current += 1;
       resetRunState();
       setCurrentSessionId(null);
@@ -254,6 +464,7 @@ export default function LariChat({
       setSelectedAgentId('automatic');
       setInput('');
       setAttachments([]);
+      setImages([]);
       setUploadError(null);
       setSessionError(null);
       setIsSessionNotFound(false);
@@ -264,40 +475,7 @@ export default function LariChat({
     }
 
     previousTenantIdRef.current = profile?.tenantId;
-  }, [profile?.tenantId, resetRunState]);
-
-  const fetchSessions = useCallback(async () => {
-    sessionsRequestRef.current?.abort();
-    const controller = new AbortController();
-    const requestId = sessionsRequestIdRef.current + 1;
-    sessionsRequestIdRef.current = requestId;
-    sessionsRequestRef.current = controller;
-    setIsSessionsLoading(true);
-    try {
-      const response = await apiFetch('/api/lari/Sessions', { signal: controller.signal });
-      if (!response.ok) {
-        throw new Error(`Sessions request failed with status ${response.status}`);
-      }
-      if (requestId === sessionsRequestIdRef.current && !controller.signal.aborted) {
-        setSessions(await response.json());
-        setSessionError(null);
-      }
-    } catch (requestError) {
-      if (!controller.signal.aborted) {
-        console.error('Error fetching sessions', requestError);
-        setSessionError('Could not load your conversations. Please try again.');
-      }
-    } finally {
-      if (sessionsRequestRef.current === controller) {
-        sessionsRequestRef.current = null;
-        setIsSessionsLoading(false);
-      }
-    }
-  }, [apiFetch]);
-
-  useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions, profile?.tenantId]);
+  }, [profile?.tenantId, resetRunState, discardSessionsRequest]);
 
   // The host's message limits, so the composer can warn before the first send. Best effort: without them the defaults stay.
   useEffect(() => {
@@ -308,6 +486,7 @@ export default function LariChat({
         if (cancelled || !limits) return;
         setInlineThreshold(limits.inlineInputCharacters);
         setMaxInputCharacters(limits.maxInputCharacters);
+        setImageUpload(limits.imageUpload);
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -331,20 +510,7 @@ export default function LariChat({
       return;
     }
 
-    const sessionAgentId = typeof session.defaultAgentId === 'string'
-      ? session.defaultAgentId
-      : session.defaultAgentId?.value;
-    if (!sessionAgentId && !session.agentName) {
-      setSelectedAgentId('automatic');
-      return;
-    }
-    const sessionAgent = (sessionAgentId
-      ? chatAgents.find((agent) => agent.id === sessionAgentId)
-      : undefined)
-      ?? chatAgents.find((agent) =>
-        agent.name.localeCompare(session.agentName || '', undefined, { sensitivity: 'accent' }) === 0
-      );
-    setSelectedAgentId(sessionAgent?.isDefault ? 'automatic' : sessionAgent?.id || 'automatic');
+    setSelectedAgentId(agentUsedBySessionRef.current[currentSessionId] ?? resolveSessionAgentOption(session, chatAgents));
   }, [chatAgents, currentSessionId, sessions]);
 
   const handleMessagesScroll = useCallback(() => {
@@ -369,17 +535,32 @@ export default function LariChat({
   useEffect(() => {
     const element = scrollRef.current;
     if (!element || !shouldFollowMessagesRef.current) return;
+    // A new conversation is read from its title: going to the end would open it with the greeting cut off.
+    if (messages.length === 0) {
+      element.scrollTop = 0;
+      return;
+    }
 
     // Avoid a visible animation on every streamed token. New settled
     // messages still use the smooth behavior from the CSS scroll context.
-    scrollMessagesToBottom(element, isRunning ? 'auto' : 'smooth');
+    scrollMessagesToBottom(element, isRunning || jumpToEndRef.current ? 'auto' : 'smooth');
   }, [messages, isRunning]);
+
+  // A picture takes its height when it loads, after the scroll to the end: the end is followed again.
+  const followLoadedMedia = useCallback(() => {
+    const element = scrollRef.current;
+    if (element && shouldFollowMessagesRef.current && !element.querySelector('.welcome')) scrollMessagesToBottom(element, 'auto');
+  }, []);
 
   // Puts the chat on an empty new conversation. It does not touch the address: the callers that start one do that.
   const resetConversation = () => {
+    stopConversationRef.current();
+    if (hasPendingQuestion) resetRunState();
     historyRequestRef.current?.abort();
     historyRequestRef.current = null;
     historyRequestIdRef.current += 1;
+    historySettledRef.current = true;
+    followedRunRef.current = null;
     shouldFollowMessagesRef.current = true;
     setShowScrollToLatest(false);
     setCurrentSessionId(null);
@@ -390,6 +571,7 @@ export default function LariChat({
     setIsSessionNotFound(false);
     setSessionError(null);
     setAttachments([]);
+    setImages([]);
     setUploadError(null);
     setIsSidebarOpen(false);
   };
@@ -407,29 +589,54 @@ export default function LariChat({
     else void loadSession(sessionId);
   };
 
-  const renameSession = async (id: string, name: string) => {
-    const response = await apiFetch(`/api/lari/Sessions/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: name }),
-    });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => null) as { message?: string } | null;
-      throw new Error(payload?.message || (response.status === 404
-        ? 'This conversation no longer exists.'
-        : `Could not rename this conversation (${response.status}).`));
+  // The server owns the order of the list, so it is read again after a conversation moves.
+  const setListState = async (id: string, change: { pinned?: boolean; archived?: boolean }) => {
+    try {
+      const response = await apiFetch(`/api/lari/Sessions/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(change),
+      });
+      if (!response.ok) throw new Error(`Update failed with status ${response.status}`);
+      // An archived conversation leaves the screen with its row.
+      if (change.archived && currentSessionId === id) {
+        resetConversation();
+        onSessionChange?.(null, { replace: true });
+      }
+      await fetchSessions();
+    } catch (requestError) {
+      console.error('Error updating session', requestError);
+      setSessionError(t('Could not update this conversation. Please try again.'));
     }
-    const renamed = await response.json().catch(() => null) as { title?: string | null } | null;
-    setSessions((current) => current.map((session) => (
-      session.id === id ? { ...session, title: renamed?.title ?? name } : session)));
   };
 
-  const deleteSession = async (id: string, event: React.MouseEvent) => {
-    event.stopPropagation();
+  // Shown at once; put back if the server refuses. A second press on the same rating removes it.
+  const rateAnswer = async (runId: string, previous: 'up' | 'down' | null, rating: 'up' | 'down') => {
+    const next = previous === rating ? null : rating;
+    const apply = (value: 'up' | 'down' | null) => setMessages((current) => current.map((message) => (
+      message.role === 'assistant' && message.runId === runId ? { ...message, feedback: value } : message)));
+    apply(next);
+    try {
+      const response = await apiFetch(`/api/lari/Sessions/${currentSessionId}/runs/${runId}/feedback`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rating: next }),
+      });
+      if (!response.ok) throw new Error(`Feedback failed with status ${response.status}`);
+    } catch (requestError) {
+      console.error('Error rating the answer', requestError);
+      apply(previous);
+      setSessionError(t('Could not save your rating. Please try again.'));
+    }
+  };
+
+  const deleteSession = async (id: string) => {
     if (isChatBusy) return;
     const title = sessions.find((session) => session.id === id)?.title?.trim();
-    const subject = title ? `the conversation "${title}"` : 'this conversation';
-    if (!(await confirm(`Delete ${subject}? This cannot be undone.`, { title: 'Delete conversation' }))) return;
+    const question = title
+      ? t('Delete the conversation "{title}"? This cannot be undone.', { title })
+      : t('Delete this conversation? This cannot be undone.');
+    if (!(await confirm(question, { title: t('Delete conversation') }))) return;
 
     try {
       const response = await apiFetch(`/api/lari/Sessions/${id}`, { method: 'DELETE' });
@@ -441,21 +648,28 @@ export default function LariChat({
       }
     } catch (requestError) {
       console.error('Error deleting session', requestError);
-      setSessionError('Could not delete this conversation. Please try again.');
+      setSessionError(t('Could not delete this conversation. Please try again.'));
     }
   };
 
   const loadSession = async (sessionId: string) => {
     if (isChatBusy) return;
+    stopConversationRef.current();
+    if (hasPendingQuestion) resetRunState();
     historyRequestRef.current?.abort();
     const controller = new AbortController();
     const requestId = historyRequestIdRef.current + 1;
     historyRequestIdRef.current = requestId;
     historyRequestRef.current = controller;
+    historySettledRef.current = false;
+    followedRunRef.current = null;
     shouldFollowMessagesRef.current = true;
+    jumpToEndRef.current = true;
     setShowScrollToLatest(false);
     setCurrentSessionId(sessionId);
     setMessages([]);
+    olderMessagesRef.current = [];
+    setOlderCursor(null);
     setIsHistoryLoading(true);
     setHistoryError(null);
     setIsSessionNotFound(false);
@@ -489,12 +703,15 @@ export default function LariChat({
 
       const rawMessages: RawHistoryMessage[] = await historyResponse.json();
       if (requestId !== historyRequestIdRef.current || controller.signal.aborted) return;
+      setOlderCursor(readOlderCursor(historyResponse));
 
       setMessages(reconstructHistory(rawMessages, []));
+      sessionChannel.advanceCursor(Math.max(0, ...rawMessages.map((message) => message.sequence ?? 0)));
       void eventsRequest.then((events) => {
         if (requestId === historyRequestIdRef.current && !controller.signal.aborted) {
           const reconstructed = reconstructHistory(rawMessages, events);
           setMessages(reconstructed);
+          historySettledRef.current = true;
 
           // A pending approval is an active runtime, even if the browser was
           // reloaded while it was waiting. Approval will bind this run to the
@@ -508,13 +725,16 @@ export default function LariChat({
             || pendingMessage?.runId;
           if (pendingRunId) {
             activeAssistantIdRef.current = pendingMessage?.id || null;
+          } else if (!findPendingQuestions(reconstructed).length) {
+            // The page may have been loaded while the run was going.
+            void syncActiveRun(sessionId);
           }
         }
       });
     } catch (requestError) {
       if (!controller.signal.aborted && requestId === historyRequestIdRef.current) {
         console.error('Error loading messages', requestError);
-        setHistoryError('Could not load this conversation. Please try again.');
+        setHistoryError(t('Could not load this conversation. Please try again.'));
       }
     } finally {
       if (historyRequestRef.current === controller) {
@@ -551,257 +771,87 @@ export default function LariChat({
     if (currentSessionId !== routeSessionIdRef.current) onSessionChangeRef.current?.(currentSessionId, { replace: true });
   }, [currentSessionId]);
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files?.length) return;
-    await uploadFiles(Array.from(files));
-  };
+  const [editing, setEditing] = useState<EditedMessage | null>(null);
+  // The recording behind the text in the message box, and what was written there before it.
+  const [voiceDraft, setVoiceDraft] = useState<VoiceNote | null>(null);
+  const textBeforeVoiceRef = useRef('');
+  // Text that was erased is no longer the spoken one.
+  useEffect(() => { if (!input) setVoiceDraft(null); }, [input]);
+  // An edit belongs to the conversation it was started in.
+  useEffect(() => {
+    setEditing((current) => (current && current.sessionId !== currentSessionId ? null : current));
+  }, [currentSessionId]);
 
-  // The one way a file reaches a message: the attach button, a drop on the composer and a paste of a copied file all come here.
-  const uploadFiles = async (selectedFiles: File[]) => {
-    if (!selectedFiles.length || isUploading || isChatBusy || isUploadThrottled) return;
-    setUploadThrottledUntil(null);
-    setUploadError(null);
-    const failedFiles: string[] = [];
-    const availableSlots = Math.max(0, MAX_ATTACHMENTS - attachments.length);
-    if (selectedFiles.length > availableSlots) {
-      setUploadError(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+  const {
+    handleSend, handleSendVoice, handleSpokenTurn, handleRetryFailedRun, handleContinueInterruptedRun, loadLargeInputText, handleQuestionResponse,
+    handleCancelRun, handleToolApproval, handleRedoRequest, handleAskAgain, handleEditMessage, handleCancelEdit,
+  } = useChatRunActions({
+    apiFetch, messages, setMessages, input, setInput, attachmentState, isChatBusy, isThrottled,
+    setInlineThreshold, maxInputCharacters, chatAgents, selectedAgentId, setAgentUsedBySession, currentSessionId,
+    setCurrentSessionId, pendingQuestions, fetchSessions, setHistoryError, handleRunEvent, syncActiveRun,
+    startRun, approveTool, respondToQuestion, cancelRun, activeAssistantIdRef, jumpToEndRef, sendCountRef, historySettledRef, confirm,
+    editing, setEditing, voiceDraft, setVoiceDraft,
+  });
+
+  const conversationActiveRef = useRef(false);
+  const { setup: voiceSetup, accept: acceptVoice } = useVoiceSetup(apiFetch);
+  const speech = useSpeechPlayer(apiFetch);
+  const stopSpeech = speech.stop;
+  useEffect(() => stopSpeech(), [currentSessionId, stopSpeech]);
+
+  const reviewTranscript = (text: string, note: VoiceNote) => {
+    textBeforeVoiceRef.current = input;
+    setInput(input.trim() ? `${input.trimEnd()}\n${text}` : text);
+    setVoiceDraft(note);
+    window.setTimeout(() => document.getElementById('composer-input')?.focus(), 0);
+  };
+  const onTranscriptRef = useRef<(text: string, note: VoiceNote) => void>(() => undefined);
+  onTranscriptRef.current = (text, note) => {
+    if (!voiceSetup?.preferences.sendWithoutReview) {
+      reviewTranscript(text, note);
       return;
     }
-
-    const invalidFiles = selectedFiles.filter((file) => file.size <= 0 || file.size > MAX_ATTACHMENT_BYTES);
-    if (invalidFiles.length > 0) {
-      setUploadError(
-        invalidFiles.length === 1
-          ? `${invalidFiles[0].name} is empty or larger than 25 MB.`
-          : `${invalidFiles.length} files are empty or larger than 25 MB.`
-      );
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    setIsUploading(true);
-    try {
-      for (const file of selectedFiles) {
-        const formData = new FormData();
-        formData.append('file', file);
-
-        const response = await apiFetch('/api/FileUpload/parse', {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (response.status === 429) {
-          // Same throttle treatment as run creation — show a
-          // countdown instead of silently dropping the upload.
-          setUploadThrottledUntil(parseRetryAfter(response.headers.get('Retry-After')));
-          failedFiles.push(file.name);
-          break;
-        }
-
-        if (response.ok) {
-          const data = await response.json();
-          setAttachments((current) => [
-            ...current,
-            {
-              fileName: data.fileName,
-              content: data.content ?? '',
-              fileId: data.fileId,
-              sizeBytes: data.sizeBytes,
-              lineCount: data.lineCount,
-              contentType: data.contentType,
-            },
-          ]);
-        } else {
-          failedFiles.push(file.name);
-        }
-      }
-    } catch (uploadError) {
-      console.error('Upload failed', uploadError);
-      failedFiles.push(selectedFiles[0]?.name || 'selected file');
-    } finally {
-      setIsUploading(false);
-      if (failedFiles.length > 0) {
-        setUploadError(
-          failedFiles.length === 1
-            ? `Could not attach ${failedFiles[0]}. Select it again to retry.`
-            : `Could not attach ${failedFiles.length} files. Select them again to retry.`
-        );
-      }
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+    void handleSendVoice(text, note).then((sent) => { if (!sent) reviewTranscript(text, note); });
   };
-
-  const handleSend = async () => {
-    if ((!input.trim() && attachments.length === 0) || isChatBusy || isThrottled || composerOverLimit) return;
-    await sendMessage(input, attachments, false);
+  // Stable, and always the latest screen: the transcription answers seconds after the recording stopped.
+  const onTranscript = useCallback((text: string, note: VoiceNote) => onTranscriptRef.current(text, note), []);
+  const conversation = useVoiceConversation({
+    accessToken,
+    sessionId: currentSessionId,
+    chat: hasPendingApproval ? 'approval' : isChatBusy || isThrottled ? 'busy' : 'ready',
+    sendTurn: handleSpokenTurn,
+  });
+  const voiceMessage = useVoiceMessage({
+    apiFetch, setup: voiceSetup, accept: acceptVoice, sessionId: currentSessionId,
+    disabled: !canRun || isChatBusy || isThrottled || conversation.active, disabledReason: decideFirst, onStart: stopSpeech, onTranscript,
+  });
+  conversationActiveRef.current = conversation.active;
+  stopConversationRef.current = () => { if (conversation.active) conversation.stop(); };
+  useEffect(() => () => stopConversationRef.current(), [profile?.tenantId]);
+  const [askingConversationConsent, setAskingConversationConsent] = useState(false);
+  const startConversation = () => {
+    stopSpeech();
+    if (voiceSetup?.consentAccepted) void conversation.start();
+    else setAskingConversationConsent(true);
   };
+  const conversationLabel = conversation.active ? t('End conversation') : t('Start a voice conversation');
+  // Every message reads this: a new object on each streamed piece would redraw them all.
+  const voiceReady = Boolean(voiceSetup);
+  const voiceContext = useMemo(() => (voiceReady ? { apiFetch, speech } : null), [voiceReady, apiFetch, speech]);
 
-  // Sends the question of a failed run again in place of the failed turn. The composer is left
-  // alone, so a draft the user already started is not lost.
-  const handleRetryFailedRun = async (failedMessage: ChatMessage) => {
-    if (isChatBusy || isThrottled) return;
-    const failedIndex = messages.findIndex((message) => message.id === failedMessage.id);
-    const question = messages
-      .slice(0, Math.max(failedIndex, 0))
-      .reverse()
-      .find((message) => message.role === 'user');
-    if (!question) return;
-
-    // From the history a message the host saved as a file holds only its preview; the retry must send what the user wrote.
-    let text = question.content;
-    if (question.largeInput?.fileId && !question.largeInput.local) {
-      try {
-        text = (await loadLargeInputText(question.largeInput.fileId)).text;
-      } catch (loadError) {
-        setHistoryError(loadError instanceof LargeInputExpiredError
-          ? 'The original message is no longer available, so it cannot be sent again. Paste it again.'
-          : 'The original message could not be loaded to try again.');
-        return;
-      }
-    }
-
-    setMessages((current) => current.filter(
-      (message) => message.id !== failedMessage.id && message.id !== question.id));
-    await sendMessage(text, question.attachments ?? [], true);
-  };
-
-  // The full original of a message the host saved as a file (the history only carries its preview).
-  const loadLargeInputText = async (fileId: string): Promise<LoadedLargeInput> => {
-    if (!currentSessionId) throw new Error('No conversation is open.');
-    const response = await apiFetch(
-      `/api/lari/Sessions/${currentSessionId}/large-inputs/${encodeURIComponent(fileId)}`
-    );
-    // The retention removed the saved file: not an error to retry, the message says so.
-    if (response.status === 404) throw new LargeInputExpiredError();
-    if (!response.ok) throw new Error(`The message could not be loaded (${response.status}).`);
-    const body = await response.json() as { text?: string; modifiedSinceSent?: boolean };
-    return { text: body.text ?? '', modifiedSinceSent: body.modifiedSinceSent === true };
-  };
-
-  const sendMessage = async (
-    draftInput: string,
-    draftAttachments: FileContent[],
-    isRetry: boolean
-  ) => {
-    const normalizedInput = draftInput.trim();
-    const userMessage: ChatMessage = {
-      id: Date.now().toString(),
-      role: 'user',
-      content: normalizedInput,
-      createdAt: new Date().toISOString(),
-      attachments: [...draftAttachments],
-    };
-
-    setMessages((current) => [...current, userMessage]);
-    if (!isRetry) {
-      setInput('');
-      setAttachments([]);
-    }
-
-    const assistantId = `${Date.now()}-assistant`;
-    activeAssistantIdRef.current = assistantId;
-    setMessages((current) => [
-      ...current,
-      {
-        id: assistantId,
-        role: 'assistant',
-        content: '',
-        toolCalls: [],
-        timeline: [],
-      },
-    ]);
-
-    try {
-      const selectedAgent = chatAgents.find((agent) => agent.id === selectedAgentId);
-      const run = await startRun(
-        {
-          ...(selectedAgentId === 'automatic'
-            ? { useDefaultAgent: true }
-            : selectedAgent
-              ? { agentName: selectedAgent.name }
-              : { useDefaultAgent: true }),
-          input: userMessage.content,
-          fileContents: userMessage.attachments,
-          sessionId: currentSessionId,
-        },
-        (event) => {
-          if (
-            event.type === AgentRunEventType.RunCreated
-            && event.data?.sessionId
-            && !currentSessionId
-          ) {
-            setCurrentSessionId(event.data.sessionId);
-            fetchSessions();
-          }
-
-          setMessages((current) => {
-            const assistantMessage = current.find((message) => message.id === assistantId);
-            if (!assistantMessage) return current;
-
-            const next = reduceRunEvent(assistantMessage, event);
-
-            return current.map((message) =>
-              message.id === assistantId ? next : message
-            );
-          });
-        }
-      );
-      // The runtime currently starts with RunStarted (there is no guaranteed
-      // RunCreated event), so bind the returned id immediately. This makes
-      // Stop reliable during the gap before the first streamed event arrives.
-      // The host says what it did with the message (saved as a file, with which delivery, and its own inline limit), so the badge
-      // reports that instead of a guess from the length.
-      if (typeof run.inlineInputCharacters === 'number') setInlineThreshold(run.inlineInputCharacters);
-      setMessages((current) =>
-        current.map((message) => {
-          if (message.id === assistantId) return { ...message, runId: run.runId };
-          if (message.id === userMessage.id && run.largeInput) return { ...message, largeInput: largeInputFromRun(run.largeInput) };
-          return message;
-        })
-      );
-      if (!currentSessionId && run.sessionId) {
-        setCurrentSessionId(run.sessionId);
-        await fetchSessions();
-      }
-    } catch (runError) {
-      console.error(runError);
-      activeAssistantIdRef.current = null;
-      setMessages((current) =>
-        current.filter((message) => message.id !== userMessage.id && message.id !== assistantId));
-      if (!isRetry) {
-        setInput(draftInput);
-        setAttachments(draftAttachments);
-      }
-    }
-  };
-
-  const handleCancelRun = async () => {
-    const runningMessage = messages.find(
-      (message) => message.id === activeAssistantIdRef.current
-        && message.role === 'assistant'
-        && message.runId
-    );
-    if (!runningMessage?.runId) return;
-    try {
-      await cancelRun(runningMessage.runId);
-    } catch (cancelError) {
-      console.error(cancelError);
-    }
-  };
-
-  const handleToolApproval = async (
-    message: ChatMessage,
-    tool: ToolCall,
-    approved: boolean
-  ) => {
-    const runId = tool.runId || message.runId;
-    const toolCallId = tool.toolCallId || tool.id;
-    if (!runId) return;
-
-    await approveTool(runId, toolCallId, approved, handleRunEvent);
-  };
+  // With "read answers aloud" on, the answer of a run that just ended plays by itself.
+  const spokenRunRef = useRef(false);
+  useEffect(() => {
+    const ended = spokenRunRef.current && !isRunning;
+    spokenRunRef.current = isRunning;
+    // A voice conversation reads the answer itself.
+    if (!ended || !voiceSetup?.preferences.readRepliesAloud || conversationActiveRef.current) return;
+    const answer = messages[messages.length - 1];
+    if (answer?.role !== 'assistant' || answer.status === 'failed' || !answer.content) return;
+    void speech.play(answer.id, guardrailChatText(answer.content, getLanguage()));
+    // Only the end of a run starts the reading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRunning]);
 
   // The assistant message currently being produced has its runId set from the
   // create response (and refreshed by streamed events). Its trace is only
@@ -813,22 +863,41 @@ export default function LariChat({
   const failedTurn = lastMessage?.role === 'assistant' && lastMessage.status === 'failed'
     ? lastMessage
     : undefined;
-  const isFailureText = (message: ChatMessage, text: string | undefined) =>
-    message.status === 'failed' && !!text && text === message.failureReason;
+
+  // The functions every message receives keep their identity, so a memoized message is redrawn only when it changes.
+  const loadFullText = useStableCallback(loadLargeInputText);
+  const openRun = useStableCallback((runId: string) => onOpenRun?.(runId));
+  const openPlan = useStableCallback((planId: string) => onOpenPlan?.(planId));
+  const rate = useStableCallback(rateAnswer);
+  const approveMessageTool = useStableCallback(handleToolApproval);
+  const answerQuestion = useStableCallback(handleQuestionResponse);
+  const continueRun = useStableCallback(() => void handleContinueInterruptedRun());
+  const retryRun = useStableCallback((failed: ChatMessage) => void handleRetryFailedRun(failed));
+  const redoRequest = useStableCallback((refusal: ChatMessage) => void handleRedoRequest(refusal));
+  const openSpendCeiling = useStableCallback(() => onOpenSpendCeiling?.());
+  const askAgain = useStableCallback((answer: ChatMessage) => void handleAskAgain(answer));
+  const editMessage = useStableCallback((sent: ChatMessage) => void handleEditMessage(sent));
 
   const currentSessionTitle =
-    sessions.find((session) => session.id === currentSessionId)?.title || 'New conversation';
+    sessions.find((session) => session.id === currentSessionId)?.title || t('New conversation');
 
   // The agent choice sits in the composer, next to the display settings and the message box.
   const defaultChatAgent = chatAgents.find((agent) => agent.isDefault);
   const agentOptions = [
-    { value: 'automatic', label: describeAutomaticAgent(defaultChatAgent), short: 'Automatic' },
+    { value: 'automatic', label: describeAutomaticAgent(defaultChatAgent), short: t('Automatic') },
     ...selectableChatAgents.map((agent) => ({ value: agent.id, label: agent.name, short: agent.name })),
   ];
+  const agentDisplayName = (optionId: string) => (optionId === 'automatic'
+    ? defaultChatAgent?.name || t('the default agent')
+    : chatAgents.find((agent) => agent.id === optionId)?.name || t('the chosen agent'));
+  // Only a conversation that already has messages is switched: a new one simply starts with the chosen agent.
+  const agentSwitch = currentSessionId && messages.length > 0 && selectedAgentId !== conversationAgentId
+    ? { from: agentDisplayName(conversationAgentId), to: agentDisplayName(selectedAgentId) }
+    : null;
   const AgentIcon = lariIcons.agent;
   const agentPicker = (
     <Select
-      aria-label="Choose agent"
+      aria-label={t('Choose agent')}
       className="chat-agent-picker chat-agent-picker--composer"
       size="small"
       variant="borderless"
@@ -845,6 +914,7 @@ export default function LariChat({
       listHeight={240}
       prefix={<AgentIcon className="chat-agent-picker__icon" aria-hidden="true" />}
       virtual={false}
+      showSearch={{ optionFilterProp: 'label' }}
     />
   );
 
@@ -853,19 +923,6 @@ export default function LariChat({
     document.title = `${currentSessionTitle} · Lari.AI`;
     return () => { document.title = previous; };
   }, [currentSessionTitle]);
-
-  // The display-settings popover is a dialog: Escape closes it and returns focus to its button.
-  useEffect(() => {
-    if (!isChatSettingsOpen) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsChatSettingsOpen(false);
-        chatSettingsButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isChatSettingsOpen]);
 
   return (
     <>
@@ -876,124 +933,117 @@ export default function LariChat({
         aria-hidden="true"
       />
 
-      <aside className={isSidebarOpen ? 'sidebar sidebar--open' : 'sidebar'}>
-        <div className="sidebar__brand">
-          <img src={themeMode === 'dark' ? logo : logoLight} alt="Lari.AI" className="brand-logo" />
-          <button
-            type="button"
-            className="icon-button sidebar__close"
-            onClick={() => setIsSidebarOpen(false)}
-            aria-label="Close menu"
-          >
-            <X size={19} />
-          </button>
-        </div>
-
-        <NewConversationButton onClick={createNewSession} disabled={isChatBusy} />
-
-        <div className="sidebar__section-title">
-          <span>Recent conversations</span>
-          <span>{sessions.length}</span>
-        </div>
-
-        <nav className="session-list" aria-label="Recent conversations" aria-busy={isSessionsLoading}>
-          {isSessionsLoading ? (
-            <div className="session-list__empty">
-              <LariLoader variant="inline" label="Loading conversations…" delayMs={0} />
-            </div>
-          ) : sessions.length === 0 ? (
-            <div className="session-list__empty">
-              <MessageSquare size={18} />
-              <p>Your conversations will appear here.</p>
-            </div>
-          ) : (
-            <div className="session-list__items">
-              {sessions.map((session) => (
-                <div
-                  key={session.id}
-                  className={
-                    currentSessionId === session.id
-                      ? 'session-item session-item--active'
-                      : 'session-item'
-                  }
-                >
-                  <button
-                    type="button"
-                    className="session-item__main"
-                    aria-current={currentSessionId === session.id ? 'true' : undefined}
-                    onClick={() => openSession(session.id)}
-                    disabled={isChatBusy}
-                  >
-                    <MessageSquare size={15} />
-                    <TruncatedText text={session.title || 'Untitled conversation'} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button icon-button--tiny session-item__rename"
-                    onClick={() => setRenameTarget({ id: session.id, name: session.title ?? '' })}
-                    aria-label={`Rename ${session.title || 'conversation'}`}
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button icon-button--tiny session-item__delete"
-                    onClick={(event) => deleteSession(session.id, event)}
-                    disabled={isChatBusy}
-                    aria-label={`Delete ${session.title || 'conversation'}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </nav>
-      </aside>
+      <ConversationSidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        logoSrc={themeMode === 'dark' ? logo : logoLight}
+        sessions={sessions}
+        isAutomaticTest={isAutomaticTest}
+        sessionsNextOffset={sessionsNextOffset}
+        showArchived={showArchived}
+        isSessionsLoading={isSessionsLoading}
+        isLoadingMoreSessions={isLoadingMoreSessions}
+        sessionQuery={sessionQuery}
+        onQueryChange={setSessionQuery}
+        onToggleArchived={() => setShowArchived((current) => !current)}
+        onLoadMore={() => void loadMoreSessions()}
+        currentSessionId={currentSessionId}
+        isChatBusy={isChatBusy}
+        busyReason={decideFirst}
+        formatTime={formatTime}
+        canStart={canRun}
+        onNewConversation={createNewSession}
+        onOpenSession={openSession}
+        onRename={(session, returnFocusTo) => {
+          renameReturnRef.current = returnFocusTo;
+          setRenameTarget({ id: session.id, name: session.title ?? '' });
+        }}
+        onSetListState={(id, change) => void setListState(id, change)}
+        onDelete={(id) => void deleteSession(id)}
+      />
 
       <main className="chat">
+        {/* Always mounted, so a question that arrives is announced. */}
+        <div className="sr-only" role="status">
+          {hasPendingQuestion ? t('The agent asked a question and is waiting for your answer.') : ''}
+        </div>
         <header className="chat-header">
           <div className="chat-header__left">
             <button
               type="button"
               className="icon-button menu-button"
               onClick={() => setIsSidebarOpen(true)}
-              aria-label="Open menu"
+              aria-label={t('Open conversations')}
+              title={t('Open conversations')}
             >
-              <Menu size={20} />
+              <History size={20} />
             </button>
             <div className="chat-header__heading">
+              {returnLink ? (
+                <Button type="link" size="small" className="chat-header__return" icon={<ArrowLeft size={14} aria-hidden />} onClick={returnLink.onClick}>
+                  {returnLink.label}
+                </Button>
+              ) : onOpenHome && (
+                <Button type="link" size="small" className="chat-header__return chat-header__return--home" icon={<Home size={14} aria-hidden />} onClick={onOpenHome}>
+                  {homeLabel}
+                </Button>
+              )}
               <div className="chat-header__title-row">
                 <h1>{currentSessionTitle}</h1>
-                {isRunning && <Loader2 size={15} className="spin chat-header__loader" />}
+                {isRunning && !hasPendingQuestion && <Loader2 size={15} className="spin chat-header__loader" />}
                 <ConnectionIndicator status={connectionStatus} onReconnect={reconnect} />
               </div>
             </div>
           </div>
 
           <div className="header-badges">
-            {isNarrowLayout && (
-              <NewConversationButton variant="compact" onClick={createNewSession} disabled={isChatBusy} />
-            )}
+            <ChatHeaderMenu
+              canStart={canRun}
+              isChatBusy={isChatBusy}
+              hasConversation={currentSessionId !== null}
+              onNewConversation={createNewSession}
+              onRename={(returnFocusTo) => {
+                if (!currentSessionId) return;
+                renameReturnRef.current = returnFocusTo;
+                setRenameTarget({ id: currentSessionId, name: sessions.find((session) => session.id === currentSessionId)?.title ?? '' });
+              }}
+              onArchive={() => { if (currentSessionId) void setListState(currentSessionId, { archived: true }); }}
+              chatDisplayMode={chatDisplayMode}
+              onChatDisplayModeChange={selectChatDisplayMode}
+              memory={conversationMemory.excluded === null ? null : { excluded: conversationMemory.excluded, onToggle: () => void conversationMemory.toggle() }}
+              onOpen={() => void conversationMemory.refresh()}
+              agentChoice={agentChoice === 'settings' && selectableChatAgents.length > 0
+                ? { value: selectedAgentId, options: agentOptions, onChange: setSelectedAgentId }
+                : null}
+            />
             <UserMenu
               onOpenPreferences={() => onOpenPreferences?.()}
               onOpenAdmin={onOpenAdmin}
+              onOpenHome={onOpenHome}
             />
           </div>
         </header>
 
-        <div className="messages" ref={scrollRef} onScroll={handleMessagesScroll}>
+        <div className="messages" ref={scrollRef} onScroll={handleMessagesScroll} onLoadCapture={followLoadedMedia}>
           <div className="messages__inner">
             {isHistoryLoading && (
-              <LariLoader variant="page" label="Loading conversation…" />
+              <LariLoader variant="page" label={t('Loading conversation…')} />
+            )}
+
+            {olderCursor && !isHistoryLoading && !isSessionNotFound && (
+              <div className="messages__older">
+                <Button onClick={() => void loadOlderMessages()} loading={isLoadingOlder}>
+                  {t('Load older messages')}
+                </Button>
+              </div>
             )}
 
             {isSessionNotFound && !isHistoryLoading && (
               <LariEmptyState
                 className="chat-not-found"
-                title="Conversation not found"
-                description="It may have been deleted, or it belongs to another account."
-                action={{ label: 'New conversation', onClick: createNewSession }}
+                title={t('Conversation not found')}
+                description={t('It may have been deleted, or it belongs to another account.')}
+                action={canRun ? { label: t('New conversation'), onClick: createNewSession } : undefined}
               />
             )}
 
@@ -1002,302 +1052,97 @@ export default function LariChat({
                 <div className="welcome__mark">
                   <Sparkles size={25} />
                 </div>
-                <h2>Where good ideas<br />gain autonomy.</h2>
+                <h2>{canRun ? t('What can I help you with?') : t('You have read-only access')}</h2>
+                {contextLabel && <span className="welcome__context">{t('Talking about: {name}', { name: contextLabel })}</span>}
                 <p>
-                  Chat with your agent, attach context, and follow tools, approvals,
-                  and sources in real time.
+                  {canRun
+                    ? t('Ask for a task; I show what I do and ask for your approval before acting.')
+                    : t('Open a conversation from the list to read it.')}
                 </p>
 
-                {showSuggestions && <div className="suggestion-grid">
+                {canRun && showSuggestions && <div className="suggestion-grid">
                   {suggestions.map((suggestion) => (
                     <button
                       type="button"
                       className="suggestion-card"
                       key={suggestion.title}
                       onClick={() => {
-                        setInput(suggestion.description);
+                        setInput(t(suggestion.description));
                       }}
                     >
                       <span className="suggestion-card__icon">
                         <suggestion.Icon size={15} aria-hidden="true" />
                       </span>
-                      <strong>{suggestion.title}</strong>
-                      <span>{suggestion.description}</span>
+                      <strong>{t(suggestion.title)}</strong>
+                      <span>{t(suggestion.description)}</span>
                     </button>
                   ))}
                 </div>}
               </section>
             )}
 
-            {messages.map((message) => {
-              const toolCalls = Array.from(
-                new Map(
-                  (message.toolCalls || []).map((toolCall) => [toolCall.id, toolCall])
-                ).values()
-              );
-              const timeline = message.role === 'assistant'
-                ? message.timeline?.length
-                  ? mergeAdjacentTimelineText(message.timeline)
-                  : toolCalls.length
-                    ? toolCalls.map((toolCall) => ({
-                      id: `tool-${toolCall.id}`,
-                      kind: 'tool' as const,
-                      sequence: toolCall.sequence,
-                      toolCallId: toolCall.id,
-                    }))
-                    : null
-                : null;
-              const displayTimeline = timeline
-                ? chatDisplayMode === 'default'
-                  ? groupTimelineActions(timeline)
-                  : timeline.map((item) => ({ kind: 'timeline-item' as const, item }))
-                : null;
-              const lastTimelineItem = timeline?.[timeline.length - 1];
-              const lastTimelineTool = lastTimelineItem?.kind === 'tool'
-                ? toolCalls.find((tool) => tool.id === lastTimelineItem.toolCallId)
-                : undefined;
-              const hasActiveActivity = lastTimelineItem?.kind === 'thinking'
-                || (lastTimelineItem?.kind === 'activity'
-                  && lastTimelineItem.status === 'running')
-                || (lastTimelineItem?.kind === 'delegation'
-                  && lastTimelineItem.status === 'running')
-                || (lastTimelineItem?.kind === 'tool'
-                  && (lastTimelineTool?.status === 'executing'
-                    || lastTimelineTool?.status === 'pending_approval'));
-              const showResponsePlaceholder = message.role === 'assistant'
-                && isRunning
-                && !message.content
-                && !hasActiveActivity;
+            <VoiceContext.Provider value={voiceContext}>
+            {messages.map((message) => (
+              <ChatMessageItem
+                key={message.id}
+                message={message}
+                isRunning={isRunning}
+                runningMessageId={runningMessageId}
+                isLastMessage={message.id === lastMessageId}
+                canAct={canRun && !isChatBusy && !isThrottled}
+                chatDisplayMode={chatDisplayMode}
+                userName={profile?.displayName}
+                chatAgents={chatAgents}
+                selectedAgentId={selectedAgentId}
+                sessionId={currentSessionId}
+                inlineThreshold={inlineThreshold}
+                apiFetch={apiFetch}
+                loadFullText={loadFullText}
+                onOpenRun={onOpenRun ? openRun : undefined}
+                onOpenPlan={onOpenPlan ? openPlan : undefined}
+                onRate={rate}
+                onApproveTool={approveMessageTool}
+                onAnswerQuestion={answerQuestion}
+                onContinue={continueRun}
+                onRetry={retryRun}
+                onRedoRequest={redoRequest}
+                onOpenSpendCeiling={onOpenSpendCeiling ? openSpendCeiling : undefined}
+                onAskAgain={askAgain}
+                onEdit={editMessage}
+              />
+            ))}
+            </VoiceContext.Provider>
 
-              return (
-                <LariChatMessage
-                  key={message.id}
-                  role={message.role}
-                  avatar={message.role === 'user'
-                    ? getInitials(profile?.displayName)
-                    : <Sparkles size={16} />}
-                >
-                    <div className="message__meta">
-                      <strong>
-                        {message.role === 'user'
-                          ? 'You'
-                          : (message.agentName
-                            || (selectedAgentId === 'automatic'
-                            ? chatAgents.find((agent) => agent.isDefault)?.name || 'Default Agent'
-                            : chatAgents.find((agent) => agent.id === selectedAgentId)?.name || 'Agent'))}
-                      </strong>
-                      <span>
-                        {formatTime(message.createdAt)
-                          || (message.role === 'assistant' && isRunning
-                            ? 'Responding…'
-                            : 'Now')}
-                      </span>
-                        {message.role === 'assistant'
-                          && message.runId
-                        && !isRunning
-                        && (
-                          <button
-                            type="button"
-                            className="message__trace-link"
-                            onClick={() => onOpenRun?.(message.runId!)}
-                            title={`Open the run trace for ${message.runId}`}
-                          >
-                            <Activity size={11} />
-                            View trace
-                          </button>
-                        )}
-                    </div>
-
-                    {displayTimeline ? (
-                      <div className={`message__timeline${chatDisplayMode === 'default' ? ' message__timeline--default' : ''}`}>
-                        {displayTimeline.map((entry, index) => {
-                          if (entry.kind === 'action-group') {
-                            return (
-                              <AgentActionGroupView
-                                key={entry.id}
-                                items={entry.items}
-                                isActive={isRunning
-                                  && message.id === runningMessageId
-                                  && index === displayTimeline.length - 1}
-                                toolCalls={toolCalls}
-                                onApproveTool={(tool, approved) => handleToolApproval(message, tool, approved)}
-                              />
-                            );
-                          }
-
-                          const item = entry.item;
-                          if (item.kind === 'content' && item.content) {
-                            // The failure notice below shows this text; do not repeat it as an answer.
-                            if (isFailureText(message, item.content)) return null;
-                            const isStreamingAnswer = isRunning
-                              && message.id === runningMessageId
-                              && item.id === lastTimelineItem?.id;
-                            return (
-                              <div
-                                className={
-                                  isStreamingAnswer
-                                    ? 'message__bubble message__bubble--answer message__bubble--streaming'
-                                    : 'message__bubble message__bubble--answer'
-                                }
-                                key={item.id}
-                                aria-live={isStreamingAnswer ? 'polite' : undefined}
-                              >
-                                <MarkdownContent markdown={item.content} />
-                                {isStreamingAnswer && (
-                                  <span className="streaming-cursor" aria-hidden="true" />
-                                )}
-                              </div>
-                            );
-                          }
-
-                          if (item.kind === 'thinking') {
-                            return (
-                              <ThinkingView
-                                key={item.id}
-                                item={item}
-                                isStreaming={
-                                  isRunning && message.id === runningMessageId && item.id === lastTimelineItem?.id
-                                }
-                              />
-                            );
-                          }
-
-                          if (item.kind === 'activity') {
-                            return (
-                              <AgentActivityView
-                                key={item.id}
-                                item={item}
-                                isStreaming={
-                                  isRunning
-                                  && message.id === runningMessageId
-                                  && item.status === 'running'
-                                }
-                              />
-                            );
-                          }
-
-                          if (item.kind === 'delegation') {
-                            return (
-                              <DelegationView
-                                key={item.id}
-                                item={item}
-                                isStreaming={
-                                  isRunning
-                                  && message.id === runningMessageId
-                                  && item.status === 'running'
-                                }
-                                toolCalls={toolCalls}
-                                onApproveTool={(tool, approved) =>
-                                  handleToolApproval(message, tool, approved)}
-                              />
-                            );
-                          }
-
-                          const tool = toolCalls.find(
-                            (toolCall) => toolCall.id === item.toolCallId
-                          );
-                          return tool ? (
-                            <div className="message__tools" key={item.id}>
-                              <ToolCallView
-                                tool={tool}
-                                displayLabel={formatToolAnnotation(tool.annotation, tool.arguments, tool.annotationText)}
-                                onApprove={(approved) =>
-                                  handleToolApproval(message, tool, approved)}
-                              />
-                            </div>
-                          ) : null;
-                        })}
-
-                        {showResponsePlaceholder && (
-                          <div className="response-placeholder" role="status" aria-label="Preparing response">
-                            <span className="response-placeholder__dots thinking-dots" aria-hidden="true">
-                              <span />
-                              <span />
-                              <span />
-                            </span>
-                            <span>Preparing response</span>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        <div className={message.role === 'assistant'
-                          ? 'message__bubble message__bubble--answer'
-                          : 'message__bubble'}>
-                          {message.content && !isFailureText(message, message.content) ? (
-                            message.role === 'user'
-                              ? <UserMessageText message={message} loadFullText={loadLargeInputText} inlineThreshold={inlineThreshold} />
-                              : <MarkdownContent markdown={message.content} />
-                          ) : showResponsePlaceholder ? (
-                            <div className="response-placeholder" role="status" aria-label="Preparing response">
-                              <span className="response-placeholder__dots thinking-dots" aria-hidden="true">
-                                <span />
-                                <span />
-                                <span />
-                              </span>
-                              <span>Preparing response</span>
-                            </div>
-                          ) : null}
-
-                          {!!message.attachments?.length && (
-                            <div className="message__attachments">
-                              {message.attachments.map((file, index) => (
-                                <FilePreview key={`${file.fileName}-${index}`} file={file} />
-                              ))}
-                            </div>
-                          )}
-
-                          {!!message.ragSources?.length && (
-                            <RagSourcesView sources={message.ragSources} />
-                          )}
-                        </div>
-
-                        {!!toolCalls.length && (
-                          <div className="message__tools">
-                            {toolCalls.map((tool) => (
-                              <ToolCallView
-                                key={tool.id}
-                                tool={tool}
-                                onApprove={(approved) =>
-                                  handleToolApproval(message, tool, approved)}
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {message.role === 'assistant' && message.status === 'failed' && message.id !== runningMessageId && (
-                      <LariAlert
-                        className="message__failure"
-                        action={message.id === lastMessageId && !isChatBusy && !isThrottled
-                          ? { label: 'Retry', onClick: () => void handleRetryFailedRun(message) }
-                          : undefined}
-                      >
-                        <strong>The run failed.</strong>{' '}
-                        {message.failureReason}
-                      </LariAlert>
-                    )}
-                </LariChatMessage>
-              );
-            })}
+            {sessionChannel.jobs.length > 0 && (
+              <div className="lari-job-list">
+                {sessionChannel.jobs.map((job) => (
+                  <MediaJobProgressCard
+                    key={job.jobId}
+                    job={job}
+                    onDismiss={sessionChannel.dismissJob}
+                    onCancel={onCancelMediaJob && currentSessionId ? (jobId) => onCancelMediaJob(jobId, currentSessionId) : undefined}
+                  />
+                ))}
+              </div>
+            )}
 
             {error && !isThrottled && error !== failedTurn?.failureReason && (
               <LariAlert
                 className="error-banner"
-                action={input.trim() || attachments.length > 0
-                  ? { label: 'Retry', onClick: handleSend }
+                action={input.trim() || attachments.length > 0 || images.length > 0
+                  ? { label: t('Retry'), onClick: handleSend }
                   : undefined}
               >
                 {error}
               </LariAlert>
             )}
 
+
             {historyError && (
               <LariAlert
                 className="error-banner"
                 action={{
-                  label: 'Retry',
+                  label: t('Retry'),
                   onClick: () => currentSessionId && void loadSession(currentSessionId),
                 }}
               >
@@ -1308,7 +1153,7 @@ export default function LariChat({
             {sessionError && (
               <LariAlert
                 className="error-banner"
-                action={{ label: 'Retry', onClick: () => void fetchSessions() }}
+                action={{ label: t('Retry'), onClick: () => void fetchSessions() }}
               >
                 {sessionError}
               </LariAlert>
@@ -1316,222 +1161,107 @@ export default function LariChat({
 
             {isThrottled && (
               <LariAlert className="error-banner" tone="warning">
-                Too many messages sent recently. You can send another message in{' '}
-                {throttledSecondsRemaining}s.
+                {t('Too many messages sent recently. You can send another message in {seconds}s.', { seconds: throttledSecondsRemaining })}
               </LariAlert>
             )}
 
-            {isUploadThrottled && (
-              <LariAlert className="error-banner" tone="warning">
-                Too many uploads sent recently. You can attach another file in{' '}
-                {uploadThrottledSecondsRemaining}s.
-              </LariAlert>
-            )}
-
-            {uploadError && !isUploadThrottled && (
-              <LariAlert className="error-banner">{uploadError}</LariAlert>
-            )}
           </div>
-
-          {showScrollToLatest && (
-            <button
-              type="button"
-              className="scroll-latest"
-              onClick={scrollToLatest}
-              aria-label="Scroll to latest message"
-            >
-              <ArrowDown size={15} />
-              <span>Latest</span>
-            </button>
-          )}
         </div>
 
-        <footer className="composer-dock">
-          <div className="composer-wrap">
-            {!!attachments.length && (
-              <div className="attachment-list">
-                {attachments.map((file, index) => (
-                  <FilePreview
-                    key={`${file.fileName}-${index}`}
-                    file={file}
-                    onRemove={() =>
-                      setAttachments((current) =>
-                        current.filter((_, attachmentIndex) => attachmentIndex !== index)
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-
-            <div className={isChatBusy || isThrottled ? 'composer composer--disabled' : 'composer'}>
-              <ComposerInput
-                id="composer-input"
-                value={input}
-                onValueChange={setInput}
-                onSubmit={handleSend}
-                sendMode={preferences.sendMode}
-                onDrop={(event) => {
-                  if (!event.dataTransfer?.files?.length) return;
-                  event.preventDefault();
-                  void uploadFiles(Array.from(event.dataTransfer.files));
-                }}
-                onDragOver={(event) => {
-                  if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
-                }}
-                onPaste={(event) => {
-                  // A copied file attaches like a chosen one; pasted text stays in the box however long it is.
-                  const pasted = Array.from(event.clipboardData?.files ?? []);
-                  if (!pasted.length) return;
-                  event.preventDefault();
-                  void uploadFiles(pasted);
-                }}
-                placeholder={
-                  isThrottled
-                    ? `You can send another message in ${throttledSecondsRemaining}s...`
-                    : 'Ask Lari.AI anything...'
-                }
-                aria-label="Message"
-                aria-describedby={composerDescribedBy}
-                disabled={isChatBusy || isThrottled}
+        {!canRun ? (
+          <LariAlert className="error-banner" tone="note">
+            {t('You can read conversations but not send messages. Ask an administrator for the "{permission}" permission.', { permission: permissionLabel(PERMISSIONS.runsExecute) })}
+          </LariAlert>
+        ) : <>
+        <PendingDecisionChip
+          toolIds={messages.flatMap((message) => (message.toolCalls ?? []).filter((tool) => tool.status === 'pending_approval').map((tool) => tool.id))}
+        />
+        <ChatComposer
+          isEditing={editing !== null}
+          onCancelEdit={handleCancelEdit}
+          showScrollToLatest={showScrollToLatest}
+          onScrollToLatest={scrollToLatest}
+          attachmentState={attachmentState}
+          agentSwitch={agentSwitch}
+          // With no other agent there is nothing to choose, so the composer does not show the automatic model.
+          agentPicker={selectableChatAgents.length > 0 && agentChoice !== 'settings' ? agentPicker : null}
+          onKeepCurrentAgent={() => setSelectedAgentId(conversationAgentId)}
+          input={input}
+          onInputChange={setInput}
+          onSend={handleSend}
+          onCancelRun={handleCancelRun}
+          isRunning={isRunning}
+          isCancelling={isCancelling}
+          isChatBusy={isChatBusy}
+          isAdjusting={isAdjusting}
+          pendingApprovals={pendingApprovals}
+          hasPendingQuestion={hasPendingQuestion}
+          throttledSecondsRemaining={throttledSecondsRemaining}
+          inlineThreshold={inlineThreshold}
+          maxInputCharacters={isAdjusting ? MAX_ADJUSTMENT_CHARACTERS : maxInputCharacters}
+          sendMode={preferences.sendMode}
+          spendNotice={<SpendNotice agentId={selectedAgentId} isRunning={isRunning} />}
+          voiceButton={voiceSetup ? (
+            <>
+              {voiceMessage.button}
+              <button
+                type="button"
+                className="icon-button voice-mic"
+                aria-pressed={conversation.active}
+                aria-label={conversationLabel}
+                title={conversationLabel}
+                disabled={!canRun && !conversation.active}
+                onClick={() => (conversation.active ? conversation.stop() : startConversation())}
+              >
+                <AudioLines size={19} aria-hidden />
+                <span className="composer__label">{t('Voice conversation')}</span>
+              </button>
+            </>
+          ) : null}
+          voicePanel={(
+            <>
+              <ConversationStrip
+                conversation={conversation}
+                decisionOpen={messages.some((message) => message.toolCalls?.some((tool) => tool.status === 'pending_approval'))}
               />
-
-              {/* The live region is always mounted: a notice that is inserted already filled (a large paste) is not announced. */}
-              <div className={showComposerCounter ? 'composer__status composer__status--visible' : 'composer__status'}>
-                {showComposerCounter && (
-                  <span className="composer__counter" id="composer-counter">
-                    {formatNumber(input.length)} characters · about {formatNumber(approximateTokens(input.length))} tokens
-                    {!composerWillAttachFile && ` · over ${formatNumber(inlineThreshold)} it is attached as a file`}
-                  </span>
-                )}
-                <span className={composerOverLimit ? 'composer__notice composer__notice--error' : 'composer__notice'} id="composer-notice" role="status" aria-live="polite">
-                  {composerOverLimit
-                    ? `This message is over the limit of ${formatNumber(maxInputCharacters ?? 0)} characters and cannot be sent`
-                    : composerWillAttachFile ? 'Long text is attached as a file for the agent' : ''}
-                </span>
-              </div>
-
-              <div className="composer__toolbar">
-                <div className="composer__actions">
-                  <input
-                    type="file"
-                    multiple
-                    hidden
-                    accept="text/plain,text/csv,text/markdown,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    aria-label="Attach files"
-                    ref={fileInputRef}
-                    onChange={handleFileUpload}
-                  />
-                  <button
-                    type="button"
-                    className="icon-button attach-button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploading || isChatBusy || isUploadThrottled}
-                    aria-label={isUploading ? 'Uploading files' : 'Attach files'}
-                    title={isUploading ? 'Uploading files' : 'Attach files'}
-                  >
-                    {isUploading ? <Loader2 size={19} className="spin" /> : <Paperclip size={19} />}
-                  </button>
-                  {agentPicker}
-                  <Popover
-                    placement="topLeft"
-                    trigger="click"
-                    open={isChatSettingsOpen}
-                    onOpenChange={setIsChatSettingsOpen}
-                    title="Chat display"
-                    content={(
-                      <div id="chat-display-settings" className="chat-display-settings" role="dialog" aria-label="Chat display settings">
-                        <p>Choose how agent work appears in this conversation.</p>
-                        <div className="chat-display-settings__options" role="radiogroup" aria-label="Chat display mode">
-                          <label className="chat-display-choice">
-                            <input
-                              type="radio"
-                              name="chat-display-mode"
-                              value="default"
-                              checked={chatDisplayMode === 'default'}
-                              onChange={() => selectChatDisplayMode('default')}
-                            />
-                            <span className="chat-display-choice__copy">
-                              <strong>Default</strong>
-                              <small>Show agent replies and keep work details in compact activity groups.</small>
-                            </span>
-                          </label>
-                          <label className="chat-display-choice">
-                            <input
-                              type="radio"
-                              name="chat-display-mode"
-                              value="debug"
-                              checked={chatDisplayMode === 'debug'}
-                              onChange={() => selectChatDisplayMode('debug')}
-                            />
-                            <span className="chat-display-choice__copy">
-                              <strong>Debug</strong>
-                              <small>Show reasoning, tool calls, results, and lifecycle activity as separate cards.</small>
-                            </span>
-                          </label>
-                        </div>
-                      </div>
-                    )}
-                  >
-                    <button
-                      ref={chatSettingsButtonRef}
-                      type="button"
-                      className="icon-button composer-settings-button"
-                      data-display-mode={chatDisplayMode}
-                      aria-label="Chat display settings"
-                      aria-haspopup="dialog"
-                      aria-expanded={isChatSettingsOpen}
-                      aria-controls="chat-display-settings"
-                      title={chatDisplayMode === 'debug' ? 'Chat display settings (debug view on)' : 'Chat display settings'}
-                    >
-                      <SlidersHorizontal size={17} aria-hidden="true" />
-                    </button>
-                  </Popover>
-                  <span className="composer__hint" id="composer-help">
-                    {preferences.sendMode === 'modifier'
-                      ? 'Ctrl + Enter to send · Enter for a new line'
-                      : 'Enter to send · Shift + Enter for a new line'}
-                  </span>
-                </div>
-
-                {isRunning ? (
-                  <button
-                    type="button"
-                    className="send-button send-button--stop"
-                    onClick={handleCancelRun}
-                    disabled={isCancelling}
-                    aria-label={isCancelling ? 'Stopping run' : 'Cancel run'}
-                    title={isCancelling ? 'Stopping run…' : 'Cancel run'}
-                  >
-                    {isCancelling
-                      ? <Loader2 size={16} className="spin" />
-                      : <Square size={16} fill="currentColor" />}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="send-button"
-                    onClick={handleSend}
-                    disabled={(!input.trim() && attachments.length === 0) || isChatBusy || isThrottled || composerOverLimit}
-                    aria-label="Send message"
-                  >
-                    <Send size={18} />
-                  </button>
-                )}
-              </div>
-            </div>
-            <p className="composer-note">
-              Lari.AI can make mistakes. Review important information.
-            </p>
-          </div>
-        </footer>
+              {askingConversationConsent && (
+                <VoiceConsentModal
+                  onClose={() => setAskingConversationConsent(false)}
+                  onAccept={async () => {
+                    await acceptVoice();
+                    setAskingConversationConsent(false);
+                    void conversation.start();
+                  }}
+                />
+              )}
+              {voiceMessage.panel}
+              {voiceDraft && (
+                <VoiceDraftPanel
+                  note={voiceDraft}
+                  apiFetch={apiFetch}
+                  onDiscard={() => {
+                    setInput(textBeforeVoiceRef.current);
+                    textBeforeVoiceRef.current = '';
+                    setVoiceDraft(null);
+                  }}
+                />
+              )}
+            </>
+          )}
+        />
+        </>}
       </main>
     </div>
     {renameTarget && (
       <RenameConversationDialog
         currentName={renameTarget.name}
         onSave={(name) => renameSession(renameTarget.id, name)}
-        onClose={() => setRenameTarget(null)}
+        onClose={() => {
+          setRenameTarget(null);
+          // The menu item that opened the dialog is gone: the focus goes back to the row's menu button.
+          const returnTo = renameReturnRef.current;
+          window.setTimeout(() => returnTo?.focus(), 0);
+        }}
       />
     )}
     </>

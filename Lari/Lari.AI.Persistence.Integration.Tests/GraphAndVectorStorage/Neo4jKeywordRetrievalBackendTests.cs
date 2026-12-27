@@ -1,4 +1,5 @@
 using Lari.AI.Core.Retrieval.Domain;
+using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Graph.Neo4j;
 using Lari.AI.Graph.Neo4j.Storage;
 using Neo4j.Driver;
@@ -39,6 +40,84 @@ public sealed class Neo4jKeywordRetrievalBackendTests : IAsyncLifetime
             });
             await _driver.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task Search_IgnoresAccentsAndCaseOfTheTextAndOfTheQuery()
+    {
+        var backend = RequireBackend();
+        var ct = TestContext.Current.CancellationToken;
+
+        await backend.IndexAsync(CollectionName, "accented", "Pol\u00edtica de F\u00c9RIAS da equipe.", null, ct);
+
+        Assert.Equal("accented", Assert.Single(await backend.SearchAsync(CollectionName, "politica ferias", 10, ct)).Id);
+        Assert.Equal("accented", Assert.Single(await backend.SearchAsync(CollectionName, "POL\u00cdTICA", 10, ct)).Id);
+    }
+
+    [Fact]
+    public async Task Search_FindsAWordOfTheTitleOrOfTheSectionPath()
+    {
+        var backend = RequireBackend();
+        var ct = TestContext.Current.CancellationToken;
+
+        await backend.IndexAsync(CollectionName, "titled", "Thirty days a year.", new Dictionary<string, object>
+        {
+            [RagMetadataKeys.Title] = "Vacation handbook",
+            [RagMetadataKeys.SectionPath] = "Benefits > Sabbatical",
+        }, ct);
+
+        Assert.Single(await backend.SearchAsync(CollectionName, "vacation", 10, ct));
+        Assert.Single(await backend.SearchAsync(CollectionName, "sabbatical", 10, ct));
+    }
+
+    [Fact]
+    public async Task IndexBatch_WritesEveryChunkAndReplacesAnExistingOne()
+    {
+        IKeywordRetrievalBackend backend = RequireBackend();
+        var ct = TestContext.Current.CancellationToken;
+        await backend.IndexAsync(CollectionName, "b-0", "old walrus", null, ct);
+
+        await backend.IndexBatchAsync(
+            CollectionName,
+            [.. Enumerable.Range(0, 150).Select(index => new KeywordIndexEntry(
+                $"b-{index}",
+                $"pelican number {index}",
+                new Dictionary<string, object> { [RagMetadataKeys.DocumentId] = "batch-doc", [RagMetadataKeys.ChunkIndex] = index }))],
+            ct);
+
+        Assert.Equal(150, (await backend.SearchAsync(CollectionName, "pelican", 500, ct)).Count);
+        Assert.Empty(await backend.SearchAsync(CollectionName, "walrus", 10, ct));
+        await backend.DeleteByDocumentAsync(CollectionName, "batch-doc", ct);
+        Assert.Empty(await backend.SearchAsync(CollectionName, "pelican", 500, ct));
+    }
+
+    [Fact]
+    public async Task FirstUse_CreatesTheChunkKeyConstraintAndTheDocumentIndex()
+    {
+        var backend = RequireBackend();
+        var ct = TestContext.Current.CancellationToken;
+
+        await backend.IndexAsync(CollectionName, "schema", "schema probe", null, ct);
+
+        await using var session = _driver!.AsyncSession();
+        var constraints = await (await session.RunAsync(
+            "SHOW CONSTRAINTS YIELD name, type, labelsOrTypes, properties WHERE 'KeywordChunk' IN labelsOrTypes RETURN properties"))
+            .ToListAsync(ct);
+        Assert.Contains(constraints, record => record["properties"].As<List<string>>().SequenceEqual(["collectionName", "chunkId"]));
+        var indexes = await (await session.RunAsync(
+            "SHOW INDEXES YIELD labelsOrTypes, properties WHERE labelsOrTypes = ['KeywordChunk'] RETURN properties"))
+            .ToListAsync(ct);
+        Assert.Contains(indexes, record => record["properties"].As<List<string>>().SequenceEqual(["collectionName", "documentId"]));
+    }
+
+    private Neo4jKeywordRetrievalBackend RequireBackend()
+    {
+        if (_backend is null)
+        {
+            Assert.Skip($"Neo4j at {IntegrationInfrastructure.Neo4jEndpointForDiagnostics} is not reachable.");
+        }
+
+        return _backend;
     }
 
     [Fact]

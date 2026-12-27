@@ -45,7 +45,8 @@ public sealed class GeminiVideoClient(GeminiOptions options, HttpClient httpClie
     IVideoGenerationClient,
     IImageToVideoGenerationClient,
     IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>,
-    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>
+    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>,
+    ICancelableGenerationClient
 {
     private readonly GeminiRequestSender _sender = new(options, httpClient);
     private readonly SafeMediaDownloader _downloader = new(
@@ -105,7 +106,11 @@ public sealed class GeminiVideoClient(GeminiOptions options, HttpClient httpClie
             .ConfigureAwait(false);
     }
 
-    /// <summary>Asks the service to cancel a background render. This belongs to this package and is not part of the Core contract.</summary>
+    /// <inheritdoc />
+    Task ICancelableGenerationClient.CancelAsync(GenerationJobHandle handle, CancellationToken cancellationToken)
+        => CancelAsync(handle, cancellationToken);
+
+    /// <summary>Asks the service to cancel a background render and says what the service answered.</summary>
     public async Task<GeminiCancelOutcome> CancelAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
     {
         var id = IdOf(handle);
@@ -223,6 +228,12 @@ public sealed class GeminiVideoClient(GeminiOptions options, HttpClient httpClie
             exception.Handle = handle;
             throw;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Nobody is waiting for this render any more: stop it before leaving.
+            await GenerationJobCancellation.TryCancelAsync(this, handle).ConfigureAwait(false);
+            throw;
+        }
 
         throw new GeminiException(
             GeminiErrorCategory.OutcomeUnknown,
@@ -326,7 +337,10 @@ public sealed class GeminiVideoClient(GeminiOptions options, HttpClient httpClie
                 Watermark: "SynthID",
                 SourceUri: null,
                 Usage: usage,
-                HasAudioTrack: probe.HasAudioTrack),
+                HasAudioTrack: probe.HasAudioTrack)
+            {
+                DurationIsEstimated = probe.DurationSeconds is not > 0
+            },
             GeminiOptions.ProviderName,
             modelId);
     }

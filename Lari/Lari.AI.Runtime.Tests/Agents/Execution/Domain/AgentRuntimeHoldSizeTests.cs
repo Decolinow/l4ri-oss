@@ -1,4 +1,4 @@
-using Lari.AI.Core.Agents.Domain;
+﻿using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
@@ -63,6 +63,35 @@ public sealed class AgentRuntimeHoldSizeTests
     }
 
     [Fact]
+    public async Task ARunTeachesTheEstimateFromTheInputTokensTheProviderReports()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var agent = AgentDefinitions.CreateDefault("Calibrated", "d", "Be brief.");
+        var registry = new InMemoryAgentRegistry();
+        registry.Register(agent);
+        var chat = Chat();
+        chat.Setup(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<ChatMessage> _, ChatOptions _, CancellationToken _) => Counted(100_000));
+        var options = new RuntimeContextOptions { CalibrateFromUsage = true };
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry,
+            chatClientProvider: new DefaultChatClientProvider(chat.Object),
+            contextOptions: options);
+
+        await runtime.RunAsync(new AgentRunRequest(agent.Id, new string('x', 8_000)) { TenantId = "tenant-1", UserId = "user-1" }, token)
+            .ToListAsync(cancellationToken: token);
+
+        Assert.Equal(1.5, options.Resolve(new ChatClientMetadata("mock-provider", new Uri("https://example.invalid"), "model-alpha")).CharactersPerToken);
+    }
+
+    private static async IAsyncEnumerable<ChatResponseUpdate> Counted(long inputTokens)
+    {
+        yield return new ChatResponseUpdate { Contents = { new TextContent("ok") } };
+        yield return new ChatResponseUpdate { Contents = { new UsageContent(new UsageDetails { InputTokenCount = inputTokens, OutputTokenCount = 5 }) } };
+        await Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task ModelCallHoldIncludesTheOutputCap()
     {
         // The input is a few dozen tokens, far under 500; the agent may produce 800, so the call cannot be guaranteed to fit.
@@ -75,15 +104,31 @@ public sealed class AgentRuntimeHoldSizeTests
     }
 
     [Fact]
-    public async Task ModelCallHoldWithoutACapIsTheInputAndTheToolSchemas()
+    public async Task ModelCallHoldWithoutACapIsTheInputPlusTheOutputCeilingOfTheHost()
     {
+        // The model may produce up to the host's reserved output (2,000 by default) when the agent sets no cap.
         var agent = AgentDefinitions.CreateDefault("Uncapped", "d", "Be brief.");
 
-        var (events, chat) = await RunAsync(agent, tokenLimit: 500);
+        var (refused, refusedChat) = await RunAsync(agent, tokenLimit: 500);
+        var (admitted, admittedChat) = await RunAsync(agent, tokenLimit: 5_000);
 
-        Assert.DoesNotContain(events, item => item.Type == AgentRunEventType.BudgetExceeded);
-        Assert.Contains(events, item => item.Type == AgentRunEventType.RunCompleted);
-        chat.Verify(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Contains(refused, item => item.Type == AgentRunEventType.BudgetExceeded);
+        refusedChat.Verify(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.DoesNotContain(admitted, item => item.Type == AgentRunEventType.BudgetExceeded);
+        Assert.Contains(admitted, item => item.Type == AgentRunEventType.RunCompleted);
+        admittedChat.Verify(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ModelCallHoldWithACapAboveTheHostReserveIsTheAgentCap()
+    {
+        // The 50,000 of the agent is sent to the model as it is, so a 5,000-token limit cannot hold the call.
+        var agent = AgentDefinitions.CreateDefault("TooHigh", "d", "Be brief.") with { MaxOutputTokens = 50_000 };
+
+        var (events, chat) = await RunAsync(agent, tokenLimit: 5_000);
+
+        Assert.Contains(events, item => item.Type == AgentRunEventType.BudgetExceeded);
+        chat.Verify(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

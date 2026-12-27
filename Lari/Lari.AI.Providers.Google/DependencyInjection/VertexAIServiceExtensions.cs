@@ -30,16 +30,17 @@ public static class VertexAIServiceExtensions
             Parameters =
             [
                 new ModuleParameterDefinition("ProjectId", "Project ID", "GCP project ID", IsRequired: true, IsSecret: false),
+                new ModuleParameterDefinition("ServiceAccountKey", "Service account key", "The JSON key file of a Google Cloud service account allowed to use Vertex AI (Imagen and Veo). Stored encrypted and never shown again. Empty: the credentials of this installation, only when the operator allows it", IsRequired: false, IsSecret: true),
                 new ModuleParameterDefinition("Location", "Location", "Vertex AI region", IsRequired: false, IsSecret: false, DefaultValue: "us-central1") { Type = ModuleParameterType.Enum, AllowedValues = [new("us-central1")], AllowCustomValue = true, ValidationPattern = @"^[a-z]+-[a-z]+\d+$", FormatHint = "a region code such as us-central1" },
                 new ModuleParameterDefinition("ImagenModel", "Imagen model", "Imagen model id for text-to-image. No default: image generation fails with google_media_model_not_configured until it is set to a model available in your project", IsRequired: false, IsSecret: false),
                 new ModuleParameterDefinition("ImagenEditModel", "Imagen edit model", "Imagen model id for edits and for generation with reference images. No default: those calls fail with google_media_model_not_configured until it is set", IsRequired: false, IsSecret: false),
                 new ModuleParameterDefinition("VideoModel", "Veo model", "Veo model id for video generation. No default: video generation fails with google_media_model_not_configured until it is set to a model available in your project", IsRequired: false, IsSecret: false),
                 new ModuleParameterDefinition("VideoResolution", "Veo resolution", "Resolution of the generated video: 720p, 1080p or 4k. Higher resolutions cost more and need a model that supports them", IsRequired: false, IsSecret: false, DefaultValue: GoogleMediaOptions.DefaultVideoResolution) { Type = ModuleParameterType.Enum, AllowedValues = [new("720p"), new("1080p"), new("4k")] },
                 new ModuleParameterDefinition("BaseUrl", "API base URL", "Vertex AI REST base URL, https only, on a host of the operator list (Lari:Providers:GoogleMedia:AllowedBaseHosts)", IsRequired: false, IsSecret: false, DefaultValue: "https://aiplatform.googleapis.com") { Type = ModuleParameterType.Url },
-                new ModuleParameterDefinition("TimeoutSeconds", "Timeout", "Provider timeout", IsRequired: false, IsSecret: false, DefaultValue: "900") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
-                new ModuleParameterDefinition("PollIntervalSeconds", "Poll interval", "Veo operation poll interval", IsRequired: false, IsSecret: false, DefaultValue: "5") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
-                new ModuleParameterDefinition("MaxPollAttempts", "Poll attempts", "Maximum Veo polling attempts", IsRequired: false, IsSecret: false, DefaultValue: "180") { Type = ModuleParameterType.Int, Min = 1 },
-                new ModuleParameterDefinition("MaxDownloadBytes", "Max download bytes", "Largest Veo output downloaded from Cloud Storage, in bytes", IsRequired: false, IsSecret: false, DefaultValue: GoogleMediaOptions.DefaultMaxDownloadBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)) { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" }
+                new ModuleParameterDefinition("TimeoutSeconds", "Timeout", "Provider timeout", IsRequired: false, IsSecret: false, DefaultValue: "900") { Type = ModuleParameterType.Int, Min = 1, Max = GoogleMediaOptions.MaxTimeoutSeconds, Unit = "seconds" },
+                new ModuleParameterDefinition("PollIntervalSeconds", "Poll interval", "Veo operation poll interval", IsRequired: false, IsSecret: false, DefaultValue: "5") { Type = ModuleParameterType.Int, Min = 1, Max = GoogleMediaOptions.MaxPollIntervalSeconds, Unit = "seconds" },
+                new ModuleParameterDefinition("MaxPollAttempts", "Poll attempts", "Maximum Veo polling attempts", IsRequired: false, IsSecret: false, DefaultValue: "180") { Type = ModuleParameterType.Int, Min = 1, Max = GoogleMediaOptions.MaxPollAttemptsLimit },
+                new ModuleParameterDefinition("MaxDownloadBytes", "Max download bytes", "Largest Veo output downloaded from Cloud Storage, in bytes", IsRequired: false, IsSecret: false, DefaultValue: GoogleMediaOptions.DefaultMaxDownloadBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)) { Type = ModuleParameterType.Int, Min = 1, Max = GoogleMediaOptions.MaxDownloadBytesLimit, Unit = "bytes" }
             ]
         });
 
@@ -70,12 +71,14 @@ public static class VertexAIServiceExtensions
                 section["AllowedBaseHosts"],
                 section.GetSection("AllowedBaseHosts").GetChildren().Select(child => child.Value),
                 policy.AllowedBaseHosts);
+            policy.AllowHostCredentials = bool.TryParse(section["AllowHostCredentials"], out var allowed) && allowed;
         });
         // A redirect is never followed, so the ADC bearer token cannot be sent to another host.
         services.AddHttpClient(GoogleMediaHostPolicy.HttpClientName, (provider, client) =>
         {
             client.Timeout = TimeSpan.FromSeconds(provider.GetRequiredService<IOptions<GoogleMediaOptions>>().Value.TimeoutSeconds);
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler());
         services.AddSingleton<IImageGenerationClientFactory, GoogleImagenGenerationClientFactory>();
         services.AddSingleton<IVideoGenerationClientFactory, GoogleVeoGenerationClientFactory>();
         return services;
@@ -115,6 +118,7 @@ public static class VertexAIServiceExtensions
                 section["AllowedApiEndpoints"],
                 section.GetSection("AllowedApiEndpoints").GetChildren().Select(child => child.Value),
                 policy.AllowedApiEndpoints);
+            policy.AllowHostCredentials = bool.TryParse(section["AllowHostCredentials"], out var allowed) && allowed;
         });
 
         services.AddOptions<VertexAIOptions>()

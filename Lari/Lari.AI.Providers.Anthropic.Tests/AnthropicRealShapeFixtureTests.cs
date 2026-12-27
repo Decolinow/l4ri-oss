@@ -211,7 +211,7 @@ public sealed class AnthropicRealShapeFixtureTests
 
         var models = await client.ListModelsAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-1-20250805"], models.Select(m => m.Id));
+        Assert.Equal(["claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-4-1-20250805"], models.Select(m => m.Id));
         Assert.Equal(2, handler.Requests.Count);
         Assert.True(models[1].Capabilities!["thinking.disabled"]);
         Assert.DoesNotContain("tool_choice", models[0].SupportedParameters!);

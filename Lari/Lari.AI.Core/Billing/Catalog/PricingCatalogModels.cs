@@ -27,6 +27,8 @@ public static class PricingUnits
     public const string PerInputImage = "per_input_image";
     /// <summary>Price per megapixel of generated image.</summary>
     public const string PerMegapixel = "per_megapixel";
+    /// <summary>Price per megapixel of input image, for an edit model that bills every processed megapixel.</summary>
+    public const string PerInputMegapixel = "per_input_megapixel";
     /// <summary>Price per one thousand characters (speech synthesis).</summary>
     public const string Per1KCharacters = "per_1k_characters";
     /// <summary>Price per second of audio or video.</summary>
@@ -43,7 +45,7 @@ public static class PricingUnits
     {
         Per1MInputTokens, Per1MOutputTokens, Per1MCacheReadTokens, Per1MCacheWriteTokens, Per1MCacheWrite1hTokens,
         Per1MAudioInputTokens, Per1MAudioOutputTokens, Per1MImageInputTokens, Per1MImageOutputTokens,
-        PerImage, PerInputImage, PerMegapixel, Per1KCharacters, PerSecond, PerMinute, PerHour, PerRequest
+        PerImage, PerInputImage, PerMegapixel, PerInputMegapixel, Per1KCharacters, PerSecond, PerMinute, PerHour, PerRequest
     };
 
     /// <summary>Units where an explicit zero is meaningful (a free cache) even for a priced model.</summary>
@@ -98,7 +100,11 @@ public sealed record PricingCatalogEntry(
     string? SourceUrl,
     string? AsOf,
     string? Notes,
-    IReadOnlyList<PricingCatalogServiceTier>? ServiceTiers = null)
+    IReadOnlyList<PricingCatalogServiceTier>? ServiceTiers = null,
+    string? EffectiveFrom = null,
+    IReadOnlyList<PricingCatalogPriceVersion>? PriceHistory = null,
+    IReadOnlyList<string>? Aliases = null,
+    IReadOnlyList<PricingCatalogScheduledPrice>? ScheduledPrices = null)
 {
     /// <summary>
     /// Value of <see cref="Status"/> for an entry whose prices were confirmed against the source.
@@ -129,7 +135,19 @@ public sealed record PricingCatalogServiceTier(
     public bool IsVerified => string.Equals(Status, PricingCatalogEntry.Verified, StringComparison.Ordinal);
 }
 
-/// <summary>Whole-request rates that apply once the prompt reaches <see cref="MinimumPromptTokens"/>.</summary>
+/// <summary>An earlier price of an entry: the base prices that applied from <paramref name="EffectiveFrom"/> (<c>yyyy-MM-dd</c>) until the next version took over.</summary>
+public sealed record PricingCatalogPriceVersion(string EffectiveFrom, IReadOnlyDictionary<string, decimal> Prices);
+
+/// <summary>
+/// An announced price of an entry: from <paramref name="EffectiveFrom"/> (<c>yyyy-MM-dd</c>, UTC) the base prices, and the variants when
+/// given, replace the entry's own. Until that day it has no effect.
+/// </summary>
+public sealed record PricingCatalogScheduledPrice(
+    string EffectiveFrom,
+    IReadOnlyDictionary<string, decimal> Prices,
+    IReadOnlyList<PricingCatalogVariant>? Variants = null);
+
+/// <summary>Whole-request rates that apply once the prompt reaches <paramref name="MinimumPromptTokens"/>.</summary>
 public sealed record PricingCatalogTier(long MinimumPromptTokens, IReadOnlyDictionary<string, decimal> Prices);
 
 /// <summary>A documented alternative price point (batch, flex, resolution, region). Informational.</summary>

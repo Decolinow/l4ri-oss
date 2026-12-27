@@ -34,6 +34,18 @@ public interface IAgentRuntime
         string? reason = null, string? decidedBy = null,
         CancellationToken cancellationToken = default);
 
+    // Answering ask_user_question; the defaults throw NotSupportedException
+    // (Supersede returns false).
+    Task AnswerUserQuestionAsync(AgentRunId runId, string tenantId, string toolCallId,
+        IReadOnlyList<UserQuestionAnswer> answers,
+        CancellationToken cancellationToken = default);
+    Task DismissUserQuestionAsync(AgentRunId runId, string tenantId, string toolCallId,
+        CancellationToken cancellationToken = default);
+    Task ExpireUserQuestionAsync(AgentRunId runId, string tenantId, string toolCallId,
+        CancellationToken cancellationToken = default);
+    Task<bool> SupersedeUserQuestionAsync(AgentRunId runId, string tenantId,
+        CancellationToken cancellationToken = default);
+
     Task CancelWaitingRunAsync(AgentRunId runId, string tenantId,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException(
@@ -224,9 +236,15 @@ public interface IAgentRunEventStore
 }
 ```
 
+The block shows the core members. `AppendBatchAsync` writes several events in one round trip (the default appends one by
+one; the shipped stores override it); the interface also has defaulted members for the newest events of a session, the last
+sequence of a run and for deletion.
+
 The event store is the durable archive for historical trace and session reload.
 `IRunEventBus` is the bounded live/tail transport; it is not a substitute for
 the archive after its retention window evicts events.
+
+Reads carry the tenant: `GetByRunAsync(tenantId, runId, afterSequence)` here and `IRunCheckpointStore.GetAsync(tenantId, runId)` return nothing of another tenant, nor anything stored without a tenant (a run resumed after an upgrade still keeps the sequence of its old checkpoint). Both are default members that filter the unscoped read; the PostgreSQL and MongoDB stores filter in the query.
 
 ### `IRunCheckpointStore` / `IRunStepIdempotencyStore` / `IRunCancellationStore`
 
@@ -568,16 +586,18 @@ These ports are not summarized elsewhere on this page. The linked guide or the i
 | Placeholders | `IPlaceholderRegistry`, `IPlaceholderResolver`, `IPlaceholderTextSubstitutionService`, `IRuntimePlaceholderProvider` | Stored definitions, one resolver per `PlaceholderSourceKind`, the `${{...}}` expander, and read-only runtime names with descriptors ([Placeholders](../placeholders/index.md)) |
 | Skills | `ISkillCatalog`, `ISkillActivationStore`, `ISkillMarkdownCodec` | Skill definitions, the per-run record of skills read with `read_skill` (the conversation-level record is `ChatSession.ActiveSkills`, written through `IChatSessionStore.ActivateSkillAsync` and `RemoveActiveSkillsAsync`), and the `SKILL.md` codec ([Skills](../skills/index.md)) |
 | Modules | `IModuleRegistry`, `IModuleEnablementStore`, `IModuleConfigStore`, `ICapabilityBackendBindingStore`, `IStoragePreferenceStore` | Registered descriptors, per-tenant enablement, parameter values, and (category, capability) to module bindings |
-| Modules | `IModuleActivationHandler` | Per-module setup or teardown when a tenant enables or disables it (for example seeding default agents); must match a registered `ModuleDescriptor.Name` |
+| Modules | `IModuleActivationHandler` | Per-module setup or teardown when a tenant enables or disables it (for example seeding default agents), a call when a parameter of an enabled module is saved, and the module's default agents (synchronous or asynchronous); must match a registered `ModuleDescriptor.Name` |
 | Modules | `IModuleCollectionProvisioner` | `ProvisionAsync(ModuleCollectionRequirement)`: creates the collections or indexes a module declares as requirements |
-| Scheduling | `IScheduledTrigger` | Tenant-scoped work the runtime runs on a fixed interval while its owning module is enabled (no cron syntax) |
+| Scheduling | `IScheduledTrigger` | Tenant-scoped work the runtime runs on a fixed interval while its owning module is enabled (no cron syntax). Tenants of a trigger run side by side (`ScheduledTriggerDispatchOptions.MaxParallelism`, 4 by default); a tenant whose previous run is still going is skipped, and the timer does not wait for a run to end. The error stored for a failed run has credentials redacted and at most 500 characters |
+| Scheduling | `IDailyScheduledTrigger` | Work run once a day at `LocalTime` of the tenant's presentation time zone (UTC when unset or unresolvable), on the days of `Days` (all by default), while its module is enabled. A time skipped by daylight saving runs right after it, a repeated one runs once, a host that was down runs once when it returns on the same date and earlier dates are not replayed. Without a durable run store a time already passed at startup is not run. The dispatcher polls at least every minute; names are unique across both trigger ports; the run store claims the day with `TryClaimSinceAsync` |
+| Scheduling | `IScheduledTriggerRunStore` | Last run of each trigger and tenant, read and written under the trigger lock so replicas run it once per interval; `TryClaimAsync` records a new run only when the last one is older than the interval; the in-memory default is per process, the MongoDB store (`AddLariMongoScheduledTriggerRunStore`, collection `scheduled_trigger_runs`) makes the claim atomic with a conditional upsert whose duplicate-key error means "already claimed", and a TTL index drops the rows of triggers that stopped running; the PostgreSQL store (`AddLariPostgresScheduledTriggerRunStore`, table `lari_scheduled_trigger_runs`) does the same with one `INSERT ... ON CONFLICT DO UPDATE ... WHERE`, and a claim deletes the rows that expired 30 days after the interval of their last claim (at most once an hour per process). With more than one replica register a shared lock service and a durable store |
 | Providers | `IChatClientFactory`, `IEmbeddingGeneratorFactory`, `IEmbeddingGeneratorProvider`, `IPricingProvider`, `ILariModelProvider` | Per-module client factories, the tenant-aware embedding resolver, per-provider price tables and model catalogs ([Providers](../providers/index.md)) |
 | Generation | `I*ClientFactory`, `I*ClientProvider`, `IAsyncGenerationClient<,>` | Image, video, speech, voice design, voice cloning and avatar clients ([Generation](generation.md)) |
 | Billing | `IBudgetProgressService`, `IGenerationCostCalculator`, `IGenerationUsageStore`, `IEmbeddingPricingService`, `IEmbeddingPricingOverrideStore`, `IEmbeddingUsageStore`, `IEmbeddingUsageTracker`, `IModelCallUsageRecorder`, `IUsageLedgerWriter`, `IUsageRollupStore`, `IUsageRollupAdminService`, `IUsageAnalyticsService`, `IUsageExportStateStore`, `IUsageExportService` | Budget progress, generation and embedding pricing, the usage ledger and its durable writer, the daily rollups, the analytics report and the state and service of the Parquet usage export ([Billing and pricing](billing-and-pricing.md), [Parquet export](../operations/usage-export.md)) |
 | Retrieval | `IVectorStoreFactory`, `IVectorStoreResolver`, `IActiveVectorStoreProvider`, `IRagServiceFactory` | Per-module vector store construction, the tenant's active store per capability (`retrieval`, `memory`) and the `IRagService` bound to it |
 | Retrieval | `IGraphStoreFactory`, `IGraphStoreResolver`, `IActiveGraphStoreProvider`, `IGraphStoreHandle`, `IGraphDocumentStore`, `IGraphRetrievalBackend`, `IEntityExtractor` | The graph counterpart: document graph (`:Entity` nodes linked by `[:MENTIONS]`), graph retrieval and entity extraction |
 | Retrieval | `IChunkerFactory`, `ITextChunker`, `IFusionStrategy`, `IReranker`, `IQueryExpander` | Chunking per `ChunkingStrategyKind`, fusion of ranked lists (`Name`, `Fuse`), reranking and HyDE query expansion |
-| Retrieval | `IQueryLogStore`, `IMetadataSuggestionService`, `ILlmDescriptionSuggestionService`, `IRagDocumentPreviewService`, `IRagDocumentPreviewCache`, `IRagImportSettingsStore`, `IRagPolicyStore`, `IRagManagementService` | Search query log (best-effort), preview and description suggestion (deterministic metadata first, optional LLM), import limits, policy templates and collection management ([RAG](../rag/index.md)) |
+| Retrieval | `IQueryLogStore`, `IMetadataSuggestionService`, `ILlmDescriptionSuggestionService`, `IRagDocumentPreviewService`, `IRagDocumentPreviewCache`, `IRagImportSettingsStore`, `IRagPolicyStore`, `IRagManagementService`, `IRagSourceSettingsStore`, `IRagSourceFileStore` | Search query log (best-effort), preview and description suggestion (deterministic metadata first, optional LLM), import limits, policy templates and collection management ([RAG](../rag/index.md)) |
 | Memory | `IMemoryContextInjector`, `IMemoryResultRanker`, `IQueryAwareMemoryResultRanker`, `IMemoryBackend`, `IExpirableMemoryBackend` | Automatic memory injection, result ranking per `MemoryRankingStrategyKind`, backends and expiry |
 | Documents | `IDocumentContentExtractor`, `IDocumentParser`, `IOcrService` | Raw-text extraction for uploads, structured parsers and OCR (`ExtractTextAsync(imageBytes, contentType)`) |
 | Shared | `IDistributedLockService`, `IClaimReplayStore` | Distributed lease for run ownership; one-time registration of a (scope, nonce) pair so a signed tenant claim cannot be presented twice (`TryRegisterAsync` returns `true` for exactly one of any number of concurrent presentations; a shared implementation throws when its store is down and the caller rejects the claim). The in-process implementation is `InMemoryClaimReplayStore` (`Lari.AI.Distribution`), the shared one is `RedisClaimReplayStore` (`Lari.AI.Persistence.Redis`); see [Security](../security/index.md#distribution-claim-replay) |
@@ -622,6 +642,7 @@ page for the domain types each one moves.
 | `ILariStatusService` | System health and feature status | [API Reference](../api/index.md) |
 | `IHookService` / `IHookExecutor` | Event-driven hook matching and execution | [Hook engine](../runtime/hooks-and-placeholders.md) |
 | `IStoragePreferenceStore` | Tenant storage-provider preference per usage (`Lari.AI.Core.Modules.Ports`; in-memory default in `Lari.AI.Storage`) | [Storage](../storage/admin-and-preferences.md#preference-store) |
+| `IUserMediaRecordStore` | The index of the per-user media store: owner-scoped records, expiry lists and the sweeper lease (`Lari.AI.Core.UserMedia.Ports`; in-memory default in `Lari.AI.Storage`, MongoDB `AddLariMongoUserMediaRecordStore()`) | [User media store](../storage/user-media.md) |
 | `IStorageUsageResolver` | Object storage provider resolution (host binding + tenant preference) | [Storage](../storage/index.md) |
 
 ## See also

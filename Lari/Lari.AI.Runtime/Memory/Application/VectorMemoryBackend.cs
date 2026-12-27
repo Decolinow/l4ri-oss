@@ -8,6 +8,7 @@ using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Runtime.Memory.Vector;
+using System.Runtime.CompilerServices;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,7 +22,7 @@ namespace Lari.AI.Runtime.Memory.Application;
 /// <see cref="CompositeMemoryService"/> alongside the always-on full-text
 /// tier. Contains no policy/audit/validation logic — that belongs to the
 /// composite orchestrator, applied once regardless of how many backends are
-/// active.
+/// active. The users of a tenant share one collection per generation, and every read and delete is restricted to the owner.
 /// </summary>
 public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
 {
@@ -32,10 +33,13 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
     private readonly IRagServiceFactory? _ragServiceFactory;
     private readonly IModelCallUsageRecorder? _budgetGate;
     private readonly IMemoryEmbeddingProfileResolver? _profiles;
-    // One create-once task per collection name. Collection names are hashes of
-    // tenant and user, so this is bounded by the number of memory owners rather
-    // than by operations, and no per-user lock object is retained.
-    private readonly ConcurrentDictionary<string, Lazy<Task>> _ensuredCollections = new(StringComparer.Ordinal);
+    // One create-once task per store and collection name: a tenant moved to another store (another module or another host) has the
+    // same collection name there, where it does not exist yet. A store that is no longer used takes its entries with it. Collection
+    // names are hashes of the tenant and carry the generation, so this stays small.
+    private readonly ConditionalWeakTable<IVectorStore, ConcurrentDictionary<string, Lazy<Task>>> _ensuredByStore = [];
+
+    private ConcurrentDictionary<string, Lazy<Task>> EnsuredIn(IVectorStore vectorStore)
+        => _ensuredByStore.GetValue(vectorStore, static _ => new ConcurrentDictionary<string, Lazy<Task>>(StringComparer.Ordinal));
 
     /// <inheritdoc />
     public string BackendName => "vector";
@@ -110,6 +114,16 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
             : (await _profiles.ResolveAsync(tenantId, forWrite: false, cancellationToken)).Profile;
 
     /// <inheritdoc />
+    public bool SupportsAgentScope => true;
+
+    /// <summary>
+    /// The collection of the memories that are private to an agent. They are kept apart from the shared one because a store filter
+    /// cannot ask for "no scope": a read that names no agent never opens this collection.
+    /// </summary>
+    private static string BuildScopedCollectionName(string tenantId, int generation)
+        => BuildCollectionName(tenantId, generation) + "_scoped";
+
+    /// <inheritdoc />
     public async Task SaveAsync(UserMemory memory, CancellationToken cancellationToken = default)
     {
         MemoryEmbeddingProfile profile;
@@ -138,7 +152,9 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(profile);
-        var collectionName = BuildCollectionName(memory.TenantId, memory.UserId, profile.Generation);
+        var collectionName = memory.AgentScope is null
+            ? BuildCollectionName(memory.TenantId, profile.Generation)
+            : BuildScopedCollectionName(memory.TenantId, profile.Generation);
         IVectorStore vectorStore;
         IRagService rag;
         try
@@ -172,11 +188,11 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
                     new RagDocument(
                         memory.Id,
                         memory.Content,
-                        new Dictionary<string, object>
+                        WithScope(memory.AgentScope, new Dictionary<string, object>
                         {
                             [MemoryMetadataKeys.MemoryId] = memory.Id,
-                            [MemoryMetadataKeys.TenantId] = memory.TenantId,
-                            [MemoryMetadataKeys.UserId] = memory.UserId,
+                            [MemoryMetadataKeys.TenantId] = memory.TenantId.Trim(),
+                            [MemoryMetadataKeys.UserId] = memory.UserId.Trim(),
                             [MemoryMetadataKeys.SessionId] = memory.SessionId,
                             [MemoryMetadataKeys.RunId] = memory.RunId,
                             [MemoryMetadataKeys.Category] = memory.Category,
@@ -190,7 +206,7 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
                             [MemoryMetadataKeys.References] = memory.References is not null
                                 ? string.Join(",", memory.References)
                                 : string.Empty
-                        })
+                        }))
                 ],
                 cancellationToken);
         }
@@ -206,12 +222,23 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
+    public Task<IReadOnlyList<MemorySearchResult>> SearchAsync(
         string tenantId,
         string userId,
         string query,
         string? sessionId,
         int limit,
+        CancellationToken cancellationToken = default)
+        => SearchVisibleAsync(tenantId, userId, query, sessionId, limit, agentScope: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MemorySearchResult>> SearchVisibleAsync(
+        string tenantId,
+        string userId,
+        string query,
+        string? sessionId,
+        int limit,
+        string? agentScope,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -220,9 +247,25 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         }
 
         var profile = await ProfileForReadAsync(tenantId, cancellationToken);
-        var collectionName = BuildCollectionName(tenantId, userId, profile.Generation);
+        var shared = BuildCollectionName(tenantId, profile.Generation);
+        var former = BuildUserCollectionName(tenantId, userId, profile.Generation);
         var (vectorStore, rag) = await ResolveStoreAsync(tenantId, profile, cancellationToken);
-        await EnsureCollectionAsync(vectorStore, collectionName, profile.Dimensions, cancellationToken);
+        // A read never creates a collection: a tenant that never saved a memory has none, and that is "no result".
+        var sources = new List<(string Collection, Dictionary<string, object> Filter)>(3);
+        if (await CollectionExistsAsync(vectorStore, shared, cancellationToken)) sources.Add((shared, OwnerFilter(tenantId, userId)));
+        if (await vectorStore.GetCollectionInfoAsync(former, cancellationToken) is not null) sources.Add((former, []));
+        if (agentScope is not null)
+        {
+            var scoped = BuildScopedCollectionName(tenantId, profile.Generation);
+            if (await CollectionExistsAsync(vectorStore, scoped, cancellationToken))
+            {
+                sources.Add((scoped, WithScope(agentScope, OwnerFilter(tenantId, userId))));
+            }
+        }
+        if (sources.Count == 0)
+        {
+            return [];
+        }
 
         // The embedding of the query passes the budget check before the call: a used-up budget skips the semantic tier.
         IAsyncDisposable hold;
@@ -235,22 +278,29 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
             return [];
         }
 
-        IReadOnlyList<RagQueryResult> results;
+        var results = new List<RagQueryResult>();
         var searchLimit = Math.Clamp(limit, 1, MemoryRetrievalLimits.MaxTopKPerBackend);
-        IDictionary<string, object>? filter = string.IsNullOrWhiteSpace(sessionId)
-            ? null
-            : new Dictionary<string, object> { [MemoryMetadataKeys.SessionId] = sessionId.Trim() };
         await using (hold)
         {
             // Importance is applied once, by the ranking strategy: a service that can score without it does so, so the vector score
             // does not count the importance of the memory a second time. Another service keeps its own score.
-            results = rag is IRagProfiledSearch profiled
-                ? await profiled.SearchAsync(collectionName, query, filter, searchLimit, RagScoreProfile.SemanticOnly, cancellationToken)
-                : filter is null
-                    ? await rag.SearchAsync(collectionName, query, searchLimit, cancellationToken)
-                    : await rag.SearchAsync(collectionName, query, filter, searchLimit, cancellationToken);
+            foreach (var (collection, filter) in sources)
+            {
+                if (!string.IsNullOrWhiteSpace(sessionId)) filter[MemoryMetadataKeys.SessionId] = sessionId.Trim();
+                results.AddRange(rag is IRagProfiledSearch profiled
+                    ? await profiled.SearchAsync(collection, query, filter.Count == 0 ? null : filter, searchLimit, RagScoreProfile.SemanticOnly, cancellationToken)
+                    : filter.Count == 0
+                        ? await rag.SearchAsync(collection, query, searchLimit, cancellationToken)
+                        : await rag.SearchAsync(collection, query, filter, searchLimit, cancellationToken));
+            }
         }
-        return results.Select(MapResult).ToArray();
+
+        // A memory written again into the shared collection can still be in the former one: the better score wins.
+        return results.Select(MapResult)
+            .OrderByDescending(result => result.Score)
+            .DistinctBy(result => result.Id, StringComparer.Ordinal)
+            .Take(searchLimit)
+            .ToArray();
     }
 
     /// <summary>
@@ -265,26 +315,7 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         string memoryId,
         CancellationToken cancellationToken = default)
     {
-        var generations = new SortedSet<int>();
-        if (_profiles is null)
-        {
-            generations.Add(HostProfile.Generation);
-        }
-        else
-        {
-            var resolution = await _profiles.ResolveFreshAsync(tenantId, cancellationToken);
-            generations.Add(resolution.Profile.Generation);
-            if (resolution.RunTarget is { } target)
-            {
-                generations.Add(target.Generation);
-            }
-
-            foreach (var other in resolution.OtherGenerations ?? [])
-            {
-                generations.Add(other);
-            }
-        }
-
+        var generations = await ResolveDeleteGenerationsAsync(tenantId, cancellationToken);
         var anyDeleted = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
         foreach (var generation in generations)
@@ -303,6 +334,59 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         return anyDeleted;
     }
 
+    /// <summary>The generations that can hold a memory of the tenant: the active one, the re-embedding target and the ones waiting to be dropped.</summary>
+    private async Task<SortedSet<int>> ResolveDeleteGenerationsAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        var generations = new SortedSet<int>();
+        if (_profiles is null)
+        {
+            generations.Add(HostProfile.Generation);
+            return generations;
+        }
+
+        var resolution = await _profiles.ResolveFreshAsync(tenantId, cancellationToken);
+        generations.Add(resolution.Profile.Generation);
+        if (resolution.RunTarget is { } target)
+        {
+            generations.Add(target.Generation);
+        }
+
+        foreach (var other in resolution.OtherGenerations ?? [])
+        {
+            generations.Add(other);
+        }
+
+        return generations;
+    }
+
+    /// <summary>
+    /// Removes every point of the user from every generation that can hold one, so a point that no audit entry names does not
+    /// survive the erasure of the user. Returns the number of generations cleaned. A failure in one generation does not
+    /// stop the others; the first failure is rethrown once every generation was tried.
+    /// </summary>
+    public async Task<int> DeleteAllForUserAsync(
+        string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        var generations = await ResolveDeleteGenerationsAsync(tenantId, cancellationToken);
+        var removed = 0;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+        foreach (var generation in generations)
+        {
+            try
+            {
+                await DeleteGenerationAsync(tenantId, userId, generation, cancellationToken);
+                removed++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failure ??= System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        failure?.Throw();
+        return removed;
+    }
+
     /// <summary>The vector store of the tenant, without an embedding service: a delete needs none (and must work when the embedding module was disabled).</summary>
     private async Task<IVectorStore> ResolveRawStoreAsync(string tenantId, CancellationToken cancellationToken)
         => _vectorStoreResolver is null
@@ -312,31 +396,80 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
     private async Task<bool> DeleteFromAsync(
         string tenantId, string userId, string memoryId, int generation, CancellationToken cancellationToken)
     {
-        var collectionName = BuildCollectionName(tenantId, userId, generation);
+        var former = BuildUserCollectionName(tenantId, userId, generation);
         var vectorStore = await ResolveRawStoreAsync(tenantId, cancellationToken);
 
         // The vector store's delete is a no-op for an unknown id, so existence is read first (an unknown collection holds no point and is no
-        // error, so a generation that was never created or is already dropped costs no collection).
-        var points = await vectorStore.GetPointsAsync(collectionName, [memoryId], includeVectors: false, cancellationToken);
-        if (points.Count == 0)
+        // error, so a generation that was never created or is already dropped costs no collection). In the shared collection the
+        // point must also belong to the user.
+        var deleted = false;
+        foreach (var shared in new[] { BuildCollectionName(tenantId, generation), BuildScopedCollectionName(tenantId, generation) })
         {
-            return false;
+            var points = await vectorStore.GetPointsAsync(shared, [memoryId], includeVectors: false, cancellationToken);
+            if (points.Any(point => point.Metadata.TryGetValue(MemoryMetadataKeys.UserId, out var owner)
+                    && string.Equals(owner?.ToString(), userId.Trim(), StringComparison.Ordinal)))
+            {
+                await vectorStore.DeleteAsync(shared, memoryId, cancellationToken);
+                deleted = true;
+            }
         }
 
-        await vectorStore.DeleteAsync(collectionName, memoryId, cancellationToken);
-        return true;
+        if ((await vectorStore.GetPointsAsync(former, [memoryId], includeVectors: false, cancellationToken)).Count > 0)
+        {
+            await vectorStore.DeleteAsync(former, memoryId, cancellationToken);
+            deleted = true;
+        }
+
+        return deleted;
     }
+
+    private const string AgentScopeMetadataKey = "agentScope";
+
+    private static Dictionary<string, object> WithScope(string? agentScope, Dictionary<string, object> metadata)
+    {
+        if (agentScope is not null) metadata[AgentScopeMetadataKey] = agentScope;
+        return metadata;
+    }
+
+    private static Dictionary<string, object> OwnerFilter(string tenantId, string userId) => new()
+    {
+        [MemoryMetadataKeys.TenantId] = tenantId.Trim(),
+        [MemoryMetadataKeys.UserId] = userId.Trim()
+    };
 
     /// <inheritdoc />
     public async Task DeleteGenerationAsync(
         string tenantId, string userId, int generation, CancellationToken cancellationToken = default)
     {
-        var collectionName = BuildCollectionName(tenantId, userId, generation);
         var vectorStore = await ResolveRawStoreAsync(tenantId, cancellationToken);
-        await vectorStore.DeleteCollectionAsync(collectionName, cancellationToken);
+        foreach (var shared in new[] { BuildCollectionName(tenantId, generation), BuildScopedCollectionName(tenantId, generation) })
+        {
+            if (await vectorStore.GetCollectionInfoAsync(shared, cancellationToken) is not null)
+            {
+                await vectorStore.DeleteByFilterAsync(shared, OwnerFilter(tenantId, userId), cancellationToken);
+            }
+        }
+
+        await vectorStore.DeleteCollectionAsync(BuildUserCollectionName(tenantId, userId, generation), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteTenantGenerationAsync(string tenantId, int generation, CancellationToken cancellationToken = default)
+    {
+        var shared = BuildCollectionName(tenantId, generation);
+        var vectorStore = await ResolveRawStoreAsync(tenantId, cancellationToken);
+        await vectorStore.DeleteCollectionAsync(shared, cancellationToken);
 
         // The creation of the collection is remembered per name: a later write into this name must create it again.
-        _ensuredCollections.TryRemove(collectionName, out _);
+        EnsuredIn(vectorStore).TryRemove(shared, out _);
+
+        var scoped = BuildScopedCollectionName(tenantId, generation);
+        if (await vectorStore.GetCollectionInfoAsync(scoped, cancellationToken) is not null)
+        {
+            await vectorStore.DeleteCollectionAsync(scoped, cancellationToken);
+        }
+
+        EnsuredIn(vectorStore).TryRemove(scoped, out _);
     }
 
     /// <inheritdoc />
@@ -347,19 +480,30 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         CancellationToken cancellationToken = default)
     {
         var profile = await ProfileForReadAsync(tenantId, cancellationToken);
-        var collectionName = BuildCollectionName(tenantId, userId, profile.Generation);
+        var shared = BuildCollectionName(tenantId, profile.Generation);
+        var former = BuildUserCollectionName(tenantId, userId, profile.Generation);
         var (vectorStore, _) = await ResolveStoreAsync(tenantId, profile, cancellationToken);
-        await EnsureCollectionAsync(vectorStore, collectionName, profile.Dimensions, cancellationToken);
-        return await ProbeAsync(vectorStore, collectionName, profile.Dimensions, memoryId, cancellationToken);
+        var filter = OwnerFilter(tenantId, userId);
+        filter[MemoryMetadataKeys.MemoryId] = memoryId;
+        if (await CollectionExistsAsync(vectorStore, shared, cancellationToken)
+            && await ProbeAsync(vectorStore, shared, profile.Dimensions, filter, cancellationToken))
+        {
+            return true;
+        }
+
+        return await vectorStore.GetCollectionInfoAsync(former, cancellationToken) is not null
+            && await ProbeAsync(
+                vectorStore, former, profile.Dimensions,
+                new Dictionary<string, object> { [MemoryMetadataKeys.MemoryId] = memoryId }, cancellationToken);
     }
 
     // A filtered search with an arbitrary probe vector and the lowest cosine floor returns the point when it is there.
-    // The collection belongs to one owner, so another user's or tenant's memory is never found.
+    // In the shared collection the filter names the owner, so another user's or tenant's memory is never found.
     private static async Task<bool> ProbeAsync(
         IVectorStore vectorStore,
         string collectionName,
         int dimensions,
-        string memoryId,
+        Dictionary<string, object> filter,
         CancellationToken cancellationToken)
     {
         var probe = new float[dimensions];
@@ -370,27 +514,41 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
                 probe,
                 Limit: 1,
                 MinScore: -1.0,
-                Filter: new Dictionary<string, object> { [MemoryMetadataKeys.MemoryId] = memoryId }),
+                Filter: filter),
             cancellationToken);
         return existing.Count > 0;
     }
 
-    /// <summary>The collection of generation 0 of a user (the first profile of the tenant).</summary>
-    public static string BuildCollectionName(string tenantId, string userId)
-        => BuildCollectionName(tenantId, userId, 0);
+    /// <summary>
+    /// The collection the memories of a tenant live in: <c>lari_memory_t_&lt;hash32&gt;</c> for generation 0 and
+    /// <c>lari_memory_t_&lt;hash32&gt;_g&lt;N&gt;</c> for a later generation, so the vectors of two embedding models never share a collection.
+    /// </summary>
+    public static string BuildCollectionName(string tenantId, int generation = 0)
+        => Name("lari_memory_t_", tenantId.Trim(), generation);
 
     /// <summary>
-    /// <c>lari_memory_&lt;hash32&gt;</c> for generation 0 and <c>lari_memory_&lt;hash32&gt;_g&lt;N&gt;</c> for a later generation, so the
-    /// vectors of two embedding models never share a collection.
+    /// The collection one user had to themselves before memories shared the tenant's collection. Nothing is written there any more;
+    /// it is still read and erased.
     /// </summary>
-    public static string BuildCollectionName(string tenantId, string userId, int generation)
+    public static string BuildUserCollectionName(string tenantId, string userId, int generation = 0)
+        => Name("lari_memory_", $"{tenantId.Trim()}\n{userId.Trim()}", generation);
+
+    private static string Name(string prefix, string identity, int generation)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(generation);
-        var identity = $"{tenantId.Trim()}\n{userId.Trim()}";
-        var hash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(identity)))
-            .ToLowerInvariant();
-        return generation == 0 ? $"lari_memory_{hash[..32]}" : $"lari_memory_{hash[..32]}_g{generation}";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant()[..32];
+        return generation == 0 ? $"{prefix}{hash}" : $"{prefix}{hash}_g{generation}";
+    }
+
+    private async Task<bool> CollectionExistsAsync(
+        IVectorStore vectorStore, string collectionName, CancellationToken cancellationToken)
+    {
+        if (EnsuredIn(vectorStore).TryGetValue(collectionName, out var ensured) && ensured.Value.IsCompletedSuccessfully)
+        {
+            return true;
+        }
+
+        return await vectorStore.GetCollectionInfoAsync(collectionName, cancellationToken) is not null;
     }
 
     private async Task EnsureCollectionAsync(
@@ -400,7 +558,8 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         CancellationToken cancellationToken)
     {
         // The collection name carries the generation, so each generation is created once with its own length.
-        var ensured = _ensuredCollections.GetOrAdd(
+        var cache = EnsuredIn(vectorStore);
+        var ensured = cache.GetOrAdd(
             collectionName,
             _ => new Lazy<Task>(() => CreateCollectionAsync(vectorStore, collectionName, dimensions)));
         var task = ensured.Value;
@@ -411,7 +570,7 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
         catch when (task.IsFaulted)
         {
             // A failed creation must not stay cached: drop it so the next call retries.
-            _ensuredCollections.TryRemove(
+            cache.TryRemove(
                 new KeyValuePair<string, Lazy<Task>>(collectionName, ensured));
             throw;
         }
@@ -443,7 +602,10 @@ public sealed class VectorMemoryBackend : IMemoryBackend, IMemoryVectorWriter
             GetIntMetadata(metadata, MemoryMetadataKeys.Importance, 3),
             GetMetadata(metadata, MemoryMetadataKeys.Reason),
             createdAt,
-            null);
+            null)
+        {
+            AgentScope = metadata.TryGetValue(AgentScopeMetadataKey, out var agentScope) ? agentScope?.ToString() : null
+        };
     }
 
     private static string GetMetadata(IDictionary<string, object> metadata, string key)

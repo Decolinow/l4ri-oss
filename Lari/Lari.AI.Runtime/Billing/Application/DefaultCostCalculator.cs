@@ -11,6 +11,7 @@ namespace Lari.AI.Runtime.Billing.Application;
 public sealed class DefaultCostCalculator(ILogger<DefaultCostCalculator>? logger = null) : ICostCalculator
 {
     private static readonly ConcurrentDictionary<string, byte> WarnedModels = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> WarnedCacheWriteModels = new(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public decimal Calculate(TokenUsage usage, ModelPricing pricing)
@@ -41,6 +42,15 @@ public sealed class DefaultCostCalculator(ILogger<DefaultCostCalculator>? logger
         if (usage.CacheReadTokens.HasValue)
         {
             cost += (usage.CacheReadTokens.Value / 1_000_000m) * cacheReadRate;
+        }
+
+        if (usage.CacheWriteTokens is > 0
+            && (tier?.PricePer1MCacheWrite ?? pricing.PricePer1MCacheWrite) is null
+            && WarnedCacheWriteModels.TryAdd(pricing.ModelName, 0))
+        {
+            logger?.LogWarning(
+                "Model {Model} has no cache-write price; {Tokens} cache-write tokens are priced at the input rate, so the cost can be an under-estimate. Add PricePer1MCacheWrite to its price.",
+                pricing.ModelName, usage.CacheWriteTokens.Value);
         }
 
         if (usage.CacheWriteTokens.HasValue)

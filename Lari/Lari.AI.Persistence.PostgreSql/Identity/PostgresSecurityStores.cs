@@ -25,9 +25,29 @@ public sealed class PostgresSecurityAuditStore : PostgresStoreBase, ISecurityAud
     /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
     public PostgresSecurityAuditStore(NpgsqlDataSource dataSource) : base(dataSource, CreateTableSql) { }
 
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Creates the store so that each entry also keeps the display name its user has in <paramref name="users"/>.</summary>
+    /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
+    /// <param name="users">Where the display names are read from.</param>
+    public PostgresSecurityAuditStore(NpgsqlDataSource dataSource, IUserAccessStore users) : this(dataSource) => _users = users;
+
+    /// <inheritdoc />
+    public async ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_security_audit_log SET data = data - 'ActorName' "
+            + "WHERE tenant_id = @tenant AND user_id = @user AND data->>'ActorName' IS NOT NULL", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     /// <inheritdoc />
     public async ValueTask RecordAsync(SecurityAuditEntry entry, CancellationToken cancellationToken = default)
     {
+        entry = await entry.WithActorNameAsync(_users, cancellationToken);
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             "INSERT INTO lari_security_audit_log (id, tenant_id, user_id, recorded_at, data) VALUES (@id, @tenant, @user, @at, @data)", connection);
@@ -57,6 +77,147 @@ public sealed class PostgresSecurityAuditStore : PostgresStoreBase, ISecurityAud
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) entries.Add(Deserialize<SecurityAuditEntry>(reader.GetString(0)));
         return entries;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<long?> CountAsync(string tenantId, string? userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM lari_security_audit_log WHERE tenant_id = @tenant AND (@user::text IS NULL OR user_id = @user::text)", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", string.IsNullOrWhiteSpace(userId) ? DBNull.Value : userId);
+        return (long)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Keyset page ordered by <c>(recorded_at, id)</c> descending, strictly after the cursor.</remarks>
+    public async ValueTask<IReadOnlyList<SecurityAuditEntry>> ListPageAsync(
+        string tenantId, string? userId, Lari.AI.Core.Billing.Domain.UsagePageCursor? after, int pageSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var sql = new System.Text.StringBuilder(
+            "SELECT data FROM lari_security_audit_log WHERE tenant_id = @tenant AND (@user::text IS NULL OR user_id = @user::text)");
+        await using var command = new NpgsqlCommand();
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", string.IsNullOrWhiteSpace(userId) ? DBNull.Value : userId);
+        if (after is not null)
+        {
+            // The column keeps microseconds while the entry in data keeps ticks: compare on the stored precision.
+            var utc = after.Timestamp.UtcDateTime;
+            sql.Append(" AND (recorded_at, id) < (@cts, @cid)");
+            command.Parameters.AddWithValue("cts", new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc));
+            command.Parameters.AddWithValue("cid", after.Id);
+        }
+
+        sql.Append(" ORDER BY recorded_at DESC, id DESC LIMIT @limit");
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.CommandText = sql.ToString();
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        command.Connection = connection;
+        var entries = new List<SecurityAuditEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) entries.Add(Deserialize<SecurityAuditEntry>(reader.GetString(0)));
+        return entries;
+    }
+
+
+    /// <inheritdoc />
+    /// <remarks>The database filters the whole trail of the tenant; same order and cursor as <see cref="ListPageAsync"/>.</remarks>
+    public async ValueTask<IReadOnlyList<SecurityAuditEntry>> SearchPageAsync(
+        string tenantId, SecurityAuditFilter filter, Lari.AI.Core.Billing.Domain.UsagePageCursor? after, int pageSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        await using var command = new NpgsqlCommand();
+        var sql = new System.Text.StringBuilder("SELECT data FROM lari_security_audit_log WHERE ").Append(Where(command, tenantId, filter));
+        if (after is not null)
+        {
+            var utc = after.Timestamp.UtcDateTime;
+            sql.Append(" AND (recorded_at, id) < (@cts, @cid)");
+            command.Parameters.AddWithValue("cts", new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc));
+            command.Parameters.AddWithValue("cid", after.Id);
+        }
+
+        sql.Append(" ORDER BY recorded_at DESC, id DESC LIMIT @limit");
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.CommandText = sql.ToString();
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        command.Connection = connection;
+        var entries = new List<SecurityAuditEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) entries.Add(Deserialize<SecurityAuditEntry>(reader.GetString(0)));
+        return entries;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<long?> CountMatchingAsync(string tenantId, SecurityAuditFilter filter, CancellationToken cancellationToken = default)
+    {
+        await using var command = new NpgsqlCommand();
+        command.CommandText = "SELECT count(*) FROM lari_security_audit_log WHERE " + Where(command, tenantId, filter);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        command.Connection = connection;
+        return (long)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    /// <summary>The condition of a search. Every value is a parameter; the action is stored in <c>data</c> as its number.</summary>
+    private static string Where(NpgsqlCommand command, string tenantId, SecurityAuditFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var sql = new System.Text.StringBuilder("tenant_id = @tenant");
+        command.Parameters.AddWithValue("tenant", tenantId);
+        if (!string.IsNullOrWhiteSpace(filter.UserId))
+        {
+            sql.Append(" AND user_id = @user");
+            command.Parameters.AddWithValue("user", filter.UserId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.SourceIp))
+        {
+            sql.Append(" AND data->>'SourceIp' = @sourceIp");
+            command.Parameters.AddWithValue("sourceIp", filter.SourceIp.Trim().ToLowerInvariant());
+        }
+
+        if (filter.From is { } from)
+        {
+            sql.Append(" AND recorded_at >= @from");
+            command.Parameters.AddWithValue("from", from.UtcDateTime);
+        }
+
+        if (filter.Before is { } before)
+        {
+            sql.Append(" AND recorded_at < @before");
+            command.Parameters.AddWithValue("before", before.UtcDateTime);
+        }
+
+        if (filter.Action is { } action)
+        {
+            sql.Append(" AND (data->>'Action')::int = @action");
+            command.Parameters.AddWithValue("action", (int)action);
+        }
+        else
+        {
+            if (filter.ExcludeSignIns)
+            {
+                sql.Append(" AND NOT ((data->>'Action')::int = ANY(@signins))");
+                command.Parameters.AddWithValue("signins", SecurityAuditFilter.SignInActions.Select(value => (int)value).ToArray());
+            }
+
+            if (filter.ExcludeViews)
+            {
+                sql.Append(" AND NOT ((data->>'Action')::int = ANY(@views))");
+                command.Parameters.AddWithValue("views", SecurityAuditFilter.ViewActions.Select(value => (int)value).ToArray());
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Text))
+        {
+            var text = filter.Text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            sql.Append(" AND (data->>'Identifier' ILIKE @text OR data->>'Detail' ILIKE @text OR (data->>'Action')::int = ANY(@textActions))");
+            command.Parameters.AddWithValue("text", $"%{text}%");
+            command.Parameters.AddWithValue("textActions", filter.TextActions.Select(value => (int)value).ToArray());
+        }
+
+        return sql.ToString();
     }
 }
 

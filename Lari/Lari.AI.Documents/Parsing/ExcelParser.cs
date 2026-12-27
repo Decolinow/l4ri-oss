@@ -53,9 +53,9 @@ public class ExcelParser : IDocumentParser
             stream = buffered;
         }
 
-        ZipBombGuard.ValidateIfZipArchive(stream);
+        ZipBombGuard.ValidateIfZipArchive(stream, cancellationToken);
 
-        var sheets = ReadSheets(stream, cancellationToken);
+        var sheets = ReadSheets(stream, _options, cancellationToken);
         var supplement = IsZipPackage(stream)
             ? XlsxSupplement.Load(stream, _options.IncludeComments, cancellationToken)
             : XlsxSupplement.Empty;
@@ -72,6 +72,11 @@ public class ExcelParser : IDocumentParser
             var location = new SourceSpan(sheet.Number, 0, 0);
             blocks.Add(new HeadingBlock(2, sheet.Name) { Location = location });
             blocks.Add(new TableBlock(rows[0], rows.Skip(1).Select(row => (IReadOnlyList<string>)row).ToList()) { Location = location });
+
+            if (sheet.Truncated)
+            {
+                blocks.Add(new ParagraphBlock($"[Worksheet truncated: only the first {rows.Count} non-blank rows are indexed.]") { Location = location });
+            }
 
             var extras = supplement.ForSheet(sheet.Name);
             foreach (var chart in extras.Charts)
@@ -103,7 +108,7 @@ public class ExcelParser : IDocumentParser
 
     // ---- cells --------------------------------------------------------------------------------------------------
 
-    private static List<SheetGrid> ReadSheets(Stream stream, CancellationToken cancellationToken)
+    private static List<SheetGrid> ReadSheets(Stream stream, ExcelParseOptions options, CancellationToken cancellationToken)
     {
         stream.Position = 0;
         using var reader = ExcelReaderFactory.CreateReader(stream, new ExcelReaderConfiguration { LeaveOpen = true });
@@ -116,8 +121,25 @@ public class ExcelParser : IDocumentParser
             number++;
 
             var rows = new List<string[]>();
+            long cellCount = 0;
+            var truncated = false;
             while (reader.Read())
             {
+                if (rows.Count % 1024 == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                // The size of a sheet comes from the file, so it is capped: a sheet that claims a million rows of a thousand
+                // columns is read up to the limit and the rest is reported, not loaded.
+                if ((options.MaxRowsPerSheet > 0 && rows.Count >= options.MaxRowsPerSheet)
+                    || (options.MaxCellsPerSheet > 0 && cellCount + reader.FieldCount > options.MaxCellsPerSheet))
+                {
+                    truncated = true;
+                    break;
+                }
+
+                cellCount += reader.FieldCount;
                 var cells = new string[reader.FieldCount];
                 for (var i = 0; i < cells.Length; i++)
                 {
@@ -129,8 +151,8 @@ public class ExcelParser : IDocumentParser
             }
 
             var hidden = !string.Equals(reader.VisibleState, "visible", StringComparison.OrdinalIgnoreCase);
-            var sheet = new SheetGrid(number, reader.Name, hidden, rows);
-            sheet.ApplyMerges(reader.MergeCells);
+            var sheet = new SheetGrid(number, reader.Name, hidden, rows) { Truncated = truncated };
+            sheet.ApplyMerges(reader.MergeCells, cancellationToken);
             sheets.Add(sheet);
         }
         while (reader.NextResult());
@@ -195,6 +217,9 @@ public class ExcelParser : IDocumentParser
         public string Name { get; } = name;
         public bool Hidden { get; } = hidden;
 
+        /// <summary>Whether the sheet was cut at the row or cell limit of the options.</summary>
+        public bool Truncated { get; init; }
+
         public string ValueAt(int row, int column)
             => row >= 0 && row < rows.Count && column >= 0 && column < rows[row].Length ? rows[row][column] : "";
 
@@ -203,16 +228,22 @@ public class ExcelParser : IDocumentParser
         /// range, so every row line stands on its own; the other columns of the range stay empty, as a banner spanning
         /// several columns is one value, not one per column.
         /// </summary>
-        public void ApplyMerges(CellRange[]? merges)
+        public void ApplyMerges(CellRange[]? merges, CancellationToken cancellationToken = default)
         {
             foreach (var range in merges ?? [])
             {
+                // The number of ranges comes from the file, so a cancelled ingestion stops between ranges.
+                cancellationToken.ThrowIfCancellationRequested();
                 var value = ValueAt(range.FromRow, range.FromColumn);
-                for (var row = range.FromRow; row <= range.ToRow; row++)
+                // The range comes from the file and can cover the whole sheet (a million rows by sixteen thousand columns);
+                // only the rows and columns that were read can change, so the loops stop there.
+                var lastRow = Math.Min(range.ToRow, rows.Count - 1);
+                for (var row = Math.Max(range.FromRow, 0); row <= lastRow; row++)
                 {
-                    for (var column = range.FromColumn; column <= range.ToColumn; column++)
+                    var lastColumn = Math.Min(range.ToColumn, rows[row].Length - 1);
+                    for (var column = Math.Max(range.FromColumn, 0); column <= lastColumn; column++)
                     {
-                        if (row >= rows.Count || column >= rows[row].Length || (row == range.FromRow && column == range.FromColumn)) continue;
+                        if (row == range.FromRow && column == range.FromColumn) continue;
                         rows[row][column] = column == range.FromColumn ? value : "";
                     }
                 }

@@ -4,6 +4,7 @@ import { LariFormField as FormField } from '../../design-system/components/LariF
 import { LariComboSelect } from '../../design-system/components/LariComboSelect';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import type { ModuleModelOption, ModuleModelOptionsResponse, ModuleStatus } from '../../types';
+import { t } from '../../i18n';
 
 const CUSTOM_PROVIDER = '__custom-provider__';
 
@@ -13,21 +14,22 @@ type CatalogState =
   | { status: 'ready'; models: ModuleModelOption[] };
 
 function modelLabel(model: ModuleModelOption): string {
-  const deprecated = model.lifecycle && /deprecat|retir/i.test(model.lifecycle) ? ' (deprecated)' : '';
+  const deprecated = model.lifecycle && /deprecat|retir/i.test(model.lifecycle) ? ` ${t('(deprecated)')}` : '';
   return model.name && model.name !== model.id ? `${model.name} (${model.id})${deprecated}` : `${model.id}${deprecated}`;
 }
 
 /**
  * A provider and a model name chosen from what the host knows. The provider is a select of the enabled model-provider
  * modules, with a "Custom provider" entry for a provider the host does not run. For a module the model is a searchable
- * combo fed by that module's catalog (`GET /api/admin/modules/{name}/model-options`), with a "Custom model name" entry
- * because the catalog lists chat models and may not carry every embedding model. Without a module list, without a catalog
+ * combo fed by that module's catalog of the chosen kind (`GET /api/admin/modules/{name}/model-options?kind=`), with a
+ * "Custom model name" entry because the catalog may not carry every model. Without a module list, without a catalog
  * or for a custom provider both fields are plain text, so the form never blocks. Changing the provider clears the model.
  */
 export function ProviderModelFields({
   providerModules,
   provider,
   modelName,
+  kind,
   onChange,
   disabled,
   autoFocus,
@@ -36,6 +38,8 @@ export function ProviderModelFields({
   providerModules: ModuleStatus[] | undefined;
   provider: string;
   modelName: string;
+  /** The price-catalog kind the model is for (`chat`, `image`, `video`...): only models of that kind are offered. */
+  kind: string;
   onChange: (next: { provider: string; modelName: string }) => void;
   disabled?: boolean;
   autoFocus?: boolean;
@@ -54,25 +58,27 @@ export function ProviderModelFields({
   const catalogModule = modules.length > 0 && !providerIsCustom ? knownModule : undefined;
 
   useEffect(() => {
-    if (!catalogModule || requested.current.has(catalogModule.name)) return;
-    requested.current.add(catalogModule.name);
+    if (!catalogModule) return;
     const name = catalogModule.name;
-    setCatalogs((current) => ({ ...current, [name]: { status: 'loading' } }));
-    requestJson(`/api/admin/modules/${encodeURIComponent(name)}/model-options`)
+    const key = `${name}/${kind}`;
+    if (requested.current.has(key)) return;
+    requested.current.add(key);
+    setCatalogs((current) => ({ ...current, [key]: { status: 'loading' } }));
+    requestJson(`/api/admin/modules/${encodeURIComponent(name)}/model-options?kind=${encodeURIComponent(kind)}`)
       .then((options: ModuleModelOptionsResponse) => setCatalogs((current) => ({
         ...current,
-        [name]: options.available && options.models.length > 0
+        [key]: options.available && options.models.length > 0
           ? { status: 'ready', models: options.models }
           : { status: 'unavailable' },
       })))
-      .catch(() => setCatalogs((current) => ({ ...current, [name]: { status: 'unavailable' } })));
-  }, [catalogModule, requestJson]);
+      .catch(() => setCatalogs((current) => ({ ...current, [key]: { status: 'unavailable' } })));
+  }, [catalogModule, kind, requestJson]);
 
   const providerInput = (
     <Input
       type="text"
-      aria-label="Provider name"
-      placeholder="E.g.: openrouter"
+      aria-label={t('Provider name')}
+      placeholder={t('E.g.: openrouter')}
       value={provider}
       onChange={(event) => onChange({ provider: event.target.value, modelName })}
       disabled={disabled}
@@ -85,17 +91,17 @@ export function ProviderModelFields({
     : (
       <Flex vertical gap="small">
         <Select
-          aria-label="Provider"
+          aria-label={t('Provider')}
           className="lari-u-width-100-percent"
           showSearch={{ optionFilterProp: 'label' }}
           virtual={false}
-          placeholder="Select a provider"
+          placeholder={t('Select a provider')}
           disabled={disabled}
           autoFocus={autoFocus}
           value={providerIsCustom ? CUSTOM_PROVIDER : (knownModule?.name ?? undefined)}
           options={[
             ...modules.map((module) => ({ value: module.name, label: module.displayName })),
-            { value: CUSTOM_PROVIDER, label: 'Custom provider…' },
+            { value: CUSTOM_PROVIDER, label: t('Custom provider…') },
           ]}
           onChange={(next) => {
             if (next === CUSTOM_PROVIDER) {
@@ -110,7 +116,7 @@ export function ProviderModelFields({
       </Flex>
     );
 
-  const catalog = catalogModule ? catalogs[catalogModule.name] : undefined;
+  const catalog = catalogModule ? catalogs[`${catalogModule.name}/${kind}`] : undefined;
   const models = catalog?.status === 'ready' ? catalog.models : [];
   const comboOptions = useMemo(
     () => models.map((model) => ({ value: model.id, label: modelLabel(model), title: model.description ?? undefined })),
@@ -119,13 +125,13 @@ export function ProviderModelFields({
 
   const modelControl = (
     <LariComboSelect
-      aria-label="Model name"
+      aria-label={t('Model name')}
       value={modelName}
       options={comboOptions}
-      customLabel="Custom model name…"
-      customPlaceholder="E.g.: text-embedding-3-small"
-      placeholder={catalog?.status === 'ready' ? 'Select a model' : 'E.g.: text-embedding-3-small'}
-      emptyHint={catalogModule ? 'The model list of this provider is not available. Type the model name.' : undefined}
+      customLabel={t('Custom model name…')}
+      customPlaceholder={t('E.g.: text-embedding-3-small')}
+      placeholder={catalog?.status === 'ready' ? t('Select a model') : t('E.g.: text-embedding-3-small')}
+      emptyHint={catalogModule ? t('The model list of this provider is not available. Type the model name.') : undefined}
       loading={Boolean(catalogModule) && (!catalog || catalog.status === 'loading')}
       disabled={disabled}
       onChange={(next) => onChange({ provider, modelName: next })}
@@ -135,14 +141,14 @@ export function ProviderModelFields({
   return (
     <>
       <FormField
-        label="Provider"
+        label={t('Provider')}
         span={2}
         required
-        hint={modules.length > 0 ? 'The enabled model providers, or a custom name for one this host does not run.' : undefined}
+        hint={modules.length > 0 ? t('The enabled model providers, or a custom name for one this server does not run.') : undefined}
       >
         {providerControl}
       </FormField>
-      <FormField label="Model name" span={2} required>
+      <FormField label={t('Model name')} span={2} required>
         {modelControl}
       </FormField>
     </>

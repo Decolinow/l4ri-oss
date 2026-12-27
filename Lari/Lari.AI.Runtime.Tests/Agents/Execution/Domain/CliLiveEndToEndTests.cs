@@ -95,7 +95,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 var stream = document.RootElement.TryGetProperty("stream", out var s) && s.ValueKind == JsonValueKind.True;
                 var message = new Dictionary<string, object?>
                 {
-                    ["id"] = "msg_1", ["type"] = "message", ["role"] = "assistant", ["model"] = "claude-sonnet-5-5",
+                    ["id"] = "msg_1", ["type"] = "message", ["role"] = "assistant", ["model"] = "claude-sonnet-5-6",
                     ["content"] = Array.Empty<object>(), ["stop_reason"] = null, ["stop_sequence"] = null,
                     ["usage"] = new { input_tokens = 21, output_tokens = 1 }
                 };
@@ -131,7 +131,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                     var text = answered || toolName is null;
                     var json = JsonSerializer.Serialize(new
                     {
-                        id = "msg_1", type = "message", role = "assistant", model = "claude-sonnet-5-5",
+                        id = "msg_1", type = "message", role = "assistant", model = "claude-sonnet-5-6",
                         content = new[] { new { type = "text", text = "ok" } },
                         stop_reason = "end_turn", stop_sequence = (string?)null,
                         usage = new { input_tokens = 5, output_tokens = 2 }
@@ -552,7 +552,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.ClaudeCode, Executable = executable,
                     Resume = new CliResumeOptions { Enabled = true, TtlMinutes = 30 },
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
@@ -562,7 +562,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
         var backend = new CliAgentExecutionBackend(AgentExecutionKinds.ClaudeCode, new CliExecutionRunner(new CliProcessSupervisor()), resolver);
         var agent = AgentDefinitions.CreateDefault("a", "d") with
         {
-            ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-5"
+            ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-6"
         };
 
         async Task<string> Turn(string input, params string[] history)
@@ -665,7 +665,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.ClaudeCode, Executable = executable,
                     Resume = new CliResumeOptions { Enabled = true, TtlMinutes = 30 },
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
@@ -675,7 +675,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
         var backend = new CliAgentExecutionBackend(AgentExecutionKinds.ClaudeCode, new CliExecutionRunner(new CliProcessSupervisor()), resolver);
         var agent = AgentDefinitions.CreateDefault("a", "d") with
         {
-            ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-5"
+            ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-6"
         };
 
         async Task<Lari.AI.Core.Billing.Domain.TokenUsage> Turn(string input, params string[] history)
@@ -817,7 +817,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.OpenCode, Executable = executable,
                     MaxTokensPerAttempt = 20,
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url + "/v1", Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url + "/v1", Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
@@ -825,7 +825,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
         var context = new AgentExecutionContext(
             AgentDefinitions.CreateDefault("a", "d") with
             {
-                ExecutionKind = AgentExecutionKinds.OpenCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-5"
+                ExecutionKind = AgentExecutionKinds.OpenCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-6"
             },
             new AgentRunRequest(AgentId.Create(), "call echo_thing") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default)
         { ToolGateway = new ScriptedGateway(), Usage = usage };
@@ -858,7 +858,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 new CliProfileOptions
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.OpenCode, Executable = executable,
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url + "/v1", Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url + "/v1", Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
@@ -869,7 +869,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
             AgentDefinitions.CreateDefault("a", "d") with
             {
                 ExecutionKind = AgentExecutionKinds.OpenCode, ExecutionProfileId = "p", ProviderConnectionId = "c",
-                ModelId = "claude-sonnet-5-5", SystemPrompt = "Use the tools you are given."
+                ModelId = "claude-sonnet-5-6", SystemPrompt = "Use the tools you are given."
             },
             new AgentRunRequest(AgentId.Create(), "call echo_thing") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default)
         { ToolGateway = gateway, Usage = usage };
@@ -908,14 +908,14 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 new CliProfileOptions
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.ClaudeCode, Executable = executable,
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
         var context = new AgentExecutionContext(
             AgentDefinitions.CreateDefault("a", "d") with
             {
-                ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-5"
+                ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "claude-sonnet-5-6"
             },
             new AgentRunRequest(AgentId.Create(), "hello") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default);
         var resolver = new CatalogCliExecutionPlanResolver(options.BuildCatalog(), new DefaultCliExecutionPlanFactory(options));
@@ -1049,7 +1049,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
                 new CliProfileOptions
                 {
                     Id = "p", TenantId = "t", ExecutionKind = AgentExecutionKinds.ClaudeCode, Executable = executable, MaxBudgetUsd = 5m,
-                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-5"] }]
+                    Connections = [new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "scripted-key", BaseUrl = model.Url, Models = ["claude-sonnet-5-6"] }]
                 }
             ]
         };
@@ -1060,7 +1060,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
             AgentDefinitions.CreateDefault("a", "d") with
             {
                 ExecutionKind = AgentExecutionKinds.ClaudeCode, ExecutionProfileId = "p", ProviderConnectionId = "c",
-                ModelId = "claude-sonnet-5-5", SystemPrompt = "Use the tools you are given."
+                ModelId = "claude-sonnet-5-6", SystemPrompt = "Use the tools you are given."
             },
             new AgentRunRequest(AgentId.Create(), "call echo_thing") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default)
         { ToolGateway = gateway, Usage = usage };
@@ -1128,7 +1128,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
         Assert.SkipUnless(Environment.GetEnvironmentVariable("LARI_CLI_LIVE") == "1" && !string.IsNullOrEmpty(executable),
             "Set LARI_CLI_LIVE=1 and LARI_CLI_CLAUDE.");
         await using var model = new AnthropicScript();
-        var (options, context, tools, usage) = GatewayAttempt(AgentExecutionKinds.ClaudeCode, "anthropic", executable!, "claude-sonnet-5-5", model.Url, tokenCap: 200_000);
+        var (options, context, tools, usage) = GatewayAttempt(AgentExecutionKinds.ClaudeCode, "anthropic", executable!, "claude-sonnet-5-6", model.Url, tokenCap: 200_000);
         var resolver = new CatalogCliExecutionPlanResolver(options.BuildCatalog(), new DefaultCliExecutionPlanFactory(options));
         var backend = new CliAgentExecutionBackend(AgentExecutionKinds.ClaudeCode, new CliExecutionRunner(new CliProcessSupervisor()), resolver);
 
@@ -1152,7 +1152,7 @@ public sealed class CliLiveEndToEndTests : IDisposable
             "Set LARI_CLI_LIVE=1 and LARI_CLI_CLAUDE.");
         await using var model = new AnthropicScript();
         // Below the smallest bound of a Claude Code call (its declared max_tokens alone is larger), so no call is admitted.
-        var (options, context, _, usage) = GatewayAttempt(AgentExecutionKinds.ClaudeCode, "anthropic", executable!, "claude-sonnet-5-5", model.Url, tokenCap: 50);
+        var (options, context, _, usage) = GatewayAttempt(AgentExecutionKinds.ClaudeCode, "anthropic", executable!, "claude-sonnet-5-6", model.Url, tokenCap: 50);
         var resolver = new CatalogCliExecutionPlanResolver(options.BuildCatalog(), new DefaultCliExecutionPlanFactory(options));
         var backend = new CliAgentExecutionBackend(AgentExecutionKinds.ClaudeCode, new CliExecutionRunner(new CliProcessSupervisor()), resolver);
 

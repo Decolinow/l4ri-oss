@@ -6,44 +6,57 @@ import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
 import { useTenantUserOptions } from '../admin/useTenantUserOptions';
 import { LariDataTable } from '../../design-system/components/LariDataTable';
 import { LariAlert } from '../../design-system/components/LariAlert';
-import { LariAdminCard, LariFilterBar, LariLoading as LoadingState, LariMetricCard, LariTabs as Tabs } from '../../design-system/components';
+import { LariAdminCard, LariFilterBar, LariLoader, LariMoney } from '../../design-system/components';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { toDateInputValue } from '../../utils/formatting';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { SupportingUsage, UsageAnalyticsReport, UsageRollupStatus } from '../../types';
-import { Space } from 'antd';
+import { Button, Dropdown, Radio, Space, Switch } from 'antd';
+import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
+import { DownOutlined } from '@ant-design/icons';
 import { UsageAgentCell, describeUsageAgent } from './usageAgentLabel';
 import { UsageExportCard } from './UsageExportCard';
+import { PERMISSIONS } from '../admin/adminPermissions';
+import { useCanUse } from '../admin/useCanUse';
 import { UsageCostChart } from './UsageCostChart';
 import { UsageEntityTable } from './UsageEntityTable';
 import { UsageRankedBars } from './UsageRankedBars';
-import type { RankedItem } from './usageBreakdown';
+import { modelSpendItems } from './usageBreakdown';
+import { describeUser } from '../../utils/userLabels';
 import { formatUsageCost } from './usageCost';
+import { formatDisplayCostExact } from '../../utils/formatting';
+import { showsInReais, useUsdToBrlRate } from '../../utils/reais';
 import { UsageMaintenanceDialog, type UsageMaintenanceMode } from './UsageMaintenanceDialog';
 import { UsageRollupStatusLine } from './UsageRollupStatusLine';
+import { UsageKpiStrip } from './UsageKpiStrip';
+import { UsageSourcesCard } from './UsageSourcesCard';
+import { UsageTopRunsCard } from './UsageTopRunsCard';
+import { VoiceLatencyPanel } from './VoiceLatencyPanel';
+import { VoiceMinutesCard } from './VoiceMinutesCard';
+import { USAGE_RANGE_PRESETS, buildUsageKpis, matchUsagePreset, previousPeriod } from './usageKpis';
 import { LoadingOutlined as Loader2 } from '@ant-design/icons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { msg, t, tn } from '../../i18n';
+import { useTestRows } from '../admin/useTestRows';
 
 // One icon per concept (the registry): the bar chart is the analytics glyph only, so the token and money tiles use their own.
 const AnalyticsIcon = lariIcons.analytics;
-const TokensIcon = lariIcons.tokens;
 const MoneyIcon = lariIcons.money;
-const SessionsIcon = lariIcons.conversation;
-
-type AnalyticsTab = 'usage' | 'costs';
 
 const GENERATION_UNIT_LABELS: Record<string, string> = {
-  per_image: 'images',
-  per_input_image: 'input images',
-  per_request: 'requests',
-  per_second: 'seconds',
-  per_minute: 'minutes',
-  per_hour: 'hours',
-  per_1k_characters: '× 1K characters',
+  per_image: msg('images'),
+  per_input_image: msg('input images'),
+  per_input_megapixel: msg('input megapixels'),
+  per_request: msg('requests'),
+  per_second: msg('seconds'),
+  per_minute: msg('minutes'),
+  per_hour: msg('hours'),
+  per_1k_characters: msg('× 1K characters'),
 };
 
 /** What the quantity of a billed price unit counts; token units are shown in millions. */
 const generationUnitLabel = (unit: string): string =>
-  GENERATION_UNIT_LABELS[unit] ?? (unit.startsWith('per_1m_') ? '× 1M tokens' : unit);
+  GENERATION_UNIT_LABELS[unit] ? t(GENERATION_UNIT_LABELS[unit]) : unit.startsWith('per_1m_') ? t('× 1M tokens') : unit;
 
 /**
  * The billed quantity with its unit. Token units count millions of tokens: a quantity under 0.01 million is shown in tokens
@@ -51,7 +64,7 @@ const generationUnitLabel = (unit: string): string =>
  */
 export function formatGenerationQuantity(units: number, unit: string, locale: string): string {
   if (unit.startsWith('per_1m_') && units > 0 && units < 0.01) {
-    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(units * 1_000_000))} tokens`;
+    return t('{count} tokens', { count: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.round(units * 1_000_000)) });
   }
 
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 6 }).format(units)} ${generationUnitLabel(unit)}`;
@@ -59,53 +72,91 @@ export function formatGenerationQuantity(units: number, unit: string, locale: st
 
 export default function UsageAnalyticsAdminPanel({
   onError,
+  onOpenPricing,
+  onOpenRun,
 }: {
   onError: (message: string | null) => void;
+  /** Opens the Model prices screen; without it the warning about calls with no known cost has no button. */
+  onOpenPricing?: () => void;
+  /** Opens the run of a row of the most expensive runs. */
+  onOpenRun?: (runId: string) => void;
 }) {
-  const { formatDate, formatNumber, currency: tenantCurrency, locale } = useFormatters();
+  const { formatDate, formatNumber, currency: tenantCurrency, locale } = useAdminFormatters();
   // A cost has two decimals, or four significant digits when it is a fraction of a cent (never eight decimals).
-  const formatMoney = (amount: number, code?: string | null) => formatUsageCost(amount, code ?? tenantCurrency, locale);
+  const usdToBrl = useUsdToBrlRate();
+  const formatMoney = (amount: number, code?: string | null) => (showsInReais(code ?? tenantCurrency, usdToBrl)
+    ? formatUsageCost(amount * usdToBrl, 'BRL', locale)
+    : formatUsageCost(amount, code ?? tenantCurrency, locale));
   const [report, setReport] = useState<UsageAnalyticsReport | null>(null);
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<AnalyticsTab>('usage');
   const [rollupStatus, setRollupStatus] = useState<UsageRollupStatus | null>(null);
   const [dialog, setDialog] = useState<UsageMaintenanceMode | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The spend of the period before the shown one, for "vs previous period"; a failure leaves the comparison out.
+  const [previous, setPrevious] = useState<{ totalCost: number } | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [hideDeleted, setHideDeleted] = useState(false);
 
   const requestJson = useApiRequest();
+  // Rollups, maintenance and export need the billing permission; reading the report does not.
+  const canManageBilling = useCanUse()(PERMISSIONS.billingManage);
   const loadFailure = useLoadFailure();
   // The report names its agents (the current name, or the one a deleted agent had); users are named from the tenant's user list.
   const users = useTenantUserOptions();
+  const unnamed = new Map<string, number>();
   const userLabel = (id?: string | null) => {
-    if (!id) return 'Unattributed (no user)';
-    const user = users?.find((candidate) => candidate.userId === id);
-    return user?.displayName || user?.userName || id;
+    if (!id) return t('Unattributed (no user)');
+    const label = describeUser(id, users);
+    if (label.known) return label.text;
+    // Two people who cannot be named stay two rows: a number tells them apart, never a piece of their id.
+    if (!unnamed.has(id)) unnamed.set(id, unnamed.size + 1);
+    return t('Unknown user {number}', { number: unnamed.get(id)! });
   };
 
   // The status line is secondary: a failure of this route leaves it out and never replaces the report.
   const loadRollupStatus = useCallback(async () => {
+    if (!canManageBilling) {
+      setRollupStatus(null);
+      return;
+    }
     try {
       const status = await requestJson('/api/admin/analytics/usage/rollups') as UsageRollupStatus;
       setRollupStatus(typeof status?.enabled === 'boolean' ? status : null);
     } catch {
       setRollupStatus(null);
     }
+  }, [canManageBilling, requestJson]);
+
+  const loadPrevious = useCallback(async (shown: [Dayjs, Dayjs]) => {
+    const [start, end] = previousPeriod(shown);
+    setComparing(true);
+    try {
+      const query = new URLSearchParams({ since: `${start.format('YYYY-MM-DD')}T00:00:00Z`, until: `${end.format('YYYY-MM-DD')}T23:59:59Z` });
+      const data = await requestJson(`/api/admin/analytics/usage?${query.toString()}`) as UsageAnalyticsReport;
+      setPrevious({ totalCost: data.totalCost });
+    } catch {
+      setPrevious(null);
+    } finally {
+      setComparing(false);
+    }
   }, [requestJson]);
 
+  // Without a range the screen shows this month.
   const load = useCallback(async (since?: string, until?: string) => {
-    const query = new URLSearchParams();
-    if (since) query.set('since', `${since}T00:00:00Z`);
-    if (until) query.set('until', `${until}T23:59:59Z`);
-    const suffix = query.toString();
-    const data = await requestJson(
-      `/api/admin/analytics/usage${suffix ? `?${suffix}` : ''}`
-    ) as UsageAnalyticsReport;
+    const [monthStart, today] = USAGE_RANGE_PRESETS.find((preset) => preset.id === 'month')!.range();
+    const query = new URLSearchParams({
+      since: `${since ?? monthStart.format('YYYY-MM-DD')}T00:00:00Z`,
+      until: `${until ?? today.format('YYYY-MM-DD')}T23:59:59Z`,
+    });
+    const data = await requestJson(`/api/admin/analytics/usage?${query.toString()}`) as UsageAnalyticsReport;
     setReport(data);
-    setRange([dayjs(toDateInputValue(data.since)), dayjs(toDateInputValue(data.until))]);
+    const shown: [Dayjs, Dayjs] = [dayjs(toDateInputValue(data.since)), dayjs(toDateInputValue(data.until))];
+    setRange(shown);
     void loadRollupStatus();
-  }, [requestJson, loadRollupStatus]);
+    void loadPrevious(shown);
+  }, [requestJson, loadRollupStatus, loadPrevious]);
 
   useEffect(() => {
     setIsLoading(true);
@@ -125,22 +176,30 @@ export default function UsageAnalyticsAdminPanel({
       if (start && end) await load(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD'));
       else await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to apply the date range.');
+      onError(error instanceof Error ? error.message : t('Failed to apply the date range.'));
     } finally {
       setIsRefreshing(false);
     }
   };
 
+  // Test assistants and people stay out of the breakdowns until asked for; the totals still count what they spent.
+  const listed = [
+    ...(report?.byAgent ?? []).map((row) => ({ row, name: describeUsageAgent(row).text })),
+    ...(report?.byUser ?? []).map((row) => ({ row, name: userLabel(row.userId) })),
+  ];
+  const testRows = useTestRows(listed, (entry) => [entry.name]);
+  const shownRows = new Set<unknown>(testRows.visible.map((entry) => entry.row));
+
   if (isLoading) {
     return (
       <div className="admin-stack">
-        <LoadingState className="admin-loading-inline" label="Loading usage analytics..." />
+        <LariPageSkeleton label={t('Loading usage analytics')} rows={6} card />
       </div>
     );
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Analytics" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Analytics')} onRetry={loadFailure.retry} />;
   }
 
   if (!report) {
@@ -150,216 +209,234 @@ export default function UsageAnalyticsAdminPanel({
   const supportingTokens = (supporting?: SupportingUsage) => {
     if (!supporting || supporting.calls === 0) return '—';
     return supporting.estimatedCalls > 0
-      ? `${formatNumber(supporting.tokens)} (${formatNumber(supporting.estimatedCalls)} estimated)`
+      ? t('{tokens} ({count} estimated)', { tokens: formatNumber(supporting.tokens), count: formatNumber(supporting.estimatedCalls) })
       : formatNumber(supporting.tokens);
   };
   const supportingCost = (supporting?: SupportingUsage) => {
     if (!supporting || supporting.calls === 0) return '—';
     const cost = formatMoney(supporting.cost, report.currency);
-    return supporting.unpricedCalls > 0 ? `${cost} (+ ${formatNumber(supporting.unpricedCalls)} unpriced)` : cost;
+    return supporting.unpricedCalls > 0 ? t('{cost} (+ {count} unpriced)', { cost, count: formatNumber(supporting.unpricedCalls) }) : cost;
   };
 
-  const agentCostItems: RankedItem[] = report.byAgent.map((row) => ({ key: row.agentId || 'unknown', label: describeUsageAgent(row).text, value: row.totalCost }));
-  const modelCostItems: RankedItem[] = report.byModel.map((row) => ({ key: `${row.provider}|${row.modelId}`, label: [row.provider, row.modelId].filter(Boolean).join(' / ') || 'Unknown model', value: row.totalCost }));
+  const unpricedCalls = (report.byExecution ?? []).reduce((sum, row) => sum + row.unpricedRecords, 0) + (report.supporting?.unpricedCalls ?? 0);
+
+  const visibleAgents = report.byAgent.filter((row) => shownRows.has(row) && !(hideDeleted && row.deleted));
+  const visibleExecutions = (report.byExecution ?? []).filter((row) => !(hideDeleted && row.deleted));
 
   return (
     <div className="admin-stack">
       <LariAdminCard
-        title={<Space><span className="lari-u-font-size-18px"><AnalyticsIcon /></span> Aggregated usage and cost</Space>}
+        title={<Space><span className="lari-u-font-size-18px"><AnalyticsIcon aria-hidden /></span> {t('Aggregated usage and cost')}</Space>}
         description={(
           <>
-            Token consumption and estimated cost of the tenant: every chat call plus embeddings and supporting model calls
-            (entity extraction, query expansion, reranking, context summarization), on the day of the call and attributed to the
-            user and agent that made it. Sessions are the sessions created in the range.
+            {t('Token consumption and estimated cost of the organization: every chat call plus embeddings and supporting model calls (entity extraction, query expansion, reranking, context summarization), on the day of the call and attributed to the user and agent that made it. Sessions are the sessions created in the range.')}
           </>
         )}
       >
-        <Space align="center" wrap className="lari-u-margin-bottom-16px">
+        <div className="usage-toolbar">
+          {testRows.testSwitch}
+          {/* A radio group, not a Segmented control: a custom range selects none of the presets. */}
+          <Radio.Group
+            aria-label={t('Period')}
+            optionType="button"
+            value={matchUsagePreset(range)}
+            options={USAGE_RANGE_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.label) }))}
+            onChange={(event) => void applyRange(USAGE_RANGE_PRESETS.find((preset) => preset.id === event.target.value)?.range())}
+          />
           <LariFilterBar
             density="compact"
             dateRange={{
               value: range,
               onChange: (value) => void applyRange(value),
-              presets: true,
-              ariaLabel: 'Date range',
+              ariaLabel: t('Date range'),
             }}
           />
-          {isRefreshing && <Loader2  className="spin lari-u-font-size-16px" aria-label="Refreshing" />}
-        </Space>
+          {isRefreshing && <Loader2  className="spin lari-u-font-size-16px" aria-label={t('Refreshing')} />}
+          <span className="usage-toolbar__spacer" />
+          <Space size="small" align="center">
+            <Switch size="small" checked={hideDeleted} onChange={setHideDeleted} aria-label={t('Hide deleted agents')} id="usage-hide-deleted" />
+            <label htmlFor="usage-hide-deleted">{t('Hide deleted agents')}</label>
+          </Space>
+          {rollupStatus && (
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [{
+                  type: 'group',
+                  key: 'maintenance',
+                  label: <span className="usage-maintenance__about">{t('Redoes the cost of past days, for example after a price was corrected.')}</span>,
+                  children: [
+                    { key: 'reprice', label: t('Reprice interval') },
+                    ...(rollupStatus.storeAvailable ? [{ key: 'recompute', label: t('Recompute rollups') }] : []),
+                  ],
+                }],
+                onClick: ({ key }) => setDialog(key === 'recompute' ? 'recompute' : 'reprice'),
+              }}
+            >
+              <Button>{t('Maintenance')} <DownOutlined aria-hidden="true" /></Button>
+            </Dropdown>
+          )}
+        </div>
+
+        <p className="usage-scope-note">{t('This total is what the AI models of chat and agents cost in the chosen period. Media generation, voice and WhatsApp are counted on their own pages.')}</p>
+
+        <UsageKpiStrip kpis={buildUsageKpis(report, previous)} comparing={comparing} />
 
         {rollupStatus && (
           <UsageRollupStatusLine
             status={rollupStatus}
             report={report}
-            onReprice={() => setDialog('reprice')}
-            onRecompute={() => setDialog('recompute')}
           />
         )}
         {notice && <LariAlert tone="success" onDismiss={() => setNotice(null)}>{notice}</LariAlert>}
 
-        <div className="usage-metrics">
-          <LariMetricCard
-            className="usage-metrics__tile"
-            title="Sessions"
-            icon={<span className="lari-u-font-size-14px"><SessionsIcon /></span>}
-            value={formatNumber(report.sessionCount)}
-          />
-          <LariMetricCard
-            className="usage-metrics__tile"
-            title="Total tokens"
-            icon={<span className="lari-u-font-size-14px"><TokensIcon /></span>}
-            value={formatNumber(report.totalTokens)}
-          />
-          <LariMetricCard
-            className="usage-metrics__tile"
-            title="Estimated cost"
-            icon={<span className="lari-u-font-size-14px"><MoneyIcon /></span>}
-            value={formatMoney(report.totalCost, report.currency)}
-          />
-        </div>
-
-        {(report.supporting?.calls ?? 0) > 0 && (
-          <p className="admin-card__meta" data-testid="supporting-summary">
-            Included in the totals: {formatNumber(report.supporting!.tokens)} tokens and{' '}
-            {formatMoney(report.supporting!.cost, report.currency)} from {formatNumber(report.supporting!.calls)} embedding and
-            supporting calls
-            {report.supporting!.estimatedCalls > 0 && <> ({formatNumber(report.supporting!.estimatedCalls)} with estimated tokens)</>}
-            {report.supporting!.unpricedCalls > 0 && <>; {formatNumber(report.supporting!.unpricedCalls)} have no price, so the cost is a lower bound</>}.
-          </p>
-        )}
-        <p className="admin-card__meta">
-          Range: {formatDate(report.since, 'date')} to{' '}
-          {formatDate(report.until, 'date')}. Every ledger row in the range is counted.
-          {report.rolledDays !== undefined && report.rawDays !== undefined && (
-            <span data-testid="usage-source"> {formatNumber(report.rolledDays)} days from daily rollups, {formatNumber(report.rawDays)} from the raw rows.</span>
-          )}
-        </p>
         {(report.unavailableCalls ?? 0) > 0 && (
           <p className="admin-card__meta" data-testid="unavailable-summary">
-            {formatNumber(report.unavailableCalls!)} calls reported no usage; they are counted as unavailable, not as free, so the totals are a lower bound.
+            {t('{count} model calls in this period reported no usage; they are counted as unavailable, not as free, so the totals are a lower bound.', { count: formatNumber(report.unavailableCalls!) })}
           </p>
         )}
         {report.ledgerTruncated && (
           <LariAlert tone="warning">
-            The ledger scan stopped at its row limit, so figures from the usage ledger (embeddings, executions) cover only
-            the oldest rows of this range. Narrow the date range for exact totals.
+            {t('The ledger scan stopped at its row limit, so figures from the usage ledger (embeddings, executions) cover only the oldest rows of this range. Narrow the date range for exact totals.')}
           </LariAlert>
         )}
       </LariAdminCard>
 
-      <Tabs
-        tabs={[
-          { id: 'usage', label: 'Usage', icon: <span className="lari-u-font-size-16px"><TokensIcon /></span> },
-          { id: 'costs', label: 'Costs', icon: <span className="lari-u-font-size-16px"><MoneyIcon /></span> },
-        ]}
-        activeId={activeTab}
-        onChange={(id) => setActiveTab(id as AnalyticsTab)}
+      <LariAdminCard
+        title={<Space><span className="lari-u-font-size-18px"><MoneyIcon aria-hidden /></span> {t('Daily spend')}</Space>}
+        description={t('Estimated cost per day, or per week for ranges longer than 45 days. Hover the chart or use the arrow keys for the exact figures.')}
+      >
+        <UsageCostChart buckets={report.dailyBuckets} currency={report.currency} since={report.since} until={report.until} loading={isRefreshing} />
+      </LariAdminCard>
+
+      <UsageSourcesCard since={toDateInputValue(report.since)} until={toDateInputValue(report.until)} />
+
+      <LariAdminCard title={t('Top models by cost')} description={t('The six models that cost the most, including images, speech and video.')}>
+        <UsageRankedBars label={t('Cost by model')} items={modelSpendItems(report)} total={report.totalCost} currency={report.currency} />
+      </LariAdminCard>
+
+      <UsageTopRunsCard
+        since={toDateInputValue(report.since)}
+        until={toDateInputValue(report.until)}
+        agentName={(agentId) => {
+          const agent = report.byAgent.find((row) => row.agentId === agentId);
+          return agent ? describeUsageAgent(agent).text : t('Unknown assistant');
+        }}
+        onOpenRun={onOpenRun}
       />
 
-      {activeTab === 'usage' && (
-        <>
-          <LariAdminCard title="By agent" description="Sessions, tokens and cost grouped by agent, with each agent's share of the total and the part caused by embeddings and supporting model calls (the supporting columns). Click a column header to sort.">
+          <LariAdminCard title={t('By agent')} description={t('Sessions, tokens and cost grouped by agent, with each agent\'s share of the total and the part caused by embeddings and supporting model calls (the supporting columns). Click a column header to sort.')}>
             <UsageEntityTable
-              rows={report.byAgent}
+              rows={visibleAgents}
               getKey={(row) => row.agentId || 'unknown'}
               getName={(row) => describeUsageAgent(row).text}
               renderName={(row) => <UsageAgentCell agent={row} />}
-              entityHeader="Agent"
-              label="Usage by agent"
-              noun={{ one: 'agent', other: 'agents' }}
+              entityHeader={t('Agent')}
+              label={t('Usage by agent')}
+              noun={{ one: t('agent'), other: t('agents') }}
               totalCost={report.totalCost}
               totalTokens={report.totalTokens}
               currency={report.currency}
             />
           </LariAdminCard>
 
-          <LariAdminCard title="By user" description="Sessions, tokens and cost grouped by user, with each user's share of the total and the part caused by embeddings and supporting model calls (the supporting columns).">
+          <LariAdminCard title={t('By user')} description={t('Sessions, tokens and cost grouped by user, with each user\'s share of the total and the part caused by embeddings and supporting model calls (the supporting columns).')}>
             <UsageEntityTable
-              rows={report.byUser}
+              rows={report.byUser.filter((row) => shownRows.has(row))}
               getKey={(row) => row.userId || 'unknown'}
               getName={(row) => userLabel(row.userId)}
               renderName={(row) => userLabel(row.userId)}
-              entityHeader="User"
-              label="Usage by user"
-              noun={{ one: 'user', other: 'users' }}
+              entityHeader={t('User')}
+              label={t('Usage by user')}
+              noun={{ one: t('user'), other: t('users') }}
               totalCost={report.totalCost}
               totalTokens={report.totalTokens}
               currency={report.currency}
             />
           </LariAdminCard>
-        </>
-      )}
 
-      {activeTab === 'usage' && (report.byExecution?.length ?? 0) > 0 && (
+      <VoiceMinutesCard />
+
+      <VoiceLatencyPanel />
+
+      <LariTechnicalDetails className="usage-details">
+        <div className="admin-stack">
+        {unpricedCalls > 0 && (
+          <LariAlert tone="warning" action={onOpenPricing ? { label: t('See prices'), onClick: onOpenPricing } : undefined}>
+            {tn(unpricedCalls, '{count} model call in this period has no known cost, so the real total is a little higher.', '{count} model calls in this period have no known cost, so the real total is a little higher.')}
+          </LariAlert>
+        )}
+
+        {(report.supporting?.calls ?? 0) > 0 && (
+          <p className="admin-card__meta" data-testid="supporting-summary" title={showsInReais(report.currency, usdToBrl) ? formatDisplayCostExact(report.supporting!.cost, 'USD') : undefined}>
+            {t('Included in the totals: {tokens} tokens and {cost} from {calls} embedding and supporting calls', {
+              tokens: formatNumber(report.supporting!.tokens),
+              cost: formatMoney(report.supporting!.cost, report.currency),
+              calls: formatNumber(report.supporting!.calls),
+            })}
+            {report.supporting!.estimatedCalls > 0 && <> {t('({count} with estimated tokens)', { count: formatNumber(report.supporting!.estimatedCalls) })}</>}
+            .
+          </p>
+        )}
+        <p className="admin-card__meta">
+          {t('Range: {since} to {until}. Every ledger row in the range is counted.', { since: formatDate(report.since, 'date'), until: formatDate(report.until, 'date') })}
+          {report.rolledDays !== undefined && report.rawDays !== undefined && (
+            <span data-testid="usage-source"> {t('{rolled} days from daily rollups, {raw} from the raw rows.', { rolled: formatNumber(report.rolledDays), raw: formatNumber(report.rawDays) })}</span>
+          )}
+        </p>
+      {visibleExecutions.length > 0 && (
         <LariAdminCard
-          title="Executions"
-          description="Chat and agent calls by executor, provider, model and agent, including runs without a session and failed attempts. Calls that reported no usage are counted as unavailable and have no cost."
+          title={t('Executions')}
+          description={t('Chat and agent calls by executor, provider, model and agent, including runs without a session and failed attempts. Calls that reported no usage are counted as unavailable and have no cost.')}
         >
           <LariDataTable
                 narrowLayout="scroll"
-            items={report.byExecution ?? []}
+            items={visibleExecutions}
+            defaultSort={{ key: 'cost', direction: 'descend' }}
             getKey={(row) => [row.executor, row.provider ?? '', row.model ?? '', row.agentId ?? ''].join('|')}
-            emptyState={<span className="empty-state">No data.</span>}
+            emptyState={<span className="empty-state">{t('No data.')}</span>}
             columns={[
-              { header: 'Executor', render: (row) => row.executor },
-              { header: 'Provider', render: (row) => row.provider || '—' },
-              { header: 'Model', render: (row) => row.model || '—' },
-              { header: 'Agent', kind: 'text', render: (row) => <UsageAgentCell agent={row} /> },
-              { header: 'Calls', kind: 'number', render: (row) => formatNumber(row.records) },
-              { header: 'Tokens', kind: 'number', render: (row) => formatNumber(row.tokens) },
-              { header: 'Cost', kind: 'money', render: (row) => formatMoney(row.cost, report.currency) },
-              { header: 'Unpriced', kind: 'number', render: (row) => (row.unpricedRecords > 0 ? formatNumber(row.unpricedRecords) : '—') },
+              { header: t('Executor'), render: (row) => row.executor },
+              { header: t('Provider'), render: (row) => row.provider || '—' },
+              { header: t('Model'), render: (row) => row.model || '—' },
+              { header: t('Agent'), key: 'agent', kind: 'text', sortValue: (row) => describeUsageAgent(row).text, render: (row) => <UsageAgentCell agent={row} /> },
+              { header: t('Calls'), kind: 'number', render: (row) => formatNumber(row.records) },
+              { header: t('Tokens'), kind: 'number', render: (row) => formatNumber(row.tokens) },
+              { header: t('Cost'), key: 'cost', kind: 'money', sortValue: (row) => row.cost, firstSort: 'descend', render: (row) => <LariMoney amount={row.cost} currency={report.currency} /> },
+              { header: t('Unpriced'), kind: 'number', render: (row) => (row.unpricedRecords > 0 ? formatNumber(row.unpricedRecords) : '—') },
             ]}
           />
         </LariAdminCard>
       )}
 
-      {activeTab === 'costs' && (
-        <>
-          <LariAdminCard
-            title={<Space><span className="lari-u-font-size-18px"><MoneyIcon /></span> Cost over time</Space>}
-            description="Estimated cost per day, or per week for ranges longer than 45 days. Hover the chart or use the arrow keys for the exact figures."
-          >
-            <UsageCostChart buckets={report.dailyBuckets} currency={report.currency} since={report.since} until={report.until} loading={isRefreshing} />
-          </LariAdminCard>
-
-          <div className="admin-columns">
-            <LariAdminCard title="Top agents by cost" description="The six agents that cost the most; the rest is summed as Other.">
-              <UsageRankedBars label="Cost by agent" items={agentCostItems} total={report.totalCost} currency={report.currency} />
-            </LariAdminCard>
-            <LariAdminCard title="Top models by cost" description="The six models that cost the most, chat and embedding models alike.">
-              <UsageRankedBars label="Cost by model" items={modelCostItems} total={report.totalCost} currency={report.currency} />
-            </LariAdminCard>
-          </div>
-
           <div className="admin-stack">
-            <LariAdminCard title="By model" description="Tokens and estimated cost grouped by provider and model, chat and embedding models alike.">
+            <LariAdminCard title={t('By model')} description={t('Tokens and estimated cost grouped by provider and model, chat and embedding models alike.')}>
               <LariDataTable
                 narrowLayout="scroll"
                 items={report.byModel}
                 getKey={(row) => row.provider + '|' + row.modelId}
-                emptyState={<span className="empty-state">No data.</span>}
+                emptyState={<span className="empty-state">{t('No data.')}</span>}
                 columns={[
-                  { header: 'Provider', render: (row) => row.provider || '—' },
-                  { header: 'Model', render: (row) => row.modelId || '—' },
-                  { header: 'Tokens', kind: 'number', render: (row) => formatNumber(row.totalTokens) },
-                  { header: 'Cost', kind: 'money', render: (row) => formatMoney(row.totalCost, report.currency) },
-                  { header: 'Embeddings and supporting tokens', kind: 'number', minWidth: 200, render: (row) => supportingTokens(row.supporting) },
-                  { header: 'Embeddings and supporting cost', kind: 'money', minWidth: 200, render: (row) => supportingCost(row.supporting) },
+                  { header: t('Provider'), render: (row) => row.provider || '—' },
+                  { header: t('Model'), render: (row) => row.modelId || '—' },
+                  { header: t('Tokens'), kind: 'number', render: (row) => formatNumber(row.totalTokens) },
+                  { header: t('Cost'), kind: 'money', render: (row) => <LariMoney amount={row.totalCost} currency={report.currency} /> },
+                  { header: t('Embeddings and supporting tokens'), kind: 'number', minWidth: 200, render: (row) => supportingTokens(row.supporting) },
+                  { header: t('Embeddings and supporting cost'), kind: 'money', minWidth: 200, render: (row) => supportingCost(row.supporting) },
                 ]}
               />
             </LariAdminCard>
 
-            <LariAdminCard title="Embeddings by purpose" description="Embedding and supporting-call tokens and estimated cost split by tracking purpose (embeddings, entity extraction, query expansion, reranking, summarization).">
+            <LariAdminCard title={t('Embeddings by purpose')} description={t('Embedding and supporting-call tokens and estimated cost split by tracking purpose (embeddings, entity extraction, query expansion, reranking, summarization).')}>
               <LariDataTable
                 narrowLayout="scroll"
                 items={report.embeddingByPurpose}
                 getKey={(row) => row.purpose}
-                emptyState={<span className="empty-state">No data.</span>}
+                emptyState={<span className="empty-state">{t('No data.')}</span>}
                 columns={[
-                  { header: 'Purpose', render: (row) => row.purpose },
-                  { header: 'Tokens', kind: 'number', render: (row) => formatNumber(row.tokens) },
-                  { header: 'Cost', kind: 'money', render: (row) => formatMoney(row.cost, report.currency) },
+                  { header: t('Purpose'), render: (row) => row.purpose },
+                  { header: t('Tokens'), kind: 'number', render: (row) => formatNumber(row.tokens) },
+                  { header: t('Cost'), kind: 'money', render: (row) => <LariMoney amount={row.cost} currency={report.currency} /> },
                 ]}
               />
             </LariAdminCard>
@@ -367,29 +444,28 @@ export default function UsageAnalyticsAdminPanel({
 
           {(report.byGeneration?.length ?? 0) > 0 && (
             <LariAdminCard
-              title="Generation by model"
-              description="Images, speech, video and avatars: the billed quantity and estimated cost per provider and model. Calls without a price are counted as unpriced and are not in the cost."
+              title={t('Generation by model')}
+              description={t('Images, speech, video and avatars: the billed quantity and estimated cost per provider and model. Calls without a price are counted as unpriced and are not in the cost.')}
             >
               <LariDataTable
                 narrowLayout="scroll"
                 items={report.byGeneration ?? []}
                 getKey={(row) => [row.kind, row.unit ?? 'unpriced', row.currency ?? '', row.provider, row.modelId ?? ''].join('|')}
-                emptyState={<span className="empty-state">No data.</span>}
+                emptyState={<span className="empty-state">{t('No data.')}</span>}
                 columns={[
-                  { header: 'Kind', render: (row) => row.kind },
-                  { header: 'Provider', render: (row) => row.provider || '—' },
-                  { header: 'Model', render: (row) => row.modelId || '—' },
-                  { header: 'Billed', kind: 'number', minWidth: 140, render: (row) => (row.unit ? formatGenerationQuantity(row.units, row.unit, locale) : '—') },
-                  { header: 'Cost', kind: 'money', render: (row) => (row.unit ? formatMoney(row.cost, row.currency) : '—') },
-                  { header: 'Unpriced calls', kind: 'number', render: (row) => (row.unpricedRecords > 0 ? formatNumber(row.unpricedRecords) : '—') },
+                  { header: t('Kind'), render: (row) => row.kind },
+                  { header: t('Provider'), render: (row) => row.provider || '—' },
+                  { header: t('Model'), render: (row) => row.modelId || '—' },
+                  { header: t('Billed'), kind: 'number', minWidth: 140, render: (row) => (row.unit ? formatGenerationQuantity(row.units, row.unit, locale) : '—') },
+                  { header: t('Cost'), kind: 'money', render: (row) => (row.unit || row.cost > 0 ? <LariMoney amount={row.cost} currency={row.currency} /> : '—') },
+                  { header: t('Unpriced calls'), kind: 'number', render: (row) => (row.unpricedRecords > 0 ? formatNumber(row.unpricedRecords) : '—') },
                 ]}
               />
             </LariAdminCard>
           )}
-        </>
-      )}
-
-      <UsageExportCard onError={onError} />
+          {canManageBilling && <UsageExportCard onError={onError} />}
+        </div>
+      </LariTechnicalDetails>
 
       {dialog && range && (
         <UsageMaintenanceDialog
@@ -400,7 +476,7 @@ export default function UsageAnalyticsAdminPanel({
             setDialog(null);
             setNotice(message);
             const [start, end] = range;
-            void load(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD')).catch((error) => onError(error instanceof Error ? error.message : 'Failed to reload the report.'));
+            void load(start.format('YYYY-MM-DD'), end.format('YYYY-MM-DD')).catch((error) => onError(error instanceof Error ? error.message : t('Failed to reload the report.')));
           }}
         />
       )}

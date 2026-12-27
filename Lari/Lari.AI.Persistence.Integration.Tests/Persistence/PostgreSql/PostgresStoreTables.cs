@@ -31,9 +31,12 @@ internal static class PostgresStoreTables
             DROP TABLE IF EXISTS lari_memory_vector_jobs;
             DROP TABLE IF EXISTS lari_memory_embedding_states;
             DROP TABLE IF EXISTS lari_login_attempts;
+            DROP TABLE IF EXISTS lari_generation_jobs;
+            DROP TABLE IF EXISTS lari_scheduled_trigger_runs;
             DROP TABLE IF EXISTS lari_user_preferences;
             DROP TABLE IF EXISTS lari_access_profiles;
             DROP TABLE IF EXISTS lari_mcp_oauth_attempts;
+            DROP TABLE IF EXISTS lari_mcp_oauth_registrations;
             DROP TABLE IF EXISTS lari_mcp_oauth_connections;
             """,
             connection);

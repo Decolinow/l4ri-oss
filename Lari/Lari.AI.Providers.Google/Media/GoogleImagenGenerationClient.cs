@@ -23,8 +23,8 @@ public sealed class GoogleImagenGenerationClient(
 {
     /// <inheritdoc/>
     /// <remarks>
-    /// Uses <see cref="GoogleMediaOptions.ImagenModel"/>, or <see cref="GoogleMediaOptions.ImagenEditModel"/> when reference images are present (all must be materialized; at most 16 are sent, styled ones by role <c>style</c>).
-    /// The count is clamped to 1 to 4 and the output format (default <c>image/png</c>) is sent as the MIME type. The result is marked provider-filtered when the service reports filtered media.
+    /// Uses <see cref="ImageGenerationRequest.ModelId"/> when the request names one; else <see cref="GoogleMediaOptions.ImagenModel"/>, or <see cref="GoogleMediaOptions.ImagenEditModel"/> when reference images are present (all must be materialized; at most 16 are sent, styled ones by role <c>style</c>).
+    /// The count is clamped to 1 to 4 and the output format (default <c>image/png</c>) is sent as the MIME type. The request quality is not sent: Imagen has no such parameter. The result is marked provider-filtered when the service reports filtered media.
     /// </remarks>
     public async Task<ImageGenerationResult> GenerateAsync(
         ImageGenerationRequest request,
@@ -38,7 +38,9 @@ public sealed class GoogleImagenGenerationClient(
                 nameof(request));
         }
 
-        var model = request.References.Count > 0
+        var model = !string.IsNullOrWhiteSpace(request.ModelId)
+            ? ImageModelIds.Resolve(request.ModelId, string.Empty)
+            : request.References.Count > 0
             ? RequireModel(options.ImagenEditModel, nameof(GoogleMediaOptions.ImagenEditModel), "image generation with reference images")
             : RequireModel(options.ImagenModel, nameof(GoogleMediaOptions.ImagenModel), "image generation");
         using var message = new HttpRequestMessage(HttpMethod.Post, BuildModelUri(model, "predict"));
@@ -55,14 +57,14 @@ public sealed class GoogleImagenGenerationClient(
             {
                 sampleCount = Math.Clamp(request.Count, 1, 4),
                 aspectRatio = MapAspectRatio(request.AspectRatio),
-                outputOptions = new { mimeType = request.OutputFormat ?? "image/png" },
-                quality = request.Quality
+                outputOptions = new { mimeType = request.OutputFormat ?? "image/png" }
             }
         });
 
         using var response = await httpClient.SendAsync(
             message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await GoogleMediaErrors.ReadPayloadAsync(
+            response.Content, options.MaxImageResponseBytes, "Google Imagen", cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw GoogleMediaErrors.Http("Google Imagen failed", response.StatusCode, payload);
@@ -75,17 +77,14 @@ public sealed class GoogleImagenGenerationClient(
             ? "provider-checked"
             : "provider-filtered";
         var images = ExtractBase64Values(payload, "bytesBase64Encoded")
-            .Select(value => new GeneratedImage(
-                Convert.FromBase64String(value),
-                request.OutputFormat ?? "image/png",
-                null,
-                requestId,
-                safetyResult,
-                null).WithDimensionsFromContent())
+            .Select(value => Image(Convert.FromBase64String(value), request.OutputFormat, requestId, safetyResult))
             .ToArray();
         if (images.Length == 0)
         {
-            throw new InvalidDataException("Google Imagen returned no inline image bytes.");
+            throw WasFiltered(payload)
+                ? GoogleMediaErrors.ContentFiltered(
+                    "Google Imagen", ExtractScalar(payload, "raiMediaFilteredCount"), ExtractScalar(payload, "raiMediaFilteredReasons"))
+                : new InvalidDataException("Google Imagen returned no inline image bytes.");
         }
 
         return new ImageGenerationResult(images, "google-imagen", model);
@@ -141,14 +140,14 @@ public sealed class GoogleImagenGenerationClient(
                 editMode = string.IsNullOrWhiteSpace(request.Mask)
                     ? "EDIT_MODE_DEFAULT"
                     : "EDIT_MODE_INPAINT_INSERTION",
-                sampleCount = Math.Clamp(request.Count, 1, 4),
-                quality = request.Quality
+                sampleCount = Math.Clamp(request.Count, 1, 4)
             }
         });
 
         using var response = await httpClient.SendAsync(
             message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await GoogleMediaErrors.ReadPayloadAsync(
+            response.Content, options.MaxImageResponseBytes, "Google Imagen", cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw GoogleMediaErrors.Http("Google Imagen edit failed", response.StatusCode, payload);
@@ -158,21 +157,31 @@ public sealed class GoogleImagenGenerationClient(
             ? requestIds.FirstOrDefault()
             : null;
         var images = ExtractBase64Values(payload, "bytesBase64Encoded")
-            .Select(value => new GeneratedImage(
-                Convert.FromBase64String(value),
-                request.OutputFormat ?? "image/png",
-                null,
-                requestId,
-                "provider-checked",
-                null).WithDimensionsFromContent())
+            .Select(value => Image(Convert.FromBase64String(value), request.OutputFormat, requestId, "provider-checked"))
             .ToArray();
         if (images.Length == 0)
         {
-            throw new InvalidDataException("Google Imagen edit returned no inline image bytes.");
+            throw WasFiltered(payload)
+                ? GoogleMediaErrors.ContentFiltered(
+                    "Google Imagen", ExtractScalar(payload, "raiMediaFilteredCount"), ExtractScalar(payload, "raiMediaFilteredReasons"))
+                : new InvalidDataException("Google Imagen edit returned no inline image bytes.");
         }
 
         return new ImageGenerationResult(images, "google-imagen", editModel);
     }
+
+    // The type comes from the bytes; the requested format is only the fallback for a file whose signature is not known.
+    private static GeneratedImage Image(byte[] bytes, string? requestedFormat, string? requestId, string safetyResult)
+        => new GeneratedImage(
+            bytes,
+            ImageSignature.DetectContentType(bytes) ?? requestedFormat ?? "image/png",
+            null,
+            requestId,
+            safetyResult,
+            null).WithDimensionsFromContent();
+
+    private static bool WasFiltered(string payload)
+        => GoogleMediaErrors.WasFiltered(ExtractScalar(payload, "raiMediaFilteredCount"));
 
     private static string RequireModel(string model, string parameterName, string purpose)
         => string.IsNullOrWhiteSpace(model)

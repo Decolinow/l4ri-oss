@@ -125,6 +125,31 @@ public sealed class StatusAttentionAndSupportReportTests
         Assert.Equal("critical", asHost.Attention[0].Severity);
     }
 
+    private sealed class ReachesNothing : Lari.AI.Core.Tools.Ports.IApprovalAccessCheck
+    {
+        public ValueTask<bool> MayApproveAsync(Lari.AI.Core.Tools.Ports.ApprovalPreviewRequest request, CancellationToken cancellationToken)
+            => ValueTask.FromResult(false);
+    }
+
+    [Fact]
+    public async Task ARestrictedReaderIsGivenNoApprovalCounts()
+    {
+        await using var provider = StatusTestHost.Build([]);
+        var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, "limited"), new(LariClaimTypes.TenantId, "default") };
+        var controller = new SystemStatusController(provider.GetRequiredService<SystemStatusService>(),
+            provider.GetRequiredService<StorageStatusService>(), [new ReachesNothing()])
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")) }
+            }
+        };
+
+        var ok = Assert.IsType<OkObjectResult>(await controller.GetStatus(Ct));
+
+        Assert.Null(Assert.IsType<SystemStatusReport>(ok.Value).Approvals);
+    }
+
     // ----- support report
 
     private const string ApiKey = "sk-super-secret-key-1234567890";

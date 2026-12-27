@@ -14,7 +14,8 @@ public sealed record ModelCallAttribution(
     string? ModuleName = null,
     string? Collection = null,
     string? RootRunId = null,
-    string? AgentName = null);
+    string? AgentName = null,
+    string? BrandId = null);
 
 /// <summary>Ambient attribution for supporting model calls; flows with the async execution context and never leaks to the caller.</summary>
 public static class ModelCallUsageScope
@@ -44,7 +45,8 @@ public static class ModelCallUsageScope
                 AgentId = attribution.AgentId ?? previous.AgentId,
                 // The name belongs to the agent it was resolved for: it is taken from the outer scope only when the agent is the outer one too.
                 AgentName = attribution.AgentName ?? (attribution.AgentId is null || attribution.AgentId == previous.AgentId ? previous.AgentName : null),
-                RootRunId = attribution.RootRunId ?? previous.RootRunId
+                RootRunId = attribution.RootRunId ?? previous.RootRunId,
+                BrandId = attribution.BrandId ?? previous.BrandId
             };
         }
 
@@ -68,7 +70,8 @@ public static class ModelCallUsageScope
             context.RunId.Value == Guid.Empty ? null : context.RunId.Value.ToString(),
             agentId,
             RootRunId: context.RootRunId is { } root && root.Value != Guid.Empty ? root.Value.ToString() : null,
-            AgentName: agentName));
+            AgentName: agentName,
+            BrandId: string.IsNullOrWhiteSpace(context.BrandId) ? null : context.BrandId));
     }
 
     /// <summary>

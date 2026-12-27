@@ -13,17 +13,22 @@ internal static class GeminiChatErrors
     {
         var category = error.Category switch
         {
+            // An oversized context is refused as an invalid request, and documented to also surface as a 500.
+            GeminiErrorCategory.InvalidRequest or GeminiErrorCategory.Unavailable when IsContextLimit(error)
+                => LariErrorCategory.ContextLimitExceeded,
             GeminiErrorCategory.QuotaRejected => LariErrorCategory.RateLimited,
             GeminiErrorCategory.Unavailable => LariErrorCategory.ModelUnavailable,
             GeminiErrorCategory.NotFound => LariErrorCategory.ModelUnavailable,
             GeminiErrorCategory.Unauthorized => LariErrorCategory.Unauthorized,
             // PolicyDenied is the framework's own policy engine; a provider refusal is an invalid request, like the other providers.
             GeminiErrorCategory.SafetyBlocked => LariErrorCategory.InvalidRequest,
-            GeminiErrorCategory.InvalidRequest when IsContextLimit(error) => LariErrorCategory.ContextLimitExceeded,
             GeminiErrorCategory.InvalidRequest => LariErrorCategory.InvalidRequest,
             _ => LariErrorCategory.ProviderError
         };
-        var result = new LariException(category, error.Message, error) { RetryAfter = error.RetryAfter };
+        // A model the API does not know stays unknown however often it is asked for.
+        var result = error.Category == GeminiErrorCategory.NotFound
+            ? new LariException(category, error.Message, error) { RetryAfter = error.RetryAfter, IsRetryable = false }
+            : new LariException(category, error.Message, error) { RetryAfter = error.RetryAfter };
         result.Data[CodeKey] = error.Code;
         if (error.StatusCode is { } status)
         {
@@ -35,9 +40,7 @@ internal static class GeminiChatErrors
 
     private static bool IsContextLimit(GeminiException error)
         => error.StatusCode == System.Net.HttpStatusCode.RequestEntityTooLarge
-            || error.Message.Contains("token count", StringComparison.OrdinalIgnoreCase)
-            || error.Message.Contains("exceeds the maximum number of tokens", StringComparison.OrdinalIgnoreCase)
-            || error.Message.Contains("context window", StringComparison.OrdinalIgnoreCase);
+            || ContextOverflowMessage.Matches(error.Message);
 
     public static LariException Timeout(string what, Exception? inner = null)
     {

@@ -5,6 +5,7 @@ using Lari.AI.Distribution.Domain;
 using Lari.AI.Distribution.Infrastructure.InMemory;
 using Lari.AI.Distribution.Ports;
 using Lari.AI.Distribution.Memory.Application;
+using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Runtime.Memory.Ranking;
 using Lari.AI.Runtime.Retrieval.Fusion;
 
@@ -26,7 +27,7 @@ public sealed class RemoteMemoryResultRankerContractTests : MemoryResultRankerCo
 
     protected override IMemoryResultRanker CreateRanker()
     {
-        var workerRanker = new FusedMemoryRanker(new ReciprocalRankFusion());
+        var workerRanker = new FusedMemoryRanker(new ReciprocalRankFusion(), MemoryRankingStrategyKind.ReciprocalRankFusion);
         var handler = new MemoryRankInvocationHandler(workerRanker);
         var client = new LoopbackModuleInvocationClient(handler);
 

@@ -177,7 +177,7 @@ public sealed class WhatsAppGraphEndpointTests
 
         Assert.Equal("wamid.fake", response.Messages![0].Id);
         var request = Assert.Single(requests);
-        Assert.Equal("/v23.0/1234/messages", request.Path);
+        Assert.Equal("/v27.0/1234/messages", request.Path);
         Assert.Equal("Bearer token-abc", request.Authorization);
         await app.StopAsync(TestContext.Current.CancellationToken);
     }

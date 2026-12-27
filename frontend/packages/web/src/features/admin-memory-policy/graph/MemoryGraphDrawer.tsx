@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Descriptions, Flex, Spin, Tag, Typography } from 'antd';
+import { Descriptions, Flex, Tag, Typography } from 'antd';
+import { NODE_KIND_LABELS } from './MemoryGraphCanvas';
 import { GraphStatusTag } from './GraphStatusTag';
 import './memoryGraph.css';
 import { LariDrawer } from '../../../design-system/components/LariDrawer';
@@ -7,6 +8,9 @@ import { LariAlert } from '../../../design-system/components/LariAlert';
 import { useApiRequest } from '../../../hooks/useApiRequest';
 import { memoryUrl, nodeUrl } from './memoryGraphApi';
 import type { MemoryGraphEvidence, MemoryGraphMemoryDetail, MemoryGraphNode, MemoryGraphNodeDetail } from './memoryGraphTypes';
+import { LariLoader } from '../../../design-system/components/LariLoader';
+import { LariSectionTitle } from '../../../design-system/components/LariSectionTitle';
+import { t } from '../../../i18n';
 
 /**
  * The quote of an evidence item inside the memory text, highlighted by the character offsets the server computed. The text is rendered
@@ -35,9 +39,9 @@ function EvidenceItem({ item, content }: { item: MemoryGraphEvidence; content?: 
       <Flex gap={4} wrap align="center">
         <Tag>{item.category}</Tag>
         {item.relationType ? <Tag>{item.relationType.replaceAll('_', ' ')}</Tag> : null}
-        {item.relationPolarity === 'negated' ? <GraphStatusTag text="denied" tone="error" /> : null}
-        {item.verified ? <GraphStatusTag text="checked" tone="success" /> : null}
-        <Typography.Text type="secondary">confidence {Math.round(item.confidence * 100)}%</Typography.Text>
+        {item.relationPolarity === 'negated' ? <GraphStatusTag text={t('denied')} tone="error" /> : null}
+        {item.verified ? <GraphStatusTag text={t('checked')} tone="success" /> : null}
+        <Typography.Text type="secondary">{t('confidence {percent}%', { percent: Math.round(item.confidence * 100) })}</Typography.Text>
       </Flex>
       <HighlightedQuote content={content} start={item.start} end={item.end} quote={item.quote} />
     </div>
@@ -82,7 +86,7 @@ export default function MemoryGraphDrawer({
           if (!cancelled) setMemory(result);
         }
       } catch (error) {
-        if (!cancelled) setFailure(error instanceof Error ? error.message : 'The details could not be loaded.');
+        if (!cancelled) setFailure(error instanceof Error ? error.message : t('The details could not be loaded.'));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -95,38 +99,38 @@ export default function MemoryGraphDrawer({
     <LariDrawer title={node.label} onClose={onClose} width={520}>
       <Flex vertical gap="middle">
         {isOtherUser && (node.kind === 'entity' || node.kind === 'memory') ? (
-          <LariAlert tone="note">You are viewing another user&apos;s data. This view is recorded in the audit trail.</LariAlert>
+          <LariAlert tone="note">{t("You are viewing another user's data. This view is recorded in the audit trail.")}</LariAlert>
         ) : null}
-        {loading ? <Spin /> : null}
+        {loading ? <LariLoader variant="inline" /> : null}
         {failure ? <LariAlert tone="error">{failure}</LariAlert> : null}
         <Descriptions size="small" column={1}>
-          <Descriptions.Item label="Kind">{node.kind}</Descriptions.Item>
-          {node.type ? <Descriptions.Item label="Type">{node.type}</Descriptions.Item> : null}
-          {node.mentions != null ? <Descriptions.Item label="Mentions">{node.mentions}</Descriptions.Item> : null}
-          {node.aliases && node.aliases.length > 0 ? <Descriptions.Item label="Also written">{node.aliases.join(', ')}</Descriptions.Item> : null}
+          <Descriptions.Item label={t('Kind')}>{t(NODE_KIND_LABELS[node.kind] ?? node.kind)}</Descriptions.Item>
+          {node.type ? <Descriptions.Item label={t('Type')}>{node.type}</Descriptions.Item> : null}
+          {node.mentions != null ? <Descriptions.Item label={t('Mentions')}>{node.mentions}</Descriptions.Item> : null}
+          {node.aliases && node.aliases.length > 0 ? <Descriptions.Item label={t('Also written')}>{node.aliases.join(', ')}</Descriptions.Item> : null}
         </Descriptions>
         {detail ? (
           <>
-            <Typography.Title level={5}>Linked to ({detail.totalNeighbours})</Typography.Title>
+            <LariSectionTitle>{t('Linked to ({count})', { count: detail.totalNeighbours })}</LariSectionTitle>
             {detail.neighbours.map((neighbour) => (
               <div key={`${neighbour.node.id}:${neighbour.via}:${neighbour.polarity}`}>
                 {neighbour.direction === 'out' ? '→' : '←'}{' '}
                 {neighbour.via.replaceAll('_', ' ')} <strong>{neighbour.node.label}</strong>{' '}
-                {neighbour.polarity === 'negated' ? <GraphStatusTag text="denied" tone="error" /> : null}
+                {neighbour.polarity === 'negated' ? <GraphStatusTag text={t('denied')} tone="error" /> : null}
                 <Typography.Text type="secondary">({neighbour.evidenceCount})</Typography.Text>
               </div>
             ))}
-            <Typography.Title level={5}>Evidence ({detail.totalEvidence})</Typography.Title>
+            <LariSectionTitle>{t('Evidence ({count})', { count: detail.totalEvidence })}</LariSectionTitle>
             {detail.evidence.map((item, index) => <EvidenceItem key={`${item.memoryId}:${index}`} item={item} />)}
           </>
         ) : null}
         {memory ? (
           <>
-            {memory.content ? <Typography.Paragraph>{memory.content}</Typography.Paragraph> : <Typography.Text type="secondary">The memory text cannot be read from this store.</Typography.Text>}
+            {memory.content ? <Typography.Paragraph>{memory.content}</Typography.Paragraph> : <Typography.Text type="secondary">{t('The memory text cannot be read from this store.')}</Typography.Text>}
             {memory.tags && memory.tags.length > 0 ? <Flex gap={4} wrap>{memory.tags.map((tag) => <Tag key={tag}>{tag}</Tag>)}</Flex> : null}
             {memory.graph ? (
               <>
-                <Typography.Title level={5}>Extracted ({memory.graph.extractionState})</Typography.Title>
+                <LariSectionTitle>{t('Extracted ({state})', { state: memory.graph.extractionState })}</LariSectionTitle>
                 {memory.graph.entities.map((entity) => (
                   <div key={entity.id}>
                     <strong>{entity.name}</strong> <Tag>{entity.type}</Tag>
@@ -136,7 +140,7 @@ export default function MemoryGraphDrawer({
                 {memory.graph.relations.map((relation) => (
                   <div key={relation.id}>
                     {relation.sourceLabel} {relation.type.replaceAll('_', ' ')} {relation.targetLabel}{' '}
-                    {relation.polarity === 'negated' ? <GraphStatusTag text="denied" tone="error" /> : null}
+                    {relation.polarity === 'negated' ? <GraphStatusTag text={t('denied')} tone="error" /> : null}
                     <HighlightedQuote content={memory.content} start={relation.start} end={relation.end} quote={relation.quote} />
                   </div>
                 ))}

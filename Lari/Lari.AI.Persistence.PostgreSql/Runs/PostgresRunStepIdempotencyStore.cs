@@ -112,4 +112,14 @@ public sealed class PostgresRunStepIdempotencyStore : PostgresStoreBase, IRunSte
             CompletedAt = reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero)
         };
     }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("DELETE FROM lari_run_step_idempotency WHERE run_id = ANY(@runs)", connection);
+        command.Parameters.AddWithValue("runs", runIds.Select(runId => runId.Value).ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }

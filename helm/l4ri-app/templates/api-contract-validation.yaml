@@ -222,6 +222,14 @@
 {{- if and .Values.mongodb.backup.enabled (not (include "l4ri-app.mongodb.internal" .)) -}}
 {{- fail "mongodb.backup.enabled needs the bundled MongoDB (mongodb.enabled=true, provider mongodb, no external connection string); back up an external MongoDB with its own tooling" -}}
 {{- end -}}
+{{- if .Values.mongodb.backup.apiStatus.enabled -}}
+{{- if not .Values.mongodb.backup.enabled -}}
+{{- fail "mongodb.backup.apiStatus.enabled needs mongodb.backup.enabled=true" -}}
+{{- end -}}
+{{- if not .Values.mongodb.backup.persistence.existingClaim -}}
+{{- fail "mongodb.backup.apiStatus.enabled needs mongodb.backup.persistence.existingClaim on a ReadWriteMany volume: the claim the chart creates is ReadWriteOnce" -}}
+{{- end -}}
+{{- end -}}
 {{- if and .Values.mongodb.backup.enabled (not (regexMatch "^[1-9][0-9]*$" (.Values.mongodb.backup.keep | toString))) -}}
 {{- fail "mongodb.backup.keep must be a whole number of at least 1" -}}
 {{- end -}}

@@ -26,6 +26,7 @@ Tenant values override host values the way every module does. Only `ApiKey` is s
 | `PollIntervalSeconds` | no | no | `5` | Seconds between status checks in `GenerateAsync`. |
 | `MaxPollAttempts` | no | no | `240` | Status checks before `GenerateAsync` gives up. |
 | `TimeoutSeconds` | no | no | `1800` | Timeout of one HTTP call. |
+| `MaxRetryAfterSeconds` | no | no | `60` | Longest `Retry-After` waited out before a retry; a longer one ends the call with the rate-limit failure. |
 | `MaxDurationSeconds` | no | no | `180` | Longest requested duration. |
 | `PreferAssetUpload` | no | no | `true` | Upload image and audio bytes as assets. When `false`, a request with bytes is refused. |
 | `EnablePersistentAvatars` | no | no | `false` | Allow `AvatarId` in a request. |
@@ -57,6 +58,10 @@ The client never makes a key up. Use your own attempt id, so that a replay after
 | `failed` | `Failed`, with `FailureCode` and a bounded `FailureMessage`; nothing is downloaded |
 
 `GetResultAsync` throws `InvalidOperationException` when the video is not completed. The handle holds the video id and, when HeyGen sent one, the resolution note; persist it and pass it to any client instance to check or fetch the video after a restart. `GenerationJobHandle.ModelId` and the result `ModelId` are the engine when one was sent, otherwise null.
+
+## Deleting a video
+
+The client implements `IDeletableGenerationClient`: `DeleteAsync` reads the video and then calls `DELETE /v3/videos/{id}`, which removes it and its files for good. HeyGen documents no way to cancel a video, so one still being made is reported as `JobActive` and left alone; there is no `ICancelableGenerationClient`.
 
 ## Errors
 

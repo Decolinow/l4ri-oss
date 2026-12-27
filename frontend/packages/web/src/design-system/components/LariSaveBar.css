@@ -1,0 +1,11 @@
+.lari-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  width: 100%;
+  margin-top: var(--lari-space-2);
+  padding: var(--lari-space-2) var(--lari-space-3);
+  border: 1px solid var(--ant-color-border, rgba(128, 128, 128, 0.45));
+  border-radius: 8px;
+  background: var(--ant-color-bg-container, inherit);
+}

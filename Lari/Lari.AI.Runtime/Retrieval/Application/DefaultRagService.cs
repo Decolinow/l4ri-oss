@@ -1,3 +1,5 @@
+using Lari.AI.Runtime.Billing.Application;
+using Lari.AI.Runtime.Providers.Application;
 using Lari.AI.Core.Billing;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
@@ -11,8 +13,11 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// <summary>
 /// The default <see cref="IRagService"/>: embeds documents and writes them to a vector store in batches, and searches them.
 /// </summary>
-public sealed class DefaultRagService : IRagService, IRagProfiledSearch
+public sealed class DefaultRagService : IRagService, IRagProfiledSearch, IRagMultiQuerySearch, ITunedVectorSearch
 {
+    /// <summary>Vector store searches of one request that run at the same time.</summary>
+    private const int ParallelSearches = 4;
+
     /// <summary>Documents embedded and written per call, so one large ingest stays inside provider input and message size limits.</summary>
     private const int IngestBatchSize = 64;
 
@@ -48,6 +53,11 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
     /// Names the embedder for an error message: the module that serves it (the host generator when none), and the model id its
     /// metadata reports when there is one, for example <c>aws-bedrock (amazon.titan-embed-text-v2:0)</c>.
     /// </summary>
+    internal IEmbeddingGenerator<string, Embedding<float>> Embedder => _embeddingGenerator;
+
+    /// <summary>The module the usage is recorded under; <c>null</c> for the host generator.</summary>
+    internal string? EmbeddingModuleName => _embeddingModuleName;
+
     internal string EmbedderDescription
     {
         get
@@ -55,6 +65,21 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
             var module = string.IsNullOrWhiteSpace(_embeddingModuleName) ? "the host embedding generator" : _embeddingModuleName;
             var modelId = _embeddingGenerator.GetService<EmbeddingGeneratorMetadata>()?.DefaultModelId;
             return string.IsNullOrWhiteSpace(modelId) ? module : $"{module} ({modelId})";
+        }
+    }
+
+    /// <summary>The module that serves the embeddings: its name, or <c>host</c> for the host generator.</summary>
+    internal string EmbedderModule => string.IsNullOrWhiteSpace(_embeddingModuleName) ? "host" : _embeddingModuleName;
+
+    /// <summary>The model id the embedder reports, or its provider name; <c>null</c> when it reports neither.</summary>
+    internal string? EmbedderModel
+    {
+        get
+        {
+            var metadata = _embeddingGenerator.GetService<EmbeddingGeneratorMetadata>();
+            return !string.IsNullOrWhiteSpace(metadata?.DefaultModelId)
+                ? metadata.DefaultModelId
+                : string.IsNullOrWhiteSpace(metadata?.ProviderName) ? null : metadata.ProviderName;
         }
     }
 
@@ -71,7 +96,8 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
             var embeddingInputs = batch.Select(BuildEmbeddingInput).ToArray();
             var embeddings = await _embeddingGenerator.GenerateAsync(
                 embeddingInputs,
-                cancellationToken: cancellationToken);
+                EmbeddingTask.ForDocument(),
+                cancellationToken);
 
             await ReportUsageAsync(
                 _purposes.Ingest,
@@ -80,22 +106,20 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
                 collectionName,
                 cancellationToken);
 
-            var records = batch.Select((doc, index) =>
-            {
-                var metadata = doc.Metadata is null
-                    ? new Dictionary<string, object>()
-                    : new Dictionary<string, object>(doc.Metadata);
-                metadata[RagMetadataKeys.Content] = doc.Content;
-
-                return new VectorRecord(
-                    doc.Id,
-                    embeddings[index].Vector,
-                    metadata
-                );
-            });
+            var records = batch.Select((doc, index) => ToRecord(doc, embeddings[index].Vector));
 
             await _vectorStore.UpsertAsync(collectionName, records, cancellationToken);
         }
+    }
+
+    /// <summary>The point stored for a chunk: the vector, the metadata and the chunk text.</summary>
+    internal static VectorRecord ToRecord(RagDocument document, ReadOnlyMemory<float> vector)
+    {
+        var metadata = document.Metadata is null
+            ? new Dictionary<string, object>()
+            : new Dictionary<string, object>(document.Metadata);
+        metadata[RagMetadataKeys.Content] = document.Content;
+        return new VectorRecord(document.Id, vector, metadata);
     }
 
     /// <inheritdoc />
@@ -135,6 +159,87 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
         CancellationToken cancellationToken)
         => SearchCoreAsync(collectionName, query, limit, filter, cancellationToken, profile);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<IReadOnlyList<RagQueryResult>>> SearchManyAsync(
+        string collectionName,
+        IReadOnlyList<string> queries,
+        string lexicalQuery,
+        IDictionary<string, object>? filter,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(lexicalQuery);
+        ArgumentNullException.ThrowIfNull(queries);
+        if (queries.Count == 0)
+        {
+            return [];
+        }
+
+        var embeddings = await EmbedQueriesAsync(collectionName, queries, cancellationToken);
+        return await SearchStoreManyAsync(
+            collectionName, embeddings.Select(embedding => embedding.Vector).ToList(), lexicalQuery, filter, limit, false, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    async Task<IReadOnlyList<IReadOnlyList<RagQueryResult>>> ITunedVectorSearch.SearchTunedAsync(
+        string collectionName,
+        IReadOnlyList<string> queries,
+        IDictionary<string, object>? filter,
+        int limit,
+        VectorQueryOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
+        if (queries.Count == 0)
+        {
+            return [];
+        }
+
+        var vectors = new List<ReadOnlyMemory<float>>(queries.Count);
+        if (options.HypotheticalAsDocument && queries.Count > 1)
+        {
+            vectors.Add((await EmbedQueriesAsync(collectionName, [queries[0]], cancellationToken))[0].Vector);
+            var answers = queries.Skip(1).ToList();
+            var embeddings = await _embeddingGenerator.GenerateAsync(answers, EmbeddingTask.ForDocument(), cancellationToken);
+            await ReportUsageAsync(_purposes.Search, embeddings, answers, collectionName, cancellationToken);
+            vectors.AddRange(embeddings.Select(embedding => embedding.Vector));
+        }
+        else
+        {
+            vectors.AddRange((await EmbedQueriesAsync(collectionName, queries, cancellationToken)).Select(embedding => embedding.Vector));
+        }
+
+        return await SearchStoreManyAsync(
+            collectionName, vectors, queries[0], filter, limit, options.LexicalIncludesContent, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<IReadOnlyList<RagQueryResult>>> SearchStoreManyAsync(
+        string collectionName,
+        IReadOnlyList<ReadOnlyMemory<float>> vectors,
+        string lexicalQuery,
+        IDictionary<string, object>? filter,
+        int limit,
+        bool lexicalIncludesContent,
+        CancellationToken cancellationToken)
+    {
+        using var gate = new SemaphoreSlim(ParallelSearches);
+        return await Task.WhenAll(vectors.Select(async vector =>
+        {
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                return await SearchVectorStoreAsync(
+                    collectionName, vector, lexicalQuery, limit, filter, RagScoreProfile.Collection, cancellationToken,
+                    lexicalIncludesContent);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+    }
+
     private async Task<IReadOnlyList<RagQueryResult>> SearchCoreAsync(
         string collectionName,
         string query,
@@ -145,19 +250,41 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
-        var resultLimit = Math.Clamp(limit, 1, 100);
-        var queryEmbedding = await _embeddingGenerator.GenerateAsync(new[] { query }, cancellationToken: cancellationToken);
+        var queryEmbedding = await EmbedQueriesAsync(collectionName, [query], cancellationToken);
+        return await SearchVectorStoreAsync(
+            collectionName, queryEmbedding[0].Vector, query, limit, filter, profile, cancellationToken);
+    }
+
+    private async Task<GeneratedEmbeddings<Embedding<float>>> EmbedQueriesAsync(
+        string collectionName,
+        IReadOnlyList<string> queries,
+        CancellationToken cancellationToken)
+    {
+        var embeddings = await _embeddingGenerator.GenerateAsync(queries, EmbeddingTask.ForQuery(), cancellationToken);
 
         await ReportUsageAsync(
             _purposes.Search,
-            queryEmbedding,
-            [query],
+            embeddings,
+            queries,
             collectionName,
             cancellationToken);
+        return embeddings;
+    }
 
+    private async Task<IReadOnlyList<RagQueryResult>> SearchVectorStoreAsync(
+        string collectionName,
+        ReadOnlyMemory<float> vector,
+        string query,
+        int limit,
+        IDictionary<string, object>? filter,
+        RagScoreProfile profile,
+        CancellationToken cancellationToken,
+        bool lexicalIncludesContent = false)
+    {
+        var resultLimit = Math.Clamp(limit, 1, 100);
         var candidateLimit = Math.Min(resultLimit * 4, 100);
         var searchParams = new VectorSearchParams(
-            queryEmbedding[0].Vector,
+            vector,
             Limit: candidateLimit,
             Filter: filter);
         var results = await _vectorStore.SearchAsync(collectionName, searchParams, cancellationToken);
@@ -173,7 +300,7 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
                     result.Id,
                     Query: new RagQueryResult(
                         GetMetadataText(result.Metadata, RagMetadataKeys.Content),
-                        CalculateEnrichedScore(result, query, profile),
+                        CalculateEnrichedScore(result, query, profile, lexicalIncludesContent),
                         metadata));
             })
             // ties used to resolve by the vector
@@ -195,7 +322,8 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
         string collectionName,
         CancellationToken cancellationToken)
     {
-        if (_usageTracker is null || _tenantId is null)
+        // A vector served from the cache made no provider call, so nothing is billed for it.
+        if (_usageTracker is null || _tenantId is null || CachingEmbeddingGenerator.IsCached(embeddings))
         {
             return;
         }
@@ -206,6 +334,8 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
         var reported = embeddings.Usage?.TotalTokenCount ?? 0;
         var tokens = reported > 0 ? reported : EstimateTokens(inputs);
 
+        // Local to this method: an AsyncLocal set in an async method does not flow back to its caller.
+        DefaultEmbeddingUsageTracker.CurrentReportedCost.Value = embeddings.Usage is { } usage ? ProviderUsage.ReportedCost(usage) : null;
         await _usageTracker.TrackAsync(
             purpose,
             _tenantId,
@@ -223,16 +353,21 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
         => inputs.Where(input => !string.IsNullOrEmpty(input)).Sum(input => Math.Max(1L, (input.Length + 3L) / 4L));
 
     private static string BuildEmbeddingInput(RagDocument document)
+        => BuildEmbeddingInput(document.Content, document.Metadata);
+
+    /// <summary>The text that is embedded for a chunk: its content with the title, description, tags and section of its document.</summary>
+    internal static string BuildEmbeddingInput(string content, IDictionary<string, object>? metadata)
     {
-        if (document.Metadata is null)
+        if (metadata is null)
         {
-            return document.Content;
+            return content;
         }
 
-        var metadata = document.Metadata;
         var title = GetMetadataText(metadata, RagMetadataKeys.Title);
         var description = GetMetadataText(metadata, RagMetadataKeys.Description);
         var tags = GetMetadataText(metadata, RagMetadataKeys.Tags);
+        // Only the first chunk of a section holds its heading, so the path is part of every chunk's embedded text.
+        var section = GetMetadataText(metadata, RagMetadataKeys.SectionPath);
         return string.Join(
             "\n",
             new[]
@@ -240,21 +375,24 @@ public sealed class DefaultRagService : IRagService, IRagProfiledSearch
                 string.IsNullOrWhiteSpace(title) ? null : $"Title: {title}",
                 string.IsNullOrWhiteSpace(description) ? null : $"Description: {description}",
                 string.IsNullOrWhiteSpace(tags) ? null : $"Tags: {tags}",
-                $"Content: {document.Content}"
+                string.IsNullOrWhiteSpace(section) ? null : $"Section: {section}",
+                $"Content: {content}"
             }.Where(value => value is not null));
     }
 
     internal static double CalculateEnrichedScore(
         VectorSearchResult result,
         string query,
-        RagScoreProfile profile = RagScoreProfile.Collection)
+        RagScoreProfile profile = RagScoreProfile.Collection,
+        bool lexicalIncludesContent = false)
     {
         var importance = GetImportance(result.Metadata);
         var metadataText = string.Join(
             " ",
             GetMetadataText(result.Metadata, RagMetadataKeys.Title),
             GetMetadataText(result.Metadata, RagMetadataKeys.Description),
-            GetMetadataText(result.Metadata, RagMetadataKeys.Tags));
+            GetMetadataText(result.Metadata, RagMetadataKeys.Tags),
+            lexicalIncludesContent ? GetMetadataText(result.Metadata, RagMetadataKeys.Content) : string.Empty);
         // whole-word tokenization instead of raw
         // substring Contains — avoids false positives from partial-word collisions
         // ("cat" no longer matches "category") and false negatives from

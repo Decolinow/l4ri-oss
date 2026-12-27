@@ -40,11 +40,12 @@ Tenant values override host values the way every module does. Only `ApiKey` is s
 | `ApplyTextNormalization` | no | no | `auto` | `auto`, `on` or `off`. |
 | `MaxTextCharacters` | no | no | `10000` | Longest text sent in one call. |
 | `TimeoutSeconds` | no | no | `120` | Timeout of one call. |
+| `MaxRetryAfterSeconds` | no | no | `60` | Longest `Retry-After` waited out before a retry; a longer one ends the call with the rate-limit failure. |
 | `MaxRetries` | no | no | `3` | Retries after a rate limit or a server error. |
 | `RetryBaseDelaySeconds` | no | no | `2` | Base of the exponential retry delay. |
 | `MaxResponseBytes` | no | no | `52428800` | Largest audio response read. |
 | `AllowedBaseHosts` | no | no | `elevenlabs.io` | Hosts the base URL may use; can only narrow the operator list `Lari:Providers:ElevenLabs:AllowedBaseHosts`. |
-| `ZeroRetention` | no | no | `false` | Reserved: the option exists, but no request sends `enable_logging=false`. |
+| `ZeroRetention` | no | no | `false` | Speech sends `enable_logging=false` (the request's `ZeroRetention` wins). Enterprise accounts only; a refusal is an error and is not repeated. Voice design is not covered. |
 
 ## Operations and endpoints
 

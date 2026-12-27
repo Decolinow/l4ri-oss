@@ -28,7 +28,11 @@ public sealed record LabConfig(string Name, HybridSearchConfig Search, TimeSpan 
 /// <param name="Query">The query.</param>
 /// <param name="Ranked">The chunk keys best first.</param>
 /// <param name="Scores">The fused scores, in the same order.</param>
-public sealed record QueryRun(LabQuery Query, IReadOnlyList<string> Ranked, IReadOnlyList<double> Scores);
+public sealed record QueryRun(LabQuery Query, IReadOnlyList<string> Ranked, IReadOnlyList<double> Scores)
+{
+    /// <summary>How long the search took.</summary>
+    public TimeSpan Elapsed { get; init; }
+}
 
 /// <summary>The metrics of one configuration over all queries.</summary>
 /// <param name="Config">The configuration.</param>
@@ -46,6 +50,16 @@ public sealed record ConfigResult(LabConfig Config, IReadOnlyList<QueryRun> Runs
 
     /// <summary>Mean number of results a query returned (a relevance floor lowers it).</summary>
     public double MeanResults => Runs.Average(run => run.Ranked.Count);
+
+    /// <summary>The nearest-rank percentile (from 1 to 100) of the search times, in milliseconds.</summary>
+    public double LatencyMilliseconds(int percentile)
+    {
+        var sorted = Runs.Select(run => run.Elapsed.TotalMilliseconds).Order().ToList();
+        return sorted.Count == 0 ? 0 : sorted[Math.Clamp((int)Math.Ceiling(percentile / 100.0 * sorted.Count) - 1, 0, sorted.Count - 1)];
+    }
+
+    /// <summary>The number of graph searches this configuration cut short at the graph budget (the query then used the other sources).</summary>
+    public int GraphFallbacks { get; init; }
 
     /// <summary>The number of queries that returned nothing.</summary>
     public int EmptyQueries => Runs.Count(run => run.Ranked.Count == 0);
@@ -90,6 +104,37 @@ public sealed record RetrievalLabOptions
 
     /// <summary>The collection name.</summary>
     public string CollectionName { get; init; } = "helios";
+
+    /// <summary>
+    /// Searches every configuration with HyDE on, the hypothetical answers written by <see cref="ChatClient"/> (one paid call per
+    /// search). Needs a chat client. Run the lab with and without it on the same data to measure what HyDE changes.
+    /// </summary>
+    public bool Hyde { get; init; }
+
+    /// <summary>
+    /// Embeds documents and queries without saying which is which (<c>EmbeddingTask</c> is dropped). Run the lab with and without it on
+    /// the same data, with a model that has separate roles, to measure what the query and document tasks change.
+    /// </summary>
+    public bool OmitEmbeddingTask { get; init; }
+}
+
+/// <summary>Passes texts to the inner generator without the options, so the model is not told whether a text is a query or a document.</summary>
+public sealed class NoEmbeddingTaskGenerator(IEmbeddingGenerator<string, Embedding<float>> inner) : IEmbeddingGenerator<string, Embedding<float>>
+{
+    /// <inheritdoc />
+    public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+        IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var plain = options?.Clone();
+        plain?.AdditionalProperties?.Remove(EmbeddingTask.OptionKey);
+        return inner.GenerateAsync(values, plain, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public object? GetService(Type serviceType, object? serviceKey = null) => inner.GetService(serviceType, serviceKey);
+
+    /// <inheritdoc />
+    public void Dispose() => inner.Dispose();
 }
 
 /// <summary>
@@ -101,6 +146,7 @@ public sealed class RetrievalLab : IAsyncDisposable
 {
     private readonly ServiceProvider _provider;
     private readonly string _collectionName;
+    private bool _hyde;
 
     private RetrievalLab(ServiceProvider provider, SampleCollection collection, string collectionName, CapturingLogProvider logs, GraphLatency latency, IReadOnlyList<IngestedFile> ingested)
     {
@@ -158,6 +204,11 @@ public sealed class RetrievalLab : IAsyncDisposable
     public static async Task<RetrievalLab> CreateAsync(RetrievalLabOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.Hyde && options.ChatClient is null)
+        {
+            throw new ArgumentException("HyDE needs a chat client.", nameof(options));
+        }
+
         IEntityExtractor extractor = options.ChatClient is not null
             ? new ChatModelEntityExtractor(options.ChatClient)
             : options.EntitiesPath is { } path && File.Exists(path)
@@ -168,6 +219,11 @@ public sealed class RetrievalLab : IAsyncDisposable
         var logs = new CapturingLogProvider();
         var services = new ServiceCollection();
         services.AddSingleton<IEntityExtractor>(extractor);
+        if (options.Hyde)
+        {
+            services.AddSingleton<IQueryExpander>(new HydeQueryExpander(options.ChatClient!));
+        }
+
         if (options.Backends?.Neo4jUri is null)
         {
             // The in-process graph registers first so the host's in-memory defaults (which only add when missing) do not replace it.
@@ -177,9 +233,15 @@ public sealed class RetrievalLab : IAsyncDisposable
         }
 
         services.AddSingleton<ILoggerProvider>(logs);
+        var embeddings = options.EmbeddingGenerator ?? new BagOfWordsEmbeddingGenerator();
+        if (options.OmitEmbeddingTask)
+        {
+            embeddings = new NoEmbeddingTaskGenerator(embeddings);
+        }
+
         services.AddLariSampleHost(new SampleOptions
         {
-            EmbeddingGenerator = options.EmbeddingGenerator ?? new BagOfWordsEmbeddingGenerator(),
+            EmbeddingGenerator = embeddings,
             EmbeddingDimensions = options.EmbeddingDimensions
         });
         var extraModules = new List<string> { "in-memory-vector" };
@@ -222,7 +284,7 @@ public sealed class RetrievalLab : IAsyncDisposable
                 titles[file.DocumentId!.Value.ToString()] = Path.GetFileNameWithoutExtension(file.FileName);
             }
 
-            return new RetrievalLab(provider, collection, options.CollectionName, logs, latency, ingested);
+            return new RetrievalLab(provider, collection, options.CollectionName, logs, latency, ingested) { _hyde = options.Hyde };
         }
         catch
         {
@@ -250,26 +312,31 @@ public sealed class RetrievalLab : IAsyncDisposable
         await management.UpdateCollectionAsync(
             Collection.Id,
             SampleHostDefaults.TenantId,
-            new SaveRagCollectionCommand(_collectionName, null, null, true, config.Search),
+            new SaveRagCollectionCommand(_collectionName, null, null, true, Search(config)),
             cancellationToken);
         Latency.Delay = config.GraphDelay;
+        var cutBefore = Latency.Timeouts;
         try
         {
             var runs = new List<QueryRun>();
             foreach (var query in queries)
             {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var results = await management.SearchCollectionAsync(
                     _collectionName, SampleHostDefaults.TenantId, query.Query, 10, cancellationToken: cancellationToken);
-                runs.Add(new QueryRun(query, results.Select(Key).ToList(), results.Select(result => result.Score).ToList()));
+                var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                runs.Add(new QueryRun(query, results.Select(Key).ToList(), results.Select(result => result.Score).ToList()) { Elapsed = elapsed });
             }
 
-            return new ConfigResult(config, runs);
+            return new ConfigResult(config, runs) { GraphFallbacks = Latency.Timeouts - cutBefore };
         }
         finally
         {
             Latency.Delay = TimeSpan.Zero;
         }
     }
+
+    private HybridSearchConfig Search(LabConfig config) => _hyde ? config.Search with { HyDEEnabled = true } : config.Search;
 
     /// <summary>Writes <paramref name="config"/> to the collection and returns the raw results of one query, with their metadata.</summary>
     public async Task<IReadOnlyList<RagQueryResult>> SearchAsync(LabConfig config, string query, CancellationToken cancellationToken = default)
@@ -279,7 +346,7 @@ public sealed class RetrievalLab : IAsyncDisposable
         await management.UpdateCollectionAsync(
             Collection.Id,
             SampleHostDefaults.TenantId,
-            new SaveRagCollectionCommand(_collectionName, null, null, true, config.Search),
+            new SaveRagCollectionCommand(_collectionName, null, null, true, Search(config)),
             cancellationToken);
         return await management.SearchCollectionAsync(_collectionName, SampleHostDefaults.TenantId, query, 10, cancellationToken: cancellationToken);
     }

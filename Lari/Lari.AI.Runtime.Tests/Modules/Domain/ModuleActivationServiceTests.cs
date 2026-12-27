@@ -32,6 +32,39 @@ public sealed class ModuleActivationServiceTests
         }
     }
 
+    private sealed class FailingChangeHandler : IModuleActivationHandler
+    {
+        public string ModuleName => "sample-module";
+        public Task OnEnabledAsync(string tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task OnConfigurationChangedAsync(string tenantId, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("boom");
+    }
+
+    private sealed class ChangeHandler(string moduleName) : IModuleActivationHandler
+    {
+        public string ModuleName { get; } = moduleName;
+        public List<string> Changes { get; } = [];
+        public Task OnEnabledAsync(string tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task OnConfigurationChangedAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            Changes.Add(tenantId);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task NotifyConfigurationChangedAsync_ReachesTheModulesHandlers_EvenAfterOneFails()
+    {
+        var matching = new ChangeHandler("sample-module");
+        var other = new ChangeHandler("other");
+        var service = CreateService(new InMemoryModuleEnablementStore(), new FailingChangeHandler(), matching, other);
+
+        await service.NotifyConfigurationChangedAsync("tenant-a", "sample-module", TestContext.Current.CancellationToken);
+
+        Assert.Equal(["tenant-a"], matching.Changes);
+        Assert.Empty(other.Changes);
+    }
+
     private static ModuleActivationService CreateService(
         IModuleEnablementStore store, params IModuleActivationHandler[] handlers)
         => new(store, handlers, NullLogger<ModuleActivationService>.Instance);

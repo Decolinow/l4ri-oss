@@ -28,8 +28,8 @@ public static class StatusHealthRegistration
     private static readonly string[] StatusTag = [Lari.AI.Extensions.Web.Status.StatusProbeTracker.Tag];
 
     /// <summary>
-    /// Adds the probes of the status screen for every dependency the configuration names: <c>ConnectionStrings:Redis</c>, <c>Modules:qdrant:Host</c>,
-    /// <c>Modules:neo4j:Uri</c>, the default object storage provider, the Loki URL and <c>System:Status:Probes:PrometheusUrl</c>. A probe resolves its
+    /// Adds the probes of the status screen for every dependency the configuration names: <c>ConnectionStrings:Redis</c>, <c>Modules:qdrant:Host</c>
+    /// or <c>ConnectionStrings:Qdrant</c>, <c>Modules:neo4j:Uri</c>, the default object storage provider, the Loki URL and <c>System:Status:Probes:PrometheusUrl</c>. A probe resolves its
     /// client (<c>IConnectionMultiplexer</c>, <c>QdrantClient</c>, <c>IDriver</c>) from the container when it runs, so the host registers those itself.
     /// </summary>
     public static IServiceCollection AddLariStatusHealthChecks(this IServiceCollection services, IConfiguration configuration)
@@ -48,7 +48,8 @@ public static class StatusHealthRegistration
             services.AddSingleton<IStorageStatisticsSource>(_ => RedisStorageStatisticsSource.FromConnectionString(redisConnectionString));
         }
 
-        if (!string.IsNullOrWhiteSpace(configuration["Modules:qdrant:Host"]))
+        if (!string.IsNullOrWhiteSpace(configuration["Modules:qdrant:Host"])
+            || !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Qdrant")))
         {
             checks.Add(Registration(Qdrant, sp => QdrantStatusHealthCheck.FromClient(sp.GetRequiredService<QdrantClient>), timeout));
         }

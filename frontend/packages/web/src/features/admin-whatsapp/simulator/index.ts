@@ -1,0 +1,1 @@
+export { WhatsAppSimulatorTab } from './WhatsAppSimulatorTab';

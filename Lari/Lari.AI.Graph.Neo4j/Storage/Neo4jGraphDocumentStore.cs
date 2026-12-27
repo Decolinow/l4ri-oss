@@ -155,6 +155,15 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
                 """,
                 new { documentId, tenantId = document.TenantId, chunkIds });
 
+            // A chunk id is the same from one indexing to the next, so what the previous text put on the chunk (the entities it
+            // mentioned and its links to the neighbouring chunks) goes before the new text adds its own.
+            await tx.RunAsync(
+                """
+                MATCH (d:Document {id: $documentId, tenantId: $tenantId})-[:HAS_CHUNK]->(c:Chunk)-[r:MENTIONS|NEXT_CHUNK|SAME_SECTION]-()
+                DELETE r
+                """,
+                new { documentId, tenantId = document.TenantId });
+
             await tx.RunAsync(
                 """
                 MERGE (d:Document {id: $documentId, tenantId: $tenantId})
@@ -261,7 +270,7 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
     }
 
     /// <inheritdoc/>
-    /// <remarks>A blank query returns an empty list. The match is a case-sensitive substring test (<c>CONTAINS</c>) of the whole query on the chunk content, the result is not ranked and is cut at <paramref name="limit"/> in the order the database returns it; the read has a 30 second timeout. Chunk entities are not loaded (use <see cref="GetChunkEntitiesAsync"/>).</remarks>
+    /// <remarks>The query is split into words of at least two characters, without common English words; a query with no such word, or a limit below 1, returns an empty list. A word matches as a whole word, ignoring case, in the chunk content, its section path or the name of an entity the chunk mentions. Chunks come ordered by the number of distinct words matched, then by document title and chunk index; the read has a 30 second timeout. Chunk entities are not loaded (use <see cref="GetChunkEntitiesAsync"/>).</remarks>
     public async Task<IReadOnlyList<GraphChunk>> SearchAsync(
         string tenantId,
         string query,
@@ -270,10 +279,16 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(query))
+        var terms = SearchTerms(query);
+        if (terms.Count == 0 || limit < 1)
         {
             return [];
         }
+
+        // A term holds only letters, digits and marks, so it needs no escaping inside the pattern.
+        var patterns = terms
+            .Select(term => $@"(?s)(.*[^\p{{L}}\p{{N}}\p{{M}}])?{term}([^\p{{L}}\p{{N}}\p{{M}}].*)?")
+            .ToList();
 
         await using var session = _driver.AsyncSession();
         var result = await session.ExecuteReadAsync(async tx =>
@@ -281,8 +296,13 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
             var cursor = await tx.RunAsync(
                 """
                 MATCH (c:Chunk {tenantId: $tenantId})
-                WHERE c.content CONTAINS $query
-                  AND ($collectionId IS NULL OR c.collectionId = $collectionId)
+                WHERE $collectionId IS NULL OR c.collectionId = $collectionId
+                OPTIONAL MATCH (c)-[:MENTIONS]->(e:Entity {tenantId: $tenantId})
+                WITH c, collect(coalesce(e.name, '') + ' ' + coalesce(e.normalizedName, '')) AS names
+                WITH c, toLower(reduce(text = c.content + ' ' + coalesce(c.sectionPath, ''), name IN names | text + ' ' + name)) AS text
+                WHERE any(term IN $terms WHERE text CONTAINS term)
+                WITH c, size([pattern IN $patterns WHERE text =~ pattern]) AS matched
+                WHERE matched > 0
                 OPTIONAL MATCH (d:Document {tenantId: $tenantId})-[:HAS_CHUNK]->(c)
                 RETURN c.id AS id,
                        d.id AS documentId,
@@ -291,9 +311,10 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
                        c.content AS content,
                        c.sectionPath AS sectionPath,
                        c.blockType AS blockType
+                ORDER BY matched DESC, documentTitle, chunkIndex, id
                 LIMIT $limit
                 """,
-                new { tenantId, query, limit, collectionId = collectionId?.ToString() });
+                new { tenantId, terms, patterns, limit, collectionId = collectionId?.ToString() });
 
             var chunks = new List<GraphChunk>();
             await foreach (var record in cursor)
@@ -313,6 +334,29 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphDocumentStore
 
         return result;
     }
+
+    // The same words as the in-memory graph store, so the two stores answer a question alike.
+    private static List<string> SearchTerms(string? query)
+        => string.IsNullOrWhiteSpace(query)
+            ? []
+            : SearchWord().Matches(query.Normalize(System.Text.NormalizationForm.FormC))
+                .Select(match => match.Value.ToLowerInvariant())
+                .Where(term => term.Length >= 2 && !SearchStopWords.Contains(term))
+                .Distinct(StringComparer.Ordinal)
+                .Take(MaxSearchTerms)
+                .ToList();
+
+    private const int MaxSearchTerms = 32;
+
+    private static readonly HashSet<string> SearchStopWords = new(StringComparer.Ordinal)
+    {
+        "a", "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from", "has", "have", "how", "i", "in", "is", "it",
+        "its", "of", "on", "or", "our", "that", "the", "their", "this", "to", "was", "were", "what", "when", "where", "which",
+        "who", "why", "with", "you", "your"
+    };
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\p{L}\p{N}\p{M}]+")]
+    private static partial System.Text.RegularExpressions.Regex SearchWord();
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<GraphEntity>> GetChunkEntitiesAsync(

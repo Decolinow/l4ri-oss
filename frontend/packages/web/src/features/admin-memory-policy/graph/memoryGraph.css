@@ -26,6 +26,8 @@
 .lari-memory-graph__quote.ant-typography { margin-bottom: 4px; }
 .lari-memory-graph__evidence-item { margin-bottom: 12px; }
 .lari-memory-graph__relations-table { margin-top: 16px; }
+/* Long names and ids wrap inside their cell, so the graph tables never scroll sideways. */
+.lari-memory-graph__table td { overflow-wrap: anywhere; }
 .lari-memory-graph__preview-button { margin-top: 8px; }
 .lari-memory-graph__preview-result { margin-top: 8px; }
 .lari-memory-graph__preview-tags { margin-top: 4px; }

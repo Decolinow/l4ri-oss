@@ -15,7 +15,7 @@ Question: is it sound to load a skill in the middle of a conversation (`search_s
 
 ## What to expect from the cache
 
-With Anthropic the cached prefix is built in the order tools, system, messages. `PromptCaching` is off by default and must be on for any of this to show; below the model's minimum prompt size (up to 4,096 tokens, see the [Anthropic provider notes](../providers/index.md)) both cache fields stay 0.
+With Anthropic the cached prefix is built in the order tools, system, messages. `PromptCaching` is on by default in the module configuration and must be on for any of this to show; below the model's minimum prompt size (up to 4,096 tokens, see the [Anthropic provider notes](../providers/index.md)) both cache fields stay 0.
 
 | Call | Expected cache behaviour | Why |
 | --- | --- | --- |

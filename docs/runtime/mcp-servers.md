@@ -12,7 +12,7 @@ A tenant administrator can register a Model Context Protocol (MCP) server and le
 | `http` | MCP Streamable HTTP: JSON-RPC messages are posted to one endpoint | `url`, and optionally an authentication | The host is listed in `Lari:Runtime:Mcp:AllowedHosts` |
 | `sse` | The earlier HTTP with SSE transport: a GET stream announces the address that messages are posted to | `url`, and optionally an authentication | The host is listed in `Lari:Runtime:Mcp:AllowedHosts` |
 
-A server saved before the transport existed is `stdio`. A remote server (`http` or `sse`) is reached by URL and takes no command, arguments, working directory or environment variables; saving one with them is rejected with `400`. A `stdio` server takes no URL or authentication.
+Saving a `stdio` server whose command is not on that list is refused with `400`, because the host would never start it; a command written with a placeholder is checked when it is used, and a server that left the list can still be saved disabled with the command unchanged. A server saved before the transport existed is `stdio`. A remote server (`http` or `sse`) is reached by URL and takes no command, arguments, working directory or environment variables; saving one with them is rejected with `400`. A `stdio` server takes no URL or authentication.
 
 Remote servers are off until the operator turns them on: with an empty `Lari:Runtime:Mcp:AllowedHosts` no remote server can be saved or called. The rules are in [Remote MCP servers](../security/index.md#remote-mcp-servers) and the keys are in the [configuration table](#configuration).
 
@@ -59,15 +59,26 @@ A remote server (`http` or `sse`) can ask for a token obtained through a browser
 3. *Callback.* The authorization server sends the browser to `{PublicBaseUrl}/oauth/mcp/callback`, a console page that posts what it received to `POST /api/admin/integrations/mcp-servers/oauth/callback` (or `…/{id}/oauth/callback`) with the administrator's own session. The attempt is consumed before anything else is checked, so a callback works once; it must come from the administrator who started the attempt, in the same tenant, within the validity, with the issuer (`iss`, RFC 9207) the attempt started with. The code is then exchanged with the verifier; the tokens are stored and the page shows the result. The page clears the code and the state from the browser address at once.
 4. *Disconnect.* `POST …/oauth/disconnect` asks the authorization server to revoke the tokens (RFC 7009, best effort: a failure does not stop the disconnect) and deletes them. Deleting the server, or changing its URL, transport or authentication, does the same.
 
-**Where the tokens live.** The access and the refresh token are one JSON document in the tenant secret store, sealed like every secret, under the reserved key `mcp-oauth/<serverId>/<subject>`; the client secret of a dynamically registered client is under `mcp-oauth-client/<serverId>`. Both prefixes are reserved: they are hidden from the secrets list, cannot be saved or named in a definition, and cannot be resolved through a `${{secret:…}}` placeholder. The connection record beside the definition (status, issuer, scopes, expiry, the key of the secret, who connected and when) holds no token. The subject is the tenant: one connection per server, shared by the tenant, in the sense of the security model (an administrator connects; every run of that tenant uses it).
+**Where the tokens live.** The access and the refresh token are one JSON document in the tenant secret store, sealed like every secret, under the reserved key `mcp-oauth/<serverId>/<subject>`; the client secret of a dynamically registered client is under `mcp-oauth-client/<serverId>`. Both prefixes are reserved: they are hidden from the secrets list, cannot be saved or named in a definition, and cannot be resolved through a `${{secret:…}}` placeholder. The connection record beside the definition (status, issuer, scopes, expiry, the key of the secret, who connected and when) holds no token. The subject is the tenant for a shared connection, and a hash of the user id when each user has their own (see [who signs in](#who-signs-in-the-tenant-or-each-user)).
 
 **Using the token.** The token is attached to requests to that MCP server only, as `Authorization: Bearer`, after the address passed the operator policy; it is not sent to another origin, and never to the authorization server. It is refreshed before it expires (`RefreshSkewSeconds`) and once more when the server answers `401`, then the request is repeated once. Concurrent calls, and several replicas, refresh once: a distributed lock plus a re-read of the stored token, with a fencing number in the stored document. A refresh the authorization server refuses (`invalid_grant`) or an access token that expired with no refresh token sets the status to *needs authorization*, writes one audit entry and makes tool calls fail with a message that names the server (an administrator reconnects it); a network or `5xx` failure changes nothing and is not retried before 15 seconds. A `403` with `insufficient_scope` records the scopes the server asked for and sets the same status: reconnect with those scopes. A routine refresh is the metric `lari.mcp.oauth.refresh`, not an audit entry.
+
+### Who signs in: the tenant or each user
+
+`oauth.connectionMode` chooses it per server, and the console offers it as *Connection* in the server form.
+
+- **`tenant` (default).** An administrator connects once and every run of the tenant uses that account.
+- **`user`.** Each user connects their own account under *Connected accounts* in Preferences, through `/api/me/mcp-connections`. That needs a signed-in session of the tenant (not a personal access token) and no integration permission. Those routes list only enabled per-user servers, use the scopes the administrator saved, and reach only the caller's own connection. A tool call uses the token of the user of the run and no other: a run without a user, or of a user who has not connected, fails with a message that asks for the connection. Pooled sessions are kept per user.
+
+Discovery on a per-user server runs with the account of the administrator who asks for it, so that administrator connects first; the discovered tools and their policy are the same for every user. The *Disconnect* of the admin screen removes the administrator's own connection only. A dynamically registered client is registered once per server and shared by its users. Deleting the server, or changing its connection mode, URL, transport, authentication or any other OAuth setting, revokes (best effort) and deletes the token of every connection; a save that does not name `connectionMode` keeps it. A user who is deactivated keeps their stored token (nothing runs as them), until the server is deleted or changed.
+
+**Dynamic registration.** At most one client is registered per server per minute, also across replicas that share a durable `IMcpOAuthStore`. When the authorization server answers the registration with `registration_client_uri` and `registration_access_token` (RFC 7592) on its own address, the host keeps them (the token as a reserved tenant secret) and deletes the client there, best effort, when it drops the registration: a new registration replaces it (unless a user connection still uses the old client), a confidential client is disconnected, or the server is deleted or reconfigured. Without them the client stays registered at the authorization server; delete it there.
 
 **Audit.** Start, connected, authorization failed, re-authorization required, disconnected and client registered are security audit entries (`McpOAuth…`); the detail names the server, the issuer host and the scopes, never a token, a code, a state or the query of an address. The same actions are listed in the security audit screen.
 
 **Safety rules.** Every address the sign-in uses (metadata, authorization, token, registration, revocation) must be `https`, on a host in `AllowedAuthorizationServerHosts` (empty by default: every flow is refused), must not resolve to a private, link-local or reserved address, and is not redirected. A loopback `http` authorization server is accepted only with `AllowInsecureLoopback` and an exact entry. The callback address is the operator's `PublicBaseUrl`, never derived from a request. The console never shows a token, and the status shows the issuer host, not the address.
 
-**Limits.** Client ID Metadata Documents and per-user connections are not supported. The test suites exercise sign-in against a local fake authorization server only; validate your provider before relying on it. A host without a distributed lock service refreshes safely inside one process only. The fencing number protects a stored token from an older refresh, but a lock service that issues no fencing token leaves a short window between two replicas; run one replica or a real lock service.
+**Limits.** The client ID metadata document is served by the API at `{PublicBaseUrl}/.well-known/lari-mcp-client.json`: when `PublicBaseUrl` is the console, its proxy or ingress must send that path to the API. The test suites exercise sign-in against a local fake authorization server only; validate your provider before relying on it. A host without a distributed lock service refreshes safely inside one process only. The fencing number protects a stored token from an older refresh, but a lock service that issues no fencing token leaves a short window between two replicas; run one replica or a real lock service.
 
 ## Limits, timeouts and failures
 
@@ -90,7 +101,31 @@ Nothing is retried in a loop.
 
 ## Sessions and pooling
 
-Remote sessions are pooled like `stdio` ones by `McpSessionPool`, keyed by tenant, server and a hash of transport, URL and how the credential is chosen (the value of the secret is not part of it). A session serves one call at a time, is released after five idle minutes and is disposed at once when a call fails or times out. A host that registers `ManagedToolInvoker` without a pool opens a client for every call.
+Remote sessions are pooled like `stdio` ones by `McpSessionPool`, keyed by tenant, server, a hash of transport, URL and how the credential is chosen (the value of the secret is not part of it) and, for a per-user OAuth server, the user. The HTTP client of remote servers is shared and keeps no cookies. A session serves one call at a time, is released after five idle minutes and is disposed at once when a call fails or times out. A host that registers `ManagedToolInvoker` without a pool opens a client for every call.
+
+## Caller identity on shared servers
+
+One MCP server process can serve many tenants and users, because the pool keeps one session per tenant and server (and per user for a per-user OAuth server) and
+the process does not have to be started per caller. To let such a server tell its callers apart, set
+`SendCallerIdentity` on the server definition (off by default, because a server that does not expect it may reject
+unknown members). A server with the option on receives the identity in the `_meta` member of every `tools/call` request,
+under the key `lari.ai/identity`:
+
+```json
+{ "name": "echo", "arguments": {}, "_meta": { "lari.ai/identity": {
+  "tenantId": "tenant-a", "userId": "user-9", "runId": "...", "rootRunId": "...", "sessionId": "...", "toolUseId": "...",
+  "approvalGranted": true, "approvedBy": "analyst-2" } } }
+```
+
+`approvalGranted` and `approvedBy` are present only for a call that a person approved. `userId` is who asked for the run
+and `approvedBy` is who approved the call: a server that records an approval must use `approvedBy` and never `userId`.
+
+The identity carries ids and the approval only: never a secret, a token or a credential. Empty values are left out. A server with the
+option off receives no `_meta`. An update that does not set the option keeps the stored value.
+
+A server written in C# reads the identity with `McpCallIdentity.FromMeta(params["_meta"])` (package `Lari.AI.Core`); it
+returns `null` when the caller sent none. The server must still authorize with its own data: the identity says who the
+call is for, and it is only as trustworthy as the host that launched the connection.
 
 ## Discovery and review
 
@@ -107,11 +142,13 @@ Read from host configuration; a tenant never supplies these.
 | `Lari:Runtime:Mcp:RequestTimeoutSeconds` | `30` | See the table above |
 | `Lari:Runtime:Mcp:MaxResponseBytes` | `4194304` | See the table above |
 | `Lari:Runtime:Mcp:MaxEventBytes` | `4194304` | See the table above |
+| `Lari:Runtime:Mcp:MaxListPages` | `100` | Most pages one `tools/list` or `resources/list` follows through `nextCursor`; when the server still has more, the rest is not listed and a warning is logged |
 | `Integrations:Mcp:AllowedCommands` | empty: no process | Executables a `stdio` server may start |
 | `Lari:Runtime:Mcp:OAuth:Enabled` (Compose: `LARI_MCP_OAUTH_ENABLED`, Helm: `api.config.mcp.oauth.enabled`) | `false` | Master switch of the [OAuth sign-in](#oauth-sign-in); off: an OAuth block is refused and the routes answer `404` |
 | `Lari:Runtime:Mcp:OAuth:AllowedAuthorizationServerHosts` (Compose: `LARI_MCP_OAUTH_ALLOWED_HOSTS`, Helm: `api.config.mcp.oauth.allowedAuthorizationServerHosts`) | empty: every flow refused | Hosts the authorization server endpoints may use (exact or subdomain; an IP literal, `localhost` or `*.localhost` only by an exact entry) |
 | `Lari:Runtime:Mcp:OAuth:PublicBaseUrl` (Compose: `LARI_MCP_OAUTH_PUBLIC_BASE_URL`, Helm: `api.config.mcp.oauth.publicBaseUrl`) | empty: no flow | The address people reach the console at (`https`, or `http` on a loopback host); the callback is `{PublicBaseUrl}/oauth/mcp/callback`. Never derived from a request |
 | `Lari:Runtime:Mcp:OAuth:AllowDynamicRegistration` (Compose: `LARI_MCP_OAUTH_ALLOW_DYNAMIC_REGISTRATION`, Helm: `api.config.mcp.oauth.allowDynamicRegistration`) | `false` | Lets the host register a client (RFC 7591); otherwise a server needs a pre-registered `clientId` |
+| `Lari:Runtime:Mcp:OAuth:AllowClientMetadataDocument` | `false` | Offers the address of the metadata document the host serves as the client id when the authorization server supports it; needs an `https` `PublicBaseUrl` |
 | `Lari:Runtime:Mcp:OAuth:AttemptLifetimeMinutes` | `10` | How long an authorization attempt stays valid (1 to 30) |
 | `Lari:Runtime:Mcp:OAuth:RefreshSkewSeconds` | `60` | How long before expiry a token is refreshed (0 to 600) |
 

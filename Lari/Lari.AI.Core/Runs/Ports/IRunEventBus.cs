@@ -11,6 +11,11 @@ public interface IRunEventBus
     /// <summary>
     /// Subscribes to the events of the run, optionally only those after <paramref name="afterSequence"/>.
     /// </summary>
+    /// <remarks>
+    /// A bus that keeps a bounded live stream and cut it, or dropped events under pressure, tells the subscriber with an event of type
+    /// <see cref="AgentRunEventType.HistoryReloadRequired"/> (its <c>Sequence</c> is the highest sequence that may be missing), so the
+    /// subscriber reloads from <see cref="IAgentRunEventStore"/> instead of guessing from a gap in the sequence numbers.
+    /// </remarks>
     IAsyncEnumerable<AgentRunEvent> SubscribeAsync(
         AgentRunId runId,
         long? afterSequence = null,

@@ -121,7 +121,7 @@ describe('AgentsTab reasoning and delegation controls', () => {
     });
   }
 
-  function renderTab(agent: Record<string, unknown>) {
+  function renderTab(agent: Record<string, unknown>, onNotice: (notice: string) => void = () => undefined) {
     return render(
       <AuthProvider>
         <AgentsTab
@@ -132,7 +132,7 @@ describe('AgentsTab reasoning and delegation controls', () => {
           onToolsChange={() => undefined}
           modules={[]}
           ragCollections={[]}
-          onNotice={() => undefined}
+          onNotice={onNotice}
           onError={() => undefined}
         />
       </AuthProvider>
@@ -181,6 +181,22 @@ describe('AgentsTab reasoning and delegation controls', () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].reasoningEffort).toBe('Medium');
     expect(saves[0].reasoningOutput).toBe('Summary');
+  });
+
+  it('says what a saved agent asks for that will not be applied', async () => {
+    const saved = mockFetch(baseAgent, () => undefined);
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await saved(input, init);
+      if (init?.method !== 'PUT') return response;
+      return jsonResponse({ ...(await response.json()), warnings: ['The temperature of this agent will not be applied.'] });
+    }) as unknown as typeof fetch;
+    const notices: string[] = [];
+
+    renderTab(baseAgent, (notice) => notices.push(notice));
+    await openEditor();
+    fireEvent.click(await screen.findByRole('button', { name: /Save agent$/i }));
+
+    await waitFor(() => expect(notices).toEqual(['Agent Writer saved. The temperature of this agent will not be applied.']));
   });
 
   it('offers only the levels a model declares', async () => {

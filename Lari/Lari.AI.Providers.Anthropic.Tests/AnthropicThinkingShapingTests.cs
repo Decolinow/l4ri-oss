@@ -140,6 +140,51 @@ public sealed class AnthropicThinkingShapingTests
     }
 
     [Fact]
+    public void TheRuleTableMarksTheModelsThatCannotDisableThinking()
+    {
+        Assert.False(AnthropicModelRules.For("claude-opus-5-5").ThinkingDisabled);
+        Assert.False(AnthropicModelRules.For("claude-opus-5-5-20261101").ThinkingDisabled);
+        Assert.False(AnthropicModelRules.For("claude-fable-5-2").ThinkingDisabled);
+        Assert.Null(AnthropicModelRules.For("claude-haiku-5-5").ThinkingDisabled);
+        Assert.Null(AnthropicModelRules.For("claude-unknown").ThinkingDisabled);
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-5", false)]
+    [InlineData("claude-fable-5-2", false)]
+    [InlineData("claude-haiku-5-5", true)]
+    [InlineData("claude-sonnet-4-5", true)]
+    public async Task EffortNoneWithoutTheCachedListFollowsTheRuleTable(string model, bool sendsDisabled)
+    {
+        var handler = new Handler(Ok);
+        using var client = Client(model, null, handler);
+
+        await Ask(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+
+        using var body = Body(handler);
+        Assert.Equal(sendsDisabled, body.RootElement.TryGetProperty("thinking", out _));
+    }
+
+    [Fact]
+    public async Task EffortNoneLowersTheEffortWhereThinkingCannotBeDisabled()
+    {
+        var handler = new Handler(Ok);
+        var capabilities = new AnthropicModelCapabilities
+        {
+            ThinkingDisabled = false,
+            EffortLevels = new HashSet<string> { "medium", "high", "max" }
+        };
+        using var client = Client("claude-opus-5-5", capabilities, handler);
+
+        var response = await Ask(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+
+        using var body = Body(handler);
+        Assert.False(body.RootElement.TryGetProperty("thinking", out _));
+        Assert.Equal("medium", body.RootElement.GetProperty("output_config").GetProperty("effort").GetString());
+        Assert.Equal("medium", response.AdditionalProperties!["lari.anthropic.thinking_disabled_effort_lowered"]);
+    }
+
+    [Fact]
     public async Task DefaultEffortIsSentOnlyForModelsThatListIt()
     {
         var listed = new Handler(Ok);
@@ -178,6 +223,25 @@ public sealed class AnthropicThinkingShapingTests
         Assert.Equal(ChatFinishReason.Length, response.FinishReason);
         Assert.Equal(string.Empty, response.Text);
         Assert.Equal(true, response.AdditionalProperties!["lari.anthropic.truncated_by_thinking"]);
+    }
+
+    [Theory]
+    [InlineData("max_tokens")]
+    [InlineData("model_context_window_exceeded")]
+    public async Task NonStreamingDropsTheToolCallTheOutputCeilingCutAndKeepsTheEarlierOnes(string stopReason)
+    {
+        var handler = new Handler("""
+            {"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","stop_reason":"__STOP__","stop_sequence":null,
+             "content":[{"type":"tool_use","id":"toolu_1","name":"first","input":{"q":"a"}},{"type":"tool_use","id":"toolu_2","name":"second","input":{}}],
+             "usage":{"input_tokens":20,"output_tokens":64}}
+            """.Replace("__STOP__", stopReason));
+        using var client = Client("claude-haiku-5-5", Claude5, handler);
+
+        var response = await Ask(client, new ChatOptions { MaxOutputTokens = 64 });
+
+        Assert.Equal(ChatFinishReason.Length, response.FinishReason);
+        Assert.Equal("toolu_1", Assert.Single(response.Messages[0].Contents.OfType<FunctionCallContent>()).CallId);
+        Assert.Equal("second", response.AdditionalProperties!["lari.anthropic.truncated_tool_call"]);
     }
 
     [Fact]
@@ -273,9 +337,9 @@ public sealed class AnthropicThinkingShapingTests
 
     [Theory]
     [InlineData("2048", 2048)]
-    [InlineData("0", 4096)]
-    [InlineData("abc", 4096)]
-    [InlineData(null, 4096)]
+    [InlineData("0", 32000)]
+    [InlineData("abc", 32000)]
+    [InlineData(null, 32000)]
     public async Task MaxOutputTokensComesFromTheModuleParameterWithAFallback(string? configured, int expected)
     {
         var handler = new Handler(Ok);
@@ -289,7 +353,7 @@ public sealed class AnthropicThinkingShapingTests
 
         using var body = Body(handler);
         Assert.Equal(expected, body.RootElement.GetProperty("max_tokens").GetInt32());
-        Assert.Equal(configured is "0" or "abc", loggerFactory.Logger.Messages.Any(m => m.Contains("MaxOutputTokens")));
+        Assert.Equal(configured is "abc", loggerFactory.Logger.Messages.Any(m => m.Contains("MaxOutputTokens")));
     }
 
     private sealed class Handler(string content) : HttpMessageHandler

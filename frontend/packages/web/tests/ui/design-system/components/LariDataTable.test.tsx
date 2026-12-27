@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { clickRowAction } from '../../rowActionHelper';
 import { LariDataTable } from '../../../../dist/design-system/components/LariDataTable.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 interface Item {
   id: string;
@@ -54,6 +55,7 @@ test('filters rows and uses antd pagination for larger collections', () => {
       getKey={(item) => item.id}
       columns={[{ header: 'Name', render: (item) => item.name }]}
       getSearchText={(item) => item.name}
+      searchMinItems={0}
       pageSize={2}
     />
   );
@@ -170,7 +172,7 @@ test('sortable column headers of the table layout are buttons that sort and repo
 
 test('ships a visible focus ring for sortable column headers', () => {
   // jsdom does not compute styles, so assert the shipped rule itself.
-  const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8');
+  const css = readAppStyles('dist');
   const rule = css.match(/\.lari-dt-chip:focus-visible,\s*\.lari-dt-sort:focus-visible[^{]*\{([^}]*)\}/);
   expect(rule).not.toBeNull();
   expect(rule![1]).toMatch(/outline:\s*2px solid/);

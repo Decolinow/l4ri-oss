@@ -1,0 +1,158 @@
+.lari-wasim {
+  max-width: 640px;
+  min-width: 0;
+}
+
+.lari-wasim__heading,
+.lari-wasim__bar,
+.lari-wasim__composer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.lari-wasim__heading,
+.lari-wasim__bar {
+  flex-wrap: wrap;
+}
+
+.lari-wasim__heading h4 {
+  margin: 0;
+}
+
+.lari-wasim__phone {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+/* The chat keeps the colours of WhatsApp in both themes, so its text colour is set here too. */
+.lari-wasim__chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: calc(100dvh - 360px);
+  min-height: 320px;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 12px;
+  list-style: none;
+  border-radius: 8px;
+  background: #efeae2;
+  color: #111b21;
+}
+
+.lari-wasim__chat .ant-typography {
+  color: inherit;
+}
+
+.lari-wasim__bubble {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.lari-wasim__bubble--phone {
+  align-self: flex-end;
+  background: #d9fdd3;
+}
+
+.lari-wasim__from {
+  display: block;
+  font-size: 12px;
+}
+
+.lari-wasim__text {
+  white-space: pre-wrap;
+}
+
+.lari-wasim__quote {
+  margin: 2px 0 4px;
+  padding: 2px 8px;
+  border-left: 3px solid #06cf9c;
+  opacity: 0.75;
+}
+
+.lari-wasim__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.lari-wasim__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 12px;
+  color: #54656f;
+}
+
+.lari-wasim__status--read {
+  color: #027eb5;
+}
+
+.lari-wasim__status--failed {
+  color: #b42318;
+}
+
+.lari-wasim__composer .ant-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lari-wasim__history {
+  margin-top: 8px;
+}
+
+.lari-wasim__timeline {
+  padding-left: 0;
+  list-style: none;
+}
+
+.lari-wasim__step {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.lari-wasim__payload {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.lari-wasim__tools section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.lari-wasim__template {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Controls a finger has to hit: 44 px on a phone or any touch screen. */
+@media (max-width: 767px), (pointer: coarse) {
+  .lari-wasim .ant-btn,
+  .lari-wasim__tools .ant-btn,
+  .lari-wasim .ant-input,
+  .lari-wasim .ant-select,
+  .lari-wasim__tools .ant-select,
+  .lari-wasim summary {
+    min-height: 44px;
+  }
+
+  .lari-wasim__meta .ant-btn {
+    min-width: 44px;
+  }
+}

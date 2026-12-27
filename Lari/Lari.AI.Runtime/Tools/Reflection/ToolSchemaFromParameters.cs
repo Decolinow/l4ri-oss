@@ -22,10 +22,19 @@ internal static class ToolSchemaFromParameters
         var required = new JsonArray();
         foreach (var parameter in parameters)
         {
+            var jsonType = NormalizeType(parameter.TypeName);
             var property = new JsonObject
             {
-                ["type"] = NormalizeType(parameter.TypeName)
+                ["type"] = jsonType
             };
+            if (jsonType == "array")
+            {
+                property["items"] = new JsonObject
+                {
+                    ["type"] = InferArrayItemType(parameter.TypeName)
+                };
+            }
+
             if (!string.IsNullOrWhiteSpace(parameter.Description))
             {
                 property["description"] = parameter.Description;
@@ -97,6 +106,17 @@ internal static class ToolSchemaFromParameters
             || normalized.Contains("enumerable", StringComparison.Ordinal))
         {
             return "array";
+        }
+
+        return "string";
+    }
+
+    private static string InferArrayItemType(string typeName)
+    {
+        var normalized = typeName.Trim().ToLowerInvariant();
+        if (normalized.EndsWith("[]", StringComparison.Ordinal))
+        {
+            return NormalizeType(normalized[..^2]);
         }
 
         return "string";

@@ -16,6 +16,7 @@ describe('resolveShellPath', () => {
   it('keeps System sub-views, unknown tabs and the plain console on /admin', () => {
     assert.equal(resolveShellPath('/admin', '?tab=context'), '/admin');
     assert.equal(resolveShellPath('/admin', '?tab=regional'), '/admin');
+    assert.equal(resolveShellPath('/admin', '?tab=images'), '/admin');
     assert.equal(resolveShellPath('/admin', '?tab=status'), '/admin');
     assert.equal(resolveShellPath('/admin', '?tab=nope'), '/admin');
     assert.equal(resolveShellPath('/admin', '?tab=settings'), '/admin');

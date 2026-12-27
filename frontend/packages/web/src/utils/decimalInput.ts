@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /** The decimal separator the locale writes ("." for en-US, "," for pt-BR). */
 export function decimalSeparatorFor(locale: string): string {
   try {
@@ -71,11 +72,25 @@ export function isDecimalTyping(text: string, options: DecimalParseOptions = {})
 /** The message that names the way to write a number in this locale. */
 export function decimalFormatHint(locale: string): string {
   const decimal = decimalSeparatorFor(locale);
-  return `Enter a number such as 1500 or 1500${decimal}25, with or without a thousands separator.`;
+  return t('Enter a number such as 1500 or 1500{decimal}25, with or without a thousands separator.', { decimal });
 }
 
 /** Shows a canonical decimal string ("0.5") with the locale separator ("0,5"). */
 export function formatDecimalText(canonical: string, locale: string): string {
   const separator = decimalSeparatorFor(locale);
   return separator === '.' ? canonical : canonical.replace('.', separator);
+}
+
+/**
+ * What a stepped number field reads from its text, as a canonical string: `''` for nothing and `'NaN'` for what is not a number.
+ * The locale decides the separators as in `parseDecimal`. A single other separator that cannot group thousands ("0.50" in pt-BR,
+ * "0,5" in en-US) is read as the decimal one: such a field has no place for an error, and dropping the separator would multiply
+ * the amount.
+ */
+export function parseNumberText(text: string, locale: string): string {
+  const cleaned = text.replace(/R\$|US\$|[$\s]/g, '');
+  const parsed = parseDecimal(cleaned, locale, { allowNegative: true });
+  if (parsed.kind === 'valid' || parsed.kind === 'empty') return parsed.canonical;
+  if (cleaned === '-') return cleaned;
+  return /^-?(\d+[.,]\d*|[.,]\d+)$/.test(cleaned) ? cleaned.replace(',', '.').replace(/\.$/, '') : 'NaN';
 }

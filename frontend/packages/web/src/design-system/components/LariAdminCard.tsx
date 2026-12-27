@@ -1,10 +1,16 @@
 import { Card, Space, Typography } from 'antd';
 import type { CardProps } from 'antd';
 import { ReactNode } from 'react';
+import { LariHeadingLevelContext, nextHeadingLevel } from './LariSectionTitle';
+import type { LariHeadingLevel } from './LariSectionTitle';
+
+export type { LariHeadingLevel };
 
 export interface LariAdminCardProps {
   eyebrow?: ReactNode;
   title?: ReactNode;
+  /** Heading level of the title; the size stays the same. Defaults to 2, a section under the page title. */
+  headingLevel?: LariHeadingLevel;
   description?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
@@ -17,7 +23,7 @@ export interface LariAdminCardProps {
  * pattern (eyebrow + title + description, optional header actions),
  * replacing the legacy .admin-card / .admin-card__heading markup.
  */
-export function LariAdminCard({ eyebrow, title, description, actions, children, className, size }: LariAdminCardProps) {
+export function LariAdminCard({ eyebrow, title, headingLevel = 2, description, actions, children, className, size }: LariAdminCardProps) {
   const hasHeading = Boolean(eyebrow || title);
   return (
     <Card
@@ -26,7 +32,7 @@ export function LariAdminCard({ eyebrow, title, description, actions, children, 
       title={hasHeading ? (
         <Space orientation="vertical" size={0} className="lari-u-padding-6px-0">
           {eyebrow && <Typography.Text type="secondary" className="lari-admin-card__eyebrow">{eyebrow}</Typography.Text>}
-          {title && <Typography.Title level={5} className="lari-u-margin-0">{title}</Typography.Title>}
+          {title && <Typography.Title level={headingLevel} className="lari-admin-card__title lari-u-margin-0">{title}</Typography.Title>}
         </Space>
       ) : undefined}
       extra={actions}
@@ -39,7 +45,7 @@ export function LariAdminCard({ eyebrow, title, description, actions, children, 
           {description}
         </Typography.Paragraph>
       )}
-      {children}
+      {title ? <LariHeadingLevelContext.Provider value={nextHeadingLevel(headingLevel)}>{children}</LariHeadingLevelContext.Provider> : children}
     </Card>
   );
 }

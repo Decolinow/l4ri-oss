@@ -250,6 +250,71 @@ public sealed class SystemStatusControllerTests
     }
 
     [Fact]
+    public async Task Status_AttentionRules_AMoneyBudgetInAnotherCurrencyIsReportedBecauseItCountsNoUsage()
+    {
+        var budgets = new Mock<IBudgetProgressService>();
+        budgets.Setup(service => service.GetReportAsync("default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BudgetProgressReport(DateTimeOffset.UtcNow,
+            [
+                Progress(breached: false) with { Currency = "EUR" },
+                Progress(breached: false) with { Currency = "BRL" },
+                Progress(breached: false)
+            ]));
+
+        var json = await GetAsync(Registry(), new InMemoryModuleEnablementStore(), Config(new()), platform: true,
+            storeType: typeof(InMemoryUserAccessStore), budgets: budgets.Object);
+
+        var item = Assert.Single(
+            json.GetProperty("attention").EnumerateArray(),
+            entry => entry.GetProperty("code").GetString() == "budget-currency-unsupported");
+        Assert.Equal("warning", item.GetProperty("severity").GetString());
+        Assert.Contains("2 budget(s)", item.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Status_AttentionRules_AnOldPriceCatalogIsReported()
+    {
+        var catalog = new Mock<Lari.AI.Core.Billing.Catalog.IPricingCatalog>();
+        catalog.Setup(item => item.GetStatus(It.IsAny<DateOnly>(), It.IsAny<int>()))
+            .Returns(new Lari.AI.Core.Billing.Catalog.PricingCatalogStatus(
+                new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1), 200, 120, true, []));
+
+        var json = await GetAsync(Registry(), new InMemoryModuleEnablementStore(), Config(new()), platform: false,
+            configure: services => services.AddSingleton(catalog.Object));
+
+        var item = Assert.Single(
+            json.GetProperty("attention").EnumerateArray(),
+            entry => entry.GetProperty("code").GetString() == "pricing-catalog-stale");
+        Assert.Contains("200 days", item.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Status_AttentionRules_CallsWithoutACostAreReported()
+    {
+        var analytics = new Mock<IUsageAnalyticsService>();
+        var report = new Lari.AI.Core.Billing.Domain.UsageAnalyticsReport(
+            DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow, 0, 0, 0m, "USD", [], [],
+            [], [], [])
+        {
+            ByExecution = [new Lari.AI.Core.Billing.Domain.ExecutionUsageSummary("lari", "new-model", null, 3, 10, 0m, 3) { Provider = "acme" }]
+        };
+        analytics.Setup(service => service.GetReportAsync(
+                "default", It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>(),
+                It.IsAny<UsageReportSource>()))
+            .ReturnsAsync(report);
+
+        var json = await GetAsync(Registry(), new InMemoryModuleEnablementStore(), Config(new()), platform: false,
+            configure: services => services.AddSingleton(analytics.Object));
+
+        var item = Assert.Single(
+            json.GetProperty("attention").EnumerateArray(),
+            entry => entry.GetProperty("code").GetString() == "unpriced-model-calls");
+        Assert.Equal("3 calls have no known cost, so the real total is a little higher.", item.GetProperty("title").GetString());
+        Assert.Equal("pricing", item.GetProperty("link").GetString());
+        Assert.Contains("acme/new-model", item.GetProperty("detail").GetString());
+    }
+
+    [Fact]
     public void PlatformView_IsAHostLevelPermission()
         => Assert.Contains(LariPermissions.PlatformView, LariPermissions.HostLevel);
 

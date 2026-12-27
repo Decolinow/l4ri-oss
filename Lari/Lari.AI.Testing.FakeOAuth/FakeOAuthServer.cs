@@ -39,6 +39,7 @@ public sealed class FakeOAuthServer : IAsyncDisposable
     private readonly ConcurrentDictionary<string, IssuedToken> _accessTokens = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RefreshGrant> _refreshTokens = new(StringComparer.Ordinal);
     private readonly HashSet<string> _clients = new(StringComparer.Ordinal);
+    private readonly List<string> _deletedClients = [];
     private readonly List<(StreamWriter Writer, TaskCompletionSource Done, string Token)> _sseStreams = [];
     private int _counter;
 
@@ -109,6 +110,9 @@ public sealed class FakeOAuthServer : IAsyncDisposable
 
     public bool AdvertiseIssParameter { get; set; }
 
+    /// <summary>Advertise <c>client_id_metadata_document_supported</c>.</summary>
+    public bool AdvertiseClientMetadataDocument { get; set; }
+
     /// <summary>Replaces <c>token_endpoint</c> in the metadata (for the private-address and redirect refusal tests).</summary>
     public string? TokenEndpointOverride { get; set; }
 
@@ -126,6 +130,24 @@ public sealed class FakeOAuthServer : IAsyncDisposable
     public bool RegistrationIssuesSecret { get; set; }
 
     public bool RegistrationFails { get; set; }
+
+    /// <summary>The registration answer carries the RFC 7592 <c>registration_client_uri</c> and <c>registration_access_token</c>.</summary>
+    public bool RegistrationIssuesManagementToken { get; set; }
+
+    /// <summary>The status a deletion of a registered client is answered with.</summary>
+    public int ClientDeletionStatus { get; set; } = 204;
+
+    /// <summary>The clients deleted with their registration access token.</summary>
+    public IReadOnlyList<string> DeletedClients
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _deletedClients.ToArray();
+            }
+        }
+    }
 
     /// <summary>The next authorization redirects with this error (for example <c>access_denied</c>) instead of a code. Cleared after one use.</summary>
     public string? NextAuthorizationError { get; set; }
@@ -329,6 +351,12 @@ public sealed class FakeOAuthServer : IAsyncDisposable
                 return;
         }
 
+        if (path.StartsWith("/register/", StringComparison.Ordinal) && request.Method == "DELETE")
+        {
+            DeleteClient(context, request, path["/register/".Length..]);
+            return;
+        }
+
         if (path == McpPath)
         {
             await McpAsync(context, request);
@@ -397,6 +425,11 @@ public sealed class FakeOAuthServer : IAsyncDisposable
                 json["revocation_endpoint"] = Origin + "/revoke";
             }
 
+            if (AdvertiseClientMetadataDocument)
+            {
+                json["client_id_metadata_document_supported"] = true;
+            }
+
             if (AdvertiseIssParameter)
             {
                 json["authorization_response_iss_parameter_supported"] = true;
@@ -437,7 +470,33 @@ public sealed class FakeOAuthServer : IAsyncDisposable
             json["client_secret"] = "dyn-secret-" + id;
         }
 
+        if (RegistrationIssuesManagementToken)
+        {
+            json["registration_client_uri"] = Origin + "/register/" + id;
+            json["registration_access_token"] = "management-" + id;
+        }
+
         await JsonAsync(context, json, 201);
+    }
+
+    private void DeleteClient(HttpListenerContext context, FakeOAuthRequest request, string id)
+    {
+        if (request.Header("Authorization") != "Bearer management-" + id)
+        {
+            Status(context, 401);
+            return;
+        }
+
+        if (ClientDeletionStatus is >= 200 and < 300)
+        {
+            lock (_gate)
+            {
+                _clients.Remove(id);
+                _deletedClients.Add(id);
+            }
+        }
+
+        Status(context, ClientDeletionStatus);
     }
 
     private void Authorize(HttpListenerContext context, FakeOAuthRequest request)

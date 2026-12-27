@@ -2,6 +2,7 @@ using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Extensions.Web;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Modules.Domain;
+using Lari.AI.Runtime.Integrations.ManagedApi;
 using Lari.AI.Runtime.Integrations.Mcp;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
@@ -23,6 +24,21 @@ internal static partial class SecretBindingGuard
     [GeneratedRegex("(?:endpoint|base_?url|url|uri|host)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex EndpointNamePattern();
 
+    // The same opening the placeholder service expands; a value written this way is read from the tenant's secret store when it is used.
+    [GeneratedRegex(@"\$\{\{\s*secret:", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex SecretPlaceholderPattern();
+
+    /// <summary>True when any of the texts holds a <c>${{secret:key}}</c> placeholder.</summary>
+    public static bool ReferencesSecret(params IEnumerable<string?> texts)
+        => texts.Any(text => !string.IsNullOrEmpty(text) && SecretPlaceholderPattern().IsMatch(text));
+
+    /// <summary>
+    /// Saving a text that the host expands with tenant secrets (an agent system prompt, a catalogue prompt): true when the new text reads a
+    /// secret and is not the stored one, so the writer could make the model repeat it.
+    /// </summary>
+    public static bool RequiresSecretsPermission(string? text, string? existing)
+        => ReferencesSecret(text) && !string.Equals(Trimmed(text), Trimmed(existing), StringComparison.Ordinal);
+
     /// <summary>True when the caller holds <c>lari.secrets.manage</c>.</summary>
     public static bool MaySeeSecrets(ClaimsPrincipal user) => LariAuthorization.Has(user, LariPermissions.SecretsManage);
 
@@ -33,6 +49,28 @@ internal static partial class SecretBindingGuard
     public static bool RequiresSecretsPermission(SaveApiToolCommand command, ApiToolRecord? existing)
     {
         var effective = command.Authentication is null ? existing?.Authentication : command.Authentication;
+        var stored = existing?.Headers ?? new Dictionary<string, string>();
+        // The same "a mask keeps the stored value" rule as the management service.
+        var headers = ApiToolHeaderMasking.ReconcileMaskedHeaders(command.Headers ?? new Dictionary<string, string>(), stored);
+        var retargeted = existing is not null
+            && !string.Equals(Trimmed(command.EndpointTemplate), Trimmed(existing.EndpointTemplate), StringComparison.Ordinal);
+
+        if (ReferencesSecret([command.EndpointTemplate, command.BodyTemplate, .. headers.Values])
+            && (existing is null
+                || retargeted
+                || !string.Equals(Trimmed(command.BodyTemplate), Trimmed(existing.BodyTemplate), StringComparison.Ordinal)
+                || !SameMap(headers, stored)))
+        {
+            return true;
+        }
+
+        // A credential header saved before credentials moved to secrets is still a secret the caller may not know.
+        if (retargeted && headers.Any(header => ApiToolHeaderMasking.IsRawCredentialHeader(header.Key, header.Value)
+            && stored.TryGetValue(header.Key, out var kept) && kept == header.Value))
+        {
+            return true;
+        }
+
         if (!Binds(effective))
         {
             return false;
@@ -40,7 +78,7 @@ internal static partial class SecretBindingGuard
 
         return existing is null
             || !SameAuthentication(effective, existing.Authentication)
-            || !string.Equals(Trimmed(command.EndpointTemplate), Trimmed(existing.EndpointTemplate), StringComparison.Ordinal);
+            || retargeted;
     }
 
     /// <summary>Creating or updating an MCP server: true when the saved server would carry a secret that is new or whose target changes.</summary>
@@ -56,7 +94,10 @@ internal static partial class SecretBindingGuard
         IReadOnlyDictionary<string, string> secretEnvironment = command.SecretEnvironmentVariables
             ?? existing?.SecretEnvironmentVariables
             ?? new Dictionary<string, string>();
-        if (!Binds(authentication) && string.IsNullOrWhiteSpace(oauthKey) && secretEnvironment.Count == 0)
+        // Read as the service will store it: an echoed mask stands for the stored value, which may be a placeholder.
+        var environment = Environment(command, existing).Values;
+        var references = ReferencesSecret([command.Command, command.Arguments, command.WorkingDirectory, .. environment]);
+        if (!Binds(authentication) && string.IsNullOrWhiteSpace(oauthKey) && secretEnvironment.Count == 0 && !references)
         {
             return false;
         }
@@ -84,13 +125,17 @@ internal static partial class SecretBindingGuard
     }
 
     /// <summary>Testing an API tool sends its credential to its endpoint.</summary>
-    public static bool Carries(ApiToolRecord tool) => Binds(tool.Authentication);
+    public static bool Carries(ApiToolRecord tool)
+        => Binds(tool.Authentication)
+            || ReferencesSecret([tool.EndpointTemplate, tool.BodyTemplate, .. tool.Headers.Values])
+            || tool.Headers.Any(header => ApiToolHeaderMasking.IsRawCredentialHeader(header.Key, header.Value));
 
     /// <summary>Discovering the tools of an MCP server connects with its credential (or starts its command with its secret environment).</summary>
     public static bool Carries(McpServerRecord server)
         => Binds(server.Authentication)
             || !string.IsNullOrWhiteSpace(server.OAuth?.ClientSecretKey)
-            || server.SecretEnvironmentVariables.Count > 0;
+            || server.SecretEnvironmentVariables.Count > 0
+            || ReferencesSecret([server.Command, server.Arguments, server.WorkingDirectory, .. server.EnvironmentVariables.Values]);
 
     /// <summary>
     /// A parameter that says where a provider module connects: declared as a URL, or named like an endpoint, base URL or host. Together with
@@ -103,18 +148,18 @@ internal static partial class SecretBindingGuard
     public static bool HasCredentials(ModuleDescriptor module) => module.Parameters.Any(parameter => parameter.IsSecret);
 
     private static bool EnvironmentChanged(SaveMcpServerCommand command, McpServerRecord existing)
-    {
-        if (command.EnvironmentVariables is null)
-        {
-            return false;
-        }
+        => command.EnvironmentVariables is not null && !SameMap(Environment(command, existing), existing.EnvironmentVariables);
 
-        // The admin screens echo masked values; a value that still equals its own mask is untouched.
-        var reconciled = McpEnvironmentVariableMasking.ReconcileMasked(
-            command.EnvironmentVariables.Where(variable => !string.IsNullOrWhiteSpace(variable.Key))
-                .ToDictionary(variable => variable.Key.Trim(), variable => variable.Value, StringComparer.Ordinal),
-            existing.EnvironmentVariables);
-        return !SameMap(reconciled, existing.EnvironmentVariables);
+    // The admin screens echo masked values; a value that still equals its own mask is untouched.
+    private static IReadOnlyDictionary<string, string> Environment(SaveMcpServerCommand command, McpServerRecord? existing)
+    {
+        var stored = existing?.EnvironmentVariables ?? new Dictionary<string, string>();
+        return command.EnvironmentVariables is null
+            ? stored
+            : McpEnvironmentVariableMasking.ReconcileMasked(
+                command.EnvironmentVariables.Where(variable => !string.IsNullOrWhiteSpace(variable.Key))
+                    .ToDictionary(variable => variable.Key.Trim(), variable => variable.Value, StringComparer.Ordinal),
+                stored);
     }
 
     private static bool SameAuthentication(ApiToolAuthentication? left, ApiToolAuthentication? right)

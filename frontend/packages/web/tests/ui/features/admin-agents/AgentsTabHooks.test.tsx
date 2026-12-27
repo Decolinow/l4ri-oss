@@ -1,5 +1,5 @@
 import React from 'react';
-import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, afterEach, expect, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import { AgentsTab } from '../../../../dist/features/admin-agents/AgentsTab.js';
@@ -34,8 +34,8 @@ function jsonResponse(body: unknown, ok = true) {
 }
 
 const tools = [
-  { name: 'search_documents', description: 'Search', risk: 0, requiresApproval: false, requiredRoles: [], requiredPermissions: [] },
-  { name: 'delete_everything', description: 'Danger', risk: 2, requiresApproval: true, requiredRoles: [], requiredPermissions: [] },
+  { name: 'search_documents', description: 'Search', risk: 'ReadOnly', requiresApproval: false, requiredRoles: [], requiredPermissions: [] },
+  { name: 'delete_everything', description: 'Danger', risk: 'Destructive', requiresApproval: true, requiredRoles: [], requiredPermissions: [] },
 ];
 
 const agent = {
@@ -200,7 +200,7 @@ describe('AgentsTab hooks', () => {
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
 
     // Hooks are a section of the dialog like any other: no header to click first.
-    expect(screen.getByText('Hooks', { selector: 'h5' })).toBeInTheDocument();
+    expect(screen.getByText('Hooks', { selector: 'h3' })).toBeInTheDocument();
     const first = await screen.findByLabelText('Hook 1 name');
     expect((screen.getByLabelText('Hook 2 name') as HTMLInputElement).value).toBe('notify');
     fireEvent.change(first, { target: { value: 'audit-renamed' } });
@@ -250,8 +250,8 @@ describe('AgentsTab hooks', () => {
     await waitFor(() =>
       expect(dropdownOptions(allowedAction)).toEqual([
         'Run a tool',
-        'Host command (bash)',
-        'Host command (script)',
+        'Server command (bash)',
+        'Server command (script)',
       ])
     );
   });
@@ -272,5 +272,49 @@ describe('AgentsTab hooks', () => {
     const options = dropdownOptions(target);
     expect(options).toContain('search_documents');
     expect(options).not.toContain('delete_everything');
+  });
+});
+
+describe('AgentsTab save failures', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('reports a refused save inside the editor, naming the fields', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/status')) return jsonResponse({ requiresBootstrap: false });
+      if ((init?.method || 'GET') === 'PUT') {
+        return jsonResponse({ title: 'One or more validation errors occurred.', errors: { '$.risk': ['The value is not a risk.'] } }, false);
+      }
+      return jsonResponse([]);
+    }) as unknown as typeof fetch;
+    const onError = vi.fn();
+
+    render(
+      <AuthProvider>
+        <AgentsTab
+          agents={[agent] as never}
+          onAgentsChange={() => undefined}
+          users={[]}
+          tools={tools as never}
+          onToolsChange={() => undefined}
+          modules={[]}
+          ragCollections={[]}
+          onNotice={() => undefined}
+          onError={onError}
+        />
+      </AuthProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Save agent$/i }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('risk: The value is not a risk.')).toBeInTheDocument();
+    expect(within(dialog).getByText('The agent was not saved.')).toBeInTheDocument();
   });
 });

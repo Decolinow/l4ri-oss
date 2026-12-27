@@ -5,7 +5,7 @@
     "amazon",
     "bedrock"
   ],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-23",
   "currency": "USD",
   "sources": [
     "https://aws.amazon.com/bedrock/pricing/",
@@ -13,6 +13,7 @@
     "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json",
     "https://platform.claude.com/docs/en/about-claude/pricing"
   ],
+  "notes": "Priority and flex rates are recorded only for Amazon Nova 2 Lite, Nova Pro and Nova Premier. Checked on 2026-12-23: the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) have no priority or flex usage type for Nova Lite, Nova Micro, Titan or any Claude model, and https://aws.amazon.com/bedrock/pricing/ (first 100000 characters of its text) shows only On-Demand, Batch and Reserved for Claude. Those tiers therefore have no price.",
   "entries": [
     {
       "id": "amazon.nova-2-lite-v1:0",
@@ -54,6 +55,15 @@
           "status": "unverified",
           "unverifiedReason": "Checked https://aws.amazon.com/bedrock/pricing/ and the AWS price list on 2026-11-26: reserved-tier rates are published only for Anthropic Claude models, and as a price per hour per 1K input or output TPM with a 1 or 3 month commitment (capacity, not per token); no reserved rate is published for this model, so there is no per-token reserved rate to record.",
           "prices": {}
+        }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.165,
+            "per_1m_output_tokens": 1.375
+          }
         }
       ]
     },
@@ -102,6 +112,10 @@
       "kind": "chat",
       "status": "verified",
       "free": false,
+      "serviceTiers": [
+        { "tier": "priority", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no priority-tier usage type is listed for this model.", "prices": {} },
+        { "tier": "flex", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no flex-tier usage type is listed for this model.", "prices": {} }
+      ],
       "prices": {
         "per_1m_input_tokens": 0.06,
         "per_1m_output_tokens": 0.24,
@@ -126,6 +140,10 @@
       "kind": "chat",
       "status": "verified",
       "free": false,
+      "serviceTiers": [
+        { "tier": "priority", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no priority-tier usage type is listed for this model.", "prices": {} },
+        { "tier": "flex", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no flex-tier usage type is listed for this model.", "prices": {} }
+      ],
       "prices": {
         "per_1m_input_tokens": 0.035,
         "per_1m_output_tokens": 0.14,
@@ -319,6 +337,10 @@
       "kind": "chat",
       "status": "verified",
       "free": false,
+      "serviceTiers": [
+        { "tier": "priority", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no priority-tier usage type is listed for this model.", "prices": {} },
+        { "tier": "flex", "status": "unverified", "unverifiedReason": "Checked the AWS price lists (AmazonBedrock and AmazonBedrockFoundationModels, us-east-1, published 2026-12-22) on 2026-12-23: no flex-tier usage type is listed for this model.", "prices": {} }
+      ],
       "prices": {
         "per_1m_input_tokens": 0.2,
         "per_1m_output_tokens": 0.6
@@ -614,6 +636,23 @@
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand in-region (bare model id).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Bare id is the in-region/geographic price."
     },
     {
+      "id": "anthropic.claude-opus-5-6",
+      "displayName": "Claude Opus 5.6 (in-region / geographic)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 4.4,
+        "per_1m_output_tokens": 22,
+        "per_1m_cache_read_tokens": 0.22,
+        "per_1m_cache_write_tokens": 5.5,
+        "per_1m_cache_write_1h_tokens": 8.8
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand in-region (bare model id).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Bare id is the in-region/geographic price. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
+    },
+    {
       "id": "anthropic.claude-sonnet-4-5-20250929-v1:0",
       "displayName": "Claude Sonnet 4.5 (in-region / geographic)",
       "kind": "chat",
@@ -698,6 +737,23 @@
       "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
       "asOf": "2026-11-24",
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand in-region (bare model id).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Bare id is the in-region/geographic price."
+    },
+    {
+      "id": "anthropic.claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6 (in-region / geographic)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2.2,
+        "per_1m_output_tokens": 11,
+        "per_1m_cache_read_tokens": 0.11,
+        "per_1m_cache_write_tokens": 2.75,
+        "per_1m_cache_write_1h_tokens": 4.4
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand in-region (bare model id).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Bare id is the in-region/geographic price. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
     },
     {
       "id": "apac.anthropic.claude-fable-5",
@@ -2254,6 +2310,15 @@
           "unverifiedReason": "Checked https://aws.amazon.com/bedrock/pricing/ and the AWS price list on 2026-11-26: reserved-tier rates are published only for Anthropic Claude models, and as a price per hour per 1K input or output TPM with a 1 or 3 month commitment (capacity, not per token); no reserved rate is published for this model, so there is no per-token reserved rate to record.",
           "prices": {}
         }
+      ],
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 0.15,
+            "per_1m_output_tokens": 1.25
+          }
+        }
       ]
     },
     {
@@ -2526,6 +2591,23 @@
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand global cross-region inference (dynamic routing).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree."
     },
     {
+      "id": "global.anthropic.claude-opus-5-6",
+      "displayName": "Claude Opus 5.6 (global endpoint)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_cache_write_1h_tokens": 8
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand global cross-region inference (dynamic routing).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
+    },
+    {
       "id": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
       "displayName": "Claude Sonnet 4.5 (global endpoint)",
       "kind": "chat",
@@ -2610,6 +2692,23 @@
       "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
       "asOf": "2026-11-24",
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand global cross-region inference (dynamic routing).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree."
+    },
+    {
+      "id": "global.anthropic.claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6 (global endpoint)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand global cross-region inference (dynamic routing).. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
     },
     {
       "id": "jp.anthropic.claude-fable-5",
@@ -3286,6 +3385,23 @@
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand geographic cross-region profile \"us.\".. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Prefix availability per model not verified; same geographic price for all prefixes."
     },
     {
+      "id": "us.anthropic.claude-opus-5-6",
+      "displayName": "Claude Opus 5.6 (us geographic profile)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 4.4,
+        "per_1m_output_tokens": 22,
+        "per_1m_cache_read_tokens": 0.22,
+        "per_1m_cache_write_tokens": 5.5,
+        "per_1m_cache_write_1h_tokens": 8.8
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand geographic cross-region profile \"us.\".. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
+    },
+    {
       "id": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
       "displayName": "Claude Sonnet 4.5 (us geographic profile)",
       "kind": "chat",
@@ -3370,6 +3486,23 @@
       "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
       "asOf": "2026-11-24",
       "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand geographic cross-region profile \"us.\".. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. Prefix availability per model not verified; same geographic price for all prefixes."
+    },
+    {
+      "id": "us.anthropic.claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6 (us geographic profile)",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 2.2,
+        "per_1m_output_tokens": 11,
+        "per_1m_cache_read_tokens": 0.11,
+        "per_1m_cache_write_tokens": 2.75,
+        "per_1m_cache_write_1h_tokens": 4.4
+      },
+      "sourceUrl": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json",
+      "asOf": "2026-12-22",
+      "notes": "Anthropic on Bedrock, us-east-1 Standard on-demand geographic cross-region profile \"us.\".. Geographic/in-region rates are +10% over global; ids with the same price per region (eu-west-1 verified identical to us-east-1). Cache write is the 5-minute rate; 1h in per_1m_cache_write_1h_tokens. Anthropic list price and AWS price list agree. AWS price list checked 2026-12-22; Anthropic lists only the global. and us. profiles for this model."
     }
   ]
 }

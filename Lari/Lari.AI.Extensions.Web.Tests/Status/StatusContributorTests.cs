@@ -95,6 +95,23 @@ public sealed class StatusContributorTests
     // ----- retention
 
     [Fact]
+    public async Task Retention_ShowsTheRowsAModuleReports()
+    {
+        var rows = Data<List<SystemStatusRetentionRow>>(await new RetentionStatusContributor(
+            modules: [new ModuleRetention()]).CollectAsync(Context(), Ct));
+
+        var row = Assert.Single(rows);
+        Assert.Equal("module-rows", row.Key);
+        Assert.Equal((long)TimeSpan.FromDays(30).TotalSeconds, row.Seconds);
+    }
+
+    private sealed class ModuleRetention : Lari.AI.Core.Status.Ports.IRetentionSettingSource
+    {
+        public IEnumerable<Lari.AI.Core.Status.Ports.RetentionSetting> RetentionSettings =>
+            [new("module-rows", "Module rows", TimeSpan.FromDays(30), "fixed")];
+    }
+
+    [Fact]
     public async Task Retention_EachRowEqualsItsOptionsInstance_AndAChangedOptionChangesTheRow()
     {
         var tools = new RuntimeToolRetentionOptions(TimeSpan.FromHours(24), TimeSpan.FromHours(6));

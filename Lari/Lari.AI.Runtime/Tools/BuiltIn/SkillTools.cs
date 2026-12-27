@@ -1,3 +1,7 @@
+using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Billing.Ports;
+using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Conversations.Domain;
@@ -10,6 +14,8 @@ using Lari.AI.Core.Skills.Ports;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
 using System.ComponentModel;
+using System.Globalization;
+using System.Text;
 
 namespace Lari.AI.Runtime.Tools.BuiltIn;
 
@@ -28,7 +34,10 @@ public sealed class SkillTools(
     IRunStore runStore,
     IAgentRegistry agentRegistry,
     IChatSessionStore? sessionStore = null,
-    int maxActiveSkillsPerConversation = RuntimeLimits.DefaultMaxActiveSkillsPerConversation)
+    int maxActiveSkillsPerConversation = RuntimeLimits.DefaultMaxActiveSkillsPerConversation,
+    IEmbeddingGeneratorProvider? embeddings = null,
+    IModelCallUsageRecorder? usageRecorder = null,
+    Lari.AI.Core.Identity.Ports.ISystemSettingsStore? systemSettings = null)
 {
     /// <summary>Name of the tool that searches skills.</summary>
     public const string SearchSkillsToolName = "search_skills";
@@ -66,23 +75,85 @@ public sealed class SkillTools(
         }
 
         var catalog = await skillCatalog.ListAsync(context.TenantId, cancellationToken: cancellationToken);
-        var terms = query.Split(
-            (char[]?)null,
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var terms = QueryTerms(query);
 
-        var matches = catalog
+        var available = catalog
             .Where(skill => skill.IsEnabled && boundKeys.Contains(skill.Key))
+            .ToList();
+        var matches = available
             .Select(skill => (Skill: skill, Score: Score(skill, terms)))
             .Where(candidate => candidate.Score > 0)
             .OrderByDescending(candidate => candidate.Score)
             .ThenBy(candidate => candidate.Skill.Key, StringComparer.Ordinal)
-            .Take(5)
-            .Select(candidate => $"- {candidate.Skill.Key}: {candidate.Skill.Description}")
             .ToList();
 
-        return matches.Count == 0
+        if (matches.Count > 0)
+        {
+            var shown = matches.Take(MaxSearchResults).Select(candidate => $"- {candidate.Skill.Key}: {candidate.Skill.Description}").ToList();
+            return matches.Count > shown.Count
+                ? string.Join('\n', shown) + $"\n... {matches.Count - shown.Count} more matching skills were not listed ({matches.Count} in total); search again with more specific words to narrow them down."
+                : string.Join('\n', shown);
+        }
+
+        // Nothing matched (a query in another language, or only filler words): a small catalog is cheaper to show whole than to
+        // leave the agent without a way to choose.
+        if (available.Count is > 0 and <= FullIndexMaxSkills)
+        {
+            return "No skill matched the query. The skills available to this agent are:\n"
+                + string.Join('\n', available
+                    .OrderBy(skill => skill.Key, StringComparer.Ordinal)
+                    .Select(skill => $"- {skill.Key}: {skill.Description}"));
+        }
+
+        var closest = await RankByMeaningAsync(available, query, context.TenantId, cancellationToken);
+        return closest is null
             ? "No matching skill found."
-            : string.Join('\n', matches);
+            : "No skill matched the words of the query. The closest skills by meaning are:\n"
+                + string.Join('\n', closest.Select(skill => $"- {skill.Key}: {skill.Description}"));
+    }
+
+    // Words do not cross languages; the host's embedding model does. Null when there is none or it cannot answer.
+    private async Task<IReadOnlyList<SkillDefinition>?> RankByMeaningAsync(
+        IReadOnlyList<SkillDefinition> skills, string query, string tenantId, CancellationToken cancellationToken)
+    {
+        if (embeddings is null || skills.Count == 0 || string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        try
+        {
+            string[] texts = [query, .. skills.Select(skill => $"{skill.DisplayName}. {skill.Description}")];
+            await using var hold = await SupportingModelCalls.BeginAsync(
+                usageRecorder, EmbeddingUsagePurpose.RagSearch, texts.Sum(text => (long)text.Length) / 4 + 1, cancellationToken);
+            var generator = await embeddings.GetGeneratorAsync(null, tenantId, cancellationToken);
+            var vectors = await generator.GenerateAsync(texts, cancellationToken: cancellationToken);
+            var wanted = vectors[0].Vector;
+            return skills
+                .Select((skill, index) => (Skill: skill, Score: Cosine(wanted.Span, vectors[index + 1].Vector.Span)))
+                .OrderByDescending(candidate => candidate.Score)
+                .ThenBy(candidate => candidate.Skill.Key, StringComparer.Ordinal)
+                .Take(MaxSearchResults)
+                .Select(candidate => candidate.Skill)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static double Cosine(ReadOnlySpan<float> left, ReadOnlySpan<float> right)
+    {
+        double dot = 0, leftLength = 0, rightLength = 0;
+        for (var index = 0; index < Math.Min(left.Length, right.Length); index++)
+        {
+            dot += left[index] * right[index];
+            leftLength += left[index] * left[index];
+            rightLength += right[index] * right[index];
+        }
+
+        return leftLength == 0 || rightLength == 0 ? 0 : dot / Math.Sqrt(leftLength * rightLength);
     }
 
     /// <summary>
@@ -112,26 +183,64 @@ public sealed class SkillTools(
             return NotAvailableMessage;
         }
 
+        // The organization's limit, else the host's.
+        var maxActive = (systemSettings is null ? null : (await systemSettings.GetAsync(context.TenantId, cancellationToken))?.RunLimits.MaxActiveSkills)
+            ?? maxActiveSkillsPerConversation;
+        string? evicted = null;
         // The conversation keeps the skill: the session record is what a later run of the same session restores. A run without a
         // session (a one-off run, a delegated child, which has none of its own) and a limit of 0 keep the skill for this run only.
         if (sessionStore is not null
-            && maxActiveSkillsPerConversation > 0
+            && maxActive > 0
             && Guid.TryParse(context.SessionId, out var sessionId))
         {
+            var activation = new SessionSkillActivation(agent!.Id, skill.Key, skill.Version, skill.TenantId ?? string.Empty, DateTimeOffset.UtcNow);
             var outcome = await sessionStore.ActivateSkillAsync(
-                sessionId,
-                context.TenantId,
-                new SessionSkillActivation(agent!.Id, skill.Key, skill.Version, skill.TenantId ?? string.Empty, DateTimeOffset.UtcNow),
-                maxActiveSkillsPerConversation,
-                cancellationToken);
+                sessionId, context.TenantId, activation, maxActive, cancellationToken);
             if (outcome == SkillActivationOutcome.LimitReached)
             {
-                return $"{ConversationLimitPrefix}{maxActiveSkillsPerConversation} active skills, the most it can hold, so '{skill.Key}' was not loaded. Continue with the skills already active.";
+                // The conversation is full: the skill that has been active the longest and was not loaded in this run makes room,
+                // so a long conversation can still switch to the skill it needs now.
+                evicted = await EvictOldestAsync(sessionStore, sessionId, context, cancellationToken);
+                if (evicted is not null)
+                {
+                    outcome = await sessionStore.ActivateSkillAsync(
+                        sessionId, context.TenantId, activation, maxActive, cancellationToken);
+                }
+            }
+
+            if (outcome == SkillActivationOutcome.LimitReached)
+            {
+                return $"{ConversationLimitPrefix}{maxActive} active skills, the most it can hold, so '{skill.Key}' was not loaded. Continue with the skills already active.";
             }
         }
 
         await activationStore.ActivateAsync(context.RunId, skill.Key, cancellationToken);
-        return skill.Instructions;
+        return evicted is null
+            ? skill.Instructions
+            : $"[Skill '{evicted}' was unloaded from this conversation to make room; read it again if you need it.]\n\n{skill.Instructions}";
+    }
+
+    private async Task<string?> EvictOldestAsync(
+        IChatSessionStore store, Guid sessionId, ToolInvocationContext context, CancellationToken cancellationToken)
+    {
+        var session = await store.GetAsync(sessionId, context.TenantId, cancellationToken);
+        if (session is null)
+        {
+            return null;
+        }
+
+        var loadedInThisRun = await activationStore.GetActivatedSkillKeysAsync(context.RunId, cancellationToken);
+        var oldest = session.ActiveSkills
+            .Where(entry => !loadedInThisRun.Contains(entry.SkillKey))
+            .OrderBy(entry => entry.ActivatedAt)
+            .FirstOrDefault();
+        if (oldest is null)
+        {
+            return null;
+        }
+
+        await store.RemoveActiveSkillsAsync(sessionId, context.TenantId, oldest.AgentId, [oldest.SkillKey], cancellationToken);
+        return oldest.SkillKey;
     }
 
     private async Task<AgentDefinition?> ResolveAgentAsync(
@@ -143,7 +252,7 @@ public sealed class SkillTools(
             return null;
         }
 
-        return await agentRegistry.GetAsync(run.AgentId, run.TenantId, null, cancellationToken);
+        return await agentRegistry.GetAsync(run.AgentId, run.TenantId, AgentDraftVersions.PinOf(run.VersionId), cancellationToken);
     }
 
     private static HashSet<string> BoundSkillKeys(AgentDefinition? agent) =>
@@ -154,6 +263,9 @@ public sealed class SkillTools(
                 .Select(binding => binding.SkillKey)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    private static IReadOnlyList<string> QueryTerms(string query) =>
+        Tokenize(query).Where(term => term.Length > 2 && !StopWords.Contains(term)).Distinct(StringComparer.Ordinal).ToList();
+
     private static int Score(SkillDefinition skill, IReadOnlyList<string> terms)
     {
         if (terms.Count == 0)
@@ -161,7 +273,63 @@ public sealed class SkillTools(
             return 0;
         }
 
-        var haystack = $"{skill.Key} {skill.DisplayName} {skill.Description} {string.Join(' ', skill.Tags)}";
-        return terms.Count(term => haystack.Contains(term, StringComparison.OrdinalIgnoreCase));
+        var primary = Tokenize($"{skill.Key} {skill.DisplayName} {string.Join(' ', skill.Tags)}").ToHashSet(StringComparer.Ordinal);
+        var description = Tokenize(skill.Description).ToHashSet(StringComparer.Ordinal);
+        var score = 0;
+        foreach (var term in terms)
+        {
+            if (primary.Contains(term))
+            {
+                score += PrimaryWeight;
+            }
+            else if (description.Contains(term))
+            {
+                score += DescriptionWeight;
+            }
+        }
+
+        return score;
     }
+
+    /// <summary>Lower-cased words with accents removed, so "reconciliação" and "reconciliacao" are the same word.</summary>
+    private static IEnumerable<string> Tokenize(string text)
+    {
+        var decomposed = text.Normalize(NormalizationForm.FormD);
+        var word = new StringBuilder();
+        foreach (var character in decomposed)
+        {
+            var category = CharUnicodeInfo.GetUnicodeCategory(character);
+            if (category == UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            if (char.IsLetterOrDigit(character))
+            {
+                word.Append(char.ToLowerInvariant(character));
+            }
+            else if (word.Length > 0)
+            {
+                yield return word.ToString();
+                word.Clear();
+            }
+        }
+
+        if (word.Length > 0)
+        {
+            yield return word.ToString();
+        }
+    }
+
+    private const int FullIndexMaxSkills = 20;
+    private const int MaxSearchResults = 10;
+    private const int PrimaryWeight = 3;
+    private const int DescriptionWeight = 1;
+
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
+    {
+        "the", "and", "for", "how", "with", "from", "that", "this", "are", "not", "you", "your", "use", "when", "what", "can",
+        "que", "como", "para", "com", "uma", "uns", "por", "dos", "das", "nao", "mais",
+        "los", "las", "una", "del", "con", "por", "como", "que",
+    };
 }

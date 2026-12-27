@@ -117,6 +117,13 @@ bash "${SCRIPT}" netpol --dry-run --control --out "${out_dir}" >"${OUTPUT}" 2>&1
 contains '--set networkPolicy.enabled=false' 'the positive control turns the policies off'
 contains '03-netpol-control.txt' 'the positive control has its own report'
 ok "netpol lists the twelve matrix rows, the Grafana rows and the positive control"
+absent 'collector|4317' 'no collector row without --collector'
+bash "${SCRIPT}" netpol --dry-run --collector --out "${out_dir}" >"${OUTPUT}" 2>&1 || fail "netpol --collector --dry-run"
+contains 'collector|4317|allow|deny|deny' 'the collector gRPC row'
+contains 'collector|4318|allow|deny|deny' 'the collector HTTP row'
+bash "${SCRIPT}" install --dry-run --collector --out "${out_dir}" --tag abc12345 >"${OUTPUT}" 2>&1 || fail "install --collector --dry-run"
+contains '--set observability.stack.collector.enabled=true' 'the install turns the collector on'
+ok "--collector installs the collector and adds its matrix rows"
 
 # ---- resources -------------------------------------------------------------------------------------------------------------------
 if bash "${SCRIPT}" resources --dry-run --out "${out_dir}" >"${OUTPUT}" 2>&1; then fail "resources without a profile must fail"; fi

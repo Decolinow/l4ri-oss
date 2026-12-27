@@ -36,8 +36,10 @@ public sealed class RunwayOptions
     public string Model { get; set; } = DefaultModel;
     /// <summary>Value of the <c>X-Runway-Version</c> header, a date as <c>YYYY-MM-DD</c>. Default <see cref="DefaultApiVersion"/>.</summary>
     public string ApiVersion { get; set; } = DefaultApiVersion;
-    /// <summary>Timeout in seconds of one whole client call: for the synchronous calls that spans task creation, polling and the download; for each submit, status or result call it spans that call. Default 900; the factory accepts positive values only.</summary>
+    /// <summary>Timeout in seconds of one client call: for the synchronous calls that spans task creation and polling (the download has its own, <see cref="DownloadTimeoutSeconds"/>); for each submit, status or result call it spans the request to Runway. Default 900; the factory accepts positive values only.</summary>
     public int TimeoutSeconds { get; set; } = 900;
+    /// <summary>Timeout in seconds of the download of the finished video, apart from <see cref="TimeoutSeconds"/> so a long render does not leave the download without time. Default 300; the factory accepts positive values only.</summary>
+    public int DownloadTimeoutSeconds { get; set; } = 300;
     /// <summary>Seconds between two task polls of the synchronous calls; at least 1 is used. Default 5; the factory accepts positive values only.</summary>
     public int PollIntervalSeconds { get; set; } = 5;
     /// <summary>Largest number of task polls of the synchronous calls before a <see cref="TimeoutException"/>. Default 180, which is 15 minutes at the default interval; at least 1 is used.</summary>

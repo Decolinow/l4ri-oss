@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Modules.Ports;
 using Lari.AI.Core.Retrieval.Ports;
@@ -34,18 +35,65 @@ public sealed class TenantAwareVectorStoreResolverTests
     }
 
     [Fact]
-    public async Task ResolveAsync_WithNoConfigStore_ReturnsDefaultStore()
+    public async Task ResolveAsync_WithAModuleThatDeclaresNoSettings_ReturnsDefaultStore()
     {
         var defaultStore = new TestVectorStore();
         var resolver = new TenantAwareVectorStoreResolver(
             defaultStore,
-            new FixedActiveVectorStoreProvider("pinecone"),
-            [],
-            configStore: null);
+            new FixedActiveVectorStoreProvider("in-memory-vector"),
+            [new RecordingVectorStoreFactory("in-memory-vector")],
+            moduleRegistry: new InMemoryModuleRegistry(
+                [new ModuleDescriptor("in-memory-vector", ModuleCategory.VectorStorage, "In memory")]));
 
         var resolved = await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Same(defaultStore, resolved);
+    }
+
+    [Theory]
+    [InlineData(false, "no_factory")]
+    [InlineData(true, "no_config")]
+    public async Task ResolveAsync_WhenTheChosenModuleCannotBeBuilt_RefusesAndCountsIt(bool withFactory, string reason)
+    {
+        var reasons = new List<string>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "lari.rag.vectorstore.refused")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "reason")
+                {
+                    lock (reasons)
+                    {
+                        reasons.Add((string)tag.Value!);
+                    }
+                }
+            }
+        });
+        listener.Start();
+
+        var defaultStore = new TestVectorStore();
+        var resolver = new TenantAwareVectorStoreResolver(
+            defaultStore,
+            new FixedActiveVectorStoreProvider("pinecone"),
+            withFactory ? [new RecordingVectorStoreFactory("pinecone")] : [],
+            new InMemoryModuleConfigStore());
+
+        var refused = await Assert.ThrowsAsync<ModuleNotConfiguredException>(async () =>
+            await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal("pinecone", refused.ModuleName);
+        lock (reasons)
+        {
+            Assert.Contains(reason, reasons);
+        }
     }
 
     [Fact]
@@ -64,22 +112,20 @@ public sealed class TenantAwareVectorStoreResolverTests
     }
 
     [Fact]
-    public async Task ResolveAsync_WithActiveModuleButNoConfigValues_ReturnsDefaultStore()
+    public async Task ResolveAsync_WithActiveModuleButNoConfigValues_DoesNotUseTheDefaultStore()
     {
-        var defaultStore = new TestVectorStore();
         var resolver = new TenantAwareVectorStoreResolver(
-            defaultStore,
+            new TestVectorStore(),
             new FixedActiveVectorStoreProvider("pinecone"),
             [new RecordingVectorStoreFactory("pinecone")],
             new InMemoryModuleConfigStore());
 
-        var resolved = await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Same(defaultStore, resolved);
+        await Assert.ThrowsAsync<ModuleNotConfiguredException>(async () =>
+            await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public async Task ResolveAsync_WithActiveModuleButNoMatchingFactory_ReturnsDefaultStore()
+    public async Task ResolveAsync_WithActiveModuleButNoMatchingFactory_DoesNotUseTheDefaultStore()
     {
         var defaultStore = new TestVectorStore();
         var configStore = new InMemoryModuleConfigStore();
@@ -92,9 +138,8 @@ public sealed class TenantAwareVectorStoreResolverTests
             [], // no factory registered for "pinecone"
             configStore);
 
-        var resolved = await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Same(defaultStore, resolved);
+        await Assert.ThrowsAsync<ModuleNotConfiguredException>(async () =>
+            await resolver.ResolveAsync("tenant-a", "retrieval", cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]

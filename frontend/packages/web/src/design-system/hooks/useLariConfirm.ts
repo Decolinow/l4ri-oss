@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { App, Modal as StaticModal } from 'antd';
 import { useDialogTabWrap } from './useDialogFocus';
+import { t } from '../../i18n';
 
 export interface LariConfirmOptions {
   confirmLabel?: string;
@@ -37,10 +38,13 @@ export function useLariConfirm() {
       };
 
       confirmApi.confirm({
-        title: options?.title ?? 'Please confirm',
+        title: options?.title ?? t('Please confirm'),
         content: message,
-        okText: options?.confirmLabel ?? 'Delete',
-        cancelText: options?.cancelLabel ?? 'Cancel',
+        okText: options?.confirmLabel ?? t('Delete'),
+        cancelText: options?.cancelLabel ?? t('Cancel'),
+        centered: true,
+        // A destructive action never has the focus when the dialog opens: Enter keeps what is there.
+        autoFocusButton: (options?.danger ?? true) ? 'cancel' : 'ok',
         okButtonProps: { danger: options?.danger ?? true },
         onOk: () => settle(true),
         onCancel: () => settle(false),

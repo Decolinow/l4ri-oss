@@ -25,15 +25,19 @@ public sealed partial class Neo4jGraphDocumentStore : IGraphExplorer
                 return record["n"].As<int>();
             }
 
-            var entities = await CountAsync("MATCH (e:Entity {tenantId: $tenantId}) RETURN count(e) AS n");
+            // The indexes are on (tenantId, key). Neo4j uses one only when the statement names both properties, so without the
+            // IS NOT NULL on the key (which every node has) each count reads every node of the label, of all tenants.
+            var entities = await CountAsync(
+                "MATCH (e:Entity {tenantId: $tenantId}) WHERE e.normalizedName IS NOT NULL RETURN count(e) AS n");
             var relationships = await CountAsync(
-                "MATCH (:Chunk {tenantId: $tenantId})-[r:MENTIONS]->(:Entity {tenantId: $tenantId}) RETURN count(r) AS n");
-            var documents = await CountAsync("MATCH (d:Document {tenantId: $tenantId}) RETURN count(d) AS n");
-            var chunks = await CountAsync("MATCH (c:Chunk {tenantId: $tenantId}) RETURN count(c) AS n");
+                "MATCH (c:Chunk {tenantId: $tenantId})-[r:MENTIONS]->(:Entity {tenantId: $tenantId}) WHERE c.id IS NOT NULL RETURN count(r) AS n");
+            var documents = await CountAsync("MATCH (d:Document {tenantId: $tenantId}) WHERE d.id IS NOT NULL RETURN count(d) AS n");
+            var chunks = await CountAsync("MATCH (c:Chunk {tenantId: $tenantId}) WHERE c.id IS NOT NULL RETURN count(c) AS n");
 
             var typeCursor = await tx.RunAsync(
                 """
                 MATCH (e:Entity {tenantId: $tenantId})
+                WHERE e.normalizedName IS NOT NULL
                 RETURN coalesce(e.type, '') AS type, count(e) AS n
                 ORDER BY n DESC, type
                 LIMIT 50

@@ -112,21 +112,34 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
 
         GenerateContentResponse.Types.UsageMetadata? finalUsage = null;
         var callOrdinals = new Dictionary<string, int>(StringComparer.Ordinal);
+        var stopped = false;
 
         while (true)
         {
-            bool hasNext;
+            var hasNext = false;
+            LariException? failure = null;
             try
             {
                 hasNext = await enumerator.MoveNextAsync();
             }
             catch (RpcException ex)
             {
-                throw NormalizeError(ex);
+                failure = NormalizeError(ex);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                throw new LariException(LariErrorCategory.Cancelled, "The streaming request to Google Vertex AI was cancelled.");
+                failure = new LariException(LariErrorCategory.Cancelled, "The streaming request to Google Vertex AI was cancelled.");
+            }
+
+            if (failure is not null)
+            {
+                // The tokens reported so far are billed even though the answer is lost.
+                if (finalUsage is not null)
+                {
+                    yield return UsageUpdate(finalUsage, modelId, partial: true);
+                }
+
+                throw failure;
             }
 
             if (!hasNext)
@@ -153,6 +166,7 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
                 update.FinishReason = blocked;
             }
 
+            stopped |= update.FinishReason is not null;
             if (response.UsageMetadata != null)
             {
                 finalUsage = response.UsageMetadata;
@@ -164,17 +178,38 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
             }
         }
 
+        if (!stopped)
+        {
+            throw new LariException(LariErrorCategory.ProviderError, "The Google Vertex AI stream ended without a stop reason; the response is incomplete.");
+        }
+
         if (finalUsage is not null)
         {
-            var usageUpdate = new ChatResponseUpdate
-            {
-                ModelId = modelId,
-                Role = ChatRole.Assistant
-            };
-            usageUpdate.Contents.Add(new UsageContent(MapUsage(finalUsage)!));
-            yield return usageUpdate;
+            yield return UsageUpdate(finalUsage, modelId, partial: false);
         }
     }
+
+    private static ChatResponseUpdate UsageUpdate(GenerateContentResponse.Types.UsageMetadata usage, string modelId, bool partial)
+    {
+        var update = new ChatResponseUpdate
+        {
+            ModelId = modelId,
+            Role = ChatRole.Assistant
+        };
+        update.Contents.Add(new UsageContent(MapUsage(usage)!));
+        if (partial)
+        {
+            update.AdditionalProperties = new AdditionalPropertiesDictionary { ["lari.usage.partial"] = true };
+        }
+
+        return update;
+    }
+
+    // Every Gemini generation model reads images; the model list does not say so.
+    private static IReadOnlyDictionary<string, bool>? ImageInputOf(string id)
+        => id.StartsWith("gemini-", StringComparison.OrdinalIgnoreCase) && !id.Contains("embedding", StringComparison.OrdinalIgnoreCase)
+            ? new Dictionary<string, bool> { ["image_input"] = true }
+            : null;
 
     private ChatResponse MapResponse(GenerateContentResponse response, string modelId)
     {
@@ -384,6 +419,10 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
                         {
                             InlineData = new Blob { MimeType = data.MediaType, Data = global::Google.Protobuf.ByteString.CopyFrom(data.Data.Span) }
                         });
+                        break;
+
+                    case UriContent uri:
+                        content.Parts.Add(new Part { FileData = new FileData { MimeType = uri.MediaType, FileUri = uri.Uri.OriginalString } });
                         break;
 
                     case FunctionResultContent frc:
@@ -758,7 +797,9 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
             or Candidate.Types.FinishReason.ModelArmor => ChatFinishReason.ContentFilter,
         // A call the model could not form is a failure of the model, not a tool call to run.
         Candidate.Types.FinishReason.MalformedFunctionCall => new ChatFinishReason("malformed_function_call"),
-        _ => null
+        null or Candidate.Types.FinishReason.Unspecified => null,
+        // Any other reason, also one added after this build, is not a normal stop.
+        { } other => new ChatFinishReason(other.ToString().ToLowerInvariant())
     };
 
     private static UsageDetails? MapUsage(GenerateContentResponse.Types.UsageMetadata? usage)
@@ -784,15 +825,9 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
     {
         var message = $"Vertex AI request failed: {ex.Status.Detail}";
 
-        if (ex.Status.StatusCode == Grpc.Core.StatusCode.InvalidArgument)
+        if (ex.Status.StatusCode == Grpc.Core.StatusCode.InvalidArgument && ContextOverflowMessage.Matches(ex.Status.Detail))
         {
-            var lower = ex.Status.Detail.ToLowerInvariant();
-            if (lower.Contains("context")
-                || (lower.Contains("token") && (lower.Contains("limit") || lower.Contains("long") || lower.Contains("exceed")))
-                || lower.Contains("too long"))
-            {
-                return new LariException(LariErrorCategory.ContextLimitExceeded, message, ex);
-            }
+            return new LariException(LariErrorCategory.ContextLimitExceeded, message, ex);
         }
 
         var category = ex.Status.StatusCode switch
@@ -844,12 +879,14 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
                 request,
                 CallSettings.FromCancellationToken(cancellationToken)))
             {
+                var modelId = ModelName.TryParse(model.Name, out var parsed)
+                    ? parsed.ModelId
+                    : model.Name.Split('/').Last();
                 models.Add(new LariModelInfo(
-                    ModelName.TryParse(model.Name, out var parsed)
-                        ? parsed.ModelId
-                        : model.Name.Split('/').Last(),
+                    modelId,
                     string.IsNullOrEmpty(model.DisplayName) ? model.Name : model.DisplayName,
-                    model.Description));
+                    model.Description,
+                    Capabilities: ImageInputOf(modelId)));
             }
 
             // ListModels on a project lists only the models the project uploaded, never the publisher Gemini models, so the
@@ -858,7 +895,8 @@ public sealed class VertexAIChatClient : IChatClient, ILariModelProvider
             {
                 if (models.All(model => !model.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
                 {
-                    models.Add(new LariModelInfo(id, id, "Generally available Gemini model on Vertex AI."));
+                    models.Add(new LariModelInfo(
+                        id, id, "Generally available Gemini model on Vertex AI.", Capabilities: ImageInputOf(id)));
                 }
             }
 

@@ -30,7 +30,7 @@ public sealed class BackgroundActionTools(IBackgroundActionService actions, IRun
 
     private const int DefaultListLimit = 10;
     private const int MaxListLimit = 50;
-    private const int MaxResultCharactersForModel = 8000;
+    private const int MaxResultCharactersForModel = 32_000;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 
@@ -187,7 +187,9 @@ public sealed class BackgroundActionTools(IBackgroundActionService actions, IRun
             resultTruncated = result is { } r && (r.Truncated || action.ResultTruncated) ? true : (bool?)null,
             resultReference = action.ResultReference,
             error = action.Error,
-            errorCode = action.ErrorCode
+            errorCode = action.ErrorCode,
+            progressPercent = action.ProgressPercent,
+            progressMessage = action.ProgressMessage
         };
     }
 }

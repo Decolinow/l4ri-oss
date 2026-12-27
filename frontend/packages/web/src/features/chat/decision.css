@@ -1,0 +1,98 @@
+/* One surface for a decision: no card inside it, the width of the message. */
+.decision-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-warning-border, #ffe58f);
+  border-radius: 10px;
+}
+
+.decision-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--ink-900);
+  font-size: var(--font-size-label);
+}
+
+.decision-card__what {
+  margin: 0 0 8px;
+  color: var(--ink-800);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.decision-card .tool-card__details {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.decision-card .approval {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.decision-card .approval__copy {
+  max-width: none;
+  flex-basis: 100%;
+}
+
+.decision-card .approval__actions {
+  margin-inline-start: auto;
+}
+
+.decision-link,
+.decision-chip {
+  display: inline-flex;
+  min-height: var(--lari-touch-target, 44px);
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  color: var(--ink-800);
+  font: inherit;
+  text-align: start;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-warning-border, #ffe58f);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.decision-link {
+  flex-wrap: wrap;
+}
+
+.decision-link__go {
+  color: var(--ant-color-link, inherit);
+  text-decoration: underline;
+}
+
+.decision-chip {
+  align-self: center;
+  margin: 0 auto 8px;
+  border-radius: 999px;
+}
+
+@media (max-width: 480px) {
+  .decision-card {
+    padding: 10px;
+  }
+
+  .decision-card .approval__actions {
+    width: 100%;
+  }
+
+  .decision-card .approval__actions .button {
+    flex: 1 1 0;
+  }
+}
+
+/* The fields a typed change altered stand out from the rest of the request. */
+.approval-changed { padding: var(--lari-space-2) var(--lari-space-3); border-left: 4px solid var(--ant-color-warning); background: var(--ant-color-warning-bg); }
+.approval-changed dl { margin: 0; }
+.approval-changed dt { font-weight: 600; }
+.approval-changed dd { margin: 0 0 var(--lari-space-1); overflow-wrap: anywhere; }

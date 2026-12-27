@@ -1,27 +1,6 @@
-import React, { useMemo } from 'react';
-import RagAdminSection from '../../features/admin-rag/RagAdminSection';
-import IntegrationsAdminPanel from '../../features/admin-integrations/IntegrationsAdminPanel';
-import PlaceholdersAdminPanel from '../../features/admin-placeholders/PlaceholdersAdminPanel';
-import SkillsAdminPanel from '../../features/admin-skills/SkillsAdminPanel';
-import PromptsAdminPanel from '../../features/admin-prompts/PromptsAdminPanel';
-import SecretsAdminPanel from '../../features/admin-secrets/SecretsAdminPanel';
-import MemoryAdminSection from '../../features/admin-memory-policy/MemoryAdminSection';
-import StoragePreferencesPanel from '../../features/admin-storage/StoragePreferencesPanel';
-import UsageAnalyticsAdminPanel from '../../features/admin-usage-analytics/UsageAnalyticsAdminPanel';
-import SecurityAuditAdminPanel from '../../features/admin-security-audit/SecurityAuditAdminPanel';
-import { TenantsTab } from '../../features/admin-tenants/TenantsTab';
-import SystemStatusPanel from '../../features/admin-status/SystemStatusPanel';
-import { SettingsTab } from '../../features/admin-settings/SettingsTab';
-import { RegionalSettingsCard } from '../../features/admin-settings/RegionalSettingsCard';
-import ContextSettingsTab from '../../features/admin-context/ContextSettingsTab';
-import { UsersTab } from '../../features/admin-users/UsersTab';
-import AccessProfilesPanel from '../../features/admin-access-profiles/AccessProfilesPanel';
+import React, { lazy, Suspense, useMemo } from 'react';
 import { PERMISSIONS } from '../../features/admin/adminPermissions';
 import { useCanUse } from '../../features/admin/useCanUse';
-import { AgentsTab } from '../../features/admin-agents/AgentsTab';
-import { BudgetsTab } from '../../features/admin-budgets/BudgetsTab';
-import BudgetProgressPanel from '../../features/admin-budgets/BudgetProgressPanel';
-import PricingPanel from '../../features/admin-pricing/PricingPanel';
 import type {
   AdminAgent,
   AdminBudget,
@@ -32,9 +11,42 @@ import type {
   UserAccessProfile,
 } from '../../types';
 import type { AdminTab, AgentsView, PricingView, SystemStatusView, SystemSubTab, TenantsView } from './adminNavigation';
-import { Flex } from 'antd';
+import { Button, Flex } from 'antd';
 import { LariTabs } from '../../design-system/components/LariTabs';
 import { lariIcons } from '../../design-system/icons/lariIcons';
+import { SpendTabs } from '../../features/spend/SpendTabs';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { ScreenLoadBoundary } from '../../app/frontend/lazyScreen';
+import { msg, t } from '../../i18n';
+
+// One file per panel: opening a tab downloads that tab only.
+const RagAdminSection = lazy(() => import('../../features/admin-rag/RagAdminSection'));
+const IntegrationsAdminPanel = lazy(() => import('../../features/admin-integrations/IntegrationsAdminPanel'));
+const PlaceholdersAdminPanel = lazy(() => import('../../features/admin-placeholders/PlaceholdersAdminPanel'));
+const SkillsAdminPanel = lazy(() => import('../../features/admin-skills/SkillsAdminPanel'));
+const PromptsAdminPanel = lazy(() => import('../../features/admin-prompts/PromptsAdminPanel'));
+const SecretsAdminPanel = lazy(() => import('../../features/admin-secrets/SecretsAdminPanel'));
+const WhatsAppAdminPanel = lazy(() => import('../../features/admin-whatsapp/WhatsAppAdminPanel'));
+const TelegramAdminPanel = lazy(() => import('../../features/admin-telegram/TelegramAdminPanel'));
+const HomeAdminPanel = lazy(() => import('../../features/home/HomeAdminPanel'));
+const VoiceAdminPanel = lazy(() => import('../../features/admin-voice/VoiceAdminPanel'));
+const MemoryAdminSection = lazy(() => import('../../features/admin-memory-policy/MemoryAdminSection'));
+const StoragePreferencesPanel = lazy(() => import('../../features/admin-storage/StoragePreferencesPanel'));
+const UsageAnalyticsAdminPanel = lazy(() => import('../../features/admin-usage-analytics/UsageAnalyticsAdminPanel'));
+const SecurityAuditAdminPanel = lazy(() => import('../../features/admin-security-audit/SecurityAuditAdminPanel'));
+const TenantsTab = lazy(() => import('../../features/admin-tenants/TenantsTab').then((module) => ({ default: module.TenantsTab })));
+const SystemStatusPanel = lazy(() => import('../../features/admin-status/SystemStatusPanel'));
+const SettingsTab = lazy(() => import('../../features/admin-settings/SettingsTab').then((module) => ({ default: module.SettingsTab })));
+const RegionalSettingsCard = lazy(() => import('../../features/admin-settings/RegionalSettingsCard').then((module) => ({ default: module.RegionalSettingsCard })));
+const ImageInputSettingsCard = lazy(() => import('../../features/admin-settings/ImageInputSettingsCard').then((module) => ({ default: module.ImageInputSettingsCard })));
+const PlanLimitsCard = lazy(() => import('../../features/admin-settings/PlanLimitsCard').then((module) => ({ default: module.PlanLimitsCard })));
+const ContextSettingsTab = lazy(() => import('../../features/admin-context/ContextSettingsTab'));
+const UsersTab = lazy(() => import('../../features/admin-users/UsersTab').then((module) => ({ default: module.UsersTab })));
+const AccessProfilesPanel = lazy(() => import('../../features/admin-access-profiles/AccessProfilesPanel'));
+const AgentsTab = lazy(() => import('../../features/admin-agents/AgentsTab').then((module) => ({ default: module.AgentsTab })));
+const BudgetsTab = lazy(() => import('../../features/admin-budgets/BudgetsTab').then((module) => ({ default: module.BudgetsTab })));
+const BudgetProgressPanel = lazy(() => import('../../features/admin-budgets/BudgetProgressPanel'));
+const PricingPanel = lazy(() => import('../../features/admin-pricing/PricingPanel'));
 
 export interface AdminPageContentProps {
   tab: AdminTab;
@@ -56,8 +68,11 @@ export interface AdminPageContentProps {
   onBudgetsChange: (budgets: AdminBudget[]) => void;
   onModulesChange: (modules: ModuleStatus[]) => void;
   onNotice: (message: string) => void;
+  onHomeTabLabel?: (label: string) => void;
   onError: (message: string | null) => void;
   onNavigateSystemSubTab: (subTab: SystemSubTab) => void;
+  /** Opens another admin tab (the Status warning that no budget exists opens Budgets). */
+  onNavigateTab?: (tab: AdminTab) => void;
   /** The open view of the Pricing screen and the way to change it (kept in the address as `?view=`). */
   pricingView?: PricingView;
   onNavigatePricingView?: (view: PricingView) => void;
@@ -73,11 +88,22 @@ export interface AdminPageContentProps {
   onNavigateTenantsView?: (view: TenantsView, tenantId?: string) => void;
   /** Changes when the RAG section has to read a new address (a click on the RAG menu entry); remounts it. */
   ragResetKey?: number;
+  /** False until the first answer for the list arrives; the screen shows placeholder rows meanwhile. */
+  usersLoaded?: boolean;
+  agentsLoaded?: boolean;
+  budgetsLoaded?: boolean;
   /** The host's router, when the console is embedded; without it the RAG section writes the address itself. */
   onNavigateRagPath?: (path: string) => void;
   /** The router, for the links of the access profile "Used by" panel. */
   onNavigate?: (path: string) => void;
 }
+
+/** The screens about cost, and what each one is about, so each links to the others. */
+const COST_SCREENS = [
+  { tab: 'analytics', label: msg('See what was spent') },
+  { tab: 'budgets', label: msg('Set spending limits') },
+  { tab: 'pricing', label: msg('See model prices') },
+] as const;
 
 export function AdminPageContent({
   tab,
@@ -100,7 +126,9 @@ export function AdminPageContent({
   onModulesChange,
   onNotice,
   onError,
+  onHomeTabLabel,
   onNavigateSystemSubTab,
+  onNavigateTab,
   pricingView,
   onNavigatePricingView,
   systemStatusView,
@@ -112,6 +140,9 @@ export function AdminPageContent({
   tenantsAccessTenant,
   onNavigateTenantsView,
   ragResetKey,
+  usersLoaded = true,
+  agentsLoaded = true,
+  budgetsLoaded = true,
   onNavigateRagPath,
   onNavigate,
 }: AdminPageContentProps) {
@@ -119,14 +150,23 @@ export function AdminPageContent({
   // Status needs the status permission; the other System views need the configure permission.
   const canConfigure = can(PERMISSIONS.systemConfigure);
   const canViewStatus = can(PERMISSIONS.statusView) || canConfigure;
+  const canManageBilling = can(PERMISSIONS.billingManage);
+  const canSetPlanLimits = can(PERMISSIONS.plansSettings);
+  // A link to a screen the person may not open is not offered.
+  const costScreens = COST_SCREENS.filter((screen) => screen.tab !== tab
+    // What was spent and the limits are tabs of one page; only the prices stay a link.
+    && (tab === 'pricing' || screen.tab === 'pricing')
+    && can(screen.tab === 'analytics' ? PERMISSIONS.usageRead : PERMISSIONS.billingManage));
   const systemTabs = [
     // One glyph per concept (the icon registry): the gear is Settings only, Status is the dashboard glyph.
     ...(canConfigure ? [
-      { id: 'settings', label: 'Settings', icon: <lariIcons.settings /> },
-      { id: 'regional', label: 'Regional', icon: <lariIcons.regional /> },
-      { id: 'context', label: 'Context', icon: <lariIcons.context /> },
+      { id: 'settings', label: t('Settings'), icon: <lariIcons.settings aria-hidden /> },
+      { id: 'regional', label: t('Regional'), icon: <lariIcons.regional aria-hidden /> },
+      { id: 'context', label: t('Context'), icon: <lariIcons.context aria-hidden /> },
+      { id: 'images', label: t('Images'), icon: <lariIcons.image aria-hidden /> },
     ] : []),
-    ...(canViewStatus ? [{ id: 'status', label: 'Status', icon: <lariIcons.status /> }] : []),
+    ...(canSetPlanLimits ? [{ id: 'plans', label: t('Plans'), icon: <lariIcons.parameters aria-hidden /> }] : []),
+    ...(canViewStatus ? [{ id: 'status', label: t('Status'), icon: <lariIcons.status aria-hidden /> }] : []),
   ];
   const enabledModuleCategories = useMemo(
     () => new Set(modules.filter((module) => module.isEnabled).map((module) => module.category)),
@@ -137,14 +177,30 @@ export function AdminPageContent({
 
   return (
     <Flex vertical gap="large" className="admin-page-content">
+      {onNavigate && (tab === 'analytics' || tab === 'budgets' || tab === 'pricing') && <SpendTabs active={tab} onNavigate={onNavigate} />}
+      {onNavigateTab && COST_SCREENS.some((screen) => screen.tab === tab) && costScreens.length > 0 && (
+        <nav aria-label={t('Related cost screens')}>
+          <Flex gap="middle" wrap>
+            {costScreens.map((screen) => (
+              <Button key={screen.tab} type="link" className="lari-u-padding-0" onClick={() => onNavigateTab(screen.tab)}>{t(screen.label)}</Button>
+            ))}
+          </Flex>
+        </nav>
+      )}
+      {/* Keyed by tab, so a panel that could not be downloaded does not keep the next one from showing. */}
+      <ScreenLoadBoundary key={tab}>
+      <Suspense fallback={<LariPageSkeleton label={t('Loading')} />}>
       {tab === 'settings' && (settings || !canConfigure) && (
         <Flex vertical gap="middle">
-          <LariTabs
-            ariaLabel="System sections"
-            activeId={systemSubTab}
-            onChange={(id) => onNavigateSystemSubTab(id as SystemSubTab)}
-            tabs={systemTabs}
-          />
+          {/* A person who only has Status gets no second row of one tab above the views of Status. */}
+          {systemTabs.length > 1 && (
+            <LariTabs
+              ariaLabel={t('System sections')}
+              activeId={systemSubTab}
+              onChange={(id) => onNavigateSystemSubTab(id as SystemSubTab)}
+              tabs={systemTabs}
+            />
+          )}
           {systemSubTab === 'settings' && settings && canConfigure ? (
             <SettingsTab
               settings={settings}
@@ -163,6 +219,10 @@ export function AdminPageContent({
             />
           ) : systemSubTab === 'context' && canConfigure ? (
             <ContextSettingsTab onNotice={onNotice} onError={onError} />
+          ) : systemSubTab === 'images' && canConfigure ? (
+            <ImageInputSettingsCard modules={modules} onNotice={onNotice} onError={onError} />
+          ) : systemSubTab === 'plans' && canSetPlanLimits ? (
+            <PlanLimitsCard onNotice={onNotice} onError={onError} />
           ) : (
             <SystemStatusPanel
               agents={agents}
@@ -175,6 +235,9 @@ export function AdminPageContent({
               onViewChange={onNavigateSystemStatusView}
               onModulesChange={onModulesChange}
               onError={onError}
+              canConfigure={canConfigure}
+              onOpenBudgets={onNavigateTab && canManageBilling ? () => onNavigateTab('budgets') : undefined}
+              onOpenPricing={onNavigateTab && canManageBilling ? () => onNavigateTab('pricing') : undefined}
             />
           )}
         </Flex>
@@ -182,6 +245,7 @@ export function AdminPageContent({
 
       {tab === 'users' && (
         <UsersTab
+          listLoading={!usersLoaded}
           users={users}
           onUsersChange={onUsersChange}
           currentUserId={currentUserId}
@@ -206,6 +270,7 @@ export function AdminPageContent({
 
       {tab === 'agents' && (
         <AgentsTab
+          listLoading={!agentsLoaded}
           view={agentsView}
           onViewChange={onNavigateAgentsView}
           agents={agents}
@@ -223,6 +288,7 @@ export function AdminPageContent({
       {tab === 'budgets' && (
         <>
           <BudgetsTab
+            listLoading={!budgetsLoaded}
             budgets={budgets}
             onBudgetsChange={onBudgetsChange}
             users={users}
@@ -230,12 +296,15 @@ export function AdminPageContent({
             onNotice={onNotice}
             onError={onError}
           />
-          <BudgetProgressPanel
-            agents={agents}
-            users={users}
-            refreshSignal={budgetProgressRefreshKey}
-            onError={onError}
-          />
+          {/* With no budget the table already carries the one "No limit for agent runs" warning, so there is no second empty panel. */}
+          {budgets.length > 0 && (
+            <BudgetProgressPanel
+              agents={agents}
+              users={users}
+              refreshSignal={budgetProgressRefreshKey}
+              onError={onError}
+            />
+          )}
         </>
       )}
       {tab === 'pricing' && (
@@ -273,6 +342,15 @@ export function AdminPageContent({
       {tab === 'secrets' && (
         <SecretsAdminPanel onNotice={onNotice} onError={onError} />
       )}
+      {tab === 'whatsapp' && (
+        <WhatsAppAdminPanel onNotice={onNotice} onError={onError} onNavigate={onNavigate} />
+      )}
+      {tab === 'home' && <HomeAdminPanel onNotice={onNotice} onError={onError} onTabLabel={onHomeTabLabel} />}
+      {tab === 'voice' && <VoiceAdminPanel modules={modules} onNotice={onNotice} onError={onError} />}
+
+      {tab === 'telegram' && (
+        <TelegramAdminPanel modules={modules} onNotice={onNotice} onError={onError} />
+      )}
       {tab === 'memory' && (
         <MemoryAdminSection modules={modules} onNotice={onNotice} onError={onError} />
       )}
@@ -280,11 +358,17 @@ export function AdminPageContent({
         <StoragePreferencesPanel modules={modules} onNotice={onNotice} onError={onError} />
       )}
       {tab === 'analytics' && (
-        <UsageAnalyticsAdminPanel onError={onError} />
+        <UsageAnalyticsAdminPanel
+          onOpenPricing={onNavigateTab ? () => onNavigateTab('pricing') : undefined}
+          onOpenRun={onNavigate ? (runId) => onNavigate(`/runs/${encodeURIComponent(runId)}`) : undefined}
+          onError={onError}
+        />
       )}
       {tab === 'security-audit' && (
         <SecurityAuditAdminPanel onError={onError} />
       )}
+      </Suspense>
+      </ScreenLoadBoundary>
     </Flex>
   );
 }

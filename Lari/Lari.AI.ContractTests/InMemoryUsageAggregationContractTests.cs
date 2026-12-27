@@ -16,6 +16,12 @@ public sealed class InMemoryUsageAggregationOracleTests
     public Task LedgerAggregationEqualsTheFold() => UsageAggregationContract.LedgerAggregationEqualsTheFoldAsync(new InMemoryEmbeddingUsageStore());
 
     [Fact]
+    public Task LedgerReconciliationEqualsTheFold() => UsageAggregationContract.LedgerReconciliationEqualsTheFoldAsync(new InMemoryEmbeddingUsageStore());
+
+    [Fact]
+    public Task LedgerSumByBrandEqualsTheFold() => UsageAggregationContract.LedgerSumByBrandEqualsTheFoldAsync(new InMemoryEmbeddingUsageStore());
+
+    [Fact]
     public Task LedgerRowsKeepTheAgentName() => UsageAggregationContract.LedgerRowsKeepTheAgentNameAsync(new InMemoryEmbeddingUsageStore());
 
     [Fact]
@@ -26,6 +32,10 @@ public sealed class InMemoryUsageAggregationOracleTests
 
     [Fact]
     public Task LedgerUpdateCostsRewritesTheCostFieldsInPlace() => UsageAggregationContract.LedgerUpdateCostsRewritesTheCostFieldsInPlaceAsync(new InMemoryEmbeddingUsageStore());
+
+    [Fact]
+    public Task DeleteByIdsRemovesTheListedRowsOfTheTenant()
+        => UsageAggregationContract.DeleteByIdsRemovesTheListedRowsOfTheTenantAsync(new InMemoryEmbeddingUsageStore(), new InMemoryGenerationUsageStore());
 
     [Fact]
     public Task GenerationAggregationEqualsTheFold() => UsageAggregationContract.GenerationAggregationEqualsTheFoldAsync(new InMemoryGenerationUsageStore());
@@ -39,6 +49,8 @@ public sealed class InMemoryUsageAggregationOracleTests
         var inner = new InMemoryEmbeddingUsageStore();
         var pagingOnly = new PagingOnlyLedger(inner);
         await UsageAggregationContract.LedgerAggregationEqualsTheFoldAsync(pagingOnly);
+        await UsageAggregationContract.LedgerSumByBrandEqualsTheFoldAsync(pagingOnly);
+        await UsageAggregationContract.LedgerReconciliationEqualsTheFoldAsync(pagingOnly);
     }
 
     /// <summary>Implements only the original members, so every new one runs as the default interface member.</summary>

@@ -257,3 +257,47 @@ describe('LariRowActions', () => {
     expect(results.violations.map((violation) => violation.id)).toEqual([]);
   });
 });
+
+describe('LariRowActions primary action variant', () => {
+  test('the primary action of an item that needs a decision is a filled button named with the item title', () => {
+    wrap(
+      <LariRowActions
+        rowLabel="Send invoice"
+        actions={[
+          { key: 'open', label: 'Open', primary: true, needsDecision: true, onClick: noop },
+          { key: 'trace', label: 'View trace', onClick: noop },
+        ]}
+      />
+    );
+    const open = screen.getByRole('button', { name: 'Open Send invoice' });
+    expect(open).toHaveClass('ant-btn-primary');
+    expect(open).toHaveClass('lari-row-actions__button--filled');
+    expect(screen.getByRole('button', { name: 'View trace Send invoice' })).not.toHaveClass('ant-btn-primary');
+  });
+
+  test('an informational row keeps the link style', () => {
+    wrap(<LariRowActions rowLabel="Send invoice" actions={[{ key: 'open', label: 'Open', primary: true, onClick: noop }]} />);
+    const open = screen.getByRole('button', { name: 'Open Send invoice' });
+    expect(open).toHaveClass('ant-btn-link');
+    expect(open).not.toHaveClass('ant-btn-primary');
+  });
+
+  test('only the primary action is filled, and a host can override with variant', () => {
+    wrap(
+      <LariRowActions
+        rowLabel="Alpha"
+        actions={[
+          { key: 'a', label: 'Review', primary: true, needsDecision: true, variant: 'link', onClick: noop },
+          { key: 'b', label: 'Details', needsDecision: true, onClick: noop },
+        ]}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Review Alpha' })).not.toHaveClass('ant-btn-primary');
+    expect(screen.getByRole('button', { name: 'Details Alpha' })).not.toHaveClass('ant-btn-primary');
+  });
+
+  test('a host can force a filled action', () => {
+    wrap(<LariRowActions rowLabel="Alpha" actions={[{ key: 'a', label: 'Open', variant: 'filled', onClick: noop }]} />);
+    expect(screen.getByRole('button', { name: 'Open Alpha' })).toHaveClass('ant-btn-primary');
+  });
+});

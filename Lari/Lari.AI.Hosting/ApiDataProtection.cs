@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Secrets.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,7 +27,8 @@ namespace Lari.AI.Hosting;
 /// <item><b><c>Lari:DataProtection:KeysPath</c>: a persisted key ring</b> in that directory (a volume shared by all replicas),
 /// needed when external sign-in must survive a restart or run on several replicas behind a load balancer without session affinity.
 /// When <c>LARI_ENCRYPTION_KEY</c> is set the keys are encrypted at rest with AES-256-GCM under a key derived from it (HKDF-SHA256);
-/// without it they are stored unencrypted and the host logs a warning at start, so the directory must then be as protected as the other
+/// <c>LARI_ENCRYPTION_PREVIOUS_KEYS</c> lists retired secrets that still decrypt the ring, so rotating the key does not lose it (the ring is
+/// rewritten under the current key only when the framework creates the next key); without it they are stored unencrypted and the host logs a warning at start, so the directory must then be as protected as the other
 /// secrets of the installation. Keys written before the secret was configured are still read; new keys are written encrypted.</item>
 /// </list>
 /// The application name isolates this host's protected payloads from any other application that shares the key directory. The
@@ -70,9 +72,10 @@ public static class ApiDataProtection
             return services;
         }
 
-        services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new KeyRingEncryptor(KeyRingCipher.FromSecret(secret)));
+        var cipher = KeyRingCipher.FromSecrets(secret, AesEncryptionService.ReadPreviousKeys(configuration));
+        services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new KeyRingEncryptor(cipher));
         // The framework recreates the decryptor named in each stored key from the service provider.
-        services.AddSingleton(KeyRingCipher.FromSecret(secret));
+        services.AddSingleton(cipher);
         return services;
     }
 
@@ -100,11 +103,22 @@ public static class ApiDataProtection
         private const int TagSize = 16;
         private static readonly byte[] Info = Encoding.UTF8.GetBytes("lari.data-protection.key-ring.v1");
         private readonly byte[] _key;
+        private readonly byte[][] _previousKeys;
 
-        private KeyRingCipher(byte[] key) => _key = key;
+        private KeyRingCipher(byte[] key, byte[][] previousKeys)
+        {
+            _key = key;
+            _previousKeys = previousKeys;
+        }
 
-        public static KeyRingCipher FromSecret(string secret)
-            => new(HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(secret), 32, salt: null, info: Info));
+        public static KeyRingCipher FromSecret(string secret) => FromSecrets(secret, []);
+
+        /// <summary>The current secret encrypts; the previous ones (retired, most recent first as configured) are only tried to decrypt.</summary>
+        public static KeyRingCipher FromSecrets(string secret, IEnumerable<string> previousSecrets)
+            => new(Derive(secret), previousSecrets.Where(value => !string.IsNullOrWhiteSpace(value)).Select(Derive).ToArray());
+
+        private static byte[] Derive(string secret)
+            => HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(secret), 32, salt: null, info: Info);
 
         public byte[] Encrypt(byte[] plaintext)
         {
@@ -123,11 +137,29 @@ public static class ApiDataProtection
                 throw new CryptographicException("The encrypted data-protection key is truncated.");
             }
 
+            CryptographicException? first = null;
+            foreach (var key in _previousKeys.Prepend(_key))
+            {
+                try
+                {
+                    return Decrypt(payload, key);
+                }
+                catch (CryptographicException exception)
+                {
+                    first ??= exception;
+                }
+            }
+
+            throw first!;
+        }
+
+        private static byte[] Decrypt(byte[] payload, byte[] key)
+        {
             var nonce = payload.AsSpan(0, NonceSize);
             var tag = payload.AsSpan(NonceSize, TagSize);
             var cipher = payload.AsSpan(NonceSize + TagSize);
             var plaintext = new byte[cipher.Length];
-            using var aes = new AesGcm(_key, TagSize);
+            using var aes = new AesGcm(key, TagSize);
             aes.Decrypt(nonce, cipher, tag, plaintext, Info);
             return plaintext;
         }

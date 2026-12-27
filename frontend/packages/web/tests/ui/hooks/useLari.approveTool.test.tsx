@@ -117,3 +117,48 @@ test('a failed decision is surfaced and the run is not resumed', async () => {
     .toHaveTextContent('Could not record the decision (409).'));
   expect(actingRequests(fetchMock)).toHaveLength(1);
 });
+
+function ChildApprovalHarness() {
+  const { approveTool } = useLari('test-token', 'http://localhost:5273');
+  return <button onClick={() => approveTool('child-run', 'call-1', false, () => undefined, undefined, 'root-run')}>Reject</button>;
+}
+
+test('a decision on a delegated call is posted to the child run while the root run stays followed', async () => {
+  const subscribed: unknown[][] = [];
+  const connection = {
+    state: signalR.HubConnectionState.Disconnected,
+    on: vi.fn(),
+    onreconnecting: vi.fn(),
+    onreconnected: vi.fn(),
+    onclose: vi.fn(),
+    send: async () => undefined,
+    invoke: (...args: unknown[]) => {
+      subscribed.push(args);
+      return new Promise<void>(() => undefined);
+    },
+    start: async () => {
+      connection.state = signalR.HubConnectionState.Connected;
+    },
+    stop: async () => {
+      connection.state = signalR.HubConnectionState.Disconnected;
+    },
+  };
+  const builder = {
+    withUrl: vi.fn().mockReturnThis(),
+    withAutomaticReconnect: vi.fn().mockReturnThis(),
+    configureLogging: vi.fn().mockReturnThis(),
+    build: vi.fn().mockReturnValue(connection),
+  };
+  (signalR.HubConnectionBuilder as unknown as Mock).mockImplementation(function () { return builder; });
+  const fetchMock = vi.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+
+  render(<ChildApprovalHarness />);
+  fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+
+  await waitFor(() => expect(subscribed.some(([method]) => method === 'SubscribeRun')).toBe(true));
+  expect(subscribed.filter(([method]) => method === 'SubscribeRun').map(([, runId]) => runId)).toEqual(['root-run']);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    'http://localhost:5273/api/lari/runs/child-run/approvals/call-1/reject',
+    expect.anything(),
+  ));
+});

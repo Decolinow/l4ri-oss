@@ -7,6 +7,33 @@ namespace Lari.AI.Runtime.Tests.Agents.Execution.Domain;
 public sealed class RuntimeContextBudgetTests
 {
     [Fact]
+    public void RecordInputUsage_WhenTheProviderCountsMore_LowersTheRatioOfThatModelOnly()
+    {
+        var options = new RuntimeContextOptions { CalibrateFromUsage = true };
+        var metadata = new ChatClientMetadata("p", new Uri("https://example.invalid"), "model-alpha");
+
+        // 1,000 estimated at 4 characters per token, 2,000 counted by the provider: the text has 2 characters per token.
+        options.RecordInputUsage(metadata, 4, estimatedTokens: 1_000, reportedTokens: 2_000);
+
+        Assert.Equal(2, options.Resolve(metadata).CharactersPerToken);
+        Assert.Equal(4, options.Resolve(new ChatClientMetadata("p", new Uri("https://example.invalid"), "other")).CharactersPerToken);
+    }
+
+    [Theory]
+    [InlineData(true, 1_000, 500)] // the provider counts fewer: the configured ratio stays
+    [InlineData(true, 100, 400)] // too small to say anything
+    [InlineData(false, 1_000, 2_000)] // not turned on
+    public void RecordInputUsage_KeepsTheConfiguredRatio(bool enabled, long estimated, long reported)
+    {
+        var options = new RuntimeContextOptions { CalibrateFromUsage = enabled };
+        var metadata = new ChatClientMetadata("p", new Uri("https://example.invalid"), "model-alpha");
+
+        options.RecordInputUsage(metadata, 4, estimated, reported);
+
+        Assert.Equal(4, options.Resolve(metadata).CharactersPerToken);
+    }
+
+    [Fact]
     public void Resolve_UsesTheMostSpecificModelProfile()
     {
         var options = new RuntimeContextOptions
@@ -194,7 +221,7 @@ public sealed class RuntimeContextBudgetTests
         var basePrompt = "Core instructions must remain intact.";
         var memory = new ChatMessage(
             ChatRole.System,
-            $"{ContextBudgetManager.MemoryContextMarker}\n{new string('m', 2_000)}");
+            $"{ContextBudgetManager.MemoryContextMarker}\n{new string('m', 2_000)}\n</DURABLE_MEMORY_CONTEXT>");
         var compacted = ContextBudgetManager.Compact(
             [
                 new ChatMessage(ChatRole.System, basePrompt),
@@ -324,7 +351,7 @@ public sealed class RuntimeContextBudgetTests
         var request = "Summarize my open tasks for this week and list the blockers.";
         var memory = new ChatMessage(
             ChatRole.User,
-            $"{ContextBudgetManager.MemoryContextMarker}\n{new string('m', 4_000)}");
+            $"{ContextBudgetManager.MemoryContextMarker}\n{new string('m', 4_000)}\n</DURABLE_MEMORY_CONTEXT>");
         var compacted = ContextBudgetManager.Compact(
             [
                 new ChatMessage(ChatRole.System, "Core instructions must remain intact."),
@@ -341,5 +368,26 @@ public sealed class RuntimeContextBudgetTests
         Assert.Contains(compacted, message => message.Role == ChatRole.System && message.Text == "Core instructions must remain intact.");
         Assert.DoesNotContain(compacted, message => message.Role == ChatRole.System && message.Text.Contains("mmmm", StringComparison.Ordinal));
         Assert.True(ContextBudgetManager.EstimateTokens(compacted, 4) <= 256);
+    }
+
+    [Theory]
+    [InlineData(8_000, 2_000)]
+    [InlineData(32_000, 3_200)]
+    [InlineData(200_000, 16_000)]
+    [InlineData(1_000_000, 16_000)]
+    public void Resolve_WithoutAReservedOutputSetting_SizesItFromTheWindow(int window, int expectedReserve)
+    {
+        var budget = new RuntimeContextOptions { MaxInputTokens = window }.Resolve(null);
+
+        Assert.Equal(expectedReserve, budget.ReservedOutputTokens);
+        Assert.Equal(window - expectedReserve, budget.InputTokenBudget);
+    }
+
+    [Fact]
+    public void Resolve_AFixedReservedOutput_StillWinsOverTheAutomaticOne()
+    {
+        var budget = new RuntimeContextOptions { MaxInputTokens = 200_000, ReservedOutputTokens = 1_000 }.Resolve(null);
+
+        Assert.Equal(1_000, budget.ReservedOutputTokens);
     }
 }

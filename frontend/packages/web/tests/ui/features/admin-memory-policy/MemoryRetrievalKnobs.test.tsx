@@ -87,11 +87,11 @@ async function renderPanel(setup: Setup = {}, onError = vi.fn()) {
       <MemoryPolicyAdminPanel modules={[vectorModule]} onNotice={() => undefined} onError={onError} />
     </AuthProvider>,
   );
-  await screen.findByText('Tenant memory policy');
+  await screen.findByText('Organization memory policy');
   return { calls, onError };
 }
 
-const save = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i })); }); };
+const save = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save organization policy/i })); }); };
 const rankingPut = (calls: Call[]) => calls.find((call) => call.url.endsWith('/api/admin/memory/ranking-policy'))?.body;
 const policyPut = (calls: Call[]) => calls.find((call) => call.url.endsWith('/api/admin/memory-policy'));
 
@@ -128,7 +128,7 @@ describe('memory retrieval knobs on the tenant policy screen', () => {
     expect(screen.getByLabelText('Vector weight')).toBeDisabled();
     expect(screen.getByLabelText('RRF k')).toBeDisabled();
     expect(screen.getByLabelText('Recency half-life (hours)')).toBeDisabled();
-    expect(screen.getByText(/Ignores the tier weights, the recency half-life and the importance weight/)).toBeInTheDocument();
+    expect(screen.getByText(/Ignores the tier weights and the recency half-life/)).toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Strategy' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Reciprocal rank fusion' }));
@@ -230,7 +230,7 @@ describe('memory embedding section on the tenant policy screen', () => {
     const { fetchMock } = createFetch();
     global.fetch = fetchMock as unknown as typeof fetch;
     render(<AuthProvider><MemoryPolicyAdminPanel modules={[vectorModule, openai]} onNotice={() => undefined} onError={() => undefined} /></AuthProvider>);
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
     const select = screen.getByRole('combobox', { name: 'Embedding module' });
     // The stored module is one of the enabled providers: it is not reported as unavailable.
     expect(document.body.textContent).not.toMatch(/openai (not enabled)/);
@@ -266,14 +266,14 @@ describe('memory embedding section on the tenant policy screen', () => {
   });
 
   it('shows the refusal of an embedding change over stored vectors and starts the re-embedding from it', async () => {
-    const message = 'The memories of this tenant are embedded with openai / text-embedding-3-small / 1536 dimensions. Changing it needs a re-embedding.';
+    const message = 'The memories of this organization are embedded with openai / text-embedding-3-small / 1536 dimensions. Changing it needs a re-embedding.';
     const { calls, onError } = await renderPanel({
       policyPut: () => jsonResponse({ code: 'memory_embedding_change_requires_reindex', message }, false, 409),
     });
     fireEvent.change(screen.getByLabelText('Embedding dimensions'), { target: { value: '3072' } });
     await save();
     expect(await screen.findByText(/Saving this embedding was refused/)).toBeInTheDocument();
-    expect(screen.getByText(/The memories of this tenant are embedded with openai/)).toBeInTheDocument();
+    expect(screen.getByText(/The memories of this organization are embedded with openai/)).toBeInTheDocument();
     expect(onError).not.toHaveBeenCalledWith(message);
     // Nothing else was saved: the ranking route was not called.
     expect(calls.some((call) => call.url.endsWith('/api/admin/memory/ranking-policy'))).toBe(false);
@@ -297,7 +297,7 @@ describe('memory embedding section on the tenant policy screen', () => {
     });
     expect(await screen.findByText('A re-embedding is needed')).toBeInTheDocument();
     expect(screen.getByText(/The policy asks for openai \/ text-embedding-3-large \/ 3072 dimensions/)).toBeInTheDocument();
-    expect(screen.getByText('The host default embedding changed')).toBeInTheDocument();
+    expect(screen.getByText('The server default embedding changed')).toBeInTheDocument();
     expect(within(document.body).getAllByRole('button', { name: 'Start the re-embedding' }).length).toBeGreaterThan(0);
   });
 });

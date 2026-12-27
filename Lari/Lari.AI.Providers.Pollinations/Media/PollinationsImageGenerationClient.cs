@@ -1,3 +1,4 @@
+using Lari.AI.Core.Generation.Download;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -17,8 +18,8 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly PollinationsOptions options;
-    private static readonly Lazy<HttpClient> SharedDownloadClient = new(() => new HttpClient(
-        new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }));
+    // The result URL is named by the provider response, so the connection refuses a private, link-local or metadata address.
+    private static readonly Lazy<HttpClient> SharedDownloadClient = new(() => new HttpClient(SafeMediaHttpHandler.Create()));
     private readonly HttpClient httpClient;
     private readonly HttpClient? downloadClient;
 
@@ -43,8 +44,8 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Uses <see cref="PollinationsOptions.ImageModel"/> (the request carries no model). The aspect ratio maps to <c>1536x1024</c> (16:9),
-    /// <c>1024x1536</c> (9:16) or <c>1024x1024</c> (anything else). With exactly one materialized reference image the call is delegated to
+    /// Uses <see cref="ImageGenerationRequest.ModelId"/> when the request names one, else <see cref="PollinationsOptions.ImageModel"/>. The aspect ratio maps to <c>1536x1024</c> (3:2 exactly, 16:9 approximated, and the result then carries a warning),
+    /// <c>1024x1536</c> (2:3 exactly, 9:16 approximated) or <c>1024x1024</c> (1:1 or empty); any other ratio throws <see cref="ArgumentException"/> listing the accepted ones. With exactly one materialized reference image the call is delegated to
     /// <see cref="EditAsync"/>; more than one reference, or a reference that is not materialized, throws <see cref="ArgumentException"/>.
     /// </remarks>
     public async Task<ImageGenerationResult> GenerateAsync(
@@ -52,6 +53,7 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        var model = ImageModelIds.Resolve(request.ModelId, options.ImageModel);
         if (request.References.Count > 0)
         {
             if (request.References.Count > 1 || request.References.Any(reference => !reference.IsMaterialized))
@@ -62,7 +64,8 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
             }
 
             var reference = request.References[0];
-            return await EditAsync(
+            return await EditCoreAsync(
+                model,
                 new ImageEditRequest(
                     request.Prompt,
                     reference.Content!,
@@ -75,7 +78,7 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
 
         var body = JsonSerializer.Serialize(new
         {
-            model = options.ImageModel,
+            model,
             prompt = request.Prompt,
             size = MapSize(request.AspectRatio),
             quality = request.Quality,
@@ -94,14 +97,26 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
             options,
             timeout.Token).ConfigureAwait(false);
 
-        return await ParseResponseAsync(response, "image generation", timeout.Token).ConfigureAwait(false);
+        var generated = await ParseResponseAsync(response, "image generation", model, timeout.Token).ConfigureAwait(false);
+        return request.AspectRatio?.Trim() switch
+        {
+            "16:9" => generated with { Warnings = ["The aspect ratio 16:9 was approximated as 3:2 (1536x1024)."] },
+            "9:16" => generated with { Warnings = ["The aspect ratio 9:16 was approximated as 2:3 (1024x1536)."] },
+            _ => generated
+        };
     }
 
     /// <inheritdoc/>
     /// <remarks>Throws <see cref="ArgumentException"/> when the prompt is blank or the image is empty. Non-success responses throw <see cref="Exceptions.PollinationsException"/>; an empty or unparsable body throws <see cref="InvalidDataException"/>.</remarks>
-    public async Task<ImageGenerationResult> EditAsync(
+    public Task<ImageGenerationResult> EditAsync(
         ImageEditRequest request,
         CancellationToken cancellationToken = default)
+        => EditCoreAsync(options.ImageModel, request, cancellationToken);
+
+    private async Task<ImageGenerationResult> EditCoreAsync(
+        string model,
+        ImageEditRequest request,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
         if (request.Image is not { Length: > 0 })
@@ -115,7 +130,7 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
             () =>
             {
                 var content = new MultipartFormDataContent();
-                content.Add(new StringContent(options.ImageModel), "model");
+                content.Add(new StringContent(model), "model");
                 content.Add(new StringContent(request.Prompt), "prompt");
                 content.Add(new StringContent("b64_json"), "response_format");
                 content.Add(new StringContent(Math.Max(1, request.Count).ToString(System.Globalization.CultureInfo.InvariantCulture)), "n");
@@ -135,12 +150,13 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
             options,
             timeout.Token).ConfigureAwait(false);
 
-        return await ParseResponseAsync(response, "image edit", timeout.Token).ConfigureAwait(false);
+        return await ParseResponseAsync(response, "image edit", model, timeout.Token).ConfigureAwait(false);
     }
 
     private async Task<ImageGenerationResult> ParseResponseAsync(
         HttpResponseMessage response,
         string operation,
+        string model,
         CancellationToken cancellationToken)
     {
         if (!response.IsSuccessStatusCode)
@@ -149,14 +165,17 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
         }
 
         var contentType = response.Content.Headers.ContentType?.MediaType;
-        var payload = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        var payload = await PollinationsMediaGuards.ReadBoundedAsync(
+            response.Content, options.MaxDownloadBytes, "image response", cancellationToken).ConfigureAwait(false);
         var requestId = response.Headers.TryGetValues("x-request-id", out var requestIds)
             ? requestIds.FirstOrDefault()
             : null;
 
         if (contentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
         {
-            return Result([new GeneratedImage(payload, contentType, ProviderRequestId: requestId).WithDimensionsFromContent()], requestId);
+            var sniffed = PollinationsMediaGuards.SniffImageType(payload)
+                ?? throw new InvalidDataException($"Pollinations returned a {operation} response that is not an image.");
+            return Result([new GeneratedImage(payload, sniffed, ProviderRequestId: requestId).WithDimensionsFromContent()], model);
         }
 
         if (payload.Length == 0)
@@ -191,7 +210,8 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
                     throw new InvalidDataException("Pollinations returned invalid base64 image content.", ex);
                 }
 
-                itemContentType = ContentType(item.OutputFormat);
+                itemContentType = PollinationsMediaGuards.SniffImageType(bytes)
+                    ?? throw new InvalidDataException("Pollinations returned base64 content that is not an image.");
             }
             else if (!string.IsNullOrWhiteSpace(item.Url))
             {
@@ -211,7 +231,7 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
                 Usage: usage).WithDimensionsFromContent());
         }
 
-        return Result(images, requestId);
+        return Result(images, model);
     }
 
     private async Task<(byte[] Content, string ContentType)> DownloadAsync(
@@ -220,33 +240,23 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
     {
         // The shared client carries the bearer key as a default header, which a per-request null cannot remove, so a result URL
         // (a host the provider response names, not the configured endpoint) is fetched with a client that has no credentials
-        // and never follows a redirect. Only absolute http(s) URLs are accepted.
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        // and never follows a redirect. Only absolute https URLs are accepted.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
-            throw new InvalidDataException("Pollinations returned an image URL that is not an absolute http(s) URL.");
+            throw new InvalidDataException("Pollinations returned an image URL that is not an absolute https URL.");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        using var response = await (downloadClient ?? SharedDownloadClient.Value).SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await PollinationsTransport.CreateExceptionAsync(response, "image download", cancellationToken).ConfigureAwait(false);
-        }
-
-        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        if (bytes.Length == 0)
-        {
-            throw new InvalidDataException("Pollinations image URL returned empty content.");
-        }
-
-        return (bytes, response.Content.Headers.ContentType?.MediaType ?? "image/png");
+        // The host of the endpoint and the operator's list are the only places a result may come from; the file must be an image.
+        var hosts = options.DownloadHostAllowlist.Append(new Uri(options.BaseUrl).Host).ToArray();
+        var downloader = new SafeMediaDownloader(
+            new SafeMediaDownloadPolicy("Pollinations", hosts, options.MaxDownloadBytes, options.MaxDownloadBytes),
+            downloadClient ?? SharedDownloadClient.Value);
+        var media = await downloader.DownloadAsync(uri, MediaKind.Image, cancellationToken).ConfigureAwait(false);
+        return (media.Content, media.ContentType);
     }
 
-    private ImageGenerationResult Result(IReadOnlyList<GeneratedImage> images, string? requestId)
-        => new(images, "pollinations", options.ImageModel);
+    private static ImageGenerationResult Result(IReadOnlyList<GeneratedImage> images, string model)
+        => new(images, "pollinations", model);
 
     private Uri BuildUri(string path)
         => new($"{options.BaseUrl.TrimEnd('/')}/{path.TrimStart('/')}");
@@ -254,18 +264,11 @@ public sealed class PollinationsImageGenerationClient : IImageGenerationClient, 
     private static string MapSize(string? aspectRatio)
         => aspectRatio?.Trim() switch
         {
-            "16:9" => "1536x1024",
-            "9:16" => "1024x1536",
-            "1:1" => "1024x1024",
-            _ => "1024x1024"
-        };
-
-    private static string ContentType(string? format)
-        => format?.Trim().ToLowerInvariant() switch
-        {
-            "jpg" or "jpeg" => "image/jpeg",
-            "webp" => "image/webp",
-            _ => "image/png"
+            null or "" or "1:1" => "1024x1024",
+            "3:2" or "16:9" => "1536x1024",
+            "2:3" or "9:16" => "1024x1536",
+            var other => throw new ArgumentException(
+                $"Pollinations images do not support the aspect ratio '{other}'. Supported ratios: 1:1, 3:2, 2:3, 16:9 (approximated as 3:2), 9:16 (approximated as 2:3).", nameof(aspectRatio))
         };
 
     private static string FileNameFor(string? contentType)

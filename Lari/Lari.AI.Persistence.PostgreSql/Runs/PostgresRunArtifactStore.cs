@@ -111,4 +111,17 @@ public sealed class PostgresRunArtifactStore : PostgresStoreBase, IRunArtifactSt
     private static RunArtifactRecord Read(NpgsqlDataReader reader, string tenantId, AgentRunId runId) => new(
         tenantId, runId, reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetString(4),
         reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero));
+
+    /// <inheritdoc />
+    /// <remarks>Removes the records only; the file bytes are in the host's file store.</remarks>
+    public async ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_run_artifacts WHERE tenant_id = @tenant AND run_id = ANY(@runs)", connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("runs", runIds.Select(runId => runId.Value).ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }

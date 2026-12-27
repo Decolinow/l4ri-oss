@@ -17,8 +17,8 @@ namespace Lari.AI.Providers.GoogleGemini.Media;
 /// module <c>DefaultVoiceId</c>. The delivery style is the request setting <c>style</c> (a short description such as "calm and warm",
 /// sent as the documented <c>speech_metadata.style</c>; stage directions belong there, never in the text, which is read verbatim).
 /// The language is detected by the service from the text (pt-BR works without a field), so <see cref="SpeechSynthesisRequest.LanguageCode"/>
-/// is accepted and not sent. A call is billed once; a timeout after the request left is <see cref="GeminiException.IsOutcomeUnknown"/>
-/// and is never replayed. The API key is only the <c>x-goog-api-key</c> header and never appears in a message or a log.
+/// is accepted and not sent. A call is billed once; a 5xx answer or a timeout after the request left is
+/// <see cref="GeminiException.IsOutcomeUnknown"/> and is never replayed. The API key is only the <c>x-goog-api-key</c> header and never appears in a message or a log.
 /// </para>
 /// </summary>
 public sealed class GeminiSpeechClient(GeminiOptions options, HttpClient httpClient, ILogger? logger = null) : ISpeechSynthesisClient
@@ -85,7 +85,8 @@ public sealed class GeminiSpeechClient(GeminiOptions options, HttpClient httpCli
                 () => _sender.Create(HttpMethod.Post, GeminiSpeechWire.Path, body),
                 options.SpeechTimeoutSeconds,
                 options.MaxResponseBytes + 4096,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                serverErrorIsOutcomeUnknown: true).ConfigureAwait(false);
             output = GeminiSpeechWire.Parse(options, response.Body);
         }
         catch (GeminiException exception)

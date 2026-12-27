@@ -42,7 +42,8 @@ public sealed class AbandonedRunRecoveryService : BackgroundService
     public const int DefaultPageSize = 100;
 
     private static readonly TimeSpan ReclaimLeaseDuration = TimeSpan.FromSeconds(30);
-    private const string AbandonedReason = "Run abandoned: no active worker held the coordination lease.";
+    private const string AbandonedReason =
+        "The run was interrupted: the server executing it stopped before it finished, for example in a restart. It does not resume on its own; run it again to retry.";
 
     private readonly IRunStore _runStore;
     private readonly IDistributedLockService _lockService;
@@ -252,7 +253,8 @@ public sealed class AbandonedRunRecoveryService : BackgroundService
                     {
                         RunId = run.Id,
                         TenantId = run.TenantId,
-                        Sequence = lastSequence + 1
+                        Sequence = lastSequence + 1,
+                        Error = new AgentRunError("abandoned", Retryable: true)
                     },
                     fencingToken,
                     cancellationToken))

@@ -21,7 +21,7 @@ namespace Lari.AI.Runtime.Runs.Orchestration;
 /// from its Redis lease. Without it, two concurrent calls could both pass the
 /// dispatch check and invoke a non-idempotent tool twice.
 /// </remarks>
-public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator
+public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator, ILocalRunExecution
 {
     private readonly IAgentRuntime _runtime;
     private readonly IRunStore _runStore;
@@ -49,6 +49,23 @@ public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator
         _cancellationStore = cancellationStore ?? new InMemoryRunCancellationStore();
         _cancellationPollInterval = cancellationPollInterval;
         _skillActivationStore = skillActivationStore;
+    }
+
+    /// <inheritdoc />
+    public IDisposable? TryHoldIdleRun(AgentRunId runId)
+        => _processing.TryAdd(runId.Value, 0) ? new IdleRunHold(_processing, runId.Value) : null;
+
+    private sealed class IdleRunHold(ConcurrentDictionary<Guid, byte> processing, Guid runId) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                processing.TryRemove(runId, out _);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -118,6 +135,7 @@ public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator
                         evt.Sequence,
                         evt.Timestamp)
                     {
+                        TenantId = run.TenantId,
                         LastEventType = evt.Type,
                         LastMessage = evt.Message
                     },
@@ -147,7 +165,7 @@ public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator
                     && await _cancellationStore.IsCancellationRequestedAsync(runId, CancellationToken.None))
                 {
                     var paused = await _runStore.GetAsync(runId, tenantId, CancellationToken.None);
-                    if (paused?.State == AgentRunState.WaitingForApproval)
+                    if (paused is not null && AgentRunTransitions.IsPaused(paused.State))
                     {
                         try
                         {
@@ -180,6 +198,7 @@ public sealed class SingleNodeAgentRunOrchestrator : IAgentRunOrchestrator
         {
             AgentRunEventType.RunStarted => AgentRunState.Running,
             AgentRunEventType.ApprovalRequested => AgentRunState.WaitingForApproval,
+            AgentRunEventType.UserQuestionAsked => AgentRunState.WaitingForInput,
             AgentRunEventType.RunCompleted => AgentRunState.Completed,
             AgentRunEventType.RunFailed => AgentRunState.Failed,
             AgentRunEventType.BudgetExceeded => AgentRunState.Failed,

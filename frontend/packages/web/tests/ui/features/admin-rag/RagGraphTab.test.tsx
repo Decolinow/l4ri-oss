@@ -189,6 +189,13 @@ describe('RagGraphTab', () => {
     expect(screen.getByText('Refund').closest('td')).not.toBeNull();
   });
 
+  test('keeps the documents table inside its column, with no sideways scroll', async () => {
+    setup();
+    renderSection('?view=graph');
+    const cell = await screen.findByRole('columnheader', { name: 'Document' });
+    expect(cell.closest('table')!.getAttribute('style') ?? '').not.toContain('max-content');
+  });
+
   test('pages the chunks', async () => {
     const calls = setup();
     renderSection(`?view=graph&collection=${COLLECTION}&document=${DOCUMENT}`);

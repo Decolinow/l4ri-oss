@@ -47,11 +47,11 @@ Indexed 40 documents, 40 chunks; 20 queries with graded relevance.
 == Step 2: Run the five configurations
 Configuration                              Recall@5  MRR    nDCG@10
 -----------------------------------------  --------  -----  -------
-vector only                                0.733     0.760  0.744
-keyword + vector (RRF)                     0.875     0.904  0.865
-keyword + vector (weighted)                0.858     0.892  0.848
-graph + vector (GraphVector)               0.833     0.788  0.780
-GraphVector, graph slower than its budget  0.733     0.760  0.744
+vector only                                0.733     0.742  0.741
+keyword + vector (RRF)                     0.842     0.931  0.874
+keyword + vector (weighted)                0.892     0.938  0.892
+graph + vector (GraphVector)               0.783     0.813  0.791
+GraphVector, graph slower than its budget  0.733     0.742  0.741
 ```
 
 Steps 3 to 6 (the queries where the configurations disagree, the slow-graph check, the policy options and a citation) are in the guide.

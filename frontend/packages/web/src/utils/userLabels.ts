@@ -1,3 +1,14 @@
+import { getLanguage, msg, t } from '../i18n';
+/** Events recorded before this day carry no copy of the actor's name. */
+export const NAMES_RECORDED_SINCE = new Date(2026, 11, 26);
+
+/** What a screen says when nothing records who acted; `at` is when it happened, so an old event says why. */
+export function noRecordOfWho(at?: string | null): string {
+  return at && new Date(at) < NAMES_RECORDED_SINCE
+    ? t('No record of who it was (before {date})', { date: NAMES_RECORDED_SINCE.toLocaleDateString(getLanguage()) })
+    : t('No record of who it was');
+}
+
 /** The few user fields a label needs; a full access profile satisfies it. */
 export interface UserLabelSource {
   userId: string;
@@ -15,7 +26,7 @@ export interface UserLabel {
 }
 
 /** The label of a user that cannot be named. */
-export const UNKNOWN_USER = 'Unknown user';
+export const UNKNOWN_USER = msg('Unknown user');
 
 const RAW_USER_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,})$/i;
 
@@ -45,7 +56,7 @@ export function describeUser(
   const user = users?.find((candidate) => candidate.userId === id);
   const label = user?.displayName?.trim() || user?.userName?.trim();
   if (label) return { text: label, known: true };
-  if (isRawUserId(id)) return { text: UNKNOWN_USER, hint: `User ${shortId(id)}`, known: false };
+  if (isRawUserId(id)) return { text: t(UNKNOWN_USER), hint: t('User {id}', { id: shortId(id) }), known: false };
   return { text: id, known: true };
 }
 

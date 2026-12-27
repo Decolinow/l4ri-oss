@@ -6,11 +6,11 @@ import { lariIcons } from '../../design-system/icons/lariIcons';
  */
 export function AgentGlyph() {
   const Icon = lariIcons.agent;
-  return <span aria-hidden="true" className="agent-glyph"><Icon /></span>;
+  return <span aria-hidden="true" className="agent-glyph"><Icon aria-hidden /></span>;
 }
 
 /** The topology glyph: the agent tree and the tab that opens it, nothing else. */
 export function TopologyGlyph() {
   const Icon = lariIcons.topology;
-  return <span aria-hidden="true" className="agent-glyph"><Icon /></span>;
+  return <span aria-hidden="true" className="agent-glyph"><Icon aria-hidden /></span>;
 }

@@ -23,18 +23,13 @@ namespace Lari.AI.Persistence.Integration.Tests;
 /// skips (rather than fails) when Neo4j isn't reachable — same pattern as
 /// <see cref="Neo4jGraphStoreFactoryResolverTests"/>.
 /// </summary>
-public sealed class LariNeo4jMemoryExtensionsTests : IAsyncLifetime
+public sealed class LariNeo4jMemoryExtensionsTests : IAsyncDisposable
 {
     private readonly string _tenantId = IntegrationInfrastructure.UniqueDatabaseName("tenant");
     private readonly string _otherTenantId = IntegrationInfrastructure.UniqueDatabaseName("tenant");
     private IDriver? _cleanupDriver;
     private Neo4jGraphStoreHandle? _ragHandle;
     private Neo4jGraphStoreHandle? _memoryHandle;
-
-    public async ValueTask InitializeAsync()
-    {
-        _cleanupDriver = await IntegrationInfrastructure.TryConnectNeo4jAsync();
-    }
 
     public async ValueTask DisposeAsync()
     {
@@ -63,12 +58,12 @@ public sealed class LariNeo4jMemoryExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public void AddLariNeo4jMemory_DefaultName_PreservesCanonicalSingleInstanceBehavior()
+    public async Task AddLariNeo4jMemory_DefaultName_PreservesCanonicalSingleInstanceBehavior()
     {
         var services = new ServiceCollection();
         services.AddLariNeo4jMemory(uri: "bolt://neo4j.invalid:7687", user: "neo4j", password: "pw");
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         // Canonical instance keeps the eager graph tier + default handle the
         // resolver falls back to when nothing is bound, plus exactly one
@@ -129,12 +124,12 @@ public sealed class LariNeo4jMemoryExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public void AddLariNeo4jMemory_ExplicitNeo4jName_IsTreatedAsCanonical()
+    public async Task AddLariNeo4jMemory_ExplicitNeo4jName_IsTreatedAsCanonical()
     {
         var services = new ServiceCollection();
         services.AddLariNeo4jMemory(name: "neo4j");
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         Assert.NotNull(provider.GetService<IMemoryBackend>());
         Assert.NotNull(provider.GetService<IGraphStoreHandle>());
@@ -145,6 +140,7 @@ public sealed class LariNeo4jMemoryExtensionsTests : IAsyncLifetime
     [Fact]
     public async Task NamedRegistrations_ResolveCapabilityScopedInstances_AgainstRealNeo4j()
     {
+        _cleanupDriver = await IntegrationInfrastructure.TryConnectNeo4jAsync();
         if (_cleanupDriver is null)
         {
             Assert.Skip($"Neo4j at {IntegrationInfrastructure.Neo4jEndpointForDiagnostics} is not reachable.");

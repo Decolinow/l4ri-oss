@@ -89,7 +89,8 @@ test('connects with WebSockets only and no negotiate request, so no session affi
   expect(url).toBe('http://localhost:5273/hubs/lari/runs');
   expect(options.skipNegotiation).toBe(true);
   expect(options.transport).toBe(signalR.HttpTransportType.WebSockets);
-  expect(options.accessTokenFactory()).toBe('test-token');
+  // The token never goes to the hub: the factory asks for a one-use ticket (useRunTrace.ticket.test.ts).
+  expect(typeof options.accessTokenFactory).toBe('function');
 });
 
 test('loads the durable event history and subscribes after its last sequence', async () => {

@@ -7,6 +7,8 @@ using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
+using Lari.AI.Core.Tools.Domain;
+using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Runtime.Agents.Execution.Cli;
 using Lari.AI.Runtime.Runs.Application;
 using Lari.AI.Runtime.Runs.Orchestration;
@@ -34,7 +36,10 @@ public sealed class CliApprovalsController(
     IRunStore? runStore = null,
     IRunEventBus? runEventBus = null,
     ILogger<CliApprovalsController>? logger = null,
-    ApprovalDecisionNotifier? decisionNotifier = null) : ControllerBase
+    ApprovalDecisionNotifier? decisionNotifier = null,
+    RunDrainTracker? drain = null,
+    ToolApprovalOptions? approvalOptions = null,
+    IEnumerable<IApprovalAccessCheck>? accessChecks = null) : ControllerBase
 {
     private string TenantId => User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
@@ -53,6 +58,17 @@ public sealed class CliApprovalsController(
     {
         if (approvals is null) return NotFound();
         var records = await approvals.ListAsync(TenantId, SeesAllRuns ? null : UserId, cancellationToken);
+        if (accessChecks?.Any() == true)
+        {
+            var shown = new List<CliApprovalRecord>();
+            foreach (var record in records)
+            {
+                if (await MayReachAsync(record, PermissionCeilings.FromPrincipal(User), cancellationToken)) shown.Add(record);
+            }
+
+            records = shown;
+        }
+
         return Ok(records.Select(r => new
         {
             r.Id, r.Operation, r.Summary, state = r.State.ToString().ToLowerInvariant(), r.UserId, r.CreatedAt, r.ExpiresAt, r.DecidedBy,
@@ -104,10 +120,27 @@ public sealed class CliApprovalsController(
     {
         if (approvals is null || !await CanDecideAsync(id, cancellationToken)) return NotFound();
 
+        if (approve && approvalOptions?.RequiresSecondPerson(TenantId) == true
+            && await FindVisibleAsync(id, cancellationToken) is { } asked
+            && approvalOptions.RefusesApprover(TenantId, asked.UserId, UserId))
+        {
+            return Conflict(new { message = ToolApprovalOptions.SecondPersonRequired });
+        }
+
+        var ceiling = PermissionCeilings.FromPrincipal(User);
+
+        if (approve && accessChecks?.Any() == true && !await MayApproveAsync(id, ceiling, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ApprovalAccess.Refused });
+        }
+
         // The run that asked is waiting for this decision: decide it as a decision on the run (the runtime records it on the
         // approval and on the run's checkpoint) and continue the run, like the run-level approval endpoints do.
         if (await FindWaitingRunAsync(id, cancellationToken) is { } waiting && runtime is not null && orchestrator is not null)
         {
+            if (!await DecisionCeiling.TryApplyAsync(runStore!, waiting, TenantId, ceiling, cancellationToken))
+                return Conflict(new { message = DecisionCeiling.Refused });
+
             try
             {
                 if (approve)
@@ -133,9 +166,13 @@ public sealed class CliApprovalsController(
 
             var tenantId = TenantId;
             _ = Task.Run(() => BackgroundRunDispatch.RunAsync(
-                orchestrator, runStore!, runEventBus!, (ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, waiting, tenantId));
+                orchestrator, runStore!, runEventBus!, (ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, waiting, tenantId, drain));
             return Ok(new { id, state = approve ? "approved" : "rejected", resumed = true });
         }
+
+        // No run waits, so a later run consumes the approval with its own permissions: a limited token cannot grant it.
+        if (approve && ceiling is not null)
+            return Conflict(new { message = "A limited access token can approve only a request that a run is waiting on." });
 
         var record = await approvals.DecideAsync(id, TenantId, approve, UserId, cancellationToken);
         if (record is null) return Conflict(new { message = "The request is no longer pending." });
@@ -161,18 +198,47 @@ public sealed class CliApprovalsController(
     private async Task<AgentRunId?> FindWaitingRunAsync(Guid approvalId, CancellationToken cancellationToken)
     {
         if (runStore is null) return null;
-        var records = await approvals!.ListAsync(TenantId, SeesAllRuns ? null : UserId, cancellationToken);
-        if (records.FirstOrDefault(r => r.Id == approvalId)?.RunId is not { } runId) return null;
+        if ((await FindVisibleAsync(approvalId, cancellationToken))?.RunId is not { } runId) return null;
         var run = await runStore.GetAsync(new AgentRunId(runId), TenantId, cancellationToken);
         return run is { State: AgentRunState.WaitingForApproval, ToolCallCheckpoint.CliApprovalId: { } waitingOn } && waitingOn == approvalId
             ? run.Id
             : null;
     }
 
-    private async Task<bool> CanDecideAsync(Guid id, CancellationToken cancellationToken)
+    private async Task<bool> MayApproveAsync(Guid id, IReadOnlyList<string>? ceiling, CancellationToken cancellationToken)
+        => await FindVisibleAsync(id, cancellationToken) is { } record && await MayReachAsync(record, ceiling, cancellationToken);
+
+    // A request of no run has no pinned scope; one of a run that cannot be read is refused.
+    private async Task<bool> MayReachAsync(CliApprovalRecord record, IReadOnlyList<string>? ceiling, CancellationToken cancellationToken)
     {
-        var records = await approvals!.ListAsync(TenantId, SeesAllRuns ? null : UserId, cancellationToken);
-        return records.Any(r => r.Id == id);
+        AgentRun? run = null;
+        if (record.RunId is { } runId)
+        {
+            run = runStore is null ? null : await runStore.GetAsync(new AgentRunId(runId), TenantId, cancellationToken);
+            if (run is null) return false;
+        }
+
+        return await ApprovalAccess.MayApproveAsync(accessChecks, new ApprovalPreviewRequest(
+            new ToolInvocationContext(record.Id.ToString("D"), string.Empty, "{}", run?.Id ?? new AgentRunId(Guid.Empty), TenantId)
+            {
+                UserId = UserId,
+                BrandId = run?.BrandId,
+                PermissionCeiling = ceiling
+            }, record.UserId), cancellationToken);
+    }
+
+    // Another person's request is decided, rejected or revoked only by who reaches what its run belongs to.
+    private async Task<bool> CanDecideAsync(Guid id, CancellationToken cancellationToken)
+        => await FindVisibleAsync(id, cancellationToken) is { } record
+            && (accessChecks?.Any() != true
+                || string.Equals(record.UserId, UserId, StringComparison.Ordinal)
+                || await MayReachAsync(record, PermissionCeilings.FromPrincipal(User), cancellationToken));
+
+    /// <summary>The request with this id when the caller may see it: its own, or any of the tenant for who sees all runs.</summary>
+    private async Task<CliApprovalRecord?> FindVisibleAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var record = await approvals!.GetAsync(id, TenantId, cancellationToken);
+        return record is not null && (SeesAllRuns || string.Equals(record.UserId, UserId, StringComparison.Ordinal)) ? record : null;
     }
 
     private Task RecordAsync(SecurityAuditAction action, Guid id, CancellationToken cancellationToken) =>

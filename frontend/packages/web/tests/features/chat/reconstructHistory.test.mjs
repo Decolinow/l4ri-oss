@@ -216,3 +216,116 @@ describe('reconstructHistory', () => {
     });
   });
 });
+
+describe('reconstructHistory with media parts', () => {
+  const part = (overrides = {}) => ({
+    mediaId: 'm-1',
+    kind: 'video',
+    contentType: 'video/mp4',
+    sizeBytes: 2048,
+    fileName: 'clip.mp4',
+    width: 640,
+    height: 360,
+    durationSeconds: 4,
+    posterMediaId: 'm-1-poster',
+    expiresAt: '2026-01-08T00:00:00Z',
+    state: 'available',
+    ...overrides,
+  });
+  const base = { role: 'assistant', content: 'Here is your video.', createdAt: '2026-01-01T00:00:00Z' };
+
+  it('maps mediaParts to media timeline items after the message text', () => {
+    const [message] = reconstructHistory([{ ...base, id: 'a-1', mediaParts: [part()] }], []);
+    assert.deepEqual(message.timeline.map((item) => item.kind), ['content', 'media']);
+    assert.equal(message.timeline[0].content, 'Here is your video.');
+    assert.equal(message.timeline[1].media.mediaId, 'm-1');
+    assert.equal(message.timeline[1].media.posterMediaId, 'm-1-poster');
+    assert.ok(message.timeline[1].sequence > message.timeline[0].sequence);
+    assert.equal(message.content, 'Here is your video.');
+  });
+
+  it('reads the parts from metadata as a JSON string and keeps expired and deleted states', () => {
+    const parts = [part(), part({ mediaId: 'm-2', state: 'expired' }), part({ mediaId: 'm-3', state: 'deleted' })];
+    const [message] = reconstructHistory([{ ...base, id: 'a-2', metadata: { mediaParts: JSON.stringify(parts) } }], []);
+    assert.deepEqual(message.timeline.filter((item) => item.kind === 'media').map((item) => item.media.state), ['available', 'expired', 'deleted']);
+  });
+
+  it('drops malformed and duplicate parts and tolerates broken JSON', () => {
+    const [message] = reconstructHistory([{
+      ...base,
+      id: 'a-3',
+      mediaParts: [part(), part(), { kind: 'video' }, part({ mediaId: 'x', kind: 'hologram' }), part({ mediaId: 'y', expiresAt: 'soon' }), null],
+    }], []);
+    assert.deepEqual(message.timeline.filter((item) => item.kind === 'media').map((item) => item.media.mediaId), ['m-1']);
+    const [broken] = reconstructHistory([{ ...base, id: 'a-4', metadata: { mediaParts: '{not json' } }], []);
+    assert.deepEqual(broken.timeline, []);
+  });
+
+  it('leaves a message without media exactly as before', () => {
+    const [message] = reconstructHistory([{ ...base, id: 'a-5' }], []);
+    assert.deepEqual(message.timeline, []);
+  });
+
+  it('puts media after the replayed run timeline and keeps a media-only message of that run visible', () => {
+    const events = [event({ runId: 'run-1', sequence: 1, message: 'Answer' })];
+    const messages = reconstructHistory([
+      { ...base, id: 'a-6', content: '', runId: 'run-1', mediaParts: [part()] },
+      { ...base, id: 'a-7', content: 'Answer', runId: 'run-1' },
+    ], events);
+    assert.equal(messages.length, 2);
+    const carrier = messages[1];
+    assert.ok(carrier.timeline.some((item) => item.kind === 'content'));
+    assert.equal(messages[0].timeline.at(-1).kind, 'media');
+  });
+
+  it('keeps an image-only user message in history', () => {
+    const [message] = reconstructHistory([{ id: 'u-image', role: 'user', content: '', createdAt: base.createdAt, mediaParts: [part({ kind: 'image', mediaId: 'img' })] }], []);
+    assert.equal(message.role, 'user');
+    assert.equal(message.timeline[0].media.mediaId, 'img');
+  });
+  it('adds media to a user message without a text item', () => {
+    const [message] = reconstructHistory([{ id: 'u-1', role: 'user', content: 'Look', createdAt: base.createdAt, mediaParts: [part({ kind: 'image', mediaId: 'img' })] }], []);
+    assert.deepEqual(message.timeline.map((item) => item.kind), ['media']);
+  });
+});
+
+describe('reconstructHistory: runs that ended without an answer', () => {
+  const user = (id, runId, content) => ({ id, role: 'user', content, runId, createdAt: '2026-01-01T00:00:00Z' });
+  const failedRun = (runId) => [
+    event({ type: AgentRunEventType.RunStarted, sequence: 1, runId }),
+    event({ type: AgentRunEventType.RunFailed, sequence: 2, runId, message: 'The model is not available.' }),
+  ];
+
+  it('shows the failed turn after the question it failed on', () => {
+    const messages = reconstructHistory([user('u-1', 'root-1', 'Hi')], failedRun('root-1'));
+
+    assert.deepEqual(messages.map((message) => message.role), ['user', 'assistant']);
+    assert.deepEqual(fields(messages[1], ['runId', 'status']), { runId: 'root-1', status: 'failed' });
+    assert.match(JSON.stringify(messages[1]), /The model is not available\./);
+  });
+
+  it('adds nothing for a run that is still going', () => {
+    const messages = reconstructHistory([user('u-1', 'root-1', 'Hi')], failedRun('root-1').slice(0, 1));
+
+    assert.deepEqual(messages.map((message) => message.role), ['user']);
+  });
+
+  it('shows a question that was retried once', () => {
+    const messages = reconstructHistory(
+      [
+        user('u-1', 'root-1', 'Hi'),
+        user('u-2', 'root-2', 'Hi'),
+        { id: 'a-2', role: 'assistant', content: 'Hello.', runId: 'root-2', createdAt: '2026-01-01T00:00:05Z' },
+      ],
+      failedRun('root-1')
+    );
+
+    assert.deepEqual(messages.map((message) => message.id), ['u-2', 'a-2']);
+  });
+
+  it('keeps a failed question that was followed by a different one', () => {
+    const messages = reconstructHistory([user('u-1', 'root-1', 'Hi'), user('u-2', 'root-2', 'Bye')], failedRun('root-1'));
+
+    assert.deepEqual(messages.map((message) => message.role), ['user', 'assistant', 'user']);
+  });
+});

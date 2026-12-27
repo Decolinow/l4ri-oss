@@ -129,19 +129,26 @@ public sealed class MongoRagIngestionWorkerTests : IAsyncLifetime
 
     private sealed class CountingVectorStore : IVectorStore
     {
+        // The ingestion runner checks the dimensions of the collection and reads back the points it wrote.
         public Task<IReadOnlyList<VectorPoint>> GetPointsAsync(string collectionName, IReadOnlyList<string> ids, bool includeVectors, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+            => Task.FromResult<IReadOnlyList<VectorPoint>>(ids.Where(_stored.ContainsKey).Select(id => new VectorPoint(id, new Dictionary<string, object>())).ToArray());
 
         public Task<VectorCollectionInfo?> GetCollectionInfoAsync(string collectionName, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+            => Task.FromResult<VectorCollectionInfo?>(new VectorCollectionInfo(0, 0, 0, 2, VectorDistance.Cosine, "green"));
 
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _stored = new();
         private int _upserted;
 
         public int UpsertedRecords => Volatile.Read(ref _upserted);
 
         public Task UpsertAsync(string collectionName, IEnumerable<VectorRecord> records, CancellationToken cancellationToken = default)
         {
-            Interlocked.Add(ref _upserted, records.Count());
+            foreach (var record in records)
+            {
+                _stored[record.Id] = true;
+                Interlocked.Increment(ref _upserted);
+            }
+
             return Task.CompletedTask;
         }
 

@@ -84,6 +84,13 @@ public sealed record McpServerRecord(
 
     private IReadOnlyDictionary<string, string>? _secretEnvironmentVariables;
 
+    /// <summary>
+    /// When true, every <c>tools/call</c> carries the identity of the caller (tenant, user, run, session) in <c>_meta</c> so one
+    /// shared server process can tell its callers apart. Off by default, because a server that does not expect it may reject
+    /// unknown members.
+    /// </summary>
+    public bool SendCallerIdentity { get; init; }
+
     /// <summary>Set when moving a credential-like environment value into a secret was attempted and failed.</summary>
     public bool CredentialMigrationFailed { get; init; }
 }

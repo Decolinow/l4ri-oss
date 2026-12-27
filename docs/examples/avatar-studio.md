@@ -71,7 +71,7 @@ Linux/macOS (bash):
 dotnet run --project Lari/Lari.Samples.AvatarStudio -- --out /tmp/avatar-out
 ```
 
-Options: `--out <dir>` (default `out` in the current folder, ignored by git), `--pick <n>` (the voice preview, default 1), `--max-polls <n>` (default 10), `--resume`, `--consent <file>` (default `data/consent-example.json`) and `--json`. With `--max-polls 2` the run stops after two checks with exit code 3 and a saved `handle.json`; the next run with `--resume` finishes the same job.
+Options: `--out <dir>` (default `out/avatar-studio` in the current folder, ignored by git; give the example a folder of its own, because the local storage provider refuses one that already holds files it did not write), `--pick <n>` (the voice preview, default 1), `--max-polls <n>` (default 10), `--resume`, `--consent <file>` (default `data/consent-example.json`) and `--json`. With `--max-polls 2` the run stops after two checks with exit code 3 and a saved `handle.json`; the next run with `--resume` finishes the same job.
 
 The output folder holds `speech.wav`, `avatar.mp4`, `avatar.srt`, `avatar.png`, `handle.json` and a `.lari.json` sidecar file per stored object (written by the local storage provider). Never commit generated media or a handle.
 

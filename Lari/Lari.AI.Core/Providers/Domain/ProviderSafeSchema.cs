@@ -6,7 +6,7 @@ namespace Lari.AI.Core.Providers.Domain;
 /// <summary>The structured-output dialect a provider accepts.</summary>
 public enum ProviderSchemaDialect
 {
-    /// <summary>Anthropic: no numeric or string bounds, <c>minItems</c> only 0 or 1, no <c>maxItems</c>, <c>additionalProperties</c> only false, no <c>oneOf</c> or <c>not</c>.</summary>
+    /// <summary>Anthropic: no numeric or string bounds, <c>minItems</c> only 0 or 1, no <c>maxItems</c>, <c>additionalProperties</c> only false, no <c>oneOf</c> or <c>not</c>, <c>nullable</c> rewritten as a null branch.</summary>
     Anthropic,
 
     /// <summary>Gemini: the string bounds (<c>minLength</c>, <c>maxLength</c>) are dropped by the service.</summary>
@@ -105,6 +105,15 @@ public static class ProviderSafeSchema
             {
                 Visit(child, dialect);
             }
+        }
+
+        // "nullable" is OpenAPI, not JSON Schema, and newer Claude models refuse it: the documented form is a null branch.
+        if (anthropic && schema.Remove("nullable", out var nullable)
+            && nullable is JsonValue nullableFlag && nullableFlag.TryGetValue<bool>(out var allowsNull) && allowsNull)
+        {
+            var original = schema.DeepClone();
+            schema.Clear();
+            schema["anyOf"] = new JsonArray(original, new JsonObject { ["type"] = "null" });
         }
     }
 }

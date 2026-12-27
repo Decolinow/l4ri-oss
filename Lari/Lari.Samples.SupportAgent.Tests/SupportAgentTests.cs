@@ -214,8 +214,7 @@ public sealed class SupportAgentTests
         var keyword = await desk.RankAsync(SupportAgentApp.PolicyQuery, new HybridSearchConfig { VectorEnabled = false, KeywordEnabled = true }, ct);
         var fused = await desk.RankAsync(SupportAgentApp.PolicyQuery, SupportDesk.DefaultSearch, ct);
 
-        Assert.NotEqual(Answer, vector[0]);
-        Assert.Contains(Answer, vector);
+        Assert.Equal(Answer, vector[0]);
         Assert.NotEqual(Answer, keyword[0]);
         Assert.Contains(Answer, keyword);
         Assert.Equal(Answer, fused[0]);

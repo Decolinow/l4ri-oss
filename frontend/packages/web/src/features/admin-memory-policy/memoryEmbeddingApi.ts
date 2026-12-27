@@ -1,4 +1,5 @@
 import type { MemoryEmbeddingPolicyView, MemoryEmbeddingProfile } from '../../types';
+import { msg, t } from '../../i18n';
 
 /** The shapes of the memory embedding API (`api/admin/memory/embedding`): status, re-embedding runs and the vector job queue. */
 
@@ -111,19 +112,23 @@ export const sameEmbeddingDraft = (a: EmbeddingDraft, b: EmbeddingDraft) =>
 export function validateEmbeddingDraft(draft: EmbeddingDraft): string | null {
   if (!draft.dimensions.trim()) return null;
   const dimensions = Number(draft.dimensions);
-  if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > 8192) return 'dimensions must be between 1 and 8192.';
+  if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > 8192) return t('dimensions must be between 1 and 8192.');
   return null;
 }
 
 export const describeProfile = (profile: { module?: string | null; model?: string | null; dimensions: number }) =>
-  `${profile.module?.trim() ? profile.module : 'host default'} / ${profile.model?.trim() ? profile.model : 'module default model'} / ${profile.dimensions} dimensions`;
+  t('{module} / {model} / {dimensions} dimensions', {
+    module: profile.module?.trim() ? profile.module : t('server default'),
+    model: profile.model?.trim() ? profile.model : t('module default model'),
+    dimensions: profile.dimensions,
+  });
 
 const SOURCE_LABELS: Record<string, string> = {
-  active: 'the vectors already stored',
-  policy: 'this policy',
-  host: 'the host default',
+  active: msg('the vectors already stored'),
+  policy: msg('this policy'),
+  host: msg('the server default'),
 };
-export const describeSource = (source: string) => SOURCE_LABELS[source] ?? source;
+export const describeSource = (source: string) => (SOURCE_LABELS[source] ? t(SOURCE_LABELS[source]) : source);
 
 /** An age in seconds as a short text: 40 s, 5 min, 3 h, 2 d. */
 export function formatAge(seconds: number): string {

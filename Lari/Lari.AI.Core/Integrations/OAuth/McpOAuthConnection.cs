@@ -19,7 +19,9 @@ public enum McpOAuthClientRegistration
     /// <summary>The client id was configured by the administrator.</summary>
     PreRegistered,
     /// <summary>The client registered itself at the authorization server.</summary>
-    Dynamic
+    Dynamic,
+    /// <summary>The client id is the address of the metadata document the host serves.</summary>
+    MetadataDocument
 }
 
 /// <summary>
@@ -61,6 +63,12 @@ public sealed record McpOAuthConnection(
 
     /// <summary>The redirect URI a dynamically registered client was registered with; a changed callback address needs a new registration.</summary>
     public string? RegisteredRedirectUri { get; init; }
+
+    /// <summary>
+    /// The <c>registration_client_uri</c> (RFC 7592) of a dynamically registered client whose authorization server lets it be
+    /// deleted; <c>null</c> otherwise. Its access token is the secret <see cref="McpOAuthSecretKeys.Registration"/>.
+    /// </summary>
+    public string? RegistrationClientUri { get; init; }
 
     /// <summary>Scopes the authorization server granted. Empty by default.</summary>
     public IReadOnlyList<string> GrantedScopes { get; init; } = [];

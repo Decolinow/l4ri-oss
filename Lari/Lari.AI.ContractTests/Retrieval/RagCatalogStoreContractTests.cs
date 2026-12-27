@@ -186,6 +186,49 @@ public abstract class RagCatalogStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListDocumentSummaries_ReturnsTheListWithoutTheText()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var collectionId = Guid.NewGuid();
+        var document = Track(NewDocument(tenant, collectionId) with { Content = "the whole text", ContentHash = "h", ChunkIds = ["c-0", "c-1"] });
+        await store.UpsertDocumentAsync(document, Ct);
+        await store.UpsertDocumentAsync(Track(NewDocument(NewTenant(), collectionId)), Ct);
+
+        var summary = Assert.Single(await store.ListDocumentSummariesAsync(collectionId, tenant, Ct));
+
+        Assert.Equal(document.Id, summary.Id);
+        Assert.Equal(string.Empty, summary.Content);
+        Assert.Equal("h", summary.ContentHash);
+        Assert.Equal(["c-0", "c-1"], summary.ChunkIds);
+        // The stored document keeps its text.
+        Assert.Equal("the whole text", (await store.GetDocumentAsync(document.Id, tenant, Ct))!.Content);
+    }
+
+    [Fact]
+    public async Task Document_WithAnUnfinishedUpdate_KeepsThePreviousVersionAndThePendingChunks()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var collectionId = Guid.NewGuid();
+        var previous = NewDocument(tenant, collectionId) with { Content = "old text", ChunkIds = ["old-0"] };
+        var document = Track(previous with
+        {
+            Content = "new text", ChunkIds = [], PreviousVersion = previous, PendingChunkIds = ["new-0", "new-1"]
+        });
+        await store.UpsertDocumentAsync(document, Ct);
+
+        var loaded = (await store.GetDocumentAsync(document.Id, tenant, Ct))!;
+        var summary = Assert.Single(await store.ListDocumentSummariesAsync(collectionId, tenant, Ct));
+
+        Assert.Equal("old text", loaded.PreviousVersion!.Content);
+        Assert.Equal(["old-0"], loaded.PreviousVersion.ChunkIds);
+        Assert.Equal(["new-0", "new-1"], loaded.PendingChunkIds!);
+        Assert.Equal(string.Empty, summary.PreviousVersion!.Content);
+        Assert.Equal(["old-0"], summary.PreviousVersion.ChunkIds);
+    }
+
+    [Fact]
     public async Task Document_RoundTripsEveryField()
     {
         var store = RequireStore();
@@ -547,6 +590,35 @@ public abstract class RagCatalogStoreContractTests : IAsyncLifetime
         Assert.Equal(first.Title, duplicate.ExistingTitle);
         Assert.Equal(collectionId, duplicate.CollectionId);
         Assert.Equal("hash-a", duplicate.ContentHash);
+        Assert.Single(await store.ListDocumentsAsync(collectionId, tenant, Ct));
+    }
+
+    [Fact]
+    public async Task UpsertDocument_ConcurrentUploadsOfTheSameContent_StoreExactlyOne()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var collectionId = Guid.NewGuid();
+        var uploads = Enumerable.Range(0, 8)
+            .Select(_ => Track(NewDocument(tenant, collectionId) with { ContentHash = "hash-race" }))
+            .ToList();
+
+        var accepted = await Task.WhenAll(uploads.Select(upload => Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await store.UpsertDocumentAsync(upload, Ct);
+                    return true;
+                }
+                catch (RagDuplicateDocumentException)
+                {
+                    return false;
+                }
+            },
+            Ct)));
+
+        Assert.Single(accepted, stored => stored);
         Assert.Single(await store.ListDocumentsAsync(collectionId, tenant, Ct));
     }
 

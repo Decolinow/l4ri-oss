@@ -26,7 +26,7 @@ public sealed class HeyGenOptions
     /// <summary>Framing of the image in the video when the request names none: <c>cover</c> (default) or <c>contain</c>; any other value is refused when a request is submitted.</summary>
     public string Fit { get; set; } = "cover";
 
-    /// <summary>Engine name sent with the request. Empty means it is not sent; accepted values depend on the account.</summary>
+    /// <summary>Engine id sent with the request as <c>engine.type</c>. Empty means no engine is sent; accepted values depend on the account.</summary>
     public string Engine { get; set; } = string.Empty;
 
     /// <summary>Expressiveness sent with the request. Empty means it is not sent.</summary>
@@ -41,6 +41,8 @@ public sealed class HeyGenOptions
     public int MaxPollAttempts { get; set; } = 240;
     /// <summary>Timeout in seconds of one HTTP call to HeyGen and of the download of a result. Default 1800; the factory accepts positive values only.</summary>
     public int TimeoutSeconds { get; set; } = 1800;
+    /// <summary>Longest <c>Retry-After</c> in seconds that is waited out before a retry; a longer one ends the call with the rate-limit failure. Default 60; the factory accepts positive values only.</summary>
+    public int MaxRetryAfterSeconds { get; set; } = 60;
     /// <summary>Longest video in seconds that a request may ask for; a request <c>DurationSeconds</c> must be from 1 to this value. Default 180.</summary>
     public int MaxDurationSeconds { get; set; } = 180;
 

@@ -19,5 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Lari.AI.Channels\Lari.AI.Channels.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Channels" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
   </ItemGroup>
 </Project>

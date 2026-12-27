@@ -1,6 +1,6 @@
 # Lari.Samples.AgentTeam
 
-Multi-agent delegation with the built-in orchestrator, offline. One console process composes the in-memory host, creates `DefaultAgent` with `DefaultAgentOptions.CreateCore`, registers three specialists (`triage`, `billing`, `shipping`) and runs one request that needs two of them. It then shows the delegation tree, the refusals (a target outside the list, a self-delegation, a cycle), the depth and child limits, access filtering, and the skills and prompt catalog a specialist uses. The full guide is [docs/examples/agent-team.md](../../docs/examples/agent-team.md).
+Multi-agent delegation with the built-in orchestrator, offline. One console process composes the in-memory host, creates `DefaultAgent` with `DefaultAgentOptions.CreateCore`, registers three specialists (`triage`, `billing`, `shipping`) and runs one request that needs two of them. It then shows the delegation tree, the refusals (a target outside the list, a self-delegation, a cycle), an agent that delegates to a copy of itself and continues it, the depth and child limits, access filtering, and the skills and prompt catalog a specialist uses. The full guide is [docs/examples/agent-team.md](../../docs/examples/agent-team.md).
 
 Offline by default: no key, no network, no container. One scripted model serves every agent, choosing each agent's next step from the marker in its system prompt.
 
@@ -56,7 +56,10 @@ every child run carries the root run id: yes
 solo delegates to itself:
   solo: Delegation to agent '<agent>' rejected: would create a delegation cycle.
 
-== Step 7: Limits
+== Step 7: A copy of the agent, then the same copy continued
+tools that ran: track_parcel:PARCEL-9 (once: the continued copy kept what it had read)
+
+== Step 8: Limits
   triage: Delegation to agent '<agent>' rejected: maximum delegation depth (1) exceeded.
   triage: Delegation to agent '<agent>' rejected: max child agents (1) reached.
 ```

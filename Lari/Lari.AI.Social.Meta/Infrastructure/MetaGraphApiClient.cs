@@ -14,7 +14,7 @@ namespace Lari.AI.Social.Meta.Infrastructure;
 /// Facebook Page publish via the official Graph API, routed by <c>facebook.format</c>:
 /// <c>text</c> and <c>link</c> posts go to <c>POST /{page-id}/feed</c> (<c>message</c>, <c>link</c>), a <c>photo</c> to
 /// <c>POST /{page-id}/photos</c> with a public <c>url</c> (the bridge from <c>IObjectStorage</c> is the
-/// <c>MetaContentPublishingAdapter</c>) or, per <see cref="MetaOptions.PhotoUploadMode"/>, a multipart binary upload, and a <c>reel</c> through the multi-step flow of
+/// <c>MetaContentPublishingAdapter</c>) or, per <see cref="MetaOptions.PhotoUploadMode"/>, a multipart binary upload, a <c>video</c> (a regular long video) to <c>POST /{page-id}/videos</c> through <see cref="FacebookVideoPublisher"/>, and a <c>reel</c> through the multi-step flow of
 /// <see cref="FacebookReelPublisher"/>. Without the key, content without media is a text post (a link post when
 /// <c>facebook.link</c> is set). Media is never dropped silently: media with a format that does not carry it fails
 /// with <c>media_not_supported</c>. <c>facebook.publish_mode = unpublished</c> sends <c>published=false</c>.
@@ -30,6 +30,7 @@ public sealed class MetaGraphApiClient(
     private readonly HttpClient _httpClient = httpClient;
     private readonly MetaOptions _options = options.Value;
     private readonly FacebookReelPublisher _reels = new(httpClient, options.Value, reelSessions);
+    private readonly FacebookVideoPublisher _videos = new(httpClient, options.Value);
 
     /// <inheritdoc/>
     public Task<PublishResult> PublishAsync(PublishableContent content, string idempotencyKey, CancellationToken cancellationToken)
@@ -89,12 +90,12 @@ public sealed class MetaGraphApiClient(
 
         var metadata = FacebookPublishMetadata.Read(content.PlatformMetadata);
         var format = metadata.Format ?? (metadata.Link is null ? PlatformMetadataKeys.Facebook.FormatText : PlatformMetadataKeys.Facebook.FormatLink);
-        var carriesMedia = format is PlatformMetadataKeys.Facebook.FormatPhoto or PlatformMetadataKeys.Facebook.FormatReel;
+        var carriesMedia = format is PlatformMetadataKeys.Facebook.FormatPhoto or PlatformMetadataKeys.Facebook.FormatReel or PlatformMetadataKeys.Facebook.FormatVideo;
         if (!carriesMedia && (content.MediaStorageKeys.Count > 0 || media is not null))
         {
             return PublishResult.Failure(
                 "media_not_supported",
-                "Media is only published with facebook.format = photo or reel; a text or link post carries none.");
+                "Media is only published with facebook.format = photo, reel or video; a text or link post carries none.");
         }
 
         var (scheduledAt, scheduleFailure) = FacebookSchedule.Resolve(content, metadata, _time);
@@ -114,6 +115,8 @@ public sealed class MetaGraphApiClient(
             return format switch
             {
                 PlatformMetadataKeys.Facebook.FormatPhoto => await PublishPhotoAsync(
+                    content, metadata, media, apiVersion, pageId, accessToken, scheduledAt, fields, cancellationToken).ConfigureAwait(false),
+                PlatformMetadataKeys.Facebook.FormatVideo => await _videos.PublishAsync(
                     content, metadata, media, apiVersion, pageId, accessToken, scheduledAt, fields, cancellationToken).ConfigureAwait(false),
                 PlatformMetadataKeys.Facebook.FormatReel => await _reels.PublishAsync(
                     content, metadata, media, idempotencyKey, apiVersion, pageId, accessToken, scheduledAt, fields, cancellationToken).ConfigureAwait(false),

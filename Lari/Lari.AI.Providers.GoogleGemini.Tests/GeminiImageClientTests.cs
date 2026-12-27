@@ -78,6 +78,19 @@ public sealed class GeminiImageClientTests
     }
 
     [Fact]
+    public async Task Interactions_ReadsTheModelOutputStepShape()
+    {
+        var response = $$"""{"id":"v1_img_steps","status":"completed","steps":[{"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":"{{Convert.ToBase64String(Png)}}"}]}]}""";
+        var handler = Script(_ => HttpResponses.Json(HttpStatusCode.OK, response));
+
+        var result = await ImageClient(handler).GenerateAsync(Request(), Token);
+
+        var image = Assert.Single(result.Images);
+        Assert.Equal(Png, image.Content);
+        Assert.Equal("v1_img_steps", image.ProviderRequestId);
+    }
+
+    [Fact]
     public async Task GenerateContent_UsesItsOwnPathAndShapeAndSkipsThoughtParts()
     {
         var handler = Script(RespondOk("generate-content-success.json"));
@@ -112,6 +125,36 @@ public sealed class GeminiImageClientTests
 
         using var body = Body(handler.Requests[0]);
         Assert.False(body.RootElement.GetProperty("generation_config").TryGetProperty("thinking_level", out _));
+    }
+
+    [Theory]
+    [InlineData(GeminiImageApi.Interactions, "generation_config", "thinking_level", false, "minimal", "low")]
+    [InlineData(GeminiImageApi.Interactions, "generation_config", "thinking_level", false, "medium", "low")]
+    [InlineData(GeminiImageApi.Interactions, "generation_config", "thinking_level", false, "high", "high")]
+    [InlineData(GeminiImageApi.GenerateContent, "generationConfig", "thinkingConfig", true, "minimal", "low")]
+    [InlineData(GeminiImageApi.GenerateContent, "generationConfig", "thinkingConfig", true, "medium", "low")]
+    [InlineData(GeminiImageApi.GenerateContent, "generationConfig", "thinkingConfig", true, "high", "high")]
+    public async Task Gemini3ProImage_UsesSupportedThinkingLevel(
+        GeminiImageApi api, string generationConfig, string thinkingKey, bool nestedThinking, string configuredLevel, string expectedLevel)
+    {
+        var handler = Script(RespondOk(api == GeminiImageApi.Interactions
+            ? "interactions-image-success.json"
+            : "generate-content-success.json"));
+        var options = Options(o =>
+        {
+            o.ImageModel = "gemini-3-pro-image";
+            o.ImageApi = api;
+            o.ThinkingLevel = configuredLevel;
+        });
+
+        await ImageClient(handler, options).GenerateAsync(Request(), Token);
+
+        using var body = Body(handler.Requests[0]);
+        var generation = body.RootElement.GetProperty(generationConfig);
+        var level = nestedThinking
+            ? generation.GetProperty(thinkingKey).GetProperty("thinkingLevel").GetString()
+            : generation.GetProperty(thinkingKey).GetString();
+        Assert.Equal(expectedLevel, level);
     }
 
     [Fact]
@@ -244,6 +287,32 @@ public sealed class GeminiImageClientTests
 
         Assert.Equal(GeminiErrorCategory.InvalidRequest, exception.Category);
         Assert.Contains("1 of 2", exception.Message);
+    }
+
+    [Fact]
+    public async Task TheImagesAlreadyPaidForTravelWithTheFailureOfALaterOne()
+    {
+        var handler = Script(
+            RespondOk("interactions-image-success.json"),
+            RespondOk("interactions-image-success.json"),
+            Respond(HttpStatusCode.BadRequest, "error-400.json"));
+
+        var exception = await Assert.ThrowsAsync<GeminiException>(() => ImageClient(handler).GenerateAsync(Request(count: 3), Token));
+
+        Assert.NotNull(exception.PartialResult);
+        Assert.Equal(2, exception.PartialResult!.Images.Count);
+        Assert.All(exception.PartialResult.Images, image => Assert.NotEmpty(image.Content));
+        Assert.Equal("google-gemini", exception.PartialResult.ProviderName);
+    }
+
+    [Fact]
+    public async Task AFailureOfTheFirstImageHasNoPartialResult()
+    {
+        var handler = Script(Respond(HttpStatusCode.BadRequest, "error-400.json"));
+
+        var exception = await Assert.ThrowsAsync<GeminiException>(() => ImageClient(handler).GenerateAsync(Request(count: 2), Token));
+
+        Assert.Null(exception.PartialResult);
     }
 
     [Theory]

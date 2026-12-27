@@ -1,0 +1,8 @@
+{
+  "model": "jev-1.16.0",
+  "answers": {
+    "model.jailbreak": { "type": "noul", "noul": 0.91 },
+    "model.harmful_content": { "type": "noul", "noul": 0.04 }
+  },
+  "usage": { "input_tokens": 120, "output_tokens": 12 }
+}

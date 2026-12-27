@@ -1,16 +1,26 @@
 import React from 'react';
 import { ClockCircleOutlined, SaveOutlined } from '@ant-design/icons';
 import { lariIcons } from '../../design-system/icons/lariIcons';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import type {
   SystemStatusApprovals,
   SystemStatusBackup,
   SystemStatusLimits,
   SystemStatusRetentionRow,
+  SystemStatusScheduledTrigger,
   SystemStatusThresholds,
 } from '../../types';
-import { StatusCard, plural } from './StatusCard';
+import { StatusCard } from './StatusCard';
 import { describeAge, describeSeconds, severityTone } from './statusSeverity';
+import { msg, t, tn } from '../../i18n';
+
+const OUTCOME_LABELS: Record<string, string> = {
+  Succeeded: msg('Succeeded'),
+  Failed: msg('Failed'),
+  Running: msg('Running'),
+  Skipped: msg('Skipped'),
+  Cancelled: msg('Cancelled'),
+};
 
 /** Work that waits for a human in the tenant of the caller: tool-call approvals of paused runs and background actions. */
 export function ApprovalsCard({ approvals }: { approvals: SystemStatusApprovals }) {
@@ -18,15 +28,37 @@ export function ApprovalsCard({ approvals }: { approvals: SystemStatusApprovals 
   return (
     <StatusCard
       id="approvals"
-      title="Waiting for a decision"
-      icon={<lariIcons.policy />}
+      title={t('Waiting for a decision')}
+      icon={<lariIcons.policy aria-hidden />}
       tone={waiting > 0 ? 'info' : 'success'}
-      state={waiting > 0 ? 'Waiting' : 'Nothing waiting'}
-      value={plural(approvals.pendingApprovals, 'approval')}
+      state={waiting > 0 ? t('Waiting') : t('Nothing waiting')}
+      value={tn(approvals.pendingApprovals, '{count} approval', '{count} approvals', { count: approvals.pendingApprovals })}
       lines={[
-        `${plural(approvals.backgroundPending, 'background action')} waiting for approval`,
-        `${approvals.backgroundApproved} queued, ${approvals.backgroundRunning} running`,
+        tn(approvals.backgroundPending, '{count} background action waiting for approval', '{count} background actions waiting for approval', { count: approvals.backgroundPending }),
+        t('{queued} queued, {running} running', { queued: approvals.backgroundApproved, running: approvals.backgroundRunning }),
       ]}
+    />
+  );
+}
+
+/** The last run of each scheduled job of the tenant: how it ended, when it started and how long it took. */
+export function ScheduledTriggersCard({ triggers }: { triggers: SystemStatusScheduledTrigger[] }) {
+  const { formatDate } = useAdminFormatters();
+  const failed = triggers.filter((trigger) => trigger.outcome !== 'Succeeded' && trigger.outcome !== 'Running').length;
+  return (
+    <StatusCard
+      id="scheduled-jobs"
+      title={t('Scheduled jobs')}
+      icon={<ClockCircleOutlined aria-hidden />}
+      tone={failed > 0 ? 'error' : 'success'}
+      state={failed > 0 ? t('Failing') : t('Healthy')}
+      value={tn(triggers.length, '{count} job', '{count} jobs', { count: triggers.length })}
+      lines={triggers.map((trigger) => {
+        const started = formatDate(trigger.lastStartedAt, 'datetime', undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        const took = trigger.lastDurationSeconds === null ? '' : `, ${tn(Math.round(trigger.lastDurationSeconds), '{count} second', '{count} seconds', { count: Math.round(trigger.lastDurationSeconds) })}`;
+        const error = trigger.error ? `: ${trigger.error}` : '';
+        return `${trigger.name}: ${t(OUTCOME_LABELS[trigger.outcome] ?? trigger.outcome)}, ${started}${took}${error}`;
+      })}
     />
   );
 }
@@ -36,11 +68,11 @@ export function RetentionCard({ rows }: { rows: SystemStatusRetentionRow[] }) {
   return (
     <StatusCard
       id="retention"
-      title="Retention"
-      icon={<ClockCircleOutlined />}
+      title={t('Retention')}
+      icon={<ClockCircleOutlined aria-hidden />}
       tone="neutral"
-      state="In force"
-      value={plural(rows.length, 'setting')}
+      state={t('In force')}
+      value={tn(rows.length, '{count} setting', '{count} settings', { count: rows.length })}
       lines={rows.map((row) => `${row.label}: ${describeSeconds(row.seconds)}`)}
     />
   );
@@ -51,18 +83,18 @@ export function LimitsCard({ limits }: { limits: SystemStatusLimits }) {
   return (
     <StatusCard
       id="limits"
-      title="Limits"
-      icon={<lariIcons.parameters />}
+      title={t('Limits')}
+      icon={<lariIcons.parameters aria-hidden />}
       tone="neutral"
-      state="In force"
-      value={`${limits.maxIterations} iterations per run`}
+      state={t('In force')}
+      value={tn(limits.maxIterations, '{count} iteration per run', '{count} iterations per run', { count: limits.maxIterations })}
       lines={[
-        `${limits.maxToolCalls} tool calls, ${limits.maxParallelToolCalls} in parallel, delegation depth ${limits.maxDelegationDepth}`,
-        `Run: ${describeSeconds(limits.maxExecutionDurationSeconds)}; tool call: ${describeSeconds(limits.maxIndividualToolDurationSeconds)}`,
-        `Model stream idle: ${describeSeconds(limits.modelStreamIdleTimeoutSeconds)}`,
+        t('{calls} tool calls, {parallel} in parallel, delegation depth {depth}', { calls: limits.maxToolCalls, parallel: limits.maxParallelToolCalls, depth: limits.maxDelegationDepth }),
+        t('Run: {run}; tool call: {tool}', { run: describeSeconds(limits.maxExecutionDurationSeconds), tool: describeSeconds(limits.maxIndividualToolDurationSeconds) }),
+        t('Model stream idle: {duration}', { duration: describeSeconds(limits.modelStreamIdleTimeoutSeconds) }),
         limits.rateLimitingEnabled
-          ? `Rate limit: ${limits.runsPermitPerMinute} run starts and ${limits.authPermitPerMinute} sign-in requests per minute`
-          : 'Rate limiting is off',
+          ? t('Rate limit: {runs} run starts and {signIns} sign-in requests per minute', { runs: limits.runsPermitPerMinute, signIns: limits.authPermitPerMinute })
+          : t('Rate limiting is off'),
       ]}
     />
   );
@@ -76,17 +108,17 @@ export function BackupCard({
   backup: SystemStatusBackup;
   thresholds: SystemStatusThresholds | null;
 }) {
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   if (!backup.monitored) {
     return (
       <StatusCard
         id="backup"
-        title="Last backup"
-        icon={<SaveOutlined />}
+        title={t('Last backup')}
+        icon={<SaveOutlined aria-hidden />}
         tone="neutral"
-        state="Not monitored"
-        value="Not monitored"
-        lines={['No backup directory is mounted into the API. See the operations guide to monitor backups.']}
+        state={t('Not monitored')}
+        value={t('Not monitored')}
+        lines={[t('No backup directory is mounted into the API. See the operations guide to monitor backups.')]}
       />
     );
   }
@@ -95,29 +127,29 @@ export function BackupCard({
     return (
       <StatusCard
         id="backup"
-        title="Last backup"
-        icon={<SaveOutlined />}
+        title={t('Last backup')}
+        icon={<SaveOutlined aria-hidden />}
         tone="neutral"
-        state="No backup yet"
-        value="None found"
-        lines={['The backup directory holds no dump.']}
+        state={t('No backup yet')}
+        value={t('None found')}
+        lines={[t('The backup directory holds no dump.')]}
       />
     );
   }
 
-  const stateBySeverity = { ok: 'Recent', amber: 'Old', red: 'Very old', unknown: 'Unknown' } as const;
+  const stateBySeverity = { ok: msg('Recent'), amber: msg('Old'), red: msg('Very old'), unknown: msg('Unknown') } as const;
   return (
     <StatusCard
       id="backup"
-      title="Last backup"
-      icon={<SaveOutlined />}
+      title={t('Last backup')}
+      icon={<SaveOutlined aria-hidden />}
       tone={severityTone(backup.severity)}
-      state={stateBySeverity[backup.severity]}
+      state={t(stateBySeverity[backup.severity])}
       value={describeAge(backup.lastBackupAt)}
       lines={[
         formatDate(backup.lastBackupAt, 'datetime', undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-        plural(backup.fileCount, 'dump'),
-        ...(thresholds ? [`Amber above ${thresholds.backupAmberHours} hours, red above ${thresholds.backupRedHours} hours`] : []),
+        tn(backup.fileCount, '{count} dump', '{count} dumps', { count: backup.fileCount }),
+        ...(thresholds ? [t('Amber above {amber} hours, red above {red} hours', { amber: thresholds.backupAmberHours, red: thresholds.backupRedHours })] : []),
       ]}
     />
   );

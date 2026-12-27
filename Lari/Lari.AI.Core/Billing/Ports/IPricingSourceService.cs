@@ -19,7 +19,8 @@ public static class PricingSources
 public sealed record UnitPriceResolution(decimal Price, string Currency, string Source);
 
 /// <summary>Every unit price of a model (keyed by <c>PricingUnits</c>), its currency and where it comes from.</summary>
-public sealed record UnitPricesResolution(IReadOnlyDictionary<string, decimal> Prices, string Currency, string Source);
+/// <param name="Variant">The name of the catalog variant the prices are those of (the request's variant matched one); <see langword="null"/> for the entry's own prices.</param>
+public sealed record UnitPricesResolution(IReadOnlyDictionary<string, decimal> Prices, string Currency, string Source, string? Variant = null);
 
 /// <summary>A resolved model price and the source that supplied it (<see cref="PricingSources"/>).</summary>
 public sealed record PricingResolution(ModelPricing Pricing, string Source);
@@ -72,4 +73,29 @@ public interface IPricingSourceService
         string modelId,
         CancellationToken cancellationToken = default)
         => Task.FromResult<UnitPricesResolution?>(null);
+
+    /// <summary>
+    /// The unit prices of a request that asked for a pricing <paramref name="variant"/> (see <c>MediaVariants</c>): when the verified catalog entry has a
+    /// variant that fits it, that variant's prices; otherwise the same as the overload without a variant. An administrator override has no variants and
+    /// is returned as it is. The default implementation ignores the variant.
+    /// </summary>
+    Task<UnitPricesResolution?> ResolveUnitPricesAsync(
+        string provider,
+        string modelId,
+        string? variant,
+        CancellationToken cancellationToken = default)
+        => ResolveUnitPricesAsync(provider, modelId, cancellationToken);
+}
+
+/// <summary>
+/// Optional capability of a pricing service: the provider's own price table as the service holds it (cached for the cache window), so a caller
+/// that lists every price does not download a live table again on each request.
+/// </summary>
+public interface IPricingTableSource
+{
+    /// <summary>
+    /// The price table of <paramref name="provider"/> (exact provider name, case-insensitive), or <c>null</c> when no such provider is registered
+    /// or its table cannot be read and none is cached. A table that was read earlier and is still inside the cache window is not read again.
+    /// </summary>
+    Task<IReadOnlyList<ModelPricing>?> GetProviderTableAsync(string provider, CancellationToken cancellationToken = default);
 }

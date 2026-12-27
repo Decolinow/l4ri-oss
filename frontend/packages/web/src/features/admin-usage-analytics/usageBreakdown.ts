@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 /**
  * The arithmetic behind the usage tables and charts: sorting, shares of a total, the average cost per session, top N plus "Other",
  * and the aggregation of daily buckets into weeks. Pure functions, so the screens only format and draw.
@@ -48,12 +49,48 @@ export interface RankedItem {
  * The `limit` largest items by value and, when more exist, one "Other" item that sums the rest. Items with no value are dropped
  * first, so a list of mostly idle entries does not fill the chart with empty rows.
  */
-export function topWithOther(items: readonly RankedItem[], limit: number, otherLabel = 'Other'): RankedItem[] {
+export function topWithOther(items: readonly RankedItem[], limit: number, otherLabel = t('Other')): RankedItem[] {
   const positive = items.filter((item) => item.value > 0).sort((a, b) => b.value - a.value);
   if (positive.length <= limit) return positive;
   const head = positive.slice(0, limit);
   const rest = positive.slice(limit);
   return [...head, { key: '__other__', label: otherLabel, value: rest.reduce((sum, item) => sum + item.value, 0), other: true }];
+}
+
+/** The cost per provider and model, chat, embedding and media generation alike, so the items add up to the total spend. */
+/**
+ * The name of a model as a person says it ("Claude Opus 4.1", "Gemini 2.5 Flash"), short enough for a phone. A model of
+ * another family keeps its provider and id; with no model named, the provider is all that is known.
+ */
+export function readableModelName(provider: string, modelId: string): string {
+  const id = modelId.trim();
+  if (!id || id.toLowerCase() === 'unknown') {
+    return provider ? t('{provider} (model not named)', { provider: providerName(provider) }) : t('Unknown model');
+  }
+  const claude = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/i.exec(id);
+  if (claude) return `Claude ${capital(claude[1])} ${claude[3] ? `${claude[2]}.${claude[3]}` : claude[2]}`;
+  if (/^gemini-/i.test(id)) return id.split('-').map(capital).join(' ');
+  return [provider, id].filter(Boolean).join(' / ');
+}
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+const providerName = (provider: string) => (/gemini|google/i.test(provider) ? 'Gemini' : /anthropic/i.test(provider) ? 'Claude' : provider);
+
+export function modelSpendItems(report: {
+  byModel: readonly { provider: string; modelId: string; totalCost: number }[];
+  byGeneration?: readonly { provider: string; modelId?: string | null; cost: number }[];
+}): RankedItem[] {
+  const items = new Map<string, RankedItem>();
+  const add = (provider: string, modelId: string, cost: number) => {
+    const key = `${provider}|${modelId}`;
+    const known = items.get(key);
+    if (known) known.value += cost;
+    else items.set(key, { key, label: readableModelName(provider, modelId), value: cost });
+  };
+  for (const row of report.byModel) add(row.provider, row.modelId, row.totalCost);
+  for (const row of report.byGeneration ?? []) add(row.provider, row.modelId || t('unknown'), row.cost);
+  return [...items.values()];
 }
 
 export interface CostPoint {

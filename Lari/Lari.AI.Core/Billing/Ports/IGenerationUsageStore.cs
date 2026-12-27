@@ -110,6 +110,19 @@ public interface IGenerationUsageStore
     }
 
     /// <summary>
+    /// Replaces the unpriced row <paramref name="unpricedId"/> of <paramref name="tenantId"/> by the priced rows of the same call: the
+    /// replacements are written first and the unpriced row is removed after, so a failure in between leaves both (the unpriced row counts nothing).
+    /// </summary>
+    /// <returns><see langword="true"/> when the unpriced row existed and was replaced.</returns>
+    /// <exception cref="NotSupportedException">The store cannot rewrite rows.</exception>
+    ValueTask<bool> ReplaceUnpricedAsync(
+        string tenantId,
+        Guid unpricedId,
+        IReadOnlyList<GenerationUsageRecord> replacements,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} cannot rewrite generation rows.");
+
+    /// <summary>
     /// Deletes the oldest <paramref name="limit"/> rows of the tenant strictly before <paramref name="before"/> (raw-row retention) and returns
     /// how many were deleted. A store that cannot do it throws <see cref="NotSupportedException"/>.
     /// </summary>
@@ -119,6 +132,22 @@ public interface IGenerationUsageStore
         int limit,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException($"{GetType().Name} cannot delete generation rows.");
+
+    /// <summary>
+    /// Whether <see cref="DeleteByIdsAsync"/> works. Raw-row retention then deletes exactly the rows it checked, so a row written while it
+    /// deletes is kept; with a store that answers <see langword="false"/> (the default) it deletes by time with <see cref="DeleteBeforeAsync"/>.
+    /// </summary>
+    bool SupportsDeleteByIds => false;
+
+    /// <summary>
+    /// Deletes the generation rows of the tenant with these ids and returns how many were deleted; an unknown id or one of another tenant is
+    /// ignored. A store that cannot do it throws <see cref="NotSupportedException"/> and leaves <see cref="SupportsDeleteByIds"/> false.
+    /// </summary>
+    ValueTask<int> DeleteByIdsAsync(
+        string tenantId,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} cannot delete generation rows by id.");
 
     private async IAsyncEnumerable<GenerationUsageRecord> ReadWindowAsync(
         string tenantId,

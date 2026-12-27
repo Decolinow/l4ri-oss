@@ -18,7 +18,8 @@ The same variables work in PowerShell (`$env:LARI_URL = "..."`). Use a dedicated
 | Option | Meaning |
 | --- | --- |
 | `--url <url>` | Host to test (or `LARI_URL`). Required. |
-| `--suite <list>` | `all` (default) or a comma list of `smoke`, `providers`, `tools`, `agents`, `skills`, `hooks`, `approvals`, `background`, `long-input`, `pricing`, `budgets`, `usage`, `observability`, `memory`, `memory-policies`, `memory-search`, `integrations`, `rag`, `retrieval-policy`, `quality`, `platform`, `runs`, `auth`, `chat`, `admin`, `access`, `rag-extras`, `rag-docs`, `mcp-oauth`, `cli`, `persistence`. `all` does not include `persistence` (two phases). |
+| `--scenarios-dir <dir>` | Extra suites folder of another repository (repeatable, or `LARI_REAL_TESTS_SCENARIOS_DIR`). Every `<dir>/<suite>.mjs` is a suite (not `*.test.mjs` or `_*.mjs`) and may not reuse a built-in name. Scenarios reach `ApiClient`, `accounts` and `util` through `ctx.lib`. `coverage-map.mjs` takes the same option plus `--api-doc <file.md>`. |
+| `--suite <list>` | `all` (default) or a comma list of `smoke`, `providers`, `tools`, `agents`, `skills`, `hooks`, `approvals`, `background`, `long-input`, `pricing`, `budgets`, `usage`, `observability`, `memory`, `memory-graph`, `memory-policies`, `memory-search`, `integrations`, `rag`, `retrieval-policy`, `quality`, `platform`, `runs`, `auth`, `chat`, `admin`, `access`, `rag-extras`, `rag-docs`, `mcp-oauth`, `cli`, `persistence`. `all` does not include `persistence` (two phases). |
 | `--provider <name>` | Chat provider for the model-backed suites: `openrouter`, `anthropic`, `google-gemini` or `local-echo` (offline; the host must opt in with `Lari__Providers__LocalEcho__Enabled=true`, it is not enabled by default). Default: the first configured one in that order. The default agent itself is automatic: it follows the providers configured on the host, so the harness needs no `DefaultAgent__*` setting. |
 | `--model <id>` | Chat model. Default: the provider's pre-filled default (cheapest tier) model. |
 | `--exclude-provider <name[,name]>` | Treat these provider modules as not configured for this run, for example one that is out of credit. |
@@ -99,6 +100,26 @@ LARI_URL=http://localhost:8080 LARI_TEST_USER=... LARI_TEST_PASSWORD=... LARI_CL
 ```
 
 `LARI_CLI_WORKSPACE=1` says the profile enables the workspace tools and attachments (`--cli-workspace`): the CLI has no built-in tools, so reading an attached file and the approval of a write need them; without it those parts are skipped. `LARI_CLI_MODEL` pins a Haiku model the profile offers (default `claude-haiku-5-5`). See [CLI agents](../../docs/runtime/cli-agents.md#local-stack-with-the-cli) and [Real-world validation](../../docs/operations/real-world-validation.md#cli-agents-claude-code-on-haiku).
+
+## Measuring the optional RAG and memory settings
+
+Run this before changing a default of retrieval or memory. The evaluation sets are synthetic Brazilian Portuguese texts and questions
+(`corpus/rag-questions-pt.json`, the `pt-BR` memories of `lib/memory-search-cases.mjs`); the report carries their fingerprint.
+
+```sh
+node scripts/real-tests/rag-measure.mjs plan                                        # free and offline: arms and reserved spend
+node scripts/real-tests/rag-measure.mjs paid --url <test host> --confirm-paid       # paid: embeddings and chat calls, at most US$ 2
+node scripts/real-tests/rag-measure.mjs behavior --url <test host> --confirm-paid   # paid: how an agent uses memory, at most US$ 2
+node scripts/real-tests/rag-measure.mjs compare <a/measure.json> <b/measure.json>   # free: two runs side by side
+```
+
+`paid` writes `measure.md` with hit@1, hit@5, MRR, recall, latency, tokens and cost of the current behaviour and of each optional
+setting. It needs an idle test host (the cost is read from the usage of the whole tenant), a real embedding provider, a durable
+keyword backend and priced models. `--max-usd` lowers the ceiling; `--price-in` and `--price-out` (US$ per million tokens, 1 and 5 by
+The rerank and HyDE arms run only with `--model-arms` (or `LARI_MEASURE_MODEL_ARMS=1`), after their estimate is printed, on 30 evenly spaced questions, compared with their base on those same ones. The reranker is only the chat client named in `LARI_MEASURE_RERANK_MODEL` (a small, cheap one), with a 15 s deadline; HyDE needs `Rag:HyDE:Enabled=true` on the host, read from `hydeAvailable` of the collection's `search-settings/effective`. An arm that cannot start, spends no model tokens or has its stage degraded is listed as `did not run` with the reason, never as figures. The arms without a model call also run the negative questions; `emptyRate` is the share answered with no result.
+default) set the price assumed when a step is reserved, so raise them for a dearer model. The memory reranker arm needs
+`LARI_MEMORY_RERANK_MODEL`. The keyword analyzer is a setting of the host (`Modules:neo4j:KeywordAnalyzer`): measure once with each
+value, naming the runs with `--label`, and use `compare`.
 
 ## Output
 

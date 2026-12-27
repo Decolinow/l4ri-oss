@@ -48,7 +48,9 @@ public sealed class GoogleEndpointPolicyTests
     {
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value))).Build());
+            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value))
+                // These tests are about endpoints; lending the host credentials has tests of its own.
+                .Append(new("Lari:Providers:GoogleMedia:AllowHostCredentials", "true"))).Build());
         services.AddGoogleMediaGeneration();
         services.AddVertexAIChatClient();
         return services.BuildServiceProvider();

@@ -45,6 +45,20 @@ public sealed class MongoUsageAggregationOracleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LedgerReconciliationEqualsTheFold()
+    {
+        if (_database is null) Assert.Skip("MongoDB is not reachable.");
+        await UsageAggregationContract.LedgerReconciliationEqualsTheFoldAsync(_ledger!);
+    }
+
+    [Fact]
+    public async Task LedgerSumByBrandEqualsTheFold()
+    {
+        if (_database is null) Assert.Skip("MongoDB is not reachable.");
+        await UsageAggregationContract.LedgerSumByBrandEqualsTheFoldAsync(_ledger!);
+    }
+
+    [Fact]
     public async Task LedgerRowsKeepTheAgentName()
     {
         if (_database is null) Assert.Skip("MongoDB is not reachable.");
@@ -70,6 +84,13 @@ public sealed class MongoUsageAggregationOracleTests : IAsyncLifetime
     {
         if (_database is null) Assert.Skip("MongoDB is not reachable.");
         await UsageAggregationContract.LedgerUpdateCostsRewritesTheCostFieldsInPlaceAsync(_ledger!);
+    }
+
+    [Fact]
+    public async Task DeleteByIdsRemovesTheListedRowsOfTheTenant()
+    {
+        if (_database is null) Assert.Skip("MongoDB is not reachable.");
+        await UsageAggregationContract.DeleteByIdsRemovesTheListedRowsOfTheTenantAsync(_ledger!, _generation!);
     }
 
     [Fact]
@@ -122,6 +143,20 @@ public sealed class PostgresUsageAggregationOracleTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LedgerReconciliationEqualsTheFold()
+    {
+        if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
+        await UsageAggregationContract.LedgerReconciliationEqualsTheFoldAsync(new PostgresEmbeddingUsageStore(_dataSource));
+    }
+
+    [Fact]
+    public async Task LedgerSumByBrandEqualsTheFold()
+    {
+        if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
+        await UsageAggregationContract.LedgerSumByBrandEqualsTheFoldAsync(new PostgresEmbeddingUsageStore(_dataSource));
+    }
+
+    [Fact]
     public async Task LedgerRowsKeepTheAgentName()
     {
         if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
@@ -147,6 +182,14 @@ public sealed class PostgresUsageAggregationOracleTests : IAsyncLifetime
     {
         if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
         await UsageAggregationContract.LedgerUpdateCostsRewritesTheCostFieldsInPlaceAsync(new PostgresEmbeddingUsageStore(_dataSource));
+    }
+
+    [Fact]
+    public async Task DeleteByIdsRemovesTheListedRowsOfTheTenant()
+    {
+        if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
+        await UsageAggregationContract.DeleteByIdsRemovesTheListedRowsOfTheTenantAsync(
+            new PostgresEmbeddingUsageStore(_dataSource), new PostgresGenerationUsageStore(_dataSource));
     }
 
     [Fact]

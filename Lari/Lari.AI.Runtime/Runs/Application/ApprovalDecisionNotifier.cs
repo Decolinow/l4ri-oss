@@ -17,7 +17,8 @@ public sealed class ApprovalDecisionNotifier(
     IAgentRunEventStore? eventStore = null,
     TimeProvider? clock = null,
     ILogger<ApprovalDecisionNotifier>? logger = null,
-    IRunEventSequenceAllocator? sequenceAllocator = null)
+    IRunEventSequenceAllocator? sequenceAllocator = null,
+    IRunStore? runStore = null)
 {
     private readonly IRunEventSequenceAllocator _sequenceAllocator = sequenceAllocator ?? new LocalRunEventSequenceAllocator();
     private readonly SemaphoreSlim _sequenceGate = new(1, 1);
@@ -52,6 +53,13 @@ public sealed class ApprovalDecisionNotifier(
                     last = Math.Max(last, await eventStore.GetLastSequenceAsync(rootId, cancellationToken).ConfigureAwait(false));
                 }
 
+                // A delegated child has no session of its own: the decision belongs to the conversation of its root run.
+                var sessionId = run.SessionId;
+                if (sessionId is null && rootId != ownRunId && runStore is not null)
+                {
+                    sessionId = (await runStore.GetAsync(rootId, run.TenantId, cancellationToken).ConfigureAwait(false))?.SessionId;
+                }
+
                 var runEvent = new AgentRunEvent(
                     AgentRunEventType.ApprovalDecided,
                     $"Tool call {toolCallId} {decision}.",
@@ -61,7 +69,7 @@ public sealed class ApprovalDecisionNotifier(
                     RootRunId = rootId,
                     SourceRunId = ownRunId == rootId ? null : ownRunId,
                     TenantId = run.TenantId,
-                    SessionId = run.SessionId,
+                    SessionId = sessionId,
                     Sequence = await _sequenceAllocator.NextAsync(rootId, last, cancellationToken).ConfigureAwait(false),
                     Data = new { toolCallId, decision, decidedBy, reason = approved ? null : reason }
                 };

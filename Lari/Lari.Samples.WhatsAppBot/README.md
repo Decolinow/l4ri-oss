@@ -51,7 +51,7 @@ dotnet run --project Lari/Lari.Samples.WhatsAppBot
 
 ## Expected output (offline)
 
-```text
+````text
 LARI sample: WhatsApp support bot with human handoff
 Mode: offline
 
@@ -83,9 +83,9 @@ delivered                Delivered
 read                     Read
 sent (late, after read)  Read
 
-== Step 6: Outside the 24-hour window free text is held and a template is sent
+== Step 6: Outside the 24-hour window free text and a paid template are held
 Reply to the customer          -> Pending (held until 2026-01-02 01:15Z), Graph sends: 0 new
-Approved template enqueued     -> sent as 'template' (atualizacao_pedido), the free text is still held
+Approved template enqueued     -> paid, so it waits too: 0 Graph sends, the free text is still held
 
 == Step 7: Handoff: the agent stops answering, a person replies, the customer hands back
 Customer writes 'atendente'    -> active handoffs: 1, runs: 3
@@ -99,10 +99,24 @@ Failing run                    -> Não consegui processar sua solicitação no m
 Run over the 1 s limit           -> O agente não respondeu a tempo. Por favor, tente novamente em instantes.
 
 == Step 9: Where the requests went and what was logged
-Graph requests: 8, all to the loopback fake (1 host), path shape 1 distinct
+Graph requests: 7, all to the loopback fake (1 host), path shape 1 distinct
 Every request carried a bearer token: True (the token itself is never recorded)
 Log lines containing message text, a phone number or a secret: 0
+
+== Step 10: The agent asks a question and the customer answers with a number
+Como você prefere receber o reembolso?
+1) Cartão
 ```
+Prazo: até 2 faturas
+```
+2) Vale-compra
+```
+Prazo: na hora
+```
+
+Responda com o número da opção ou escreva sua resposta.
+Customer writes '2'            -> Certo, vou registrar o reembolso em vale-compra.
+````
 
 The timeout step does not wait for wall time: the sample clock has manual timers, and the scenario moves it past the run limit once the model call that never answers is waiting, so the run is fast and takes the same steps on a slow machine. The secrets (verify token, app secret, access token) are random per run and never printed.
 

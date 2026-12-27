@@ -8,24 +8,44 @@ import {
 } from '../../design-system/components/LariForm';
 import { useAuth } from '../../app/AuthContext';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
+import { useUsdToBrlRate } from '../../utils/reais';
+import { agentDisplayName } from '../../utils/agentName';
 import { useLariConfirm } from '../../design-system/hooks';
 import { LariDataTable as EntityTable } from '../../design-system/components/LariDataTable';
 import { LariCurrencySelect } from '../../design-system/components/LariCurrencySelect';
 import {
-  LariEmptyState as EmptyState,
   LariFormSelect as FormSelect,
   LariModal as Modal,
 } from '../../design-system/components';
 import { AdminAgent, AdminBudget, UserAccessProfile } from '../../types';
-import { Button, Input } from 'antd';
+import { Button, Input, Tooltip } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { LariDecimalInput } from '../../design-system/components/LariDecimalInput';
 import type { LariDecimalValidity } from '../../design-system/components/LariDecimalInput';
 import { LoadingOutlined as Loader2, SaveOutlined as Save, DeleteOutlined as Trash2 } from '@ant-design/icons';
 import { lariIcons } from '../../design-system/icons/lariIcons';
-import { budgetAgentLabel } from './budgetLabel';
+import { budgetAgentLabel, PERIOD_ADJECTIVES } from './budgetLabel';
+import { formatBudgetMoney } from './budgetMoney';
+import { useUsdMoney } from '../../hooks/useUsdMoney';
+import { t } from '../../i18n';
+import { ModuleSpendNotices } from '../../app/frontend/ModuleSpendNotices';
+
+/** The "Set a monthly limit" preset: the whole tenant, US$50 a month, alert at 80%. */
+export const PRESET_MONTHLY_BUDGET = {
+  userId: null,
+  agentId: null,
+  limitType: 'Currency',
+  limit: 50,
+  period: 'Monthly',
+  alertThreshold: 0.8,
+  isActive: true,
+  currency: 'USD',
+  maxTokensPerConversation: null,
+  maxTokensPerEmbedding: null,
+  maxTokensTotal: null,
+} as const;
 
 type BudgetDraft = Omit<AdminBudget, 'id' | 'tenantId'>;
 
@@ -46,7 +66,16 @@ const emptyBudget: BudgetDraft = {
 /** The icon of a budget: tokens for a token budget, money for a cost budget (one icon per concept). */
 function BudgetIcon({ limitType, className }: { limitType: AdminBudget['limitType']; className?: string }) {
   const Icon = limitType === 'Tokens' ? lariIcons.tokens : lariIcons.money;
-  return <Icon className={className} />;
+  return <Icon aria-hidden className={className} />;
+}
+
+/** The dollars behind an amount in reais. What the form field wires on its control (id, hints, errors) goes to the input. */
+function DollarsTooltip({ title, children, ...field }: { title?: string; children: React.ReactElement }) {
+  return (
+    <Tooltip title={title}>
+      <span>{React.cloneElement(children, field)}</span>
+    </Tooltip>
+  );
 }
 
 export function BudgetsTab({
@@ -56,6 +85,7 @@ export function BudgetsTab({
   agents,
   onNotice,
   onError,
+  listLoading = false,
 }: {
   budgets: AdminBudget[];
   onBudgetsChange: (budgets: AdminBudget[]) => void;
@@ -63,13 +93,17 @@ export function BudgetsTab({
   agents: AdminAgent[];
   onNotice: (message: string) => void;
   onError: (message: string | null) => void;
+  /** The list is still on its way: the table shows placeholder rows instead of saying it is empty. */
+  listLoading?: boolean;
 }) {
   const { apiFetch } = useAuth();
   const requestJson = useApiRequest();
-  const { formatMoney, formatNumber } = useFormatters();
+  const { formatMoney, formatNumber } = useAdminFormatters();
+  useUsdToBrlRate();
   const { confirm } = useLariConfirm();
   const [editingBudget, setEditingBudget] = useState<AdminBudget | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<BudgetDraft>(emptyBudget);
+  const money = useUsdMoney(budgetDraft.currency);
   const [isSaving, setIsSaving] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   // The limit text is not a complete number: the draft keeps the last good limit, so saving is blocked until it is fixed.
@@ -142,9 +176,9 @@ export function BudgetsTab({
       );
       setEditingBudget(saved);
       closeEditor();
-      onNotice('Budget published and applied to upcoming runs.');
+      onNotice(t('Budget published and applied to upcoming runs.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save budget.');
+      onError(error instanceof Error ? error.message : t('Failed to save budget.'));
     } finally {
       setIsSaving(false);
     }
@@ -154,26 +188,39 @@ export function BudgetsTab({
   const describeBudget = (budget: AdminBudget) => {
     const owner = users.find((user) => user.userId === budget.userId);
     const limit = budget.limitType === 'Currency'
-      ? formatMoney(budget.limit, budget.currency)
-      : `${formatNumber(budget.limit)} tokens`;
-    return `${limit} ${budget.period.toLowerCase()} budget for ${owner ? owner.userName : 'the whole tenant'}${budget.agentId ? ` on ${budgetAgentLabel(budget.agentId, agents)}` : ''}`;
+      ? formatBudgetMoney(budget.limit, budget.currency, formatMoney)
+      : t('{count} tokens', { count: formatNumber(budget.limit) });
+    const description = t('{limit} {period} budget for {owner}', {
+      limit,
+      period: t(PERIOD_ADJECTIVES[budget.period]),
+      owner: owner ? owner.userName : t('the whole organization'),
+    });
+    return budget.agentId
+      ? t('{budget} on {agent}', { budget: description, agent: budgetAgentLabel(budget.agentId, agents) })
+      : description;
+  };
+
+  // The safe default for a tenant with no limit at all, shown in the editor first: nothing is saved until the person saves it.
+  const openPresetBudget = () => {
+    beginBudget();
+    setBudgetDraft({ ...emptyBudget, ...PRESET_MONTHLY_BUDGET, userId: '', agentId: '' });
   };
 
   const deleteBudget = async (budget: AdminBudget) => {
-    if (!(await confirm(`Delete the ${describeBudget(budget)}? This cannot be undone.`))) return;
+    if (!(await confirm(t('Delete the {budget}? This cannot be undone.', { budget: describeBudget(budget) })))) return;
     setIsSaving(true);
     onError(null);
     try {
       const response = await apiFetch(`/api/admin/budgets/${budget.id}`, {
         method: 'DELETE',
       });
-      if (!response.ok) throw new Error('Could not delete the budget.');
+      if (!response.ok) throw new Error(t('Could not delete the budget.'));
       onBudgetsChange(budgets.filter((candidate) => candidate.id !== budget.id));
       setEditingBudget(null);
       closeEditor();
-      onNotice('Budget deleted.');
+      onNotice(t('Budget deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete.');
+      onError(error instanceof Error ? error.message : t('Failed to delete.'));
     } finally {
       setIsSaving(false);
     }
@@ -181,48 +228,56 @@ export function BudgetsTab({
 
   return (
     <>
+      {!listLoading && budgets.length === 0 && (
+        <LariAlert
+          tone="warning"
+          heading={t('No limit for agent runs.')}
+          action={{ label: t('Set a monthly limit'), onClick: openPresetBudget, disabled: isSaving }}
+        >
+          {t('Chat and agent runs are not stopped by cost or tokens. The form starts at US$50 a month for everyone; you can change it before saving.')}
+        </LariAlert>
+      )}
+      <p className="lari-u-margin-0">{t('This tab applies to the whole company.')}</p>
+      <ModuleSpendNotices />
       <EntityTable
-        newLabel="New budget"
+        newLabel={t('New budget')}
+        loading={listLoading}
         onNew={() => beginBudget()}
         items={budgets}
         getKey={(budget) => budget.id}
         onEdit={(budget) => beginBudget(budget)}
         onDelete={(budget) => deleteBudget(budget)}
         getRowLabel={describeBudget}
-        searchPlaceholder="Search budgets…"
+        searchPlaceholder={t('Search budgets…')}
         getSearchText={(budget) => {
           const owner = users.find((user) => user.userId === budget.userId);
-          return `${owner ? owner.userName : 'tenant'} ${budget.agentId ? budgetAgentLabel(budget.agentId, agents) : 'all agents'} ${budget.limitType} ${budget.period}`;
+          return `${owner ? owner.userName : t('organization')} ${budget.agentId ? budgetAgentLabel(budget.agentId, agents) : t('all agents')} ${budget.limitType} ${budget.period}`;
         }}
-        emptyState={(
-          <EmptyState>
-            No limit configured. Without an active budget, runs have no
-            financial or token blocking.
-          </EmptyState>
-        )}
+        // The warning above already says there is no limit; an empty table adds no second message.
+        emptyState={<></>}
         columns={[
           {
-            header: 'Limit',
+            header: t('Assistant ceiling'),
             render: (budget) => (
               <div className="entity-table__title">
                 <span className="entity-card__icon"><BudgetIcon limitType={budget.limitType} className="lari-u-font-size-16px" /></span>
                 <div>
                   <strong>
                     {budget.limitType === 'Currency'
-                      ? formatMoney(budget.limit, budget.currency)
-                      : `${formatNumber(budget.limit)} tokens`}
+                      ? formatBudgetMoney(budget.limit, budget.currency, formatMoney)
+                      : t('{count} tokens', { count: formatNumber(budget.limit) })}
                   </strong>
-                  <small>{budget.period}</small>
+                  <small>{t(budget.period)}</small>
                   {budget.limitType === 'Tokens' && (
                     <small>
                       {(budget.maxTokensTotal ?? null) != null
-                        ? `${formatNumber(budget.maxTokensTotal!)} total`
-                        : 'no total limit'}
+                        ? t('{count} total', { count: formatNumber(budget.maxTokensTotal!) })
+                        : t('no total limit')}
                       {(budget.maxTokensPerConversation ?? null) != null
-                        ? ` · ${formatNumber(budget.maxTokensPerConversation!)}/conversation`
+                        ? ` · ${t('{count}/conversation', { count: formatNumber(budget.maxTokensPerConversation!) })}`
                         : ''}
                       {(budget.maxTokensPerEmbedding ?? null) != null
-                        ? ` · ${formatNumber(budget.maxTokensPerEmbedding!)}/embedding`
+                        ? ` · ${t('{count}/embedding', { count: formatNumber(budget.maxTokensPerEmbedding!) })}`
                         : ''}
                     </small>
                   )}
@@ -231,18 +286,18 @@ export function BudgetsTab({
             ),
           },
           {
-            header: 'Scope',
+            header: t('Scope'),
             render: (budget) => {
               const owner = users.find((user) => user.userId === budget.userId);
-              const userLabel = owner ? `@${owner.userName}` : 'Tenant';
+              const userLabel = owner ? `@${owner.userName}` : t('Organization');
               const agentLabel = budget.agentId ? ` / ${budgetAgentLabel(budget.agentId, agents)}` : '';
               return `${userLabel}${agentLabel}`;
             },
           },
           {
-            header: 'Status',
+            header: t('Status'),
             render: (budget) => (
-              <LariStatusTag status={budget.isActive ? 'Active' : 'Inactive'} />
+              <LariStatusTag status={budget.isActive ? 'Active' : 'Inactive'} labels={{ Active: t('Active'), Inactive: t('Inactive') }} />
             ),
           },
         ]}
@@ -250,40 +305,40 @@ export function BudgetsTab({
 
       {showEditor && (
         <Modal
-          title={editingBudget ? 'Edit budget' : 'New budget'}
-          subtitle="The runtime checks the limit before starting each new run."
+          title={editingBudget ? t('Edit budget') : t('New budget')}
+          subtitle={t('When the limit is reached, new runs stop until the next period.')}
           icon={<BudgetIcon limitType={budgetDraft.limitType} className="lari-u-font-size-18px" />}
           onClose={closeEditor}
           footer={(
             <FormFooter
               onCancel={closeEditor}
-              blockedReason={limitBlocked ? 'Fix the limit: it is not a number.' : describeMissingFields([
-                budgetDraft.limit <= 0 && 'Limit',
-                (budgetDraft.alertThreshold <= 0 || budgetDraft.alertThreshold > 1) && 'Consumption alert (1-100%)',
+              blockedReason={limitBlocked ? t('Fix the limit: it is not a number.') : describeMissingFields([
+                budgetDraft.limit <= 0 && t('Limit'),
+                (budgetDraft.alertThreshold <= 0 || budgetDraft.alertThreshold > 1) && t('Consumption alert (1-100%)'),
                 budgetDraft.limitType === 'Tokens'
                   && !budgetDraft.maxTokensPerConversation
                   && !budgetDraft.maxTokensPerEmbedding
                   && !budgetDraft.maxTokensTotal
-                  && 'at least one token cap',
+                  && t('at least one token cap'),
               ])}
               danger={editingBudget ? (
                 <Button
                   type="text"
                   danger
-                  icon={<Trash2 className="lari-u-font-size-14px" />}
+                  icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />}
                   onClick={() => deleteBudget(editingBudget)}
-                  aria-label="Delete budget"
-                  title="Delete budget"
+                  aria-label={t('Delete budget')}
+                  title={t('Delete budget')}
                 >
-                  Delete
+                  {t('Delete')}
                 </Button>
               ) : undefined}
             >
               <Button
                 type="primary"
                 icon={isSaving
-                  ? <Loader2  className="spin lari-u-font-size-16px" />
-                  : <Save className="lari-u-font-size-16px" />}
+                  ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" />
+                  : <Save aria-hidden className="lari-u-font-size-16px" />}
                 onClick={saveBudget}
                 disabled={
                   isSaving
@@ -297,22 +352,22 @@ export function BudgetsTab({
                     && !budgetDraft.maxTokensTotal)
                 }
               >
-                Save budget
+                {t('Save budget')}
               </Button>
             </FormFooter>
 )}
         >
         <FormGrid columns={2}>
-          <FormField label="User scope" span={2}>
+          <FormField label={t('User scope')} span={2}>
             <FormSelect
-              aria-label="Budget user scope"
+              aria-label={t('Budget user scope')}
               value={budgetDraft.userId || ''}
               onChange={(event) => setBudgetDraft({
                 ...budgetDraft,
                 userId: event.target.value,
               })}
             >
-              <option value="">Entire tenant</option>
+              <option value="">{t('Entire organization')}</option>
               {users.map((user) => (
                 <option value={user.userId} key={user.userId}>
                   @{user.userName} · {user.displayName}
@@ -320,26 +375,26 @@ export function BudgetsTab({
               ))}
             </FormSelect>
           </FormField>
-          <FormField label="Agent scope" span={2}>
+          <FormField label={t('Agent scope')} span={2}>
             <FormSelect
-              aria-label="Budget agent scope"
+              aria-label={t('Budget agent scope')}
               value={budgetDraft.agentId || ''}
               onChange={(event) => setBudgetDraft({
                 ...budgetDraft,
                 agentId: event.target.value,
               })}
             >
-              <option value="">All agents</option>
+              <option value="">{t('All agents')}</option>
               {agents.map((agent) => (
                 <option value={agent.id} key={agent.id}>
-                  {agent.name}
+                  {agentDisplayName(agent.name)}
                 </option>
               ))}
             </FormSelect>
           </FormField>
-          <FormField label="Metric">
+          <FormField label={t('Metric')}>
             <FormSelect
-              aria-label="Budget metric"
+              aria-label={t('Budget metric')}
               value={budgetDraft.limitType}
               onChange={(event) => setBudgetDraft({
                 ...budgetDraft,
@@ -347,37 +402,42 @@ export function BudgetsTab({
                 currency: budgetDraft.currency === 'TOKENS' ? 'USD' : budgetDraft.currency,
               })}
             >
-              <option value="Currency">Financial cost</option>
-              <option value="Tokens">Tokens</option>
+              <option value="Currency">{t('Financial cost')}</option>
+              <option value="Tokens">{t('Tokens')}</option>
             </FormSelect>
           </FormField>
-          <FormField label="Period">
+          <FormField label={t('Period')}>
             <FormSelect
-              aria-label="Budget period"
+              aria-label={t('Budget period')}
               value={budgetDraft.period}
               onChange={(event) => setBudgetDraft({
                 ...budgetDraft,
                 period: event.target.value as BudgetDraft['period'],
               })}
             >
-              <option value="Daily">Daily</option>
-              <option value="Weekly">Weekly</option>
-              <option value="Monthly">Monthly</option>
-              <option value="Lifetime">Lifetime</option>
+              <option value="Daily">{t('Daily')}</option>
+              <option value="Weekly">{t('Weekly')}</option>
+              <option value="Monthly">{t('Monthly')}</option>
+              <option value="Lifetime">{t('Lifetime')}</option>
             </FormSelect>
           </FormField>
           <FormField
-            label="Limit"
+            label={t('Limit')}
             required
-            hint={budgetDraft.limitType === 'Currency' ? 'Maximum spend per period.' : 'Maximum tokens per period.'}
+            hint={budgetDraft.limitType === 'Currency'
+              ? t('Maximum spend per period.')
+              : t('Maximum tokens per period.')}
             error={budgetDraft.limitType === 'Currency' ? limitIssue.message ?? undefined : undefined}
           >
             {budgetDraft.limitType === 'Currency' ? (
-              <LariDecimalInput
-                value={String(budgetDraft.limit)}
-                onValueChange={(canonical) => setBudgetDraft({ ...budgetDraft, limit: Number(canonical || 0) })}
-                onInvalidChange={setLimitIssue}
-              />
+              <DollarsTooltip title={money.dollars(budgetDraft.limit)}>
+                                <LariDecimalInput
+                  prefix={money.symbol}
+                  value={String(money.shown(budgetDraft.limit) ?? 0)}
+                  onValueChange={(canonical) => setBudgetDraft({ ...budgetDraft, limit: money.toDollars(Number(canonical || 0)) ?? 0 })}
+                  onInvalidChange={setLimitIssue}
+                />
+              </DollarsTooltip>
             ) : (
               <Input
                 type="number"
@@ -388,11 +448,11 @@ export function BudgetsTab({
               />
             )}
           </FormField>
-          <FormField label="Currency">
+          <FormField label={t('Currency')}>
             <LariCurrencySelect
-              aria-label="Budget currency"
+              aria-label={t('Budget currency')}
               value={budgetDraft.limitType === 'Currency' ? budgetDraft.currency : ''}
-              placeholder={budgetDraft.limitType === 'Tokens' ? 'Tokens' : 'Select a currency'}
+              placeholder={budgetDraft.limitType === 'Tokens' ? t('Tokens') : t('Select a currency')}
               disabled={budgetDraft.limitType === 'Tokens'}
               onChange={(currency) => setBudgetDraft({
                 ...budgetDraft,
@@ -400,7 +460,7 @@ export function BudgetsTab({
               })}
             />
           </FormField>
-          <FormField label="Consumption alert" required hint="Warn at this share of the limit.">
+          <FormField label={t('Consumption alert')} required hint={t('Warn at this share of the limit.')}>
             <Input
               type="number"
               min="1"
@@ -415,21 +475,21 @@ export function BudgetsTab({
             />
           </FormField>
           <LariFormToggleField
-            label="Status"
-            optionLabel="Budget active"
+            label={t('Status')}
+            optionLabel={t('Budget active')}
             control="switch"
             checked={budgetDraft.isActive}
-            hint="An inactive budget is not enforced."
+            hint={t('An inactive budget is not enforced.')}
             onChange={(isActive) => setBudgetDraft({ ...budgetDraft, isActive })}
           />
           {budgetDraft.limitType === 'Tokens' && (
             <>
-              <FormField label="Max tokens per conversation">
+              <FormField label={t('Max tokens per conversation')}>
                 <Input
                   type="number"
                   min="1"
                   step="1"
-                  placeholder="Unlimited"
+                  placeholder={t('Unlimited')}
                   value={budgetDraft.maxTokensPerConversation ?? ''}
                   onChange={(event) => setBudgetDraft({
                     ...budgetDraft,
@@ -439,12 +499,12 @@ export function BudgetsTab({
                   })}
                 />
               </FormField>
-              <FormField label="Max tokens per embedding">
+              <FormField label={t('Max tokens per embedding')}>
                 <Input
                   type="number"
                   min="1"
                   step="1"
-                  placeholder="Unlimited"
+                  placeholder={t('Unlimited')}
                   value={budgetDraft.maxTokensPerEmbedding ?? ''}
                   onChange={(event) => setBudgetDraft({
                     ...budgetDraft,
@@ -454,7 +514,7 @@ export function BudgetsTab({
                   })}
                 />
               </FormField>
-              <FormField label="Max total tokens per period" span={2}>
+              <FormField label={t('Max total tokens per period')} span={2}>
                 <Input
                   type="number"
                   min="1"
@@ -473,9 +533,8 @@ export function BudgetsTab({
           )}
         </FormGrid>
 
-        <LariAlert tone="note" heading="Execution policy">
-          Tenant, user and agent scopes compose: the most restrictive limit prevails.
-          Token budgets can also cap usage per conversation, per embedding or in total.
+        <LariAlert tone="note" heading={t('Execution policy')}>
+          {t('Organization, user and agent scopes compose: the most restrictive limit prevails. Token budgets can also cap usage per conversation, per embedding or in total.')}
         </LariAlert>
 
         </Modal>

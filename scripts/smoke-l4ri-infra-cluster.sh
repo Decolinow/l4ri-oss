@@ -234,6 +234,8 @@ fi
 [[ "${voter_count}" == "1" ]] || fail "Kafka quorum reports ${voter_count} voters, expected 1."
 echo "Kafka KRaft quorum: leader present, 1 voter"
 
+# The topics are created by a Job that helm --wait does not wait for: list them only after it ends.
+kubectl wait --for=condition=complete "job/l4ri-kafka-topics" --timeout="${CHECK_TIMEOUT}s"
 topic_list="$(kexec l4ri-kafka-0 "${kafka_bin}/kafka-topics.sh" --bootstrap-server "${kafka_bootstrap}" --list)"
 printf '%s\n' "${topic_list}"
 assert_topic() {
@@ -247,7 +249,6 @@ assert_topic() {
 }
 assert_topic lari.run.events 3
 assert_topic lari.system.audit 1
-kubectl wait --for=condition=complete "job/l4ri-kafka-topics" --timeout="${CHECK_TIMEOUT}s"
 
 message="l4ri-smoke-message-$$"
 printf '%s\n' "${message}" | timeout "${CHECK_TIMEOUT}s" kubectl exec -i l4ri-kafka-0 -- \

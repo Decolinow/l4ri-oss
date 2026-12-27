@@ -1,4 +1,4 @@
-using Lari.AI.Core.Agents.Domain;
+﻿using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Conversations.Domain;
@@ -27,6 +27,48 @@ namespace Lari.AI.Runtime.Tests.Agents.Execution.Domain;
 /// </summary>
 public sealed class AgentRuntimeBudgetTests
 {
+    private sealed class ClosedBrand(string brandId) : IRunSpendGate
+    {
+        public ValueTask<string?> RefusalAsync(string tenantId, string brand, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(brand == brandId ? "brand ceiling reached" : null);
+    }
+
+    [Theory]
+    [InlineData("closed", false)]
+    [InlineData("open", true)]
+    [InlineData(null, true)]
+    public async Task RunAsync_DoesNotStartTheModelForABrandOverItsCeiling(string? brandId, bool runs)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var registry = new InMemoryAgentRegistry();
+        var agent = AgentDefinitions.CreateDefault("TestAgent", "Desc") with { ExecutionKind = AgentExecutionKinds.Codex };
+        registry.Register(agent);
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry,
+            chatClientProvider: new DefaultChatClientProvider(),
+            sessionStore: new InMemoryChatStore(),
+            runStore: new InMemoryRunStore(),
+            executionBackends: [new FakeBackend()],
+            runSpendGate: new ClosedBrand("closed"));
+
+        var events = new List<AgentRunEvent>();
+        var failure = await Record.ExceptionAsync(async () =>
+        {
+            await foreach (var item in runtime.RunAsync(
+                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", BrandId = brandId }, token))
+            {
+                events.Add(item);
+            }
+        });
+
+        Assert.Equal(runs, events.Any(item => item.Type == AgentRunEventType.RunCompleted));
+        Assert.Equal(!runs, events.Any(item => item.Type == AgentRunEventType.BudgetExceeded));
+        if (runs)
+        {
+            Assert.Null(failure);
+        }
+    }
+
     [Fact]
     public async Task RunAsync_DispatchesRegisteredBackendThroughRunEvents()
     {
@@ -298,6 +340,55 @@ public sealed class AgentRuntimeBudgetTests
     private static LariBudget TokenBudget(bool unlimited = false) =>
         new(Guid.CreateVersion7(), "tenant-1", LimitType: BudgetLimitType.Tokens, Limit: 1_000_000, Period: BudgetPeriod.Monthly, IsUnlimited: unlimited);
 
+    [Theory]
+    [InlineData(0.003, 100_000, false)] // the 100000 token cap is sent as it is: 0.2 USD of output alone does not fit
+    [InlineData(0.01, 100_000, false)]
+    [InlineData(0.003, 1_000, true)] // 1000 tokens of output cost 0.002 USD and fit
+    [InlineData(1, 100_000, true)]
+    [InlineData(0.01, 100, true)]
+    public async Task RunAsync_RefusesAModelCallWhoseEstimatedCostDoesNotFitTheCurrencyBudget(double limit, int maxOutputTokens, bool sent)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var budgetStore = new InMemoryBudgetStore();
+        await budgetStore.UpsertAsync(new LariBudget(
+            Guid.CreateVersion7(), "tenant-1", LimitType: BudgetLimitType.Currency, Limit: (decimal)limit, Currency: "USD"), token);
+        var registry = new InMemoryAgentRegistry();
+        var agent = AgentDefinitions.CreateDefault("TestAgent", "Desc") with { MaxOutputTokens = maxOutputTokens };
+        registry.Register(agent);
+        var pricing = new Mock<IPricingService>();
+        pricing.Setup(p => p.GetPricingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ModelPricing("model-alpha", PricePer1MInput: 1m, PricePer1MOutput: 2m));
+        var client = new Mock<IChatClient>();
+        client.Setup(c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<ChatMessage> _, ChatOptions _, CancellationToken _) => StreamWithUsage(40, 30));
+        client.Setup(c => c.GetService(It.Is<Type>(t => t == typeof(ChatClientMetadata)), It.IsAny<object?>()))
+            .Returns(new ChatClientMetadata("mock-provider", new Uri("https://example.invalid"), "model-alpha"));
+        var runtime = new InMemoryAgentRuntime(agentRegistry: registry, chatClientProvider: new DefaultChatClientProvider(client.Object),
+            runStore: new InMemoryRunStore(), pricingService: pricing.Object,
+            budgetService: new BudgetService(budgetStore, new InMemoryEmbeddingUsageStore()));
+
+        // Twice: a refused call leaves no hold behind, and an admitted one releases what it held.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var events = await runtime.RunAsync(new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1" }, token)
+                .ToListAsync(cancellationToken: token);
+
+            if (sent)
+            {
+                Assert.DoesNotContain(events, item => item.Type == AgentRunEventType.BudgetExceeded);
+            }
+            else
+            {
+                var refused = Assert.Single(events, item => item.Type == AgentRunEventType.BudgetExceeded);
+                Assert.Contains("estimated cost", refused.Message, StringComparison.Ordinal);
+            }
+        }
+
+        client.Verify(
+            c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()),
+            sent ? Times.Exactly(2) : Times.Never());
+    }
+
     [Fact]
     public async Task RunAsync_RefusesAnUncontainedRoute_WhenALimitedBudgetApplies()
     {
@@ -383,7 +474,12 @@ public sealed class AgentRuntimeBudgetTests
         Assert.DoesNotContain(events, e => e.Type == AgentRunEventType.RunCompleted);
         Assert.Equal(AgentRunState.Failed, (await h.Runs.GetAsync(new AgentRunId(runId), "tenant-1", TestContext.Current.CancellationToken))!.State);
         var session = await h.Sessions.GetAsync(h.SessionId, "tenant-1", TestContext.Current.CancellationToken);
-        Assert.Equal(0, session!.TotalUsage.TotalTokens);
+        Assert.Equal(70, session!.TotalUsage.TotalTokens);
+
+        // A retry is refused at admission: the breaching attempt is not paid for a second time.
+        var retry = await RunInSession(h.Runtime, h.Agent, h.SessionId, Guid.CreateVersion7());
+        Assert.Contains(retry, e => e.Type == AgentRunEventType.BudgetExceeded);
+        Assert.DoesNotContain(retry, e => e.Type == AgentRunEventType.UsageRecorded);
     }
 
     [Fact]
@@ -610,7 +706,7 @@ public sealed class AgentRuntimeBudgetTests
                 Guid.CreateVersion7(),
                 "tenant-1",
                 LimitType: BudgetLimitType.Tokens,
-                Limit: 1000,
+                Limit: 100_000, // above the call's hold: the output reserve of the host counts
                 MaxTokensPerConversation: 50,
                 Period: BudgetPeriod.Monthly),
             cancellationToken);
@@ -658,10 +754,21 @@ public sealed class AgentRuntimeBudgetTests
         var run = await runStore.GetAsync(new AgentRunId(runId), "tenant-1", cancellationToken);
         Assert.Equal(AgentRunState.Failed, run!.State);
 
-        // a breached run must not commit its own usage (previously the
-        // read-modify-write committed before the check, poisoning the budget).
+        // The breaching call was made, so it counts against the conversation.
         var session = await sessionStore.GetAsync(sessionId, "tenant-1", cancellationToken);
-        Assert.Equal(0, session!.TotalUsage.TotalTokens);
+        Assert.Equal(70, session!.TotalUsage.TotalTokens);
+
+        // A retry is refused before the model is called again.
+        var retry = await runtime.RunAsync(
+                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", SessionId = sessionId.ToString() },
+                cancellationToken: cancellationToken)
+            .ToListAsync(cancellationToken: cancellationToken);
+        Assert.Contains(retry, @event => @event.Type == AgentRunEventType.BudgetExceeded);
+        mockClient.Verify(
+            c => c.GetStreamingResponseAsync(It.IsAny<IEnumerable<ChatMessage>>(), It.IsAny<ChatOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        session = await sessionStore.GetAsync(sessionId, "tenant-1", cancellationToken);
+        Assert.Equal(70, session!.TotalUsage.TotalTokens);
     }
 
     [Fact]
@@ -685,7 +792,7 @@ public sealed class AgentRuntimeBudgetTests
                 Guid.CreateVersion7(),
                 "tenant-1",
                 LimitType: BudgetLimitType.Tokens,
-                Limit: 1000,
+                Limit: 100_000, // above the call's hold: the output reserve of the host counts
                 MaxTokensPerConversation: 50,
                 Period: BudgetPeriod.Monthly),
             cancellationToken);

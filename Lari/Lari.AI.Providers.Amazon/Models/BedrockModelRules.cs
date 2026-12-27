@@ -187,7 +187,8 @@ public static partial class BedrockModelRules
             {
                 "fable" or "mythos" => BedrockThinkingOff.Impossible,
                 "opus" when claude5 && minor >= 5 => BedrockThinkingOff.Impossible,
-                "sonnet" when claude5 && minor >= 5 => BedrockThinkingOff.BetweenTools,
+                "sonnet" when claude5 && minor == 5 => BedrockThinkingOff.BetweenTools,
+                "sonnet" when claude5 && minor >= 6 => BedrockThinkingOff.Impossible,
                 _ => BedrockThinkingOff.Disabled
             };
         }

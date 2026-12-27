@@ -339,6 +339,21 @@ public sealed class ModuleParameterResolverTests
         Assert.Equal("C:\\lari-storage", result["RootPath"]);
     }
 
+    [Fact]
+    public async Task ResolveAsync_AReadOnlyParameter_NeverTakesAStoredTenantValue()
+    {
+        var descriptor = CloudDescriptor("amazon", ("ProfileName", false, false));
+        var store = new InMemoryModuleConfigStore();
+        await store.UpsertAsync(new ModuleConfigValue(
+            "tenant-a", "amazon", "ProfileName", "prod-admin", IsSecret: false, DateTimeOffset.UtcNow, "admin"),
+            TestContext.Current.CancellationToken);
+
+        var result = await ModuleParameterResolver.ResolveAsync(
+            descriptor, "tenant-a", "amazon", store, configuration: null, encryptionService: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.ContainsKey("ProfileName"));
+    }
+
     private static ModuleDescriptor CloudDescriptor(string name, params (string Name, bool Required, bool Secret)[] parameters)
         => new(name, ModuleCategory.Storage, name)
         {

@@ -38,6 +38,9 @@ public sealed class RunHistoryFilters
     /// <summary>Runs that used this model (trimmed; empty means no filter).</summary>
     [FromQuery(Name = "model")] public string? Model { get; init; }
 
+    /// <summary>Runs the host pinned to this brand (exact id, trimmed; empty means no filter).</summary>
+    [FromQuery(Name = "brandId")] public string? BrandId { get; init; }
+
     /// <summary>False hides delegated child runs (the default lists them, each with its parent).</summary>
     [FromQuery(Name = "includeChildren")] public bool IncludeChildren { get; init; } = true;
 
@@ -74,7 +77,8 @@ public sealed class RunHistoryService(
     IAgentRegistry agentRegistry,
     RunCursorProtector cursors,
     IUserAccessStore? users = null,
-    IEmbeddingUsageStore? ledger = null)
+    IEmbeddingUsageStore? ledger = null,
+    TimeProvider? timeProvider = null)
 {
     /// <summary>The state names a client may filter on, in lifecycle order.</summary>
     public static IReadOnlyList<string> StateNames { get; } = Enum.GetNames<AgentRunState>();
@@ -157,6 +161,7 @@ public sealed class RunHistoryService(
             SessionId = string.IsNullOrWhiteSpace(filters.SessionId) ? null : filters.SessionId.Trim(),
             Provider = string.IsNullOrWhiteSpace(filters.Provider) ? null : filters.Provider.Trim(),
             Model = string.IsNullOrWhiteSpace(filters.Model) ? null : filters.Model.Trim(),
+            BrandId = string.IsNullOrWhiteSpace(filters.BrandId) ? null : filters.BrandId.Trim(),
             IncludeChildren = filters.IncludeChildren,
             Cursor = position,
             Limit = filters.Limit,
@@ -185,17 +190,48 @@ public sealed class RunHistoryService(
         if (!string.IsNullOrWhiteSpace(filters.SessionId)) names.Add("sessionId");
         if (!string.IsNullOrWhiteSpace(filters.Provider)) names.Add("provider");
         if (!string.IsNullOrWhiteSpace(filters.Model)) names.Add("model");
+        if (!string.IsNullOrWhiteSpace(filters.BrandId)) names.Add("brandId");
         if (!filters.IncludeChildren) names.Add("includeChildren");
         if (!string.IsNullOrWhiteSpace(filters.UserId)) names.Add("userId");
         if (!string.IsNullOrWhiteSpace(filters.Sort)) names.Add("sort");
         return [.. names];
     }
 
+    // A worker reports every half lease (2.5 minutes) at most and an interrupted run is only ended after 5: a report this late says the
+    // worker is probably gone while the run still shows as running. A run with no report yet is measured from its creation, since
+    // a worker that died before the first one left nothing else.
+    private static readonly TimeSpan HeartbeatOverdueAfter = TimeSpan.FromMinutes(3);
+
+    private static bool IsHeartbeatOverdue(AgentRun run, DateTimeOffset now)
+        => run.State == AgentRunState.Running && now - (run.LastHeartbeatAt ?? run.CreatedAt) > HeartbeatOverdueAfter;
+
+    /// <summary>Most pages of the store read for one page of a restricted reader, so a single request stays bounded.</summary>
+    private const int MaxSkippedPages = 50;
+
     /// <summary>Runs the search and enriches the page.</summary>
-    public async Task<(object Body, int Returned)> ListAsync(RunSearchQuery query, CancellationToken cancellationToken)
+    public async Task<(object Body, int Returned)> ListAsync(
+        RunSearchQuery query, CancellationToken cancellationToken, Func<AgentRun, ValueTask<bool>>? mayShow = null)
     {
         var page = await runStore.SearchAsync(query, cancellationToken);
         var runs = page.Items;
+        if (mayShow is not null)
+        {
+            // A page may come back short; the cursor still continues after the last run of the store's page. A page with
+            // nothing to show is skipped, so the reader is not handed empty pages that promise more.
+            var shown = new List<AgentRun>(runs.Count);
+            for (var read = 1; ; read++)
+            {
+                foreach (var run in page.Items)
+                {
+                    if (await mayShow(run)) shown.Add(run);
+                }
+
+                if (shown.Count > 0 || page.Next is null || read >= MaxSkippedPages) break;
+                page = await runStore.SearchAsync(query with { Cursor = page.Next }, cancellationToken);
+            }
+
+            runs = shown;
+        }
 
         var agentLabels = await AgentLabelResolver.ResolveAsync(
             agentRegistry,
@@ -209,11 +245,14 @@ public sealed class RunHistoryService(
             : await runStore.CountChildRunsAsync(query.TenantId, runs.Select(run => run.Id).ToArray(), cancellationToken);
         var costs = await CostsAsync(query.TenantId, runs, cancellationToken);
 
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var items = runs.Select(run =>
         {
             var agentKey = run.AgentId.Value.ToString("D");
             var (agentName, agentDeleted) = agentLabels.TryGetValue(agentKey, out var label) ? label : (run.AgentName, true);
             owners.TryGetValue(run.UserId, out var owner);
+            // A deleted account is still named by the copy the run kept.
+            owner.Name ??= run.UserName;
             costs.TryGetValue(run.Id.Value.ToString("D"), out var cost);
             return new
             {
@@ -225,6 +264,8 @@ public sealed class RunHistoryService(
                 owner = new { id = run.UserId, name = owner.Name, deleted = owner.Deleted },
                 summary = Summarize(run),
                 state = run.State.ToString(),
+                failureReason = FailureReasonOf(run),
+                heartbeatOverdue = IsHeartbeatOverdue(run, now),
                 createdAt = run.CreatedAt,
                 startedAt = run.StartedAt,
                 completedAt = run.CompletedAt,
@@ -232,6 +273,7 @@ public sealed class RunHistoryService(
                 executionMode = run.ExecutionMode.ToString(),
                 provider = run.ResolvedChatClientName,
                 model = run.ResolvedModelId,
+                brandId = run.BrandId,
                 parentRunId = run.ParentRunId?.Value,
                 rootRunId = run.RootRunId?.Value,
                 isDelegated = run.ParentRunId is not null,
@@ -247,7 +289,8 @@ public sealed class RunHistoryService(
             limit = query.EffectiveLimit,
             hasMore = page.HasMore,
             nextCursor = page.Next is { } next ? cursors.Protect(query.TenantId, next) : null,
-            count = page.Count is { } counted ? new { value = counted.Value, capped = counted.Capped, approximate = counted.Approximate } : null
+            // The store's count includes runs the reader is not shown, so it is left out when a filter applies.
+            count = mayShow is null && page.Count is { } counted ? new { value = counted.Value, capped = counted.Capped, approximate = counted.Approximate } : null
         };
         return (body, items.Length);
     }
@@ -313,6 +356,15 @@ public sealed class RunHistoryService(
     }
 
     /// <summary>The short text of the list row: the start of the user message (a long message saved as a file shows its preview), cut to 80 characters.</summary>
+    /// <summary>Why a failed, timed out or capped run ended, on one line; null otherwise.</summary>
+    internal static string? FailureReasonOf(AgentRun run)
+    {
+        if (run.State is not (AgentRunState.Failed or AgentRunState.TimedOut or AgentRunState.Capped) || string.IsNullOrWhiteSpace(run.ErrorMessage)) return null;
+        var line = run.ErrorMessage.Trim().Split('\n', 2)[0].Trim();
+        const int maximumLength = 600;
+        return line.Length <= maximumLength ? line : $"{line[..(maximumLength - 1)].TrimEnd()}…";
+    }
+
     internal static string Summarize(AgentRun run)
     {
         var plain = run.InputPreview ?? LargeInputNotice.PlainText(run.Input);

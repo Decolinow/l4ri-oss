@@ -16,11 +16,21 @@ jobs:
     env:
       # No LARI_TEST_* endpoint variable is set here on purpose: external services are used only
       # when a variable is set explicitly, so the fixtures start disposable containers.
-      LARI_TEST_INFRA_MODE: auto
+      # testcontainers, not auto: a runner that lost Docker must fail instead of passing with skips.
+      LARI_TEST_INFRA_MODE: testcontainers
       LARI_TEST_KAFKA_MODE: testcontainers
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # The changelog check reads the commits of the pull request or push.
+          fetch-depth: 0
+
+      - name: Check the changelog fragments
+        run: node scripts/check-changelog.mjs --from "${{ github.event.pull_request.base.sha || github.event.before }}"
+
+      - name: Check the generated recording wrappers
+        run: node scripts/generate-recording-wrappers.mjs --check
 
       - name: Install the pinned .NET SDK
         uses: actions/setup-dotnet@v4
@@ -148,6 +158,9 @@ jobs:
       - name: Check that the l4ri-app values define every key the API ConfigMap reads
         run: node --test scripts/tests/helm-values-keys.test.mjs
 
+      - name: Check the optional upload cleanup and lifecycle worker of the l4ri-infra chart
+        run: node --test scripts/tests/infra-upload-cleanup.test.mjs scripts/tests/infra-lifecycle-worker.test.mjs
+
   design-system-gallery:
     name: Build and capture the design system gallery
     runs-on: ubuntu-latest
@@ -180,8 +193,16 @@ jobs:
         run: npm run build
         working-directory: frontend/apps/gallery
 
-      - name: Capture every section with the runner Chrome
-        run: node scripts/capture.mjs "$RUNNER_TEMP/gallery-capture" --skip-build --chrome "$(command -v google-chrome)"
+      - name: Install the Chromium pinned by playwright-core
+        run: npx playwright-core install --with-deps chromium
+        working-directory: frontend/apps/gallery
+
+      - name: Capture every section
+        run: node scripts/capture.mjs "$RUNNER_TEMP/gallery-capture" --skip-build --chrome "$(node -p "require('playwright-core').chromium.executablePath()")"
+        working-directory: frontend/apps/gallery
+
+      - name: Fail on an unapproved visual change
+        run: node scripts/compare.mjs "$RUNNER_TEMP/gallery-capture"
         working-directory: frontend/apps/gallery
 
       - name: Upload gallery screenshots and tokens

@@ -49,6 +49,43 @@ public abstract class KeywordRetrievalBackendContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DeleteByDocument_RemovesOnlyThatDocumentsEntries_InThatCollection()
+    {
+        var (backend, collection) = NewCollection();
+        var other = NewName();
+        _collections.Add(other);
+        var doc1 = new Dictionary<string, object> { [RagMetadataKeys.DocumentId] = "doc-1" };
+        var doc2 = new Dictionary<string, object> { [RagMetadataKeys.DocumentId] = "doc-2" };
+        await backend.IndexAsync(collection, "a1", "zephyr quartz", doc1, Ct);
+        await backend.IndexAsync(collection, "a2", "zephyr marmot", doc1, Ct);
+        await backend.IndexAsync(collection, "b1", "zephyr lantern", doc2, Ct);
+        await backend.IndexAsync(other, "x1", "zephyr elsewhere", doc1, Ct);
+
+        await backend.DeleteByDocumentAsync(collection, "doc-1", Ct);
+        await backend.DeleteByDocumentAsync(collection, "doc-unknown", Ct);
+
+        Assert.Equal("b1", Assert.Single(await backend.SearchAsync(collection, "zephyr", 10, Ct)).Id);
+        Assert.Equal("x1", Assert.Single(await backend.SearchAsync(other, "zephyr", 10, Ct)).Id);
+    }
+
+    [Fact]
+    public async Task DeleteCollection_RemovesEveryEntryOfTheCollectionOnly()
+    {
+        var (backend, collection) = NewCollection();
+        var other = NewName();
+        _collections.Add(other);
+        await backend.IndexAsync(collection, "a1", "zephyr quartz", null, Ct);
+        await backend.IndexAsync(collection, "a2", "zephyr marmot", null, Ct);
+        await backend.IndexAsync(other, "x1", "zephyr elsewhere", null, Ct);
+
+        await backend.DeleteCollectionAsync(collection, Ct);
+        await backend.DeleteCollectionAsync(collection, Ct);
+
+        Assert.Empty(await backend.SearchAsync(collection, "zephyr", 10, Ct));
+        Assert.Equal("x1", Assert.Single(await backend.SearchAsync(other, "zephyr", 10, Ct)).Id);
+    }
+
+    [Fact]
     public async Task Search_IsScopedToTheCollection()
     {
         var (backend, collection) = NewCollection();

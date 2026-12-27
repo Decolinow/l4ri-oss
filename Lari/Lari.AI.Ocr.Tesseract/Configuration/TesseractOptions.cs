@@ -12,4 +12,8 @@ public class TesseractOptions
     public string DataPath { get; set; } = DefaultDataPath;
     /// <summary>Tesseract language code, or several joined with <c>+</c> (for example <c>eng</c>, <c>por</c> or <c>eng+por</c>); its data file must exist in <see cref="DataPath"/>. Default <see cref="DefaultLanguage"/>.</summary>
     public string Language { get; set; } = DefaultLanguage;
+    /// <summary>An image whose reading is blank or below this confidence (0 to 1) is also read turned by 90, 270 and 180 degrees, and the surest reading is kept. Zero turns it off. Default 0.65.</summary>
+    public float RotationRetryBelowConfidence { get; set; } = 0.65f;
+    /// <summary>A word holding a digit read below this confidence (0 to 1) is reported as a doubtful value. Zero turns it off. Default 0.85.</summary>
+    public float ValueConfidence { get; set; } = 0.85f;
 }

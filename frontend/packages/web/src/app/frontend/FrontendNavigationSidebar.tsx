@@ -18,24 +18,39 @@ import {
   CalendarOutlined,
   CheckCircleOutlined,
   CloudOutlined,
+  ContactsOutlined,
+  ControlOutlined,
   CreditCardOutlined,
+  CustomerServiceOutlined,
   DatabaseOutlined,
   DollarOutlined,
   ExperimentOutlined,
+  FileTextOutlined,
+  HighlightOutlined,
+  HomeOutlined,
   KeyOutlined,
+  LineChartOutlined,
   MessageOutlined,
   NodeIndexOutlined,
+  NotificationOutlined,
   LockOutlined,
   PictureOutlined,
   PlayCircleOutlined,
+  PlaySquareOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SafetyOutlined,
+  ScheduleOutlined,
   SendOutlined,
   SettingOutlined,
   TagsOutlined,
   TeamOutlined,
   ToolOutlined,
   UserOutlined,
+  VideoCameraOutlined,
+  WalletOutlined,
+  WhatsAppOutlined,
+  CommentOutlined,
 } from '@ant-design/icons';
 import logo from '../../assets/logo.svg';
 import logoLight from '../../assets/logo-light.svg';
@@ -44,6 +59,7 @@ import { FrontendModuleRegistry } from './frontendModuleRegistry';
 import type { FrontendContext, FrontendNavigationIcon, RegisteredNavigationItem } from './frontendContracts';
 import { useFrontendHost } from './frontendHostContext';
 import { FrontendTenantSwitcher } from './FrontendTenantSwitcher';
+import { msg, t } from '../../i18n';
 
 // Standalone rendering has no contributed modules. Production hosts always
 // pass their one composed registry through FrontendHostProvider.
@@ -76,48 +92,63 @@ function sectionLabelFor(
 
 function navigationIconFor(iconName?: FrontendNavigationIcon): React.ReactNode {
   switch (iconName) {
-    case 'agent': return <RobotOutlined />;
-    case 'api': return <ApiOutlined />;
-    case 'app': return <AppstoreOutlined />;
-    case 'arrow-down': return <ArrowDownOutlined />;
-    case 'arrow-up': return <ArrowUpOutlined />;
-    case 'bank': return <BankOutlined />;
-    case 'bell': return <BellOutlined />;
-    case 'build': return <BuildOutlined />;
-    case 'bulb': return <BulbOutlined />;
-    case 'calculator': return <CalculatorOutlined />;
-    case 'message': return <MessageOutlined />;
-    case 'graph': return <NodeIndexOutlined />;
-    case 'play': return <PlayCircleOutlined />;
-    case 'building': return <ApartmentOutlined />;
-    case 'calendar': return <CalendarOutlined />;
-    case 'chart': return <BarChartOutlined />;
-    case 'check': return <CheckCircleOutlined />;
-    case 'cloud': return <CloudOutlined />;
-    case 'credit-card': return <CreditCardOutlined />;
-    case 'currency': return <DollarOutlined />;
-    case 'database': return <DatabaseOutlined />;
-    case 'experiment': return <ExperimentOutlined />;
-    case 'image': return <PictureOutlined />;
-    case 'key': return <KeyOutlined />;
-    case 'lock': return <LockOutlined />;
-    case 'palette': return <BgColorsOutlined />;
-    case 'person': return <UserOutlined />;
-    case 'safety': return <SafetyOutlined />;
-    case 'settings': return <SettingOutlined />;
-    case 'send': return <SendOutlined />;
-    case 'tags': return <TagsOutlined />;
-    case 'team': return <TeamOutlined />;
-    case 'tool': return <ToolOutlined />;
+    case 'agent': return <RobotOutlined aria-hidden />;
+    case 'api': return <ApiOutlined aria-hidden />;
+    case 'app': return <AppstoreOutlined aria-hidden />;
+    case 'arrow-down': return <ArrowDownOutlined aria-hidden />;
+    case 'arrow-up': return <ArrowUpOutlined aria-hidden />;
+    case 'bank': return <BankOutlined aria-hidden />;
+    case 'bell': return <BellOutlined aria-hidden />;
+    case 'build': return <BuildOutlined aria-hidden />;
+    case 'bulb': return <BulbOutlined aria-hidden />;
+    case 'calculator': return <CalculatorOutlined aria-hidden />;
+    case 'message': return <MessageOutlined aria-hidden />;
+    case 'whatsapp': return <WhatsAppOutlined aria-hidden />;
+    case 'telegram': return <CommentOutlined aria-hidden />;
+    case 'graph': return <NodeIndexOutlined aria-hidden />;
+    case 'play': return <PlayCircleOutlined aria-hidden />;
+    case 'building': return <ApartmentOutlined aria-hidden />;
+    case 'calendar': return <CalendarOutlined aria-hidden />;
+    case 'chart': return <BarChartOutlined aria-hidden />;
+    case 'check': return <CheckCircleOutlined aria-hidden />;
+    case 'cloud': return <CloudOutlined aria-hidden />;
+    case 'credit-card': return <CreditCardOutlined aria-hidden />;
+    case 'currency': return <DollarOutlined aria-hidden />;
+    case 'database': return <DatabaseOutlined aria-hidden />;
+    case 'experiment': return <ExperimentOutlined aria-hidden />;
+    case 'home': return <HomeOutlined aria-hidden />;
+    case 'image': return <PictureOutlined aria-hidden />;
+    case 'key': return <KeyOutlined aria-hidden />;
+    case 'lock': return <LockOutlined aria-hidden />;
+    case 'palette': return <BgColorsOutlined aria-hidden />;
+    case 'person': return <UserOutlined aria-hidden />;
+    case 'safety': return <SafetyOutlined aria-hidden />;
+    case 'settings': return <SettingOutlined aria-hidden />;
+    case 'send': return <SendOutlined aria-hidden />;
+    case 'tags': return <TagsOutlined aria-hidden />;
+    case 'team': return <TeamOutlined aria-hidden />;
+    case 'tool': return <ToolOutlined aria-hidden />;
+    case 'video': return <VideoCameraOutlined aria-hidden />;
+    case 'audio': return <CustomerServiceOutlined aria-hidden />;
+    case 'production': return <PlaySquareOutlined aria-hidden />;
+    case 'channel': return <NotificationOutlined aria-hidden />;
+    case 'agenda': return <ScheduleOutlined aria-hidden />;
+    case 'fraud': return <SafetyCertificateOutlined aria-hidden />;
+    case 'finance': return <WalletOutlined aria-hidden />;
+    case 'crm': return <ContactsOutlined aria-hidden />;
+    case 'studio': return <HighlightOutlined aria-hidden />;
+    case 'document': return <FileTextOutlined aria-hidden />;
+    case 'analytics': return <LineChartOutlined aria-hidden />;
+    case 'advanced-settings': return <ControlOutlined aria-hidden />;
     default: return null;
   }
 }
 
 /** From this count on the badge reads "99+". */
-const BADGE_CAP = 99;
+export const BADGE_CAP = 99;
 
 /** The count a navigation badge shows: a whole number above zero, or 0 when the item has none (or its function throws). */
-function badgeCount(item: RegisteredNavigationItem, context: FrontendContext): number {
+export function badgeCount(item: RegisteredNavigationItem, context: FrontendContext): number {
   if (!item.badge) return 0;
   try {
     const value = item.badge(context);
@@ -137,7 +168,7 @@ function badgeCount(item: RegisteredNavigationItem, context: FrontendContext): n
  * decorative — the label beside it already names the destination — so it is marked aria-hidden
  * rather than left to prefix every navigation entry with the name of its glyph.
  */
-function renderNavigationIcon(item: RegisteredNavigationItem): React.ReactNode {
+export function renderNavigationIcon(item: RegisteredNavigationItem): React.ReactNode {
   const icon = navigationIconFor(item.icon);
   return React.isValidElement(icon)
     ? React.cloneElement(icon as React.ReactElement<{ 'aria-hidden'?: boolean }>, { 'aria-hidden': true })
@@ -154,14 +185,73 @@ function accessibleName(label: string) {
   return { 'aria-label': label } as Record<string, string>;
 }
 
+/** The path of the route an entry opens, or undefined when the module no longer registers it. */
+function routeHref(registry: FrontendModuleRegistry, item: RegisteredNavigationItem): string | undefined {
+  return registry.registeredModules
+    .find((candidate) => candidate.id === item.moduleId)
+    ?.routes.find((candidate) => candidate.id === item.routeId)?.path;
+}
+
+/**
+ * A plain click is the menu's: the anchor's default is cancelled and the menu navigates inside the app. A click with Ctrl,
+ * Cmd, Shift or Alt (or a non-primary button) belongs to the browser (new tab, new window, download), so it is left alone and
+ * stopped before the menu sees it, which would otherwise also navigate the current tab.
+ */
+function keepModifiedClickNative(event: React.MouseEvent<HTMLAnchorElement>) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) {
+    event.stopPropagation();
+    return;
+  }
+  event.preventDefault();
+}
+
+const NO_GROUPS: readonly string[] = [];
+
+/** The remembered open keys: strings only, and only those that name a group (or a `group:section` of one). */
+function readStoredOpenKeys(storageKey: string, groupIds: ReadonlySet<string>): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((key): key is string => typeof key === 'string'
+      && (groupIds.has(key) || (key.includes(':') && groupIds.has(key.slice(0, key.indexOf(':'))))));
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredOpenKeys(storageKey: string, keys: readonly string[]) {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(keys));
+  } catch {
+    // A full or blocked storage only means the menu forgets its state; it never breaks the menu.
+  }
+}
+
+function sameKeys(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every((key, index) => key === right[index]);
+}
+
 export function FrontendNavigationSidebar({
   navigate,
   collapseInactiveGroups = true,
+  persistOpenGroups,
+  alwaysOpenGroups,
+  homeLabel,
 }: {
   navigate: (path: string) => void;
   collapseInactiveGroups?: boolean;
+  /** Overrides the host's storage key; `false` turns the remembering off (the mobile drawer). */
+  persistOpenGroups?: string | false;
+  alwaysOpenGroups?: readonly string[];
+  homeLabel?: string;
 }) {
-  const { context, path, registry: hostRegistry } = useFrontendHost();
+  const { context, path, registry: hostRegistry, navigation: hostOptions } = useFrontendHost();
+  const storageKey = persistOpenGroups === false ? undefined : persistOpenGroups ?? hostOptions?.persistOpenGroups;
+  const pinnedSource = alwaysOpenGroups ?? hostOptions?.alwaysOpenGroups ?? NO_GROUPS;
+  // A host can pass a new array every render; the joined ids keep the effects below from running again for equal content.
+  const pinnedKey = pinnedSource.join('\u0000');
+  const pinnedGroups = useMemo(() => (pinnedKey ? pinnedKey.split('\u0000') : NO_GROUPS), [pinnedKey]);
+  const homeText = homeLabel ?? hostOptions?.homeLabel ?? msg('Back to home');
   // The wordmark follows the theme; outside a provider (standalone renders) it stays the light-theme one.
   const themeMode = useOptionalLariTheme()?.mode ?? 'light';
   const registry = hostRegistry ?? EMPTY_FRONTEND_REGISTRY;
@@ -188,7 +278,7 @@ export function FrontendNavigationSidebar({
   const initialOpenKeys = useMemo(() => {
     const keys: string[] = [];
     navigation.forEach((group) => {
-      if (!collapseInactiveGroups || group.id === activeGroup) keys.push(group.id);
+      if (!collapseInactiveGroups || group.id === activeGroup || pinnedGroups.includes(group.id)) keys.push(group.id);
       const sections = getNavigationSections(group.items, group.sections);
       sections.forEach(([section, sectionItems]) => {
         if (section === 'general' || sectionItems.length < 2) return;
@@ -197,8 +287,12 @@ export function FrontendNavigationSidebar({
         }
       });
     });
+    if (storageKey && collapseInactiveGroups) {
+      const remembered = readStoredOpenKeys(storageKey, new Set(navigation.map((group) => group.id)));
+      remembered.forEach((key) => { if (!keys.includes(key)) keys.push(key); });
+    }
     return keys;
-  }, [activeGroup, activeSection, collapseInactiveGroups, navigation]);
+  }, [activeGroup, activeSection, collapseInactiveGroups, navigation, pinnedGroups, storageKey]);
   const [openKeys, setOpenKeys] = useState<string[]>(initialOpenKeys);
 
   useEffect(() => {
@@ -221,12 +315,18 @@ export function FrontendNavigationSidebar({
     // `navigation` can be recreated with equal-but-not-identical contents when an upstream
     // context object is unstable (e.g. a host recomputing it every render); setting state
     // unconditionally here would re-trigger this effect every render and loop forever.
-    setOpenKeys((current) => (
-      current.length === nextOpenKeys.length && current.every((key, index) => key === nextOpenKeys[index])
-        ? current
-        : nextOpenKeys
-    ));
-  }, [activeGroup, activeSection, collapseInactiveGroups, navigation]);
+    const existingPinned = pinnedGroups.filter((id) => navigation.some((group) => group.id === id));
+    setOpenKeys((current) => {
+      // With a storage key the menu keeps what the user opened and only adds the active group and section.
+      const merged = storageKey ? [...current] : [];
+      [...nextOpenKeys, ...existingPinned].forEach((key) => { if (!merged.includes(key)) merged.push(key); });
+      return sameKeys(current, merged) ? current : merged;
+    });
+  }, [activeGroup, activeSection, collapseInactiveGroups, navigation, pinnedGroups, storageKey]);
+
+  useEffect(() => {
+    if (storageKey) writeStoredOpenKeys(storageKey, openKeys);
+  }, [openKeys, storageKey]);
 
   const navigateToItem = useCallback((moduleId: string, routeId: string) => {
     const module = registry.registeredModules.find((candidate) => candidate.id === moduleId);
@@ -238,18 +338,24 @@ export function FrontendNavigationSidebar({
   const badgeKey = navigation.flatMap((group) => group.items).map((item) => badgeCount(item, context)).join(',');
   const navigationItem = useCallback((item: RegisteredNavigationItem): NonNullable<MenuProps['items']>[number] => {
     const count = badgeCount(item, context);
+    const content = (
+      <>
+        <span aria-current={currentRouteId === item.routeId ? 'page' : undefined}>{t(item.label)}</span>
+        {count > 0 ? <span className="lari-nav-badge" aria-hidden="true">{count >= BADGE_CAP ? `${BADGE_CAP}+` : count}</span> : null}
+      </>
+    );
+    const href = routeHref(registry, item);
     return {
       key: item.routeId,
       icon: renderNavigationIcon(item),
-      label: (
-        <span className="lari-nav-item-label">
-          <span aria-current={currentRouteId === item.routeId ? 'page' : undefined}>{item.label}</span>
-          {count > 0 ? <span className="lari-nav-badge" aria-hidden="true">{count >= BADGE_CAP ? `${BADGE_CAP}+` : count}</span> : null}
-        </span>
-      ),
-      ...accessibleName(count > 0 ? `${item.label}, ${count}` : item.label),
+      // A real anchor, so the entry opens in a new tab, copies as a link and shows its address. The menu stays the one
+      // keyboard stop (the anchor is not tabbable) and its own click handler navigates a plain click.
+      label: href
+        ? <a className="lari-nav-item-label lari-nav-item-link" href={href} tabIndex={-1} onClick={keepModifiedClickNative}>{content}</a>
+        : <span className="lari-nav-item-label">{content}</span>,
+      ...accessibleName(count > 0 ? `${t(item.label)}, ${count}` : t(item.label)),
     };
-  }, [badgeKey, context, currentRouteId]);
+  }, [badgeKey, context, currentRouteId, registry]);
 
   const menuItems = useMemo<NonNullable<MenuProps['items']>>(() => navigation.flatMap((group) => {
     // A group that asks for it, and has one visible entry, shows that entry at the top level.
@@ -261,11 +367,11 @@ export function FrontendNavigationSidebar({
         ? sectionItems.map(navigationItem)
         : [{
           key: `${group.id}:${section}`,
-          label: sectionLabelFor(section, group.sections),
+          label: t(sectionLabelFor(section, group.sections)),
           children: sectionItems.map(navigationItem),
         }])
       : group.items.map(navigationItem);
-    return [{ key: group.id, label: group.label, children }];
+    return [{ key: group.id, label: t(group.label), children }];
   }), [navigation, navigationItem]);
 
   const onMenuClick = useCallback<NonNullable<MenuProps['onClick']>>(({ key }) => {
@@ -275,8 +381,11 @@ export function FrontendNavigationSidebar({
 
   const onMenuOpenChange = useCallback((nextKeys: string[]) => {
     const groupKeys = new Set<string>(navigation.map((group) => group.id));
-    setOpenKeys(nextKeys.filter((key) => groupKeys.has(key) || key.includes(':')));
-  }, [navigation]);
+    const wanted = nextKeys.filter((key) => groupKeys.has(key) || key.includes(':'));
+    // A pinned group cannot be collapsed.
+    pinnedGroups.forEach((id) => { if (groupKeys.has(id) && !wanted.includes(id)) wanted.push(id); });
+    setOpenKeys(wanted);
+  }, [navigation, pinnedGroups]);
 
   return (
     <div className="frontend-navigation-sidebar">
@@ -284,7 +393,7 @@ export function FrontendNavigationSidebar({
         <Image src={themeMode === 'dark' ? logo : logoLight} alt="Lari.AI" preview={false} width={132} />
       </div>
       <FrontendTenantSwitcher />
-      <nav className="frontend-navigation-sidebar__nav" aria-label="Application navigation">
+      <nav className="frontend-navigation-sidebar__nav" aria-label={t('Application navigation')}>
         <Menu
           className="lari-nav-menu"
           mode="inline"
@@ -297,17 +406,19 @@ export function FrontendNavigationSidebar({
           onClick={onMenuClick}
         />
       </nav>
-      <div className="frontend-navigation-sidebar__footer">
-        <Button
-          className="frontend-navigation-sidebar__home"
-          type="text"
-          block
-          icon={<ArrowLeftOutlined aria-hidden />}
-          onClick={() => navigate('/')}
-        >
-          Back to home
-        </Button>
-      </div>
+      {!hostOptions?.hideHomeButton && (
+        <div className="frontend-navigation-sidebar__footer">
+          <Button
+            className="frontend-navigation-sidebar__home"
+            type="text"
+            block
+            icon={<ArrowLeftOutlined aria-hidden />}
+            onClick={() => navigate('/')}
+          >
+            {t(homeText)}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

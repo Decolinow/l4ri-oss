@@ -3,12 +3,13 @@ import type { Dayjs } from 'dayjs';
 import { Button, Space } from 'antd';
 import { CloudUploadOutlined } from '@ant-design/icons';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { LariAdminCard } from '../../design-system/components/LariAdminCard';
 import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { LariFilterBar, LariFormCheckbox as FormCheckbox, LariFormFooter } from '../../design-system/components';
 import type { UsageExportRunResult, UsageExportStatus } from '../../types';
+import { t, tn } from '../../i18n';
 
 /** The longest interval one manual run may cover (the server answers 400 above it). */
 export const MAX_EXPORT_DAYS = 400;
@@ -20,7 +21,7 @@ export const MAX_EXPORT_DAYS = 400;
  */
 export function UsageExportCard({ onError }: { onError: (message: string | null) => void }) {
   const requestJson = useApiRequest();
-  const { formatDate, formatNumber, pluralize } = useFormatters();
+  const { formatDate, formatNumber } = useAdminFormatters();
   const [status, setStatus] = useState<UsageExportStatus | null>(null);
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [force, setForce] = useState(false);
@@ -44,15 +45,15 @@ export function UsageExportCard({ onError }: { onError: (message: string | null)
     return null;
   }
 
-  const when = (value: string | null) => (value ? formatDate(value, 'datetime') : 'never');
+  const when = (value: string | null) => (value ? formatDate(value, 'datetime') : t('never'));
   const tooLong = range !== null && range[1].startOf('day').diff(range[0].startOf('day'), 'day') + 1 > MAX_EXPORT_DAYS;
   const canRun = status.enabled && status.moduleEnabled && !running && !tooLong;
   // Why "Run now" is unavailable, in words: the button is disabled and this sits beside it.
   const blockedReason = !status.enabled
-    ? 'The export is switched off on this host.'
+    ? t('The export is switched off on this server.')
     : !status.moduleEnabled
-      ? 'The Usage export module is off for this tenant.'
-      : tooLong ? `A manual run covers at most ${MAX_EXPORT_DAYS} days.` : undefined;
+      ? t('The Usage export module is off for this organization.')
+      : tooLong ? t('A manual run covers at most {count} days.', { count: MAX_EXPORT_DAYS }) : undefined;
 
   const run = async () => {
     setRunning(true);
@@ -71,7 +72,7 @@ export function UsageExportCard({ onError }: { onError: (message: string | null)
       }) as UsageExportRunResult);
       await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'The export failed.');
+      onError(error instanceof Error ? error.message : t('The export failed.'));
     } finally {
       setRunning(false);
     }
@@ -79,40 +80,38 @@ export function UsageExportCard({ onError }: { onError: (message: string | null)
 
   return (
     <LariAdminCard
-      title={<Space><CloudUploadOutlined className="lari-u-font-size-18px" /> Parquet export</Space>}
-      description="Copies the usage ledger, the generation rows and the daily rollups to the storage provider chosen for the usage export, one Parquet file set per closed UTC day, for a warehouse or a notebook and for keeping the history after the raw rows are deleted. User ids are written as keyed hashes."
+      title={<Space><CloudUploadOutlined aria-hidden className="lari-u-font-size-18px" /> {t('Parquet export')}</Space>}
+      description={t('Copies the usage ledger, the generation rows and the daily rollups to the storage provider chosen for the usage export, one Parquet file set per closed UTC day, for a warehouse or a notebook and for keeping the history after the raw rows are deleted. User ids are written as keyed hashes.')}
     >
       <div data-testid="usage-export-status">
         {!status.enabled && (
-          <LariAlert tone="note" heading="Export is off">
-            The export is switched off on this host, so nothing is exported. Ask the host operator to switch it on.
-            <LariTechnicalDetails>Setting: <code>Billing:Export:Enabled</code></LariTechnicalDetails>
+          <LariAlert tone="note" heading={t('Export is off')}>
+            {t('The export is switched off on this server, so nothing is exported. Ask the server operator to switch it on.')}
+            <LariTechnicalDetails>{t('Setting:')} <code>Billing:Export:Enabled</code></LariTechnicalDetails>
           </LariAlert>
         )}
         {status.enabled && !status.moduleEnabled && (
-          <LariAlert tone="note" heading="Module not enabled">
-            The host export is on, but this tenant has not enabled the Usage export (Parquet) module, so nothing is exported for it. Enable it on the
-            Modules screen.
+          <LariAlert tone="note" heading={t('Module not enabled')}>
+            {t('The server export is on, but this organization has not enabled the Usage export (Parquet) module, so nothing is exported for it. Enable it on the Modules screen.')}
           </LariAlert>
         )}
         <dl className="usage-export-facts">
-          <div className="usage-export-facts__row"><dt>Last run</dt><dd>{when(status.lastRunAt)}</dd></div>
-          <div className="usage-export-facts__row"><dt>Last success</dt><dd>{when(status.lastSuccessAt)}</dd></div>
+          <div className="usage-export-facts__row"><dt>{t('Last run')}</dt><dd>{when(status.lastRunAt)}</dd></div>
+          <div className="usage-export-facts__row"><dt>{t('Last success')}</dt><dd>{when(status.lastSuccessAt)}</dd></div>
           {status.enabled && status.moduleEnabled && (
-            <div className="usage-export-facts__row"><dt>Next scheduled run</dt><dd>{when(status.nextRunAt)}</dd></div>
+            <div className="usage-export-facts__row"><dt>{t('Next scheduled run')}</dt><dd>{when(status.nextRunAt)}</dd></div>
           )}
-          <div className="usage-export-facts__row"><dt>Datasets</dt><dd>{status.datasets.length > 0 ? status.datasets.join(', ') : 'none'}</dd></div>
+          <div className="usage-export-facts__row"><dt>{t('Datasets')}</dt><dd>{status.datasets.length > 0 ? status.datasets.join(', ') : t('none')}</dd></div>
           <div className="usage-export-facts__row">
-            <dt>Written so far</dt>
+            <dt>{t('Written so far')}</dt>
             <dd>
-              {formatNumber(status.filesWritten)} {pluralize(status.filesWritten, 'file', 'files')}, {formatNumber(status.rowsWritten)}{' '}
-              {pluralize(status.rowsWritten, 'row', 'rows')}
+              {tn(status.filesWritten, '{count} file', '{count} files', { count: formatNumber(status.filesWritten) })}, {tn(status.rowsWritten, '{count} row', '{count} rows', { count: formatNumber(status.rowsWritten) })}
             </dd>
           </div>
         </dl>
         {status.lastError && (
           <LariAlert tone="error">
-            <span data-testid="usage-export-error">The last run failed: {status.lastError}. The next run continues where it stopped.</span>
+            <span data-testid="usage-export-error">{t('The last run failed: {error}. The next run continues where it stopped.', { error: status.lastError })}</span>
           </LariAlert>
         )}
       </div>
@@ -126,27 +125,30 @@ export function UsageExportCard({ onError }: { onError: (message: string | null)
               setRange(start && end ? [start, end] : null);
             },
             presets: true,
-            ariaLabel: 'Export interval',
+            ariaLabel: t('Export interval'),
           }}
         />
         <FormCheckbox checked={force} onChange={(event) => setForce(event.target.checked)}>
-          Force
+          {t('Force')}
         </FormCheckbox>
       </Space>
       <p className="admin-card__meta">
-        {range ? '' : 'Without an interval, every closed day that needs it is exported. '}
-        Force writes the days again even when nothing changed.
+        {range ? '' : `${t('Without an interval, every closed day that needs it is exported.')} `}
+        {t('Force writes the days again even when nothing changed.')}
       </p>
       <LariFormFooter blockedReason={blockedReason}>
         <Button type="primary" disabled={!canRun} loading={running} onClick={() => void run()}>
-          Run now
+          {t('Run now')}
         </Button>
       </LariFormFooter>
       {result && (
         <LariAlert tone={result.errors.length > 0 ? 'warning' : 'success'}>
           <span data-testid="usage-export-result">
-            {formatNumber(result.daysExported)} {pluralize(result.daysExported, 'day', 'days')} exported, {formatNumber(result.filesWritten)}{' '}
-            {pluralize(result.filesWritten, 'file', 'files')} and {formatNumber(result.rowsWritten)} {pluralize(result.rowsWritten, 'row', 'rows')} written.
+            {t('{days} exported, {files} and {rows} written.', {
+              days: tn(result.daysExported, '{count} day', '{count} days', { count: formatNumber(result.daysExported) }),
+              files: tn(result.filesWritten, '{count} file', '{count} files', { count: formatNumber(result.filesWritten) }),
+              rows: tn(result.rowsWritten, '{count} row', '{count} rows', { count: formatNumber(result.rowsWritten) }),
+            })}
             {result.errors.length > 0 && <> {result.errors.join(' ')}</>}
           </span>
         </LariAlert>

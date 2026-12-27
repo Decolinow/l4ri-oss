@@ -9,6 +9,7 @@ import { describeAccessError, isAccessApiError, useAccessProfilesApi } from './a
 import { AccessProfileUsagePanel, isInUse } from './AccessProfileUsagePanel';
 import { useAccessProfileUsage } from './useAccessProfileUsage';
 import './accessProfiles.css';
+import { t } from '../../i18n';
 
 /**
  * The confirmation of a delete. It loads what references the profile first: while a user, an agent or the registration
@@ -49,24 +50,24 @@ export function DeleteAccessProfileDialog({
 
   return (
     <LariModal
-      title="Delete access profile?"
-      icon={<DeleteOutlined />}
+      title={t('Delete access profile?')}
+      icon={<DeleteOutlined aria-hidden />}
       onClose={onClose}
       error={error ?? undefined}
       footer={(
         <FormFooter onCancel={onClose} cancelDisabled={isDeleting}>
-          <Button danger type="primary" icon={<DeleteOutlined />} loading={isDeleting} disabled={status !== 'ready' || blocked} onClick={remove}>
-            Delete profile
+          <Button danger type="primary" icon={<DeleteOutlined aria-hidden />} loading={isDeleting} disabled={status !== 'ready' || blocked} onClick={remove}>
+            {t('Delete profile')}
           </Button>
         </FormFooter>
       )}
     >
       {blocked ? (
-        <LariAlert tone="warning" heading={`“${profile.name}” is in use.`}>
-          {onlyDefault ? 'Remove it from the registration defaults first.' : 'Remove the profile from these users and agents first.'}
+        <LariAlert tone="warning" heading={t('“{name}” is in use.', { name: profile.name })}>
+          {onlyDefault ? t('Remove it from the registration defaults first.') : t('Remove the profile from these users and agents first.')}
         </LariAlert>
       ) : (
-        <Typography.Paragraph>{`Delete “${profile.name}”? This cannot be undone.`}</Typography.Paragraph>
+        <Typography.Paragraph>{t('Delete “{name}”? This cannot be undone.', { name: profile.name })}</Typography.Paragraph>
       )}
       <AccessProfileUsagePanel usage={usage} status={status} onRetry={reload} onNavigate={onNavigate} />
     </LariModal>

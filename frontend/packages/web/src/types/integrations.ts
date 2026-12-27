@@ -122,6 +122,8 @@ export interface McpOAuthSettings {
   /** Free text, space separated; empty means the scopes the server asks for. */
   scopes?: string | null;
   registration: 'auto' | 'preRegistered';
+  /** One connection shared by the tenant (the default), or each user connects their own account. */
+  connectionMode?: 'tenant' | 'user';
 }
 
 export type McpOAuthConnectionState = 'NotConnected' | 'Connected' | 'NeedsAuthorization' | 'Failed';
@@ -138,7 +140,7 @@ export interface McpOAuthStatus {
   accessTokenExpiresAt?: string | null;
   lastRefreshAt?: string | null;
   hasRefreshToken: boolean;
-  registration?: 'preRegistered' | 'dynamic' | null;
+  registration?: 'preRegistered' | 'dynamic' | 'metadataDocument' | null;
   lastError?: string | null;
   requiredScopes: string[];
 }
@@ -151,7 +153,7 @@ export interface McpOAuthPreview {
   issuerHost: string;
   authorizationHost: string;
   scopes: string[];
-  registration: 'preRegistered' | 'dynamic';
+  registration: 'preRegistered' | 'dynamic' | 'metadataDocument';
   redirectUri: string;
   refreshExpected: boolean;
 }

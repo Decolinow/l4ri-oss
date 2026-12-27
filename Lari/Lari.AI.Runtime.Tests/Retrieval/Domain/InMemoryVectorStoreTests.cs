@@ -1,4 +1,4 @@
-using Lari.AI.Core.Retrieval.Domain;
+﻿using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.VectorStorage.InMemory.Storage;
 using Xunit;
 
@@ -6,6 +6,22 @@ namespace Lari.AI.Runtime.Tests.Retrieval.Domain;
 
 public sealed class InMemoryVectorStoreTests
 {
+    [Fact]
+    public async Task Search_ReturnsEqualScoresInTheOrderTheRecordsWereAdded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new InMemoryVectorStore();
+        await store.CreateCollectionAsync("c", 2, cancellationToken: ct);
+        var ids = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid().ToString()).ToArray();
+        await store.UpsertAsync("c", ids.Select(id => new VectorRecord(id, new float[] { 1, 0 })), ct);
+        // Writing a record again keeps its place.
+        await store.UpsertAsync("c", [new VectorRecord(ids[0], new float[] { 1, 0 })], ct);
+
+        var results = await store.SearchAsync("c", new VectorSearchParams(new float[] { 1, 0 }, Limit: 20), ct);
+
+        Assert.Equal(ids, results.Select(result => result.Id));
+    }
+
     [Fact]
     public async Task CreateCollectionAsync_WithADifferentDimension_Throws()
     {

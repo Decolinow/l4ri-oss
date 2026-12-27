@@ -34,7 +34,9 @@ if [[ -z "$(find "${CHARTS_DIR}" -maxdepth 1 -type f -name '*.tgz' -print -quit 
   REMOVE_GENERATED_CHARTS=true
 fi
 
+FAKE_API_PID=""
 cleanup() {
+  [[ -n "${FAKE_API_PID}" ]] && kill "${FAKE_API_PID}" 2>/dev/null || true
   rm -f -- "${DEFAULT_RENDER}" "${LOCAL_RENDER}" "${EXISTING_SECRET_RENDER}" \
     "${EXISTING_SECRET_VALUES}" "${EXTERNAL_RENDER}" "${EXTERNAL_VALUES}" \
     "${INVALID_EXTERNAL_VALUES}" "${OPTIONAL_AUTH_RENDER}" "${CONFLICTING_KAFKA_VALUES}"
@@ -286,6 +288,48 @@ VALUES
 expect_template_rejected l4ri-invalid-s3-bootstrap 'objectStorage.bucketBootstrap.enabled must be false when objectStorage.mode=external'
 
 cat >"${INVALID_EXTERNAL_VALUES}" <<'VALUES'
+objectStorage:
+  enabled: true
+  mode: external
+  uploadCleanup:
+    enabled: true
+  external:
+    endpoint: https://s3.example.invalid
+    existingSecret: l4ri-shared-s3-secret
+VALUES
+expect_template_rejected l4ri-invalid-s3-upload-cleanup 'objectStorage.uploadCleanup.enabled must be false when objectStorage.mode=external'
+
+cat >"${INVALID_EXTERNAL_VALUES}" <<'VALUES'
+objectStorage:
+  enabled: true
+  uploadCleanup:
+    enabled: true
+    olderThan: 7d
+VALUES
+expect_template_rejected l4ri-invalid-upload-cleanup-age 'objectStorage.uploadCleanup.olderThan must be a positive duration'
+
+cat >"${INVALID_EXTERNAL_VALUES}" <<'VALUES'
+objectStorage:
+  enabled: true
+  mode: external
+  lifecycleWorker:
+    enabled: true
+  external:
+    endpoint: https://s3.example.invalid
+    existingSecret: l4ri-shared-s3-secret
+VALUES
+expect_template_rejected l4ri-invalid-s3-lifecycle-worker 'objectStorage.lifecycleWorker.enabled must be false when objectStorage.mode=external'
+
+cat >"${INVALID_EXTERNAL_VALUES}" <<'VALUES'
+objectStorage:
+  enabled: true
+  lifecycleWorker:
+    enabled: true
+    interval: 1d
+VALUES
+expect_template_rejected l4ri-invalid-lifecycle-interval 'objectStorage.lifecycleWorker.interval must be a positive duration'
+
+cat >"${INVALID_EXTERNAL_VALUES}" <<'VALUES'
 kafka:
   enabled: false
   mode: external
@@ -391,6 +435,12 @@ if ! grep -Fq "$(printf 'FixedPass123' | base64)" "${REDIS_FIXED_RENDER}"; then
   exit 1
 fi
 
+# The cleanup of abandoned multipart uploads is opt-in: no CronJob unless objectStorage.uploadCleanup.enabled.
+if grep -q '^kind: CronJob' "${LOCAL_RENDER}"; then
+  echo "Error: the local profile renders a CronJob although the upload cleanup is off by default." >&2
+  exit 1
+fi
+
 # Every workload container (init containers and the bootstrap Jobs included) has explicit requests and limits, in the defaults of each
 # chart-owned workload and in the local profile.
 assert_all_containers_have_resources() {
@@ -421,9 +471,44 @@ assert_all_containers_have_resources() {
 ALL_ENABLED_RENDER="${HELM_TMP}/all-enabled-render.yaml"
 helm template l4ri-resources "${CHART}" --set mongodb.enabled=true --set redis.enabled=true --set kafka.enabled=true \
   --set-json 'kafka.topics=[{"name":"t1"}]' --set objectStorage.enabled=true --set-json 'objectStorage.buckets=["b1"]' \
-  --set objectStorage.bucketBootstrap.enabled=true --set-string objectStorage.auth.rootUser=synthetic --set-string objectStorage.auth.rootPassword=synthetic-password >"${ALL_ENABLED_RENDER}"
+  --set objectStorage.bucketBootstrap.enabled=true --set objectStorage.uploadCleanup.enabled=true --set objectStorage.lifecycleWorker.enabled=true --set-string objectStorage.auth.rootUser=synthetic --set-string objectStorage.auth.rootPassword=synthetic-password >"${ALL_ENABLED_RENDER}"
 assert_all_containers_have_resources "${ALL_ENABLED_RENDER}" 'every chart-owned workload enabled'
 assert_all_containers_have_resources "${LOCAL_RENDER}" 'local profile'
+if ! grep -q '^kind: CronJob' "${ALL_ENABLED_RENDER}" \
+  || ! grep -Fq 's3.clean.uploads -timeAgo=24h' "${ALL_ENABLED_RENDER}"; then
+  echo "Error: objectStorage.uploadCleanup.enabled does not render the upload cleanup CronJob." >&2
+  exit 1
+fi
+
+# The lifecycle worker is opt-in: no sidecar unless objectStorage.lifecycleWorker.enabled.
+if grep -Fq 'name: lifecycle-worker' "${LOCAL_RENDER}" \
+  || ! grep -Fq 's3.lifecycle.run-shard -shards 0-15 -s3 localhost:19000' "${ALL_ENABLED_RENDER}"; then
+  echo "Error: the lifecycle worker must render only when objectStorage.lifecycleWorker.enabled." >&2
+  exit 1
+fi
+
+# volumeClaimTemplates are immutable: a new install carries no version-dependent label, and an upgrade keeps the labels of
+# the installed StatefulSet (read by lookup from a stand-in API server, or given by claimTemplateChartLabel).
+claim_template_of() { sed -n '/^  volumeClaimTemplates:/,/^      spec:/p' "$1"; }
+if claim_template_of "${ALL_ENABLED_RENDER}" | grep -Fq 'helm.sh/chart' \
+  || ! claim_template_of "${ALL_ENABLED_RENDER}" | grep -Fq 'app.kubernetes.io/name: object-storage'; then
+  echo "Error: a new object-storage claim template must carry the stable labels and no chart version." >&2
+  exit 1
+fi
+OLD_LABEL=l4ri-infra-0.1.0-beta-01
+CLAIM_RENDER="${HELM_TMP}/claim-label-render.yaml"
+helm template l4ri-old "${CHART}" --set objectStorage.enabled=true \
+  --set-string "objectStorage.persistence.claimTemplateChartLabel=${OLD_LABEL}" >"${CLAIM_RENDER}"
+claim_template_of "${CLAIM_RENDER}" | grep -Fq "helm.sh/chart: ${OLD_LABEL}" \
+  || { echo "Error: claimTemplateChartLabel is not rendered on the claim template." >&2; exit 1; }
+python3 "${SCRIPT_DIR}/tests/fake-statefulset-api.py" "${HELM_TMP}/api-port" l4ri-old-object-storage "${OLD_LABEL}" &
+FAKE_API_PID=$!
+for _ in $(seq 50); do [[ -s "${HELM_TMP}/api-port" ]] && break; sleep 0.1; done
+helm template l4ri-old "${CHART}" --set objectStorage.enabled=true --dry-run=server \
+  --kube-apiserver "http://127.0.0.1:$(cat "${HELM_TMP}/api-port")" --kubeconfig /dev/null >"${CLAIM_RENDER}"
+kill "${FAKE_API_PID}"
+claim_template_of "${CLAIM_RENDER}" | grep -Fq "helm.sh/chart: ${OLD_LABEL}" \
+  || { echo "Error: an upgrade does not keep the claim template labels of the installed StatefulSet." >&2; exit 1; }
 
 resource_count="$(grep -c '^kind:' "${LOCAL_RENDER}" || true)"
 external_resource_count="$(grep -c '^kind:' "${EXTERNAL_RENDER}" || true)"

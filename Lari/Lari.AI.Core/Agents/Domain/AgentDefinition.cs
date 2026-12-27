@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Microsoft.Extensions.AI;
 
@@ -62,6 +63,13 @@ public sealed record AgentDefinition
     public string ChatClientName { get; init; } = string.Empty;
     /// <summary>Model identifier sent to the provider. Empty means the chat client default.</summary>
     public string ModelId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Ordered reserve models, tried one after another when the main model is unavailable or rate limited before it sent anything.
+    /// Empty (the default, and for every record stored before the member existed) turns the fallback off. A content or validation
+    /// error never switches model, and signed reasoning of the main model is not sent to a reserve model.
+    /// </summary>
+    public IReadOnlyList<AgentFallbackModel> FallbackModels { get; init; } = Array.Empty<AgentFallbackModel>();
     /// <summary>Sampling temperature; <c>null</c> leaves the provider default.</summary>
     public float? Temperature { get; init; }
     /// <summary>Nucleus sampling probability mass; <c>null</c> leaves the provider default.</summary>
@@ -76,6 +84,88 @@ public sealed record AgentDefinition
     public int? MaxOutputTokens { get; init; }
 
     /// <summary>
+    /// Most model iterations one run of this agent may use. <c>null</c> (the default, and for every record stored before the
+    /// member existed) uses <c>RuntimeLimits.MaxIterations</c>. The count is per run, so a delegated specialist has a budget of
+    /// its own and an orchestrator that delegates can be given more turns than the specialists it calls. It never lifts
+    /// <c>RuntimeLimits.MaxRootIterations</c>, which caps the whole delegation tree. Must be zero or greater when set.
+    /// </summary>
+    public int? MaxIterations { get; init; }
+
+    /// <summary>
+    /// Most tool calls one run of this agent may make. <c>null</c> (the default) uses <c>RuntimeLimits.MaxToolCalls</c>. Per
+    /// run, like <see cref="MaxIterations"/>; <c>RuntimeLimits.MaxRootToolCalls</c> still caps the whole delegation tree.
+    /// </summary>
+    public int? MaxToolCalls { get; init; }
+
+    /// <summary>Wall-clock limit of one run of this agent, in seconds; <see langword="null"/> follows the organization's.</summary>
+    public int? MaxRunSeconds { get; init; }
+
+    /// <summary>Cost ceiling of one run of this agent, in US dollars; <see langword="null"/> follows the organization's.</summary>
+    public decimal? MaxRunCostUsd { get; init; }
+
+    /// <summary>Delegation depth of this agent's runs; <see langword="null"/> follows the organization's.</summary>
+    public int? MaxDelegationDepth { get; init; }
+
+    /// <summary>Longest one tool call of this agent may take, in seconds; <see langword="null"/> follows the organization's.</summary>
+    public int? MaxToolSeconds { get; init; }
+
+    /// <summary>The limits of single tools of this agent; <see langword="null"/> or empty sets none.</summary>
+    public IReadOnlyList<AgentToolLimit>? ToolLimits { get; init; }
+
+    /// <summary>The limits this agent puts on <paramref name="toolName"/>, or <see langword="null"/>.</summary>
+    public AgentToolLimit? FindToolLimit(string toolName)
+        => ToolLimits?.FirstOrDefault(limit => string.Equals(limit.ToolName, toolName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The channels this agent was explicitly turned off for (see <see cref="AgentChannels"/>). Empty, the default and every record
+    /// stored before the member existed, serves them all.
+    /// </summary>
+    public IReadOnlyList<string> DisabledChannels { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// The language the agent answers a person in (see <see cref="AgentReplyLanguages"/>); <see langword="null"/> means
+    /// <see cref="AgentReplyLanguages.Default"/>. A language the person picked in their preferences comes first.
+    /// </summary>
+    public string? ReplyLanguage { get; init; }
+
+    /// <summary>Who saved this version; <see langword="null"/> for a version saved by the system or before it was recorded.</summary>
+    public string? UpdatedBy { get; init; }
+
+    /// <summary>Smallest accepted <see cref="TaskBudgetTokens"/>.</summary>
+    public const int MinTaskBudgetTokens = 20_000;
+
+    /// <summary>
+    /// Token budget of one run (thinking, answers, tool calls and tool results) shown to the model so it paces itself and ends
+    /// with a useful partial result. Advisory: no call is cut at it, and a run that used it up ends as capped. Only models that accept
+    /// a task budget are told. <c>null</c> (default) sends none. At least <see cref="MinTaskBudgetTokens"/> when set.
+    /// </summary>
+    public int? TaskBudgetTokens
+    {
+        get;
+        init
+        {
+            if (value is < MinTaskBudgetTokens)
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"A task budget must be at least {MinTaskBudgetTokens} tokens.");
+            field = value;
+        }
+    }
+
+    /// <summary>
+    /// How this agent's module and MCP tools reach the model: <see cref="ToolExposureMode.Deferred"/> loads them when the model
+    /// searches for them, <see cref="ToolExposureMode.PermittedOnly"/> sends the whole list. <c>null</c> (default) follows
+    /// <c>Runtime:Tools:ExposureMode</c>. It never widens what the caller may run.
+    /// </summary>
+    public ToolExposureMode? ToolExposureMode { get; init; }
+
+    /// <summary>
+    /// Lets the model run code in a container on Anthropic's servers, and call the agent's read-only tools from that code.
+    /// <b>Data leaves the host:</b> everything the code reads, including the results of those tool calls, goes to Anthropic's
+    /// container and is kept there by Anthropic (up to 30 days), and is not covered by zero data retention. Off by default, and for
+    /// every record stored before the member existed. Providers without the capability ignore it.
+    /// </summary>
+    public bool AllowCodeExecution { get; init; }
+
+    /// <summary>
     /// Requests the model's extended-thinking/reasoning output at this
     /// effort level. <c>null</c> (default) sends no <c>Reasoning</c> block
     /// on the request, preserving today's behavior and cost profile.
@@ -84,6 +174,14 @@ public sealed record AgentDefinition
 
     /// <summary>How much of the reasoning content the provider should return.</summary>
     public ReasoningOutput? ReasoningOutput { get; init; }
+
+    /// <summary>
+    /// Whether each turn carries the current date (or date and time) of the tenant's time zone in a context message before the
+    /// user message. <see cref="AgentTimeContext.None"/> (the default, and for every record stored before the member existed) adds
+    /// nothing. Unlike a time placeholder in the system prompt, it leaves the earlier part of the request unchanged, so the
+    /// provider's prompt cache keeps working.
+    /// </summary>
+    public AgentTimeContext TimeContext { get; init; }
 
     /// <summary>
     /// Provider settings for this agent only: module parameter name to value, applied over the provider's tenant (module)
@@ -101,6 +199,11 @@ public sealed record AgentDefinition
     /// </summary>
     public AgentResponseSchema? ResponseSchema { get; init; }
     /// <summary>
+    /// Rubric the final answer is reviewed against, revising it until it passes or a limit is reached. <c>null</c> (default, and
+    /// for every record stored before the member existed) delivers the first answer. Applies to the native model loop.
+    /// </summary>
+    public AgentOutcome? Outcome { get; init; }
+    /// <summary>
     /// Whether the agent can be run. A disabled agent stays stored but is refused at run time. Defaults to <c>true</c>.
     /// </summary>
     public bool IsEnabled { get; init; } = true;
@@ -117,9 +220,40 @@ public sealed record AgentDefinition
     /// </summary>
     public IReadOnlyList<AgentSubagentDefinition> SubAgents { get; init; } = Array.Empty<AgentSubagentDefinition>();
     /// <summary>
-    /// Tools the agent may call. Empty by default; skills can add more through <see cref="SkillBindings"/>.
+    /// Tools the agent may call. Empty by default; skills can add more through <see cref="SkillBindings"/>. <c>plan_start</c> is in
+    /// the list exactly when <see cref="AllowPlans"/> is on.
     /// </summary>
-    public IReadOnlyList<ToolDescriptor> Tools { get; init; } = Array.Empty<ToolDescriptor>();
+    public IReadOnlyList<ToolDescriptor> Tools
+    {
+        get => WithPlanStart(_tools, AllowPlans);
+        init => _tools = value;
+    }
+
+    private readonly IReadOnlyList<ToolDescriptor> _tools = Array.Empty<ToolDescriptor>();
+
+    /// <summary>The tool that asks for a work plan; see <see cref="AllowPlans"/>.</summary>
+    public const string PlanStartToolName = "plan_start";
+
+    /// <summary>
+    /// When enabled, the agent is offered <c>plan_start</c>, which asks the planner for a work plan. It offers the tool only: the
+    /// caller still needs the permissions of the tool, and the plan its own approval. Defaults to <c>false</c>.
+    /// </summary>
+    public bool AllowPlans { get; init; }
+
+    // A marker only: the registry's descriptor of the tool replaces it. The permissions are repeated so a host that never registered
+    // the tool does not offer it to someone who could not use it.
+    private static readonly ToolDescriptor PlanStart = new(PlanStartToolName, "Asks the planner for a work plan.", [])
+    {
+        Risk = ToolRisk.Write,
+        RequiredPermissions = [LariPermissions.ToolsExecute, LariPermissions.PlansManage]
+    };
+
+    private static IReadOnlyList<ToolDescriptor> WithPlanStart(IReadOnlyList<ToolDescriptor> tools, bool allow)
+    {
+        var listed = tools?.Any(tool => string.Equals(tool.Name, PlanStartToolName, StringComparison.OrdinalIgnoreCase)) == true;
+        if (listed == allow) return tools!;
+        return allow ? [.. tools ?? [], PlanStart] : [.. tools!.Where(tool => !string.Equals(tool.Name, PlanStartToolName, StringComparison.OrdinalIgnoreCase))];
+    }
 
     /// <summary>
     /// Other agents this agent is allowed to delegate to. A model-requested delegation to any agent not listed here is
@@ -128,6 +262,26 @@ public sealed record AgentDefinition
     public IReadOnlyList<AgentId> DelegationTargets { get; init; } = Array.Empty<AgentId>();
     /// <summary>When enabled, also exposes currently registered tenant agents as delegation targets.</summary>
     public bool AutoDelegateToAllAgents { get; init; }
+    /// <summary>
+    /// When enabled, the agent is offered <c>delegate_to_self</c>, which hands a task to a copy of itself. The copy keeps the caller's
+    /// permissions and counts toward <c>MaxDelegationDepth</c>, <c>MaxChildAgents</c> and the tree-wide limits. Defaults to <c>false</c>.
+    /// </summary>
+    public bool AllowSelfDelegation { get; init; }
+    /// <summary>
+    /// Models of the agent's own provider that <c>delegate_to_self</c> may run the copy on. Empty (the default) offers no model choice:
+    /// the copy uses the model of the run that delegates.
+    /// </summary>
+    public IReadOnlyList<string> SelfDelegationModels { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// When enabled, an agent that can delegate is offered <c>continue_delegation</c>, which sends a follow-up to a child that already
+    /// finished; the transcript of each delegated child is kept for it. Defaults to <c>false</c>.
+    /// </summary>
+    public bool AllowDelegationContinuation { get; init; }
+    /// <summary>
+    /// When enabled, a run nobody can answer questions in (an evaluation, a batch, a background job) offers the agent
+    /// <c>report_problem</c>. Defaults to <c>false</c>.
+    /// </summary>
+    public bool AllowProblemReports { get; init; }
     /// <summary>Names of the knowledge bases (RAG collections) the agent may search. Empty by default.</summary>
     public IReadOnlyList<string> KnowledgeBases { get; init; } = Array.Empty<string>();
     /// <summary>Hooks that run when the matching run events occur. Empty by default.</summary>
@@ -191,6 +345,22 @@ public sealed record AgentDefinition
     public string? SeedContentHash { get; init; }
 }
 
+/// <summary>What an agent is told about the current moment (see <see cref="AgentDefinition.TimeContext"/>).</summary>
+public enum AgentTimeContext
+{
+    /// <summary>Nothing.</summary>
+    None = 0,
+    /// <summary>The date and the weekday.</summary>
+    Date = 1,
+    /// <summary>The date, the weekday and the time to the minute.</summary>
+    DateTime = 2
+}
+
+/// <summary>One reserve model of an agent (see <see cref="AgentDefinition.FallbackModels"/>).</summary>
+/// <param name="ModelId">Model identifier sent to the reserve provider.</param>
+/// <param name="ChatClientName">Registered chat client (provider) of the reserve model; empty keeps the agent's own provider.</param>
+public sealed record AgentFallbackModel(string ModelId, string ChatClientName = "");
+
 /// <summary>Well-known values of <see cref="AgentDefinition.ExecutionKind"/>.</summary>
 public static class AgentExecutionKinds
 {
@@ -208,23 +378,78 @@ public static class AgentExecutionKinds
 public static class AgentDefinitions
 {
     /// <summary>
+    /// A tag of an agent whose <see cref="AgentDefinition.ResponseSchema"/> is for software: a run that belongs to a chat session
+    /// does not send the schema, so a person gets a plain answer.
+    /// </summary>
+    public const string SchemaOutsideConversationsTag = "lari:schema-outside-conversations";
+
+    // A separator that cannot occur inside any of the joined values, so two different field
+    // splits cannot hash the same.
+    private const string SeedContentSeparator = "\u001f";
+
+    // Marks which formula produced a stamp. A stamp without it was made before the response schema
+    // and the output cap were covered.
+    private const string SeedHashPrefix = "v2:";
+
+    /// <summary>
     /// A hash over the fields a module seed owns, used to tell a seeded agent nobody has touched
     /// from one a person has customised.
     ///
     /// Deliberately narrow: identity, timestamps, enablement and provider settings belong to the
     /// tenant and the registry, so a tenant switching provider or disabling an agent must not read
     /// as an edit that freezes it on an old prompt. What the module owns is what it says the agent
-    /// is and what it may reach.
+    /// is, what it may reach and the shape and size of its answer
+    /// (<see cref="AgentDefinition.ResponseSchema"/> and <see cref="AgentDefinition.MaxOutputTokens"/>).
+    ///
+    /// The result starts with a formula version, so it is not comparable with a stamp stored by an
+    /// earlier formula: use <see cref="MatchesItsSeed"/> to check a stored agent against its stamp,
+    /// and compare two agents by computing this value for both.
     /// </summary>
     public static string ComputeSeedContentHash(AgentDefinition agent)
     {
         ArgumentNullException.ThrowIfNull(agent);
 
-        // A separator that cannot occur inside any of the joined values, so two different field
-        // splits cannot hash the same.
-        const string Separator = "\u001f";
-        var content = string.Join(
-            Separator,
+        // Added only when on, so the stamp of an agent without plans stays what it was.
+        return SeedHashPrefix + Sha256Hex(SeedContent(agent) + (agent.AllowPlans ? SeedContentSeparator + "allowPlans" : string.Empty));
+    }
+
+    private static string SeedContent(AgentDefinition agent)
+        => string.Join(
+            SeedContentSeparator,
+            UnversionedSeedContent(agent),
+            agent.MaxOutputTokens?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+            agent.ResponseSchema is { } schema
+                ? string.Join(SeedContentSeparator, schema.Name, schema.Strict ? "strict" : "lax", schema.SchemaJson)
+                : string.Empty);
+
+    /// <summary>
+    /// Whether <paramref name="stored"/> is still exactly as its module left it. False for an agent
+    /// a person has edited, and for one registered before stamping existed — the caller decides what
+    /// to do about the second case, since "unknown" is not "edited".
+    ///
+    /// A stamp made before the response schema and the output cap were covered is checked with the
+    /// formula that made it, so those two fields are not checked for such an agent.
+    /// </summary>
+    public static bool MatchesItsSeed(AgentDefinition stored)
+    {
+        ArgumentNullException.ThrowIfNull(stored);
+        if (stored.SeedContentHash is not { Length: > 0 } stamp)
+        {
+            return false;
+        }
+
+        var current = stamp.StartsWith(SeedHashPrefix, StringComparison.Ordinal)
+            ? ComputeSeedContentHash(stored)
+            : Sha256Hex(UnversionedSeedContent(stored));
+        return string.Equals(stamp, current, StringComparison.Ordinal)
+            // A stamp made before plans were covered.
+            || (stored.AllowPlans && string.Equals(stamp, SeedHashPrefix + Sha256Hex(SeedContent(stored)), StringComparison.Ordinal));
+    }
+
+    // The content of the first formula. Stored stamps depend on it: do not change it.
+    private static string UnversionedSeedContent(AgentDefinition agent)
+        => string.Join(
+            SeedContentSeparator,
             agent.Name,
             agent.Description,
             agent.SystemPrompt,
@@ -233,21 +458,9 @@ public static class AgentDefinitions
             agent.Risk.ToString(),
             agent.OwnerModule ?? string.Empty);
 
-        return Convert.ToHexStringLower(
+    private static string Sha256Hex(string content)
+        => Convert.ToHexStringLower(
             System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)));
-    }
-
-    /// <summary>
-    /// Whether <paramref name="stored"/> is still exactly as its module left it. False for an agent
-    /// a person has edited, and for one registered before stamping existed — the caller decides what
-    /// to do about the second case, since "unknown" is not "edited".
-    /// </summary>
-    public static bool MatchesItsSeed(AgentDefinition stored)
-    {
-        ArgumentNullException.ThrowIfNull(stored);
-        return stored.SeedContentHash is { Length: > 0 }
-            && string.Equals(stored.SeedContentHash, ComputeSeedContentHash(stored), StringComparison.Ordinal);
-    }
 
     /// <summary>
     /// Builds an enabled definition with fresh <see cref="AgentDefinition.Id"/> and <see cref="AgentDefinition.VersionId"/>. Omitted lists become empty; <paramref name="delegationMode"/> defaults to <see cref="AgentDelegationMode.AllVisibleAgents"/> when <paramref name="autoDelegateToAllAgents"/> is set and to <see cref="AgentDelegationMode.Explicit"/> otherwise.

@@ -62,7 +62,10 @@ public sealed class SystemStatusService(
             DataOf<SystemStatusApprovals>(tenant.Sections, ApprovalsStatusContributor.SectionKey),
             host?.Host,
             HostWithheld: !includeHost,
-            unavailable);
+            unavailable)
+        {
+            ScheduledTriggers = DataOf<IReadOnlyList<SystemStatusScheduledTrigger>>(tenant.Sections, ScheduledTriggersStatusContributor.SectionKey)
+        };
     }
 
     /// <summary>

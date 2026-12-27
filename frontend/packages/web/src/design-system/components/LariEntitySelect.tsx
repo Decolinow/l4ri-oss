@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Select } from 'antd';
 import type { SelectProps } from 'antd/es/select';
+import { t } from '../../i18n';
 
 /**
  * Thin antd Select wrapper, preserving EntitySelect's original
@@ -33,9 +34,9 @@ export function LariEntitySelect<T>({
   getKey,
   getLabel,
   includeAll = false,
-  allLabel = 'All',
-  placeholder = 'Select an option',
-  emptyLabel = 'No options available',
+  allLabel = t('All'),
+  placeholder = t('Select an option'),
+  emptyLabel = t('No options available'),
   disableWhenEmpty = true,
   value,
   onChange,

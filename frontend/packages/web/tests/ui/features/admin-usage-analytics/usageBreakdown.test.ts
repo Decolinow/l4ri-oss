@@ -109,12 +109,12 @@ describe('niceTicks and axis labels', () => {
   });
 
   it('prints only the decimals the tick step needs and goes compact from ten thousand', () => {
-    expect(formatAxisCost(0, 50, 'USD')).toBe('$0');
-    expect(formatAxisCost(150, 50, 'USD')).toBe('$150');
-    expect(formatAxisCost(0.5, 0.5, 'USD')).toBe('$0.5');
-    expect(formatAxisCost(0.25, 0.05, 'USD')).toBe('$0.25');
-    expect(formatAxisCost(12_500, 2_500, 'USD')).toBe('$12.5K');
-    expect(formatAxisCost(1_500_000, 500_000, 'USD')).toBe('$1.5M');
+    expect(formatAxisCost(0, 50, 'USD')).toBe('US$\u00a00');
+    expect(formatAxisCost(150, 50, 'USD')).toBe('US$\u00a0150');
+    expect(formatAxisCost(0.5, 0.5, 'USD')).toBe('US$\u00a00.5');
+    expect(formatAxisCost(0.25, 0.05, 'USD')).toBe('US$\u00a00.25');
+    expect(formatAxisCost(12_500, 2_500, 'USD')).toBe('US$\u00a012.5K');
+    expect(formatAxisCost(1_500_000, 500_000, 'USD')).toBe('US$\u00a01.5M');
     expect(formatAxisCost(150, 50, 'BRL', 'pt-BR')).toBe('R$ 150');
     expect(formatAxisCost(5000, 1000, null)).toBe('5,000');
   });

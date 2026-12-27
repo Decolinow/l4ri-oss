@@ -25,6 +25,9 @@ source "$repo_root/scripts/lib-status-smoke.sh"
 mongo_smoke_env_setup   # MONGO_PASSWORD (root, used only by mongo-init), MONGO_APP_PASSWORD, MONGO_BACKUP_PASSWORD, MONGO_TLS_DIR
 export REDIS_PASSWORD="$(openssl rand -hex 16)"
 export LARI_API_IMAGE="$api_image"
+# The agent below pins the offline provider, so the smoke needs no key and no provider catalog from the network.
+export DefaultAgent__ChatClientName="local-echo"
+export DefaultAgent__ModelId="local-echo-1"
 
 projects=()
 log_file="$(mktemp)"
@@ -74,7 +77,7 @@ configure() {
     curl --fail --silent --show-error -o /dev/null -X PUT "$api_url/api/admin/modules/openrouter/parameters/Model" "${auth[@]}" -d '{"value":"vendor/smoke-model"}'
     curl --fail --silent --show-error -o /dev/null -X POST "$api_url/api/admin/secrets" "${auth[@]}" -d '{"key":"smoke-secret","value":"smoke-secret-value"}'
     agent_id="$(curl --fail --silent --show-error -X POST "$api_url/api/admin/agents" "${auth[@]}" \
-        -d '{"name":"smoke-agent","description":"persistence smoke","systemPrompt":"p","chatClientName":"openrouter","modelId":"vendor/smoke-model","temperature":0.5,"topP":1.0,"topK":40,"maxOutputTokens":256,"isEnabled":true,"toolNames":[],"knowledgeBases":[],"tags":["smoke"]}' | json_field id)"
+        -d '{"name":"smoke-agent","description":"persistence smoke","systemPrompt":"p","chatClientName":"local-echo","modelId":"local-echo-1","temperature":0.5,"topP":1.0,"topK":40,"maxOutputTokens":256,"isEnabled":true,"toolNames":[],"knowledgeBases":[],"tags":["smoke"]}' | json_field id)"
     session_id="$(curl --fail --silent --show-error -X POST "$api_url/api/lari/sessions" "${auth[@]}" -d '{"title":"Smoke chat"}' | json_field id)"
 }
 

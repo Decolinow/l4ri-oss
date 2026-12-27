@@ -1,6 +1,8 @@
+using Lari.AI.Core.Identity.Configuration;
 using System.Collections.Concurrent;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
+using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Runtime.Billing.Infrastructure.InMemory;
 
@@ -15,7 +17,10 @@ namespace Lari.AI.Runtime.Billing.Application;
 /// call, the moment its ledger row is written. Consequence: a budget check can lag recorded usage by up to the TTL.
 /// When rollups are on, the clean rolled days of the period come from the rollup store and only the tail (today, the grace window, the
 /// days not rolled yet or marked dirty) is summed by the stores, so a check does not aggregate the whole period again.
-/// <see cref="InvalidateUsage"/> drops a tenant's snapshot for a writer that wants the next check to see its own write.
+/// The part of a period that is settled (before the last full hour, with a quarter of an hour of grace) is summed once and kept for
+/// <c>settledUsageTtl</c>, so a fresh read, as a reservation makes, sums only the recent rows. A row written late with an old time, or a
+/// repriced one, is counted when that total expires.
+/// <see cref="InvalidateUsage"/> drops everything cached for a tenant, for a writer that wants the next check to see its own write.
 /// </para>
 /// <para>
 /// The holds of calls in flight live in an <see cref="IBudgetReservationStore"/> shared by the replicas of a host: the budget check and the
@@ -26,6 +31,8 @@ namespace Lari.AI.Runtime.Billing.Application;
 public sealed class BudgetService : IBudgetService
 {
     private static readonly TimeSpan DefaultUsageCacheTtl = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultSettledUsageTtl = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan SettlingGrace = TimeSpan.FromMinutes(15);
     private const int MaxCachedSnapshots = 256;
 
     private readonly IBudgetStore _budgetStore;
@@ -34,13 +41,20 @@ public sealed class BudgetService : IBudgetService
     private readonly IUsageRollupStore? _rollupStore;
     private readonly UsageAnalyticsOptions _analytics;
     private readonly TimeSpan _usageCacheTtl;
+    private readonly TimeSpan _settledUsageTtl;
+    private readonly ConcurrentDictionary<(string TenantId, DateTimeOffset? Since), SettledUsage> _settledCache = new();
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<(string TenantId, DateTimeOffset? Since), CachedUsage> _usageCache = new();
     private readonly IBudgetReservationStore _holds;
     private readonly BudgetHoldOptions _holdOptions;
+    private readonly ISystemSettingsStore? _settings;
+    private readonly ConcurrentDictionary<string, (TimeZoneInfo Zone, DateTimeOffset ExpiresAt)> _zones = new(StringComparer.Ordinal);
+    private static readonly TimeSpan ZoneCacheTtl = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// Creates the service. The usage snapshot of a tenant and period is cached for <paramref name="usageCacheTtl"/>, default 5 seconds.
+    /// The total of the settled part of a period is kept for <paramref name="settledUsageTtl"/>, default 60 seconds, and not at all when
+    /// <paramref name="usageCacheTtl"/> is zero.
     /// </summary>
     public BudgetService(
         IBudgetStore budgetStore,
@@ -51,8 +65,11 @@ public sealed class BudgetService : IBudgetService
         IUsageRollupStore? rollupStore = null,
         UsageAnalyticsOptions? analyticsOptions = null,
         IBudgetReservationStore? reservationStore = null,
-        BudgetHoldOptions? holdOptions = null)
+        BudgetHoldOptions? holdOptions = null,
+        ISystemSettingsStore? systemSettings = null,
+        TimeSpan? settledUsageTtl = null)
     {
+        _settings = systemSettings;
         _budgetStore = budgetStore;
         _embeddingUsageStore = embeddingUsageStore;
         _generationUsageStore = generationUsageStore;
@@ -62,6 +79,12 @@ public sealed class BudgetService : IBudgetService
         if (_usageCacheTtl < TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(usageCacheTtl), "The usage cache TTL cannot be negative.");
+        }
+
+        _settledUsageTtl = settledUsageTtl ?? (_usageCacheTtl == TimeSpan.Zero ? TimeSpan.Zero : DefaultSettledUsageTtl);
+        if (_settledUsageTtl < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(settledUsageTtl), "The settled usage TTL cannot be negative.");
         }
 
         _clock = clock ?? TimeProvider.System;
@@ -102,11 +125,15 @@ public sealed class BudgetService : IBudgetService
     }
 
     /// <inheritdoc />
+    public async ValueTask<decimal?> GetUsageAsync(LariBudget budget, CancellationToken cancellationToken = default)
+        => (await CalculateStatusAsync(budget, cancellationToken)).CurrentUsage;
+
+    /// <inheritdoc />
     public async ValueTask<BudgetHeadroom> GetHeadroomAsync(
         string tenantId, string? userId, string? agentId, CancellationToken cancellationToken = default)
     {
         // Read usage fresh, as a reservation does: a cached snapshot can miss attempts that finished moments ago and overstate the room.
-        InvalidateUsage(tenantId);
+        DropRecentUsage(tenantId);
         var statuses = await GetStatusesAsync(tenantId, cancellationToken);
         var now = _clock.GetUtcNow();
         var heldTokens = new Dictionary<Guid, long>();
@@ -287,7 +314,7 @@ public sealed class BudgetService : IBudgetService
         CancellationToken cancellationToken)
     {
         // Read usage fresh: a cached snapshot can miss calls that finished moments ago.
-        InvalidateUsage(tenantId);
+        DropRecentUsage(tenantId);
         var normalizedCurrency = BudgetHoldEvaluator.NormalizeCurrency(unit, currency);
         var budgets = await _budgetStore.ListAsync(tenantId, cancellationToken).ConfigureAwait(false);
         var scope = new List<HoldScope>();
@@ -343,7 +370,7 @@ public sealed class BudgetService : IBudgetService
             return;
         }
 
-        InvalidateUsage(tenantId);
+        DropRecentUsage(tenantId);
         foreach (var item in attempt.Scope)
         {
             var status = await CalculateStatusAsync(item.Budget, cancellationToken).ConfigureAwait(false);
@@ -570,6 +597,17 @@ public sealed class BudgetService : IBudgetService
     /// </summary>
     public void InvalidateUsage(string tenantId)
     {
+        foreach (var key in _settledCache.Keys.Where(key => string.Equals(key.TenantId, tenantId, StringComparison.Ordinal)))
+        {
+            _settledCache.TryRemove(key, out _);
+        }
+
+        DropRecentUsage(tenantId);
+    }
+
+    /// <summary>Drops the snapshots but keeps the settled totals: the next check sums the recent rows again.</summary>
+    internal void DropRecentUsage(string tenantId)
+    {
         foreach (var key in _usageCache.Keys.Where(key => string.Equals(key.TenantId, tenantId, StringComparison.Ordinal)))
         {
             _usageCache.TryRemove(key, out _);
@@ -578,11 +616,53 @@ public sealed class BudgetService : IBudgetService
 
     private async Task<BudgetStatus> CalculateStatusAsync(LariBudget budget, CancellationToken cancellationToken)
     {
-        var since = BudgetPeriodCalculator.GetPeriodStartDate(budget.Period, _clock.GetUtcNow());
+        var zone = await ZoneOfAsync(budget.TenantId!, cancellationToken).ConfigureAwait(false);
+        var since = BudgetPeriodCalculator.GetPeriodStartDate(budget.Period, _clock.GetUtcNow(), zone);
         var usage = await GetTenantUsageAsync(budget.TenantId!, since, cancellationToken);
         var currentUsage = SumForBudget(budget, usage);
 
         return new BudgetStatus(budget, currentUsage, budget.IsLimitExceeded(currentUsage));
+    }
+
+    /// <summary>
+    /// The time zone of the tenant's presentation settings, which fixes when a daily, weekly or monthly budget turns over.
+    /// <see cref="SpendCalendar.Zone"/> when the host has no settings store, the tenant kept the default, or the store fails. Cached for a few minutes.
+    /// </summary>
+    private async ValueTask<TimeZoneInfo> ZoneOfAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        if (_settings is null)
+        {
+            return SpendCalendar.Zone;
+        }
+
+        var now = _clock.GetUtcNow();
+        if (_zones.TryGetValue(tenantId, out var cached) && cached.ExpiresAt > now)
+        {
+            return cached.Zone;
+        }
+
+        var zone = SpendCalendar.Zone;
+        try
+        {
+            var settings = await _settings.GetAsync(tenantId, cancellationToken).ConfigureAwait(false);
+            if (settings.Presentation.TimeZone != TenantPresentationSettings.DefaultTimeZone)
+            {
+                zone = TimeZoneInfo.FindSystemTimeZoneById(settings.Presentation.TimeZone);
+            }
+        }
+        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException or InvalidOperationException)
+        {
+            // A zone the host cannot resolve keeps the budget on the default zone rather than failing every check.
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A settings store that is down keeps the budget on the default zone for this check, and is asked again at the next one.
+            return SpendCalendar.Zone;
+        }
+
+        if (_zones.Count >= MaxCachedSnapshots) _zones.Clear();
+        _zones[tenantId] = (zone, now + ZoneCacheTtl);
+        return zone;
     }
 
     private static decimal SumForBudget(LariBudget budget, TenantUsageSnapshot usage)
@@ -602,7 +682,7 @@ public sealed class BudgetService : IBudgetService
             // Tokens of every currency count against a token budget; a cost counts against the budget of its own currency only.
             if (tokenLimit)
             {
-                currentUsage += row.Tokens;
+                currentUsage += row.BudgetTokens;
             }
             else if (string.Equals(row.Currency, budget.Currency, StringComparison.OrdinalIgnoreCase))
             {
@@ -615,7 +695,7 @@ public sealed class BudgetService : IBudgetService
             foreach (var generation in usage.Generations)
             {
                 if (budget.AgentId is not null
-                    && !string.Equals(generation.AgentId, budget.AgentId, StringComparison.Ordinal))
+                    && !string.Equals(generation.AgentId, budget.AgentId, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -673,24 +753,57 @@ public sealed class BudgetService : IBudgetService
         DateTimeOffset? since,
         CancellationToken cancellationToken)
     {
+        var now = _clock.GetUtcNow();
+        var key = (tenantId, since);
+        if (!_settledCache.TryGetValue(key, out var settled) || settled.ExpiresAt <= now)
+        {
+            var graced = now.ToUniversalTime() - SettlingGrace;
+            var before = new DateTimeOffset(graced.Ticks - graced.Ticks % TimeSpan.TicksPerHour, TimeSpan.Zero);
+            if (_settledUsageTtl == TimeSpan.Zero || since >= before)
+            {
+                return await SumUsageAsync(tenantId, since, untilExclusive: null, useRollups: true, cancellationToken);
+            }
+
+            settled = new SettledUsage(
+                await SumUsageAsync(tenantId, since, before, useRollups: true, cancellationToken), before, now + _settledUsageTtl);
+            if (_settledCache.Count >= MaxCachedSnapshots) _settledCache.Clear();
+            _settledCache[key] = settled;
+        }
+
+        var recent = await SumUsageAsync(tenantId, settled.Before, untilExclusive: null, useRollups: false, cancellationToken);
+        return new TenantUsageSnapshot(
+            [.. settled.Snapshot.Ledger, .. recent.Ledger], [.. settled.Snapshot.Generations, .. recent.Generations]);
+    }
+
+    private async Task<TenantUsageSnapshot> SumUsageAsync(
+        string tenantId,
+        DateTimeOffset? since,
+        DateTimeOffset? untilExclusive,
+        bool useRollups,
+        CancellationToken cancellationToken)
+    {
         var ledgerBuckets = new List<LedgerBucket>();
         var generationBuckets = new List<GenerationBucket>();
 
         // The clean rolled days of the period come from the rollups; everything else (today, the grace window, days not rolled yet or
         // dirty) is the tail the stores sum themselves. With rollups off, or no rollup store, the whole period is the tail.
         var rolledDays = new HashSet<DateOnly>();
-        if (_rollupStore is not null && _analytics.RollupsEnabled)
+        if (useRollups && _rollupStore is not null && _analytics.RollupsEnabled)
         {
-            rolledDays = await ReadRolledDaysAsync(tenantId, since, ledgerBuckets, generationBuckets, cancellationToken);
+            rolledDays = await ReadRolledDaysAsync(tenantId, since, untilExclusive, ledgerBuckets, generationBuckets, cancellationToken);
         }
 
-        foreach (var (from, toExclusive) in TailRanges(since, rolledDays))
+        foreach (var (from, rangeEnd) in TailRanges(since, rolledDays))
         {
+            var toExclusive = untilExclusive is { } end && (rangeEnd is null || rangeEnd > end) ? end : rangeEnd;
+            if (from >= toExclusive) continue;
+
             if (_embeddingUsageStore is not null)
             {
                 foreach (var total in await _embeddingUsageStore.SumAsync(tenantId, from, toExclusive, cancellationToken))
                 {
-                    ledgerBuckets.Add(new LedgerBucket(total.UserId, total.AgentId, total.Currency, total.Tokens, total.Cost));
+                    ledgerBuckets.Add(new LedgerBucket(
+                        total.UserId, total.AgentId, total.Currency, total.Tokens, total.Cost, total.CacheReadTokens, total.CacheWriteTokens));
                 }
             }
 
@@ -714,11 +827,12 @@ public sealed class BudgetService : IBudgetService
 
     /// <summary>
     /// Adds the totals of the period's rolled days to the buckets and returns those days. A day is read from its rollup only when it is
-    /// clean (not dirty, current schema), inside the period and over (its end is not after now).
+    /// clean (not dirty, current schema) or its raw rows were already purged, inside the period and over (its end is not after now).
     /// </summary>
     private async Task<HashSet<DateOnly>> ReadRolledDaysAsync(
         string tenantId,
         DateTimeOffset? since,
+        DateTimeOffset? untilExclusive,
         List<LedgerBucket> ledgerBuckets,
         List<GenerationBucket> generationBuckets,
         CancellationToken cancellationToken)
@@ -727,10 +841,10 @@ public sealed class BudgetService : IBudgetService
         var states = await _rollupStore!.ListDayStatesAsync(
             tenantId, since is { } start ? UsageRollupFold.DayOf(start) : DateOnly.MinValue, UsageRollupFold.DayOf(now), cancellationToken);
         var days = new HashSet<DateOnly>();
-        foreach (var state in states)
+        foreach (var state in await RolledUsageDays.ReadableAsync(_rollupStore, tenantId, states, cancellationToken))
         {
             var dayStart = UsageRollupBuilder.StartOf(state.Day);
-            if (state.IsClean && (since is null || dayStart >= since) && dayStart.AddDays(1) <= now) days.Add(state.Day);
+            if ((since is null || dayStart >= since) && dayStart.AddDays(1) <= (untilExclusive ?? now)) days.Add(state.Day);
         }
 
         if (days.Count == 0)
@@ -738,20 +852,17 @@ public sealed class BudgetService : IBudgetService
             return days;
         }
 
-        var rows = await _rollupStore.ListRowsAsync(tenantId, days, cancellationToken);
-        foreach (var group in rows
-            .Where(row => row.Kind == UsageRollupKind.Ledger && row.Purpose != (int)EmbeddingUsagePurpose.GenerationUnpriced)
-            .GroupBy(row => (row.UserId, row.AgentId, row.Currency)))
+        foreach (var sum in await _rollupStore.SumRowsAsync(tenantId, days, cancellationToken))
         {
-            ledgerBuckets.Add(new LedgerBucket(
-                Blank(group.Key.UserId), Blank(group.Key.AgentId), group.Key.Currency,
-                group.Sum(row => row.Measures.Tokens), group.Sum(row => row.Measures.Cost)));
-        }
-
-        foreach (var group in rows.Where(row => row.Kind == UsageRollupKind.Generation).GroupBy(row => (row.UserId, row.AgentId, row.Currency)))
-        {
-            generationBuckets.Add(new GenerationBucket(
-                Blank(group.Key.UserId), Blank(group.Key.AgentId), group.Key.Currency, group.Sum(row => row.Measures.Cost)));
+            if (sum.Kind == UsageRollupKind.Ledger)
+            {
+                ledgerBuckets.Add(new LedgerBucket(
+                    Blank(sum.UserId), Blank(sum.AgentId), sum.Currency, sum.Tokens, sum.Cost, sum.CacheReadTokens, sum.CacheWriteTokens));
+            }
+            else
+            {
+                generationBuckets.Add(new GenerationBucket(Blank(sum.UserId), Blank(sum.AgentId), sum.Currency, sum.Cost));
+            }
         }
 
         return days;
@@ -784,13 +895,21 @@ public sealed class BudgetService : IBudgetService
         return ranges;
     }
 
-    private sealed record LedgerBucket(string? UserId, string? AgentId, string Currency, long Tokens, decimal Cost);
+    private sealed record LedgerBucket(
+        string? UserId, string? AgentId, string Currency, long Tokens, decimal Cost, long CacheReadTokens = 0, long CacheWriteTokens = 0)
+    {
+        /// <summary>What the bucket counts against a token budget: input, output and cache writes in full, cache reads at the reduced weight.</summary>
+        public long BudgetTokens => Tokens + CacheWriteTokens
+            + (long)Math.Min(int.MaxValue, decimal.Ceiling(CacheReadTokens * Lari.AI.Core.Billing.Domain.TokenBudgetWeights.CacheReadWeight));
+    }
 
     private sealed record GenerationBucket(string? UserId, string? AgentId, string? Currency, decimal Cost);
 
     private sealed record TenantUsageSnapshot(
         IReadOnlyList<LedgerBucket> Ledger,
         IReadOnlyList<GenerationBucket> Generations);
+
+    private sealed record SettledUsage(TenantUsageSnapshot Snapshot, DateTimeOffset Before, DateTimeOffset ExpiresAt);
 
     private sealed record CachedUsage(TenantUsageSnapshot Snapshot, DateTimeOffset ExpiresAt);
 }

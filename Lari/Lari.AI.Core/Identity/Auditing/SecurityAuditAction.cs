@@ -162,5 +162,157 @@ public enum SecurityAuditAction
     MemoryEmbeddingReindexCancelled,
 
     /// <summary>An administrator put failed or dead memory vector jobs back to pending (<c>Identifier</c> is <c>memory-vector-jobs</c>; the detail is JSON with the count).</summary>
-    MemoryVectorJobsRequeued
+    MemoryVectorJobsRequeued,
+
+    /// <summary>Someone downloaded the original file of a knowledge base document (<c>Identifier</c> is the document id; the detail is JSON with the collection id, the file name and the size).</summary>
+    KnowledgeSourceDownloaded,
+
+    /// <summary>A user created a personal access token (<c>Identifier</c> is the token id; the detail is JSON with the name, the permissions and the expiry, never the value).</summary>
+    PersonalTokenCreated,
+
+    /// <summary>A personal access token was revoked by its owner or by an administrator (<c>Identifier</c> is the token id; the detail names who revoked it).</summary>
+    PersonalTokenRevoked,
+
+    /// <summary>An administrator created an outbound webhook (<c>Identifier</c> is the subscription id; the detail is JSON with the host of the address and the event types, never the secret or the path).</summary>
+    WebhookCreated,
+
+    /// <summary>An administrator changed an outbound webhook (<c>Identifier</c> is the subscription id; the detail lists the changed fields).</summary>
+    WebhookChanged,
+
+    /// <summary>An administrator replaced the signing secret of an outbound webhook (<c>Identifier</c> is the subscription id; the detail never carries a secret).</summary>
+    WebhookSecretRotated,
+
+    /// <summary>An administrator deleted an outbound webhook and its delivery log (<c>Identifier</c> is the subscription id).</summary>
+    WebhookDeleted,
+
+    /// <summary>An administrator sent a delivery again by hand (<c>Identifier</c> is the new delivery id; the detail names the delivery it repeats).</summary>
+    WebhookResent,
+
+    /// <summary>An operator started, or asked for a dry run of, the re-encryption of every stored secret with the current key (<c>Identifier</c> is the run id; the detail says whether it was a dry run, never a value).</summary>
+    SecretRecryptionStarted,
+
+    /// <summary>Someone listed the long-term memories of another user (<c>Identifier</c> is the target user id; the detail is JSON with the count, never the text).</summary>
+    MemoriesListedByOther,
+
+    /// <summary>Someone erased one or more memories of another user (<c>Identifier</c> is the target user id; the detail is JSON with the memory ids or the count, never the text).</summary>
+    MemoriesErasedByOther,
+
+    /// <summary>An administrator searched the live memories of the tenant (<c>Identifier</c> is the user id the search was narrowed to, or <c>*</c> for every user; the detail is JSON with the names of the filters used and the counts, never the searched text).</summary>
+    MemoriesBrowsed,
+
+    /// <summary>An administrator listed the media of another user (<c>Identifier</c> is the target user id; the detail is JSON with the count).</summary>
+    MediaListedByAdmin,
+
+    /// <summary>An administrator asked to delete one media item of another user (<c>Identifier</c> is the target user id; the detail is JSON with the media id), written before the deletion.</summary>
+    MediaDeletedByAdmin,
+
+    /// <summary>A password reset token was issued (<c>Identifier</c> is the user id; the actor is the user or the administrator; never the token).</summary>
+    PasswordResetIssued,
+
+    /// <summary>A password was set with a reset token and the sessions were revoked (<c>Identifier</c> is the user id; never a password).</summary>
+    PasswordReset,
+
+    /// <summary>A person discarded the end of one of their conversations (<c>Identifier</c> is the session id; the detail is JSON with the counts, never the text).</summary>
+    ConversationHistoryDiscarded,
+
+    /// <summary>An administrator deleted a deactivated user (<c>Identifier</c> is the user id; the detail is JSON with the profile ids held, never a name or an e-mail).</summary>
+    UserDeleted,
+
+    /// <summary>An administrator erased the data of a user being deleted (<c>Identifier</c> is the user id; the detail is JSON with the counts, never content).</summary>
+    UserDataErased,
+
+    /// <summary>The work plan limits or approval mode of the organization were saved (<c>Identifier</c> is <c>plan-settings</c>; the detail is JSON with the new values).</summary>
+    PlanSettingsChanged,
+
+    /// <summary>An administrator linked a channel sender to a user (<c>Identifier</c> is the link id; the detail names the channel, account and user).</summary>
+    ChannelSenderLinked,
+
+    /// <summary>An administrator revoked a channel sender link (<c>Identifier</c> is the link id).</summary>
+    ChannelSenderRevoked,
+
+    /// <summary>A yes or no received on a channel was not accepted (<c>Identifier</c> is the tool call id; the detail names the prompt, message and cause, never text).</summary>
+    ChannelApprovalRefused,
+
+    /// <summary>The WhatsApp configuration of the organization was saved (<c>Identifier</c> is <c>whatsapp-settings</c>; the detail names the mode, number id and which secret references changed, never a value).</summary>
+    WhatsAppSettingsChanged,
+
+    /// <summary>A person proved they hold a linked number (<c>Identifier</c> is the link id; the number is masked).</summary>
+    ChannelSenderConfirmed,
+
+    /// <summary>A confirmation code was refused (<c>Identifier</c> is the link id; the detail names the cause, never the code).</summary>
+    ChannelSenderRefused,
+
+    /// <summary>An administrator paused a channel sender link (<c>Identifier</c> is the link id).</summary>
+    ChannelSenderPaused,
+
+    /// <summary>An administrator resumed a paused channel sender link (<c>Identifier</c> is the link id).</summary>
+    ChannelSenderResumed,
+
+    /// <summary>The month's WhatsApp spend reached the warning share of the ceiling (<c>Identifier</c> is <c>whatsapp-spend</c>; the detail gives the amounts).</summary>
+    WhatsAppSpendWarning,
+    /// <summary>An administrator changed what a linked number may do or until when (<c>Identifier</c> is the link id).</summary>
+    ChannelSenderPermissionsChanged,
+
+    /// <summary>A user signed out: the session of the token used ended (<c>Identifier</c> is the user id; the detail never carries a token).</summary>
+    SignedOut,
+
+    /// <summary>A user ended every one of their sessions in the tenant, the current one included (<c>Identifier</c> is the user id).</summary>
+    SignedOutEverywhere,
+
+    /// <summary>A change of the second factor ended every other session of the user (<c>Identifier</c> is the user id).</summary>
+    OtherSessionsRevoked,
+
+    /// <summary>A user accepted the notice shown before the microphone is used (<c>Identifier</c> is <c>voice-consent</c>).</summary>
+    VoiceConsentAccepted,
+
+    /// <summary>Audio was turned into text (<c>Identifier</c> is the stored media id or empty; the detail names the engine and length, never the words).</summary>
+    VoiceTranscribed,
+
+    /// <summary>An administrator saved the voice limits or engines (<c>Identifier</c> is <c>voice-settings</c>).</summary>
+    VoiceSettingsChanged,
+
+    /// <summary>A reply was read aloud (<c>Identifier</c> is the chat session id, empty for none; the detail names the engine and the number of characters, never the text).</summary>
+    VoiceSynthesized,
+
+    /// <summary>An administrator saved or removed the home connection (<c>Identifier</c> is <c>home</c>; the detail never carries the token).</summary>
+    HomeConnectionChanged,
+
+    /// <summary>An administrator changed who may use which entities of the home (<c>Identifier</c> is the user id or the profile).</summary>
+    HomeGrantsChanged,
+
+    /// <summary>The account-linking client of the tenant changed (<c>Identifier</c> is the client id; the detail never carries the secret).</summary>
+    OAuthClientChanged,
+
+    /// <summary>A user approved linking their account after signing in with the second factor (<c>Identifier</c> is the client id).</summary>
+    OAuthLinkAuthorized,
+
+    /// <summary>An account-linking attempt was refused or cancelled (<c>Identifier</c> is the client id).</summary>
+    OAuthLinkRefused,
+
+    /// <summary>A linked device was unlinked (<c>Identifier</c> is the device id).</summary>
+    OAuthLinkRevoked,
+
+    /// <summary>An authorization code or a replaced refresh token was used again; the device was unlinked (<c>Identifier</c> is the device id).</summary>
+    OAuthReplayDetected,
+
+    /// <summary>A user linked their Alexa voice with a code (<c>Identifier</c> is the voice link id).</summary>
+    AlexaVoiceLinked,
+
+    /// <summary>A user unlinked an Alexa voice (<c>Identifier</c> is the voice link id).</summary>
+    AlexaVoiceUnlinked,
+
+    /// <summary>An administrator saved or removed the Telegram bot token (<c>Identifier</c> is <c>telegram:bot-token</c>; the entry never carries it).</summary>
+    TelegramBotTokenChanged,
+
+    /// <summary>An administrator created an agent (<c>Identifier</c> is the agent name).</summary>
+    AgentCreated,
+
+    /// <summary>An administrator changed an agent of the tenant (<c>Identifier</c> is the agent name; the detail lists the changed fields, never their values).</summary>
+    AgentUpdated,
+
+    /// <summary>An administrator deleted an agent (<c>Identifier</c> is the agent name).</summary>
+    AgentDeleted,
+
+    /// <summary>An administrator changed the run limits of the organization's agents (<c>Identifier</c> is <c>agent-run-limits</c>).</summary>
+    AgentRunLimitsChanged
 }

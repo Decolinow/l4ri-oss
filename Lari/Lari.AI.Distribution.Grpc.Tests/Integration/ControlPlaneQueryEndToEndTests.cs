@@ -161,6 +161,30 @@ public sealed class ControlPlaneQueryEndToEndTests : IAsyncLifetime
         Assert.Equal(StatusCode.PermissionDenied, exception.StatusCode);
     }
 
+    [Fact]
+    public async Task Query_FromTheDefaultTarget_ForATenantWithNoBinding_IsAllowed()
+    {
+        var request = CreateRequest("tenant-unbound", "cluster-a", ClusterAToken, "resolve-rag-policy");
+
+        var response = await _client.QueryAsync(request, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.True(response.Success);
+    }
+
+    [Fact]
+    public async Task Query_FromTheDefaultTarget_ForATenantBoundToAnotherTarget_IsRejectedAsPermissionDenied()
+    {
+        await _app.Services.GetRequiredService<IDistributionTenantBindingStore>().UpsertAsync(
+            new DistributionTenantBinding("tenant-elsewhere", "retrieval", "cluster-b", DateTimeOffset.UtcNow, "test"),
+            TestContext.Current.CancellationToken);
+        var request = CreateRequest("tenant-elsewhere", "cluster-a", ClusterAToken, "resolve-rag-policy");
+
+        var exception = await Assert.ThrowsAsync<RpcException>(async () =>
+            await _client.QueryAsync(request, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(StatusCode.PermissionDenied, exception.StatusCode);
+    }
+
     private DistQueryRequest CreateRequest(
         string tenantId, string targetName, string serviceToken, string queryName, string? claimTargetName = null)
     {

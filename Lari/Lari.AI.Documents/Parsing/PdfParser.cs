@@ -8,6 +8,7 @@ using UglyToad.PdfPig.AcroForms.Fields;
 using UglyToad.PdfPig.Annotations;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Exceptions;
 using UglyToad.PdfPig.Outline;
 
 namespace Lari.AI.Documents;
@@ -42,17 +43,38 @@ public partial class PdfParser : IDocumentParser
     }
 
     /// <inheritdoc/>
-    /// <remarks>The work is synchronous and the returned task is already completed; cancellation is checked between pages. Each block carries its page and its character range in the rendered text. The metadata always has <c>pages</c>.</remarks>
-    public Task<DocumentModel> ParseStructuredAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// A stream that cannot seek is first copied into memory asynchronously; the file is then read on a thread-pool thread, and cancellation is checked between pages.
+    /// Pages and images past the limits of <see cref="PdfParseOptions"/> are left out and a paragraph says so. Each block carries its page and its character range in the rendered text.
+    /// The metadata always has <c>pages</c>, the page count of the file.
+    /// </remarks>
+    public async Task<DocumentModel> ParseStructuredAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
     {
-        using var pdfDocument = PdfDocument.Open(stream);
+        if (!stream.CanSeek)
+        {
+            var buffered = new MemoryStream();
+            await stream.CopyToAsync(buffered, cancellationToken);
+            buffered.Position = 0;
+            stream = buffered;
+        }
+
+        return await Task.Run(() => Read(stream, cancellationToken), cancellationToken);
+    }
+
+    private DocumentModel Read(Stream stream, CancellationToken cancellationToken)
+    {
+        using var pdfDocument = Open(stream);
         var blocks = new List<Block>();
         var attachments = new List<DocumentAttachment>();
         var allSegments = new List<TextSegmentInfo>();
         var pageSegments = new List<(int PageNumber, IReadOnlyList<TextSegmentInfo> Segments)>();
         var annotationNotes = new List<(int Page, string Text)>();
 
-        foreach (var page in pdfDocument.GetPages())
+        var pageCount = pdfDocument.NumberOfPages;
+        var pagesToRead = _options.MaxPages > 0 ? Math.Min(pageCount, _options.MaxPages) : pageCount;
+        var images = new ImageBudget(_options.MaxImages, _options.MaxImageBytes);
+
+        foreach (var page in pdfDocument.GetPages().Take(pagesToRead))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -73,7 +95,7 @@ public partial class PdfParser : IDocumentParser
             var segments = ReadTextSegments(page, links);
             pageSegments.Add((page.Number, segments));
             allSegments.AddRange(segments);
-            ExtractImages(page, attachments, page.Number);
+            ExtractImages(page, attachments, images, cancellationToken);
         }
 
         var medianFontSize = ComputeMedianFontSize(allSegments);
@@ -88,7 +110,7 @@ public partial class PdfParser : IDocumentParser
         var bookmarks = ReadBookmarks(pdfDocument);
         foreach (var (pageNumber, lines) in pageLines)
         {
-            ProcessLines(lines, blocks, medianFontSize, pageNumber, bookmarks);
+            ProcessLines(ReadColumnsInOrder(lines), blocks, medianFontSize, pageNumber, bookmarks);
         }
 
         AppendFormFields(pdfDocument, blocks);
@@ -102,9 +124,31 @@ public partial class PdfParser : IDocumentParser
             }
         }
 
-        var metadata = new Dictionary<string, object> { ["pages"] = pdfDocument.NumberOfPages };
+        if (images.Truncated)
+        {
+            blocks.Add(new ParagraphBlock($"[Images truncated: only the first {attachments.Count} images of the PDF were kept.]"));
+        }
+
+        if (pagesToRead < pageCount)
+        {
+            blocks.Add(new ParagraphBlock($"[PDF truncated: only the first {pagesToRead} of {pageCount} pages are indexed.]"));
+        }
+
+        var metadata = new Dictionary<string, object> { ["pages"] = pageCount };
         AddInformation(pdfDocument.Information, metadata);
-        return Task.FromResult(new DocumentModel(DocumentLocations.Annotate(blocks), attachments, metadata));
+        return new DocumentModel(DocumentLocations.Annotate(blocks), attachments, metadata);
+    }
+
+    private static PdfDocument Open(Stream stream)
+    {
+        try
+        {
+            return PdfDocument.Open(stream);
+        }
+        catch (PdfDocumentEncryptedException exception)
+        {
+            throw new InvalidDataException("The PDF is protected by a password. Remove the password and upload it again.", exception);
+        }
     }
 
     private static List<TextSegmentInfo> ReadTextSegments(Page page, List<(PdfRectangle Rectangle, string Uri)> links)
@@ -193,6 +237,108 @@ public partial class PdfParser : IDocumentParser
 
         return lines;
     }
+
+    // ---- columns ---------------------------------------------------------------------------------------------------
+
+    private const int MinColumnLines = 4;
+
+    /// <summary>
+    /// The lines of a page in reading order. When the page has two columns of prose, each line is cut at the gutter and the
+    /// left column is read before the right one, between the lines that run across the gutter. Other pages are unchanged.
+    /// </summary>
+    private static List<LineInfo> ReadColumnsInOrder(List<LineInfo> lines)
+    {
+        if (lines.Count < MinColumnLines || FindGutter(lines) is not { } gutter) return lines;
+
+        var minX = lines.Min(line => line.MinX);
+        var maxX = lines.Max(line => line.MaxX);
+        var ordered = new List<LineInfo>();
+        var right = new List<LineInfo>();
+        var left = new List<LineInfo>();
+        var rightParts = new List<LineInfo>();
+
+        foreach (var line in lines)
+        {
+            if (Crosses(line, gutter))
+            {
+                ordered.AddRange(right);
+                right.Clear();
+                ordered.Add(line);
+                continue;
+            }
+
+            var before = line.Segments.Where(s => s.X < gutter).ToList();
+            var after = line.Segments.Where(s => s.X >= gutter).ToList();
+            if (before.Count > 0)
+            {
+                var part = Line(line.Y, before);
+                left.Add(part);
+                ordered.Add(part);
+            }
+
+            if (after.Count > 0)
+            {
+                var part = Line(line.Y, after);
+                rightParts.Add(part);
+                right.Add(part);
+            }
+        }
+
+        ordered.AddRange(right);
+
+        // A table also has a gap that no line crosses, so both sides must read as prose.
+        return IsProse(left, gutter - minX) && IsProse(rightParts, maxX - gutter) ? ordered : lines;
+    }
+
+    /// <summary>The position in the middle of the text that the fewest lines run across, when most lines do not.</summary>
+    private static float? FindGutter(List<LineInfo> lines)
+    {
+        var minX = lines.Min(line => line.MinX);
+        var width = lines.Max(line => line.MaxX) - minX;
+        var fewest = int.MaxValue;
+        var best = new List<float>();
+        for (var x = minX + width * 0.3f; x <= minX + width * 0.7f; x += 2f)
+        {
+            var crossing = lines.Count(line => Crosses(line, x));
+            if (crossing < fewest)
+            {
+                fewest = crossing;
+                best.Clear();
+            }
+
+            if (crossing == fewest) best.Add(x);
+        }
+
+        return best.Count > 0 && fewest <= lines.Count / 2 ? best[best.Count / 2] : null;
+    }
+
+    // A line runs across a position when a word covers it, or when the space around it is no wider than a word space.
+    private static bool Crosses(LineInfo line, float x)
+    {
+        for (var i = 0; i < line.Segments.Count; i++)
+        {
+            var word = line.Segments[i];
+            if (word.X <= x && x <= word.X + word.Width) return true;
+            if (i > 0 && line.Segments[i - 1].X < x && x < word.X) return !IsWide(line.Segments[i - 1], word);
+        }
+
+        return false;
+    }
+
+    private static bool IsWide(TextSegmentInfo previous, TextSegmentInfo next)
+        => next.X - (previous.X + previous.Width) > Math.Max(previous.FontSize, next.FontSize);
+
+    // Lines of a column of prose have several words, fill much of the column and have no wide gap inside them.
+    private static bool IsProse(List<LineInfo> lines, float columnWidth)
+    {
+        var prose = lines.Count(line => line.Segments.Count >= 3
+            && line.MaxX - line.MinX >= columnWidth * 0.5f
+            && !line.Segments.Skip(1).Where((word, i) => IsWide(line.Segments[i], word)).Any());
+        return prose >= MinColumnLines && prose * 2 >= lines.Count;
+    }
+
+    private static LineInfo Line(float y, List<TextSegmentInfo> segments)
+        => new(y, segments, segments.Min(s => s.X), segments.Max(s => s.X + s.Width));
 
     private static void ProcessLines(
         List<LineInfo> lines, List<Block> blocks, float medianFontSize, int pageNumber, Dictionary<(int Page, string Title), int> bookmarks)
@@ -509,17 +655,34 @@ public partial class PdfParser : IDocumentParser
     [GeneratedRegex(@"\d+")]
     private static partial Regex DigitRun();
 
-    private static void ExtractImages(Page page, List<DocumentAttachment> attachments, int pageNumber)
+    private static void ExtractImages(Page page, List<DocumentAttachment> attachments, ImageBudget budget, CancellationToken cancellationToken)
     {
+        if (budget.Truncated) return;
+
         var imageIndex = 0;
         foreach (var image in page.GetImages())
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Decoding an image allocates its pixels, so the limits are checked before and after it.
+            if (budget.IsFull || budget.IsTooLargeToDecode((long)image.WidthInSamples * image.HeightInSamples))
+            {
+                budget.Truncated = true;
+                return;
+            }
+
             if (!TryGetImageBytes(image, out var bytes, out var contentType, out var extension))
             {
                 continue;
             }
 
-            var imgName = $"page_{pageNumber}_{imageIndex++}.{extension}";
+            if (!budget.TryTake(bytes.Length))
+            {
+                budget.Truncated = true;
+                return;
+            }
+
+            var imgName = $"page_{page.Number}_{imageIndex++}.{extension}";
             attachments.Add(new DocumentAttachment(imgName, contentType,
                 Convert.ToBase64String(bytes)));
         }
@@ -564,6 +727,27 @@ public partial class PdfParser : IDocumentParser
 
     private static bool StartsWith(byte[] bytes, params byte[] prefix)
         => bytes.Length >= prefix.Length && bytes.AsSpan(0, prefix.Length).SequenceEqual(prefix);
+
+    /// <summary>What is left of the image limits of one document.</summary>
+    private sealed class ImageBudget(int maxImages, long maxBytes)
+    {
+        private int _images;
+        private long _bytes;
+
+        public bool Truncated { get; set; }
+
+        public bool IsFull => maxImages > 0 && _images >= maxImages;
+
+        public bool IsTooLargeToDecode(long pixels) => maxBytes > 0 && pixels > maxBytes;
+
+        public bool TryTake(long bytes)
+        {
+            if (maxBytes > 0 && _bytes + bytes > maxBytes) return false;
+            _bytes += bytes;
+            _images++;
+            return true;
+        }
+    }
 
     private readonly record struct TextSegmentInfo(string Text, float X, float Y, float Width, float FontSize, bool IsBold, string? Link = null);
 

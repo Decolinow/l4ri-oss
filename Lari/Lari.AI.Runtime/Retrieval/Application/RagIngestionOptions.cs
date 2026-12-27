@@ -37,6 +37,25 @@ public sealed record RagIngestionOptions
     /// </summary>
     public bool FailDocumentOnEntityExtractionError { get; init; }
 
+    /// <summary>Default of <see cref="MaxContentCharacters"/>.</summary>
+    public const int DefaultMaxContentCharacters = 4_000_000;
+
+    /// <summary>Default of <see cref="MaxChunksPerDocument"/>.</summary>
+    public const int DefaultMaxChunksPerDocument = 5_000;
+
+    /// <summary>
+    /// <c>Rag:Ingestion:MaxContentCharacters</c> (default 4,000,000): the longest extracted text a document may have. A longer
+    /// one is refused before anything is stored (<c>rag_document_too_large</c>). The text lives in the catalog record, and a
+    /// MongoDB document holds at most 16 MiB.
+    /// </summary>
+    public int MaxContentCharacters { get; init; } = DefaultMaxContentCharacters;
+
+    /// <summary>
+    /// <c>Rag:Ingestion:MaxChunksPerDocument</c> (default 5,000): the most chunks one document may produce. A document that
+    /// chunks into more ends <c>Failed</c> before any embedding is paid (<c>rag_document_too_large</c>).
+    /// </summary>
+    public int MaxChunksPerDocument { get; init; } = DefaultMaxChunksPerDocument;
+
     /// <summary>Whether adds are queued for the worker: <see cref="Background"/> with the worker enabled.</summary>
     public bool BackgroundEnabled => Background && RecoveryEnabled;
 
@@ -77,9 +96,17 @@ public sealed record RagIngestionOptions
             PollInterval = PositiveSeconds(configuration, "Rag:Ingestion:PollSeconds", defaults.PollInterval),
             MaxAttempts = Math.Max(1, configuration.GetValue("Rag:Ingestion:MaxAttempts", defaults.MaxAttempts)),
             Backoff = backoff,
+            MaxContentCharacters = PositiveInt(configuration, "Rag:Ingestion:MaxContentCharacters", defaults.MaxContentCharacters),
+            MaxChunksPerDocument = PositiveInt(configuration, "Rag:Ingestion:MaxChunksPerDocument", defaults.MaxChunksPerDocument),
             FailDocumentOnEntityExtractionError = configuration.GetValue(
                 "Rag:EntityExtraction:FailDocumentOnError", defaults.FailDocumentOnEntityExtractionError)
         };
+    }
+
+    private static int PositiveInt(IConfiguration configuration, string key, int fallback)
+    {
+        var value = configuration.GetValue<int?>(key);
+        return value is > 0 ? value.Value : fallback;
     }
 
     private static TimeSpan PositiveSeconds(IConfiguration configuration, string key, TimeSpan fallback)

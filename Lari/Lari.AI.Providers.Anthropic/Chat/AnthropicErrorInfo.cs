@@ -79,16 +79,22 @@ internal sealed partial record AnthropicErrorInfo(
     /// way to diagnose the request; it is sanitized, bounded and has API keys masked. Other errors keep a
     /// status-only message and carry the text in <see cref="Exception.Data"/>.
     /// </summary>
-    public LariException ToException()
+    public LariException ToException(string? model = null)
     {
         var (category, localCode) = Classify(HttpStatus, Type, Code, Message);
         var text = new StringBuilder(HttpStatus is { } status ? $"Anthropic API returned HTTP {status}" : "Anthropic returned a stream error");
         if (Type is not null) text.Append(" (").Append(Type).Append(')');
         if (RequestId is not null) text.Append(", request id ").Append(RequestId);
         text.Append('.');
-        if (Message is not null && category == LariErrorCategory.InvalidRequest && (HttpStatus is 400 or 422 || Type == "invalid_request_error"))
+        var unknownModel = localCode == "model_not_found";
+        if (unknownModel && !string.IsNullOrWhiteSpace(model))
+            text.Append(" Anthropic does not know the model '").Append(model).Append("'.");
+        if (Message is not null && category is LariErrorCategory.InvalidRequest or LariErrorCategory.ContextLimitExceeded
+            && (HttpStatus is 400 or 422 || Type == "invalid_request_error"))
             text.Append(" Anthropic said: ").Append(Message);
-        var error = new LariException(category, text.ToString()) { RetryAfter = RetryAfter };
+        var error = unknownModel
+            ? new LariException(category, text.ToString()) { RetryAfter = RetryAfter, IsRetryable = false }
+            : new LariException(category, text.ToString()) { RetryAfter = RetryAfter };
         if (HttpStatus is { } code) error.Data["anthropic.http_status"] = code;
         if (RequestId is not null) error.Data["anthropic.request_id"] = RequestId;
         if (Type is not null) error.Data["anthropic.error_type"] = Type;
@@ -117,7 +123,9 @@ internal sealed partial record AnthropicErrorInfo(
                 return (LariErrorCategory.InvalidRequest, "forced_tool_choice_unsupported");
             if (text.Contains("thinking", StringComparison.Ordinal) && text.Contains("not supported", StringComparison.Ordinal))
                 return (LariErrorCategory.InvalidRequest, "thinking_type_unsupported");
-            return (LariErrorCategory.InvalidRequest, null);
+            return ContextOverflowMessage.Matches(message)
+                ? (LariErrorCategory.ContextLimitExceeded, null)
+                : (LariErrorCategory.InvalidRequest, null);
         }
         if (status == 429 || type == "rate_limit_error") return (LariErrorCategory.RateLimited, null);
         if (status is 401 or 403 || type is "authentication_error" or "permission_error") return (LariErrorCategory.Unauthorized, null);

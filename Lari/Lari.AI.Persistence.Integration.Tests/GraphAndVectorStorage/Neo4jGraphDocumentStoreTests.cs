@@ -1,4 +1,4 @@
-using Lari.AI.Core.Retrieval.Domain;
+﻿using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Graph.Neo4j;
 using Lari.AI.Graph.Neo4j.Storage;
 using Neo4j.Driver;
@@ -56,7 +56,8 @@ public sealed class Neo4jGraphDocumentStoreTests : IAsyncLifetime
             "SHOW CONSTRAINTS YIELD name, type, labelsOrTypes, properties WHERE name = 'lari_entity_identity' RETURN type, labelsOrTypes, properties");
         var rows = await cursor.ToListAsync(TestContext.Current.CancellationToken);
         var row = Assert.Single(rows);
-        Assert.Equal("UNIQUENESS", row["type"].As<string>());
+        // Neo4j 5 names the type UNIQUENESS; later servers add the entity it applies to (NODE_PROPERTY_UNIQUENESS).
+        Assert.EndsWith("UNIQUENESS", row["type"].As<string>(), StringComparison.Ordinal);
         Assert.Equal(["Entity"], row["labelsOrTypes"].As<List<string>>());
         Assert.Equal(["tenantId", "normalizedName"], row["properties"].As<List<string>>());
     }
@@ -415,6 +416,30 @@ public sealed class Neo4jGraphDocumentStoreTests : IAsyncLifetime
                         new GraphEntity("entity-finance-team", "Finance Team", "organization", "finance team")
                     ])
             ]);
+    }
+
+    [Fact]
+    public async Task SearchAsync_MatchesTheTermsOfAQuestion_IgnoresCaseAndRanksByTermsMatched()
+    {
+        if (_store is null || _driver is null)
+        {
+            Assert.Skip($"Neo4j at {IntegrationInfrastructure.Neo4jEndpointForDiagnostics} is not reachable.");
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var document = CreateDocumentWithEntities();
+        await _store.IndexDocumentAsync(document, cancellationToken: ct);
+
+        var results = await _store.SearchAsync(_tenantId, "Who APPROVED the refund policy for store credit?", cancellationToken: ct);
+
+        Assert.Equal([$"{document.Id}-1", $"{document.Id}-0"], results.Select(chunk => chunk.Id));
+        Assert.Equal("Policy handbook", results[0].DocumentTitle);
+
+        // A term matches a whole word, and the name of a mentioned entity counts as well as the text.
+        Assert.Empty(await _store.SearchAsync(_tenantId, "fund appro", cancellationToken: ct));
+        var byEntity = await _store.SearchAsync(_tenantId, "finance", cancellationToken: ct);
+        Assert.Equal([$"{document.Id}-0", $"{document.Id}-1"], byEntity.Select(chunk => chunk.Id));
+        Assert.Empty(await _store.SearchAsync(_tenantId, "what is the", cancellationToken: ct));
     }
 
     private GraphDocument CreateDocumentWithEntities()

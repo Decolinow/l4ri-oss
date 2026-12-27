@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../app/AuthContext';
 import { useApiRequest } from '../../hooks/useApiRequest';
+import { NoAccessReason } from '../../app/NoAccessReason';
 import { AdminModalErrorProvider, LariErrorState, useAdminModalError } from '../../design-system/components';
 import { LariPageHeader } from '../../design-system/layouts';
 import { hasPermission, TENANTS_MANAGE_PERMISSION } from '../../features/admin/accessControl';
@@ -42,54 +43,70 @@ import {
   type PricingView,
   type SystemSubTab,
 } from './adminNavigation';
-import { Alert, Flex, Space, Tag } from 'antd';
+import { Alert, Button, Flex, Space, Tag } from 'antd';
 import { LariLoader } from '../../design-system/components/LariLoader';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { ADMIN_MODULES_KEY, sharedLoad, storeShared } from '../../services/http/sharedLoad';
+import { msg, t, tn } from '../../i18n';
+import { useShowTests } from '../../utils/showTests';
+import { isTestName } from '../../utils/testData';
 
 export { readAdminNavigation, writeAdminNavigation } from './adminNavigation';
 
 function adminPageTitle(tab: AdminTab, systemSubTab: SystemSubTab) {
   if (tab === 'settings') {
-    if (systemSubTab === 'status') return 'System status';
-    if (systemSubTab === 'context') return 'Context settings';
-    if (systemSubTab === 'regional') return 'Regional settings';
+    if (systemSubTab === 'status') return msg('System health');
+    if (systemSubTab === 'context') return msg('Context settings');
+    if (systemSubTab === 'regional') return msg('Regional settings');
+    if (systemSubTab === 'images') return msg('Image settings');
+    if (systemSubTab === 'plans') return msg('Plan limits');
     return ADMIN_TAB_TITLES.settings;
   }
   return ADMIN_TAB_TITLES[tab];
 }
 
+/** How long a success notice stays, long enough to read two sentences. */
+const NOTICE_MILLISECONDS = 6000;
+
 /** One sentence under the title that says what the screen is for. */
 export function adminPageDescription(tab: AdminTab, systemSubTab: SystemSubTab): string {
   if (tab === 'settings') {
-    if (systemSubTab === 'status') return 'The state of the install, the storage and health of its services, and, on the Modules tab, which modules are enabled for this tenant.';
-    if (systemSubTab === 'context') return 'What the default agent is told about the workspace.';
-    if (systemSubTab === 'regional') return 'Language, currency and time zone used to display values.';
-    return 'Who can register, and the access new users start with.';
+    if (systemSubTab === 'status') return msg('The state of the install, the storage and health of its services, and, on the Modules tab, which modules are enabled for this organization.');
+    if (systemSubTab === 'context') return msg('What the default agent is told about the workspace.');
+    if (systemSubTab === 'regional') return msg('Language, currency and time zone used to display values.');
+    if (systemSubTab === 'images') return msg('How images attached to chat messages reach the agent, and which vision model describes them.');
+    if (systemSubTab === 'plans') return msg('Defaults of every new plan in this organization.');
+    return msg('Who can register and the access new users start with. The other tabs hold regional values, context, images, plan limits and status.');
   }
   const descriptions: Record<Exclude<AdminTab, 'settings'>, string> = {
-    users: 'People who can sign in to this tenant, and the access profiles each one holds.',
-    'access-profiles': 'Named sets of permissions. A person holds one or more, and what they can do is everything their profiles allow.',
-    agents: 'Agents the chat and the API can run, and how they delegate to each other.',
-    budgets: 'Spending and token limits that stop runs when a period is used up.',
-    pricing: 'The price in force for every model, where it comes from, and your own overrides of any table price.',
-    tenants: 'Separate workspaces on this installation and who can reach them.',
-    rag: 'Knowledge collections and the documents agents search.',
-    integrations: 'API tools and MCP servers that agents can call.',
-    skills: 'Reusable instructions an agent loads when a request matches.',
-    prompts: 'Reusable prompt templates that agents and other prompts can include.',
-    placeholders: 'Values that prompts can insert, such as the shop name.',
-    secrets: 'Credentials stored encrypted. A value cannot be read back after saving.',
-    memory: 'What agents may remember about users, how memories are ranked, and the memories saved so far.',
-    storage: 'Which storage provider each kind of file uses.',
-    analytics: 'Sessions, tokens and estimated cost per agent and per user.',
-    'security-audit': 'Who changed what, and when.',
+    users: msg('People who can sign in to this organization, and the access profiles each one holds.'),
+    'access-profiles': msg('Named sets of permissions. A person holds one or more, and what they can do is everything their profiles allow.'),
+    agents: msg('Agents the chat and the API can run, and how they delegate to each other.'),
+    budgets: msg('Spending and token limits that stop runs when a period is used up. What was already spent is in Analytics.'),
+    pricing: msg('The price of each model, where it comes from, and your own overrides. These are prices, not what was spent.'),
+    tenants: msg('Separate workspaces on this installation and who can reach them.'),
+    rag: msg('Knowledge collections and the documents agents search.'),
+    integrations: msg('API tools and MCP servers that agents can call.'),
+    skills: msg('Reusable instructions an agent loads when a request matches.'),
+    prompts: msg('Reusable prompt templates that agents and other prompts can include.'),
+    placeholders: msg('Values that prompts can insert, such as the shop name.'),
+    secrets: msg('Credentials stored encrypted. A value cannot be read back after saving.'),
+    whatsapp: msg('Who may talk to Lari on WhatsApp, and how the channel is connected.'),
+    telegram: msg('Which Telegram accounts are linked to which people.'),
+    home: msg('Your Home Assistant: the connection, what each person may use, limits and history.'),
+    voice: msg('Limits, engines and retention of voice, and where audio is processed.'),
+    memory: msg('What agents may remember about users, how memories are ranked, and the memories saved so far.'),
+    storage: msg('Which storage provider each kind of file uses.'),
+    analytics: msg('What was spent on AI in the period, by model, agent and person. Estimated from the model prices.'),
+    'security-audit': msg('Who changed what, and when.'),
   };
   return descriptions[tab];
 }
 
 const MODULE_REQUIRED_CATEGORY_LABEL: Partial<Record<AdminTab, string>> = {
-  rag: 'RAG needs a vector storage module. Enable one under System, Status, Modules to use it.',
-  prompts: 'The Prompt catalog needs the Prompt Catalog module. Enable it under System, Status, Modules to use it.',
-  storage: 'Storage needs a storage module. Enable one under System, Status, Modules to use it.',
+  rag: msg(msg('RAG needs a vector storage module. Enable one under System, Status, Modules to use it.')),
+  prompts: msg(msg('The Prompt catalog needs the Prompt Catalog module. Enable it under System, Status, Modules to use it.')),
+  storage: msg(msg('Storage needs a storage module. Enable one under System, Status, Modules to use it.')),
 };
 
 function AdminNotificationStack({
@@ -111,7 +128,7 @@ function AdminNotificationStack({
   if (!visibleError && !notice) return null;
 
   return (
-    <Space orientation="vertical" size="middle" aria-label="Notifications">
+    <Space orientation="vertical" size="middle" aria-label={t('Notifications')}>
       {visibleError && (
         <Alert type="error" showIcon closable onClose={onClearError} title={visibleError} />
       )}
@@ -124,13 +141,17 @@ function AdminNotificationStack({
 
 export default function AdminPage({
   navigate,
+  hideSubtitle = false,
 }: {
+  /** Hides the sentence under the title, for a host whose own chrome already says what the console is. */
+  hideSubtitle?: boolean;
   /** Kept for hosts that still pass it; the shell's "Back to home" is the one way out of the console. */
   onBack?: () => void;
   navigate?: (path: string) => void;
 }) {
   const {
     profile,
+    apiFetch,
   } = useAuth();
   const host = useFrontendHost();
   const [standalonePath, setStandalonePath] = useState(() => {
@@ -140,9 +161,6 @@ export default function AdminPage({
   });
   const initialNavigation = readAdminNavigation();
   const [tab, setTab] = useState<AdminTab>(initialNavigation.tab);
-  // The first load skips the agent list when the Agents tab is open: that tab reads the list itself, so it is asked once, not twice.
-  const tabRef = React.useRef(tab);
-  tabRef.current = tab;
   const [systemSubTab, setSystemSubTab] = useState<SystemSubTab>(initialNavigation.systemSubTab);
   const [pricingView, setPricingView] = useState<PricingView>(readPricingView);
   const [agentsView, setAgentsView] = useState<AgentsView>(readAgentsView);
@@ -161,6 +179,9 @@ export default function AdminPage({
     setUsersLoaded(true);
   }, []);
   const [agents, setAgents] = useState<AdminAgent[]>([]);
+  // Until the first answer a list is loading, not empty.
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
+  const [budgetsLoaded, setBudgetsLoaded] = useState(false);
   const [tools, setTools] = useState<AdminTool[]>([]);
   const [budgets, setBudgets] = useState<AdminBudget[]>([]);
   const [budgetProgressRefreshKey, setBudgetProgressRefreshKey] = useState(0);
@@ -168,6 +189,7 @@ export default function AdminPage({
   const [modules, setModules] = useState<ModuleStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<number | undefined>(undefined);
   const [noticeTone, setNoticeTone] = useState<'success' | 'info'>('success');
   const [error, setError] = useState<string | null>(null);
   // A failed load replaces the section content, so an empty table is never shown after a failed request.
@@ -280,6 +302,8 @@ export default function AdminPage({
     setBudgets(nextBudgets);
     setBudgetProgressRefreshKey((key) => key + 1);
   }, []);
+  // The tenant the settings were read for: they are read when a System screen opens, once per tenant.
+  const settingsTenantRef = React.useRef<string | null>(null);
   const adminRequestRef = React.useRef<AbortController | null>(null);
   const adminRequestIdRef = React.useRef(0);
   const tabRequestRef = React.useRef<AbortController | null>(null);
@@ -295,21 +319,13 @@ export default function AdminPage({
     setError(null);
     setAdminFailure(null);
     try {
-      const [settingsData, modulesData, agentsData] = await Promise.all([
-        canConfigure ? requestJson('/api/admin/settings', { signal: controller.signal }) : Promise.resolve(null),
-        canConfigure ? requestJson('/api/admin/modules', { signal: controller.signal }) : Promise.resolve([]),
-        // The agent list is context for the settings and the status screens; its absence is not a failure of the console.
-        (canManageAgents || canConfigure) && tabRef.current !== 'agents'
-          ? requestJson('/api/admin/agents', { signal: controller.signal }).catch((agentsError: unknown) => {
-              if (canManageAgents) throw agentsError;
-              return [];
-            })
-          : Promise.resolve(null),
-      ]);
+      // The module list says which screens exist, so it is the only thing every screen waits for. The navigation asks for
+      // the same list, hence the shared read; its signal is not passed on, because another caller may be waiting for it.
+      const modulesData = canConfigure
+        ? await sharedLoad(apiFetch, ADMIN_MODULES_KEY, () => requestJson('/api/admin/modules') as Promise<ModuleStatus[]>)
+        : [];
       if (controller.signal.aborted || requestId !== adminRequestIdRef.current) return;
-      setSettings(settingsData);
       setModules(modulesData);
-      if (agentsData !== null) setAgents(agentsData);
     } catch (loadError) {
       if (!controller.signal.aborted && requestId === adminRequestIdRef.current) {
         setAdminFailure({ error: loadError });
@@ -318,7 +334,7 @@ export default function AdminPage({
       if (requestId === adminRequestIdRef.current) setIsLoading(false);
       if (adminRequestRef.current === controller) adminRequestRef.current = null;
     }
-  }, [canConfigure, canManageAgents, requestJson]);
+  }, [apiFetch, canConfigure, requestJson]);
 
   useEffect(() => {
     loadAdmin();
@@ -326,12 +342,15 @@ export default function AdminPage({
   }, [loadAdmin, profile?.tenantId]);
 
   const loadTabData = useCallback(async () => {
+    const tenantId = profile?.tenantId ?? '';
+    const requiresSettings = tab === 'settings' && canConfigure && settingsTenantRef.current !== tenantId;
     const requiresUsers = tab === 'users' || tab === 'budgets' || (tab === 'settings' && systemSubTab === 'status');
-    const requiresAgents = tab === 'agents' || tab === 'budgets' || (tab === 'settings' && systemSubTab === 'status');
+    const requiresAgents = tab === 'agents' || tab === 'budgets'
+      || (tab === 'settings' && (systemSubTab === 'status' || systemSubTab === 'settings'));
     const requiresBudgets = tab === 'budgets' || (tab === 'settings' && systemSubTab === 'status');
     const requiresRagCollections = tab === 'agents' || (tab === 'settings' && systemSubTab === 'status');
     const requiresTools = tab === 'agents';
-    if (!requiresUsers && !requiresAgents && !requiresBudgets && !requiresRagCollections && !requiresTools) {
+    if (!requiresSettings && !requiresUsers && !requiresAgents && !requiresBudgets && !requiresRagCollections && !requiresTools) {
       setTabFailure(null);
       return;
     }
@@ -344,6 +363,23 @@ export default function AdminPage({
     const request = (path: string) => requestJson(path, { signal: controller.signal });
     // Asks only for what the person may read; the rest stays empty.
     const requestIf = (allowed: boolean, path: string, empty: unknown = []) => allowed ? request(path) : Promise.resolve(empty);
+    const loadSettings = async () => {
+      if (!requiresSettings) return;
+      const settingsData = await request('/api/admin/settings');
+      if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
+      settingsTenantRef.current = tenantId;
+      setSettings(settingsData);
+    };
+    // The agent list is context for the settings screen; without the permission to manage agents its absence is not a failure.
+    const loadSettingsAgents = async () => {
+      if (!canManageAgents && !canConfigure) return;
+      const agentsData = await request('/api/admin/agents').catch((agentsError: unknown) => {
+        if (canManageAgents) throw agentsError;
+        return [];
+      });
+      if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
+      setAgents(agentsData);
+    };
 
     try {
       if (tab === 'users') {
@@ -359,6 +395,7 @@ export default function AdminPage({
         ]);
         if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
         setAgents(agentsData);
+        setAgentsLoaded(true);
         setRagCollections(ragCollectionsData);
         handleUsersChange(usersData);
       } else if (tab === 'budgets') {
@@ -369,6 +406,7 @@ export default function AdminPage({
         ]);
         if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
         setBudgets(budgetsData);
+        setBudgetsLoaded(true);
         if (canManageProfiles) handleUsersChange(usersData);
         if (canManageAgents) setAgents(agentsData);
       } else if (tab === 'settings' && systemSubTab === 'status') {
@@ -377,12 +415,15 @@ export default function AdminPage({
           requestIf(canManageAgents, '/api/admin/agents'),
           requestIf(canManageBilling, '/api/admin/budgets'),
           requestIf(canManageKnowledge, '/api/admin/rag/collections'),
+          loadSettings(),
         ]);
         if (controller.signal.aborted || requestId !== tabRequestIdRef.current) return;
         if (canManageProfiles) handleUsersChange(usersData);
         if (canManageAgents) setAgents(agentsData);
         if (canManageBilling) setBudgets(budgetsData);
         if (canManageKnowledge) setRagCollections(ragCollectionsData);
+      } else if (tab === 'settings') {
+        await Promise.all([loadSettings(), systemSubTab === 'settings' ? loadSettingsAgents() : Promise.resolve()]);
       }
       setTabFailure(null);
     } catch (loadError) {
@@ -392,7 +433,7 @@ export default function AdminPage({
     } finally {
       if (tabRequestRef.current === controller) tabRequestRef.current = null;
     }
-  }, [canManageAgents, canManageBilling, canManageKnowledge, canManageProfiles, handleUsersChange, requestJson, systemSubTab, tab]);
+  }, [canConfigure, canManageAgents, canManageBilling, canManageKnowledge, canManageProfiles, handleUsersChange, profile?.tenantId, requestJson, systemSubTab, tab]);
 
   useEffect(() => {
     setTabFailure(null);
@@ -401,12 +442,19 @@ export default function AdminPage({
   useEffect(() => {
     void loadTabData();
     return () => tabRequestRef.current?.abort();
-  }, [loadTabData, profile?.tenantId]);
+  }, [loadTabData]);
+
+  const handleModulesChange = useCallback((nextModules: ModuleStatus[]) => {
+    storeShared(apiFetch, ADMIN_MODULES_KEY, nextModules);
+    setModules(nextModules);
+  }, [apiFetch]);
 
   const showNotice = (message: string) => {
     setNoticeTone('success');
     setNotice(message);
-    window.setTimeout(() => setNotice(null), 2800);
+    // A new notice restarts the time, so an older one cannot clear it early.
+    window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), NOTICE_MILLISECONDS);
   };
 
   const TAB_REQUIRED_CATEGORY: Partial<Record<AdminTab, ModuleCategory>> = useMemo(
@@ -448,7 +496,8 @@ export default function AdminPage({
     if (requiredCategory && !enabledModuleCategories.has(requiredCategory)) {
       // Say why the link did not open the screen instead of silently showing System.
       setNoticeTone('info');
-      setNotice(MODULE_REQUIRED_CATEGORY_LABEL[tab] ?? null);
+      const requiredMessage = MODULE_REQUIRED_CATEGORY_LABEL[tab];
+      setNotice(requiredMessage ? t(requiredMessage) : null);
       // The module list lives on the Modules tab of System status, filtered on the category the screen needs.
       navigateSystemStatusView('modules', requiredCategory);
     }
@@ -466,7 +515,7 @@ export default function AdminPage({
     if (isLoading || !redirectsToLanding || landingTab === null) return;
     if (tab === 'tenants') {
       setNoticeTone('info');
-      setNotice('Tenants needs the tenant-management permission (lari.tenants.manage). Ask a platform administrator to open it.');
+      setNotice(t('Organizations needs the organization-management permission (lari.tenants.manage). Ask a platform administrator to open it.'));
     }
     navigateTab(landingTab as AdminTab);
   }, [isLoading, landingTab, navigateTab, redirectsToLanding, tab]);
@@ -474,45 +523,55 @@ export default function AdminPage({
   // Inside System, Status needs the status permission and the other views the configure permission.
   useEffect(() => {
     if (isLoading || tab !== 'settings' || !mayOpenTab) return;
-    if (!canConfigure && systemSubTab !== 'status' && canViewStatus) navigateSystemSubTab('status');
+    if (!canConfigure && systemSubTab !== 'status' && systemSubTab !== 'plans' && canViewStatus) navigateSystemSubTab('status');
   }, [canConfigure, canViewStatus, isLoading, mayOpenTab, navigateSystemSubTab, systemSubTab, tab]);
 
+  const [showTests] = useShowTests();
+  const [homeTabLabel, setHomeTabLabel] = useState<string>();
   const stats = useMemo(
     () => ({
       users: users.length,
-      activeUsers: users.filter((user) => user.isActive).length,
+      // The header counts the same people as the list: test accounts only while they are being shown.
+      activeUsers: users.filter((user) => user.isActive && (showTests || !isTestName(user.displayName, user.userName))).length,
       agents: agents.filter((agent) => agent.isEnabled).length,
       budgets: budgets.filter((budget) => budget.isActive).length,
     }),
-    [agents, budgets, users]
+    [agents, budgets, showTests, users]
   );
 
-  const pageTitle = adminPageTitle(tab, systemSubTab);
+  const trailOf = (path: string) => (host.registry ?? standaloneRegistry).getNavigationTrail(path, host.registry ? host.context : standaloneContext);
+  const ownTrail = trailOf(host.registry ? host.path : standalonePath);
+  // "Limits" is a tab of the Spend page and has no menu entry of its own for who opens "Spend": it keeps the header of that page.
+  const navigationTrail = tab === 'budgets' && ownTrail.length === 0 ? trailOf('/admin/analytics') : ownTrail;
+  // A system sub-view (regional, context, status) is a page under "System": link System and end on the view.
+  const isSystemSubView = tab === 'settings' && systemSubTab !== 'settings';
+  const translatedTrail = navigationTrail.map((item) => ({ ...item, label: t(item.label) }));
+  // The screen is called what the host's menu calls it, so a renamed entry renames its title; a view under System keeps its own.
+  const menuName = isSystemSubView ? undefined : translatedTrail[translatedTrail.length - 1]?.label;
+  const pageTitle = menuName ?? t(adminPageTitle(tab, systemSubTab));
   useEffect(() => {
     const previous = document.title;
     document.title = `${pageTitle} · Lari.AI`;
     return () => { document.title = previous; };
   }, [pageTitle]);
-  const navigationTrail = (host.registry ?? standaloneRegistry).getNavigationTrail(
-    host.registry ? host.path : standalonePath,
-    host.registry ? host.context : standaloneContext
-  );
-  // A system sub-view (regional, context, status) is a page under "System": link System and end on the view.
-  const isSystemSubView = tab === 'settings' && systemSubTab !== 'settings';
-  const breadcrumb = navigationTrail.length === 0
+  // The home page has its tabs inside: the trail ends at the open one instead of repeating the page ("Home / Home").
+  const sections = translatedTrail.filter((step, index) => index === 0 || step.label !== translatedTrail[index - 1].label);
+  const breadcrumb = translatedTrail.length === 0
     ? undefined
+    : tab === 'home' && homeTabLabel
+      ? [...sections, { label: homeTabLabel }]
     : isSystemSubView
-      ? [...navigationTrail.slice(0, -1), { label: navigationTrail[navigationTrail.length - 1].label, path: '/admin', onClick: () => navigateSystemSubTab('settings') }, { label: pageTitle }]
-      : navigationTrail;
+      ? [...translatedTrail.slice(0, -1), { label: translatedTrail[translatedTrail.length - 1].label, path: '/admin', onClick: () => navigateSystemSubTab('settings') }, { label: pageTitle }]
+      : translatedTrail;
 
   if (isLoading) {
-    return <LariLoader variant="page" label="Loading admin console" />;
+    return <LariLoader variant="page" label={t('Loading admin console')} />;
   }
 
   return (
     <Flex vertical gap="large" className="admin-page-shell">
       {!host.registry && (
-        <aside aria-label="Standalone test navigation">
+        <aside aria-label={t('Standalone test navigation')}>
           <FrontendHostProvider value={{
             context: standaloneContext,
             path: standalonePath,
@@ -526,9 +585,13 @@ export default function AdminPage({
         breadcrumb={breadcrumb}
         onNavigate={navigate ?? navigateStandalone}
         title={pageTitle}
-        subtitle={adminPageDescription(tab, systemSubTab)}
+        subtitle={t(adminPageDescription(tab, systemSubTab))}
+        hideSubtitle={hideSubtitle || !mayOpenTab}
+        primaryAction={mayOpenTab || redirectsToLanding
+          ? undefined
+          : <Button type="primary" onClick={() => (navigate ?? navigateStandalone)('/')}>{t('Back to home')}</Button>}
         status={usersLoaded && tab === 'users'
-          ? <Tag>{`${stats.activeUsers} active ${stats.activeUsers === 1 ? 'user' : 'users'}`}</Tag>
+          ? <Tag>{tn(stats.activeUsers, '{count} active user', '{count} active users')}</Tag>
           : undefined}
       />
 
@@ -542,19 +605,17 @@ export default function AdminPage({
           />
           {!mayOpenTab ? (
             redirectsToLanding ? null : (
-              <LariErrorState
-                variant="panel"
-                cause="permission-denied"
-                subject={adminPageTitle(tab, systemSubTab)}
-              />
+              <NoAccessReason />
             )
           ) : adminFailure || tabFailure ? (
             <LariErrorState
               variant="panel"
               error={(adminFailure ?? tabFailure)?.error}
-              subject={adminPageTitle(tab, systemSubTab)}
+              subject={pageTitle}
               retry={() => void (adminFailure ? loadAdmin() : loadTabData())}
             />
+          ) : tab === 'settings' && canConfigure && (!settings || settingsTenantRef.current !== (profile?.tenantId ?? '')) ? (
+            <LariPageSkeleton label={t('Loading system settings')} rows={6} card />
           ) : (
           <AdminPageContent
             tab={tab}
@@ -562,6 +623,9 @@ export default function AdminPage({
             settings={settings}
             users={users}
             agents={agents}
+            agentsLoaded={agentsLoaded}
+            budgetsLoaded={budgetsLoaded}
+            usersLoaded={usersLoaded}
             tools={tools}
             budgets={budgets}
             budgetProgressRefreshKey={budgetProgressRefreshKey}
@@ -574,10 +638,12 @@ export default function AdminPage({
             onAgentsChange={setAgents}
             onToolsChange={setTools}
             onBudgetsChange={handleBudgetsChange}
-            onModulesChange={setModules}
+            onModulesChange={handleModulesChange}
             onNotice={showNotice}
             onError={setError}
+            onHomeTabLabel={setHomeTabLabel}
             onNavigateSystemSubTab={navigateSystemSubTab}
+            onNavigateTab={navigateTab}
             pricingView={pricingView}
             onNavigatePricingView={navigatePricingView}
             systemStatusView={systemStatusView}

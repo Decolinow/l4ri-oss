@@ -46,6 +46,42 @@ public sealed class RagAdminControllerBackgroundIngestionTests
     }
 
     [Fact]
+    public async Task AddTextDocumentAndUpload_WhenTheTextIsTooLarge_Answer413WithTheCode()
+    {
+        var management = new Mock<IRagManagementService>();
+        management
+            .Setup(service => service.AddDocumentAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<SaveRagDocumentCommand>(),
+                It.IsAny<ChunkingOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RagDocumentTooLargeException("characters", 5_000_000, 4_000_000));
+        var extractor = new Mock<IDocumentContentExtractor>();
+        extractor
+            .Setup(service => service.ExtractAsync(
+                It.IsAny<string>(), It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Lari.AI.Core.Documents.Domain.DocumentContent("text"));
+        var controller = CreateController(management.Object, extractor: extractor.Object);
+        var bytes = new byte[] { 1, 2, 3 };
+        var file = new FormFile(new MemoryStream(bytes), 0, bytes.Length, "file", "a.csv")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "text/csv"
+        };
+
+        var fromText = await controller.AddTextDocument(CollectionId, Request, Ct);
+        var fromUpload = await controller.UploadDocument(
+            CollectionId, new UploadRagDocumentRequest { File = file, Title = "t" }, Ct);
+
+        foreach (var result in new[] { fromText, fromUpload })
+        {
+            var response = Assert.IsType<ObjectResult>(result);
+            Assert.Equal(StatusCodes.Status413PayloadTooLarge, response.StatusCode);
+            var body = JsonSerializer.SerializeToElement(response.Value);
+            Assert.Equal("rag_document_too_large", body.GetProperty("code").GetString());
+            Assert.Equal(4_000_000, body.GetProperty("limit").GetInt64());
+        }
+    }
+
+    [Fact]
     public async Task UploadDocument_WhenTheDocumentWasOnlyQueued_AnswersAcceptedAndWhenIndexedAnswersCreated()
     {
         foreach (var (status, expected) in new[]
@@ -114,7 +150,7 @@ public sealed class RagAdminControllerBackgroundIngestionTests
                 EmbeddingDimensions = 2, IsEnabled = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
             });
         catalog
-            .Setup(store => store.ListDocumentsAsync(CollectionId, "tenant-a", It.IsAny<CancellationToken>()))
+            .Setup(store => store.ListDocumentSummariesAsync(CollectionId, "tenant-a", It.IsAny<CancellationToken>()))
             .ReturnsAsync([processing]);
         var controller = CreateController(Mock.Of<IRagManagementService>(), catalog: catalog.Object);
 
@@ -126,8 +162,8 @@ public sealed class RagAdminControllerBackgroundIngestionTests
         Assert.Equal(130, item.GetProperty("ChunksTotal").GetInt32());
         Assert.Equal(1, item.GetProperty("Attempt").GetInt32());
         Assert.Equal("boom", item.GetProperty("Error").GetString());
-        catalog.Verify(store => store.ListDocumentsAsync(CollectionId, "tenant-a", It.IsAny<CancellationToken>()), Times.Once);
-        catalog.Verify(store => store.ListDocumentsAsync(It.IsAny<Guid>(), It.Is<string>(tenant => tenant != "tenant-a"), It.IsAny<CancellationToken>()), Times.Never);
+        catalog.Verify(store => store.ListDocumentSummariesAsync(CollectionId, "tenant-a", It.IsAny<CancellationToken>()), Times.Once);
+        catalog.Verify(store => store.ListDocumentSummariesAsync(It.IsAny<Guid>(), It.Is<string>(tenant => tenant != "tenant-a"), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static IDocumentContentExtractor Extractor()

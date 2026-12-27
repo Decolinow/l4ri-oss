@@ -28,7 +28,7 @@ const seriesColor = {
   completed: palette.blue, input: palette.blue, ok: palette.blue, '2xx': palette.blue,
   failed: palette.vermillion, error: palette.vermillion, exceeded: palette.vermillion, lost: palette.vermillion, '5xx': palette.vermillion,
   cancelled: palette.grey, '3xx': palette.grey,
-  timedout: palette.orange, output: palette.orange, alert: palette.orange, parked: palette.orange, '4xx': palette.orange,
+  timedout: palette.orange, capped: palette.yellow, output: palette.orange, alert: palette.orange, parked: palette.orange, '4xx': palette.orange,
   waitingforapproval: palette.sky, cache_read: palette.sky, cache_write: palette.purple, reasoning: palette.green,
 };
 const ds = {
@@ -166,8 +166,8 @@ const variableTable = {
   model: queryVariable('model', 'Model', 'label_values(lari_model_calls_total{environment=~"$environment", provider=~"$provider"}, model)', {}),
   currency: queryVariable('currency', 'Currency', 'label_values(lari_model_cost_total{environment=~"$environment"}, currency)', { multi: false, includeAll: false, current: {} }),
   project: queryVariable('project', 'Project or namespace', 'label_values(container_memory_working_set_bytes, compose_project)', {}),
-  service: queryVariable('service', 'Service', 'label_values(container_memory_working_set_bytes{compose_project=~"$project", service!="POD"}, service)', {}),
-  status: { name: 'status', label: 'Status', type: 'custom', query: 'completed,failed,cancelled,timedout,waitingforapproval', multi: true, includeAll: true, allValue: '.*', current: { selected: true, text: ['All'], value: ['$__all'] }, hide: 0, options: [], skipUrlSync: false },
+  service: queryVariable('service', 'Service', 'label_values(container_memory_working_set_bytes{compose_project=~"$project", service!="POD", service!~"(.*-)?kubelet"}, service)', {}),
+  status: { name: 'status', label: 'Status', type: 'custom', query: 'completed,failed,cancelled,timedout,capped,waitingforapproval', multi: true, includeAll: true, allValue: '.*', current: { selected: true, text: ['All'], value: ['$__all'] }, hide: 0, options: [], skipUrlSync: false },
   route_group: { name: 'route_group', label: 'Route group', type: 'custom', query: 'Runs : (?i)/?api/lari/runs.*,Approvals : (?i)/?api/lari/(approvals|cli-approvals).*,Budgets : (?i)/?api/lari/budgets.*,Memories : (?i)/?api/lari/memories.*,Agents and sessions : (?i)/?api/lari/(agents|sessions|chat|status).*,Administration : (?i)/?api/admin.*,Authentication : (?i)/?api/auth.*,Modules : (?i)/?api/modules.*,Uploads : (?i)/?api/fileupload.*,Run hub : (?i)/?hubs/lari/runs.*,Demos : (?i)/?api/demo.*,Health : (?i)/?health.*', multi: false, includeAll: true, allValue: '.*', current: { selected: true, text: 'All', value: '$__all' }, hide: 0, options: [], skipUrlSync: false },
   window: { name: 'window', label: 'Window', type: 'custom', query: '1d,3d,7d,14d', multi: false, includeAll: false, current: { selected: false, text: '1d', value: '1d' }, hide: 0, options: [], skipUrlSync: false },
   tenant_hash: { name: 'tenant_hash', label: 'Tenant hash (12 hex characters)', type: 'textbox', query: '.*', current: { selected: false, text: '.*', value: '.*' }, hide: 0, options: [{ selected: true, text: '.*', value: '.*' }], skipUrlSync: false },

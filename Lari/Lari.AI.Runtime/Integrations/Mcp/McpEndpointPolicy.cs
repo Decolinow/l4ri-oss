@@ -208,6 +208,8 @@ public sealed class McpEndpointPolicy
     {
         AllowAutoRedirect = false,
         UseProxy = false,
+        // The handler is shared by every tenant and user: a cookie set for one caller must not be sent with another's request.
+        UseCookies = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         ConnectTimeout = TimeSpan.FromSeconds(15),
         ConnectCallback = async (context, cancellationToken) =>

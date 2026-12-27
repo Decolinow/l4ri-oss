@@ -118,6 +118,12 @@ describe('provider option helpers', () => {
     expect(dropped).toEqual(['Gone']);
   });
 
+  it('keeps a value scoped to one model and drops it with its parameter', () => {
+    const { kept, dropped } = pruneProviderOptions({ 'timeoutseconds|some-model': '90', 'Gone|some-model': '1' }, options);
+    expect(kept).toEqual({ 'TimeoutSeconds|some-model': '90' });
+    expect(dropped).toEqual(['Gone|some-model']);
+  });
+
   it('drops a setting the host now pins', () => {
     const pinned = [{ ...timeoutOption, isHostPinned: true }] as never[];
     expect(pruneProviderOptions({ TimeoutSeconds: '90' }, pinned).dropped).toEqual(['TimeoutSeconds']);

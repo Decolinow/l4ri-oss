@@ -17,7 +17,11 @@ public enum RagCleanupTaskKind
 }
 
 /// <summary>The chunk ids of one document of a collection that is being deleted (keyword and graph cleanup).</summary>
-public sealed record RagCleanupDocument(Guid DocumentId, IReadOnlyList<string> ChunkIds);
+public sealed record RagCleanupDocument(Guid DocumentId, IReadOnlyList<string> ChunkIds)
+{
+    /// <summary>Revision of the kept original file to delete; null when the document has none.</summary>
+    public string? SourceRevision { get; init; }
+}
 
 /// <summary>
 /// Durable work record for backend cleanup that spans systems without a transaction (catalog, vector store, keyword

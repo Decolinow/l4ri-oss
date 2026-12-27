@@ -81,26 +81,26 @@ refund_order    Destructive  yes       -
 rotate_api_key  Privileged   yes       lari.tools.privileged
 
 == Step 2: Read-only and write tools run at once
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: lookup_order.
   ToolCallCompleted: Tool 'lookup_order' (call-m-1) completed.
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: add_note.
   ToolCallCompleted: Tool 'add_note' (call-m-2) completed.
   RunCompleted: Run completed for agent 'ops-assistant'.
 tools that ran: lookup_order:ORD-1001, add_note:ORD-1001
 
 == Step 3: Destructive tool: approval (approved by approver-1)
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: refund_order.
   ApprovalRequested: Tool 'refund_order' (call-r-1) requires manual approval.
 approval requested: {"orderId":"ORD-1001","reason":"damaged item"}
 refund_order has run 0 time(s) so far
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: refund_order.
   ToolCallCompleted: Tool 'refund_order' (call-r-1) completed.
   RunCompleted: Run completed for agent 'ops-assistant'.
 refund_order has run 1 time(s) after the decision
 the same decision again: refused (InvalidOperationException: Tool call 'call-r-1' is not awaiting a decision.)
 
 == Step 4: Privileged tool: the requester cannot approve it
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: rotate_api_key.
   ApprovalRequested: Tool 'rotate_api_key' (call-k-1) requires manual approval.
 operator-1 (the requester) approves: refused (InvalidOperationException: Tool call 'call-k-1' is privileged and cannot be approved by the user who requested the run.)
 rotate_api_key has run 0 time(s) so far
@@ -108,7 +108,7 @@ approver-1 approves: rotate_api_key has run 1 time(s)
 (the check is in the runtime: ApproveToolAsync needs the approver's identity and refuses the requester)
 
 == Step 5: A caller without the permission
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: rotate_api_key.
   ToolAuthorizationDenied: Tool 'rotate_api_key' is not enabled for agent 'ops-assistant' in this run.
   RunCompleted: Run completed for agent 'ops-assistant'.
 rotate_api_key has run 1 time(s) in total (the denied call did not run)
@@ -120,7 +120,7 @@ operator-1  custom profile  yes            yes
 approver-1  custom profile  yes            yes
 analyst-1   custom profile  no             no
 viewer-1    Viewer          no             no
-  ToolCallRequested: Model requested 1 tool calls.
+  ToolCallRequested: Model requested 1 tool call: rotate_api_key.
   ToolAuthorizationDenied: Tool 'rotate_api_key' is not enabled for agent 'ops-assistant' in this run.
   RunCompleted: Run completed for agent 'ops-assistant'.
 The built-in viewer profile runs no tool: rotate_api_key has run 1 time(s) in total.
@@ -140,11 +140,11 @@ tool result as sent   : Order ORD-PH: note says contact ${{company}}.
 operator placeholders expand in the system prompt only; user text and tool output stay literal
 
 == Step 9: Budget
-a token budget of 450 for budget-user-1, alert at 30%
+a token budget of 500 for budget-user-1, alert at 30%
 attempt 1: 3 model call(s), events: ModelRequestStarted ModelRequestStarted RunCompleted
-           tokens recorded for the user: 184 of 450
+           tokens recorded for the user: 184 of 500
 attempt 2: 2 model call(s), events: BudgetAlert ModelRequestStarted ModelRequestStarted BudgetExceeded
-           tokens recorded for the user: 291 of 450
+           tokens recorded for the user: 291 of 500
            2 call(s) reached the model; the next one was refused before it was sent
 
 == Step 10: Managed API tool and MCP server
@@ -169,7 +169,7 @@ How to read it:
 - **Denied caller.** The analyst has no `lari.tools.privileged`; the model's request for the tool ends in `ToolAuthorizationDenied` and the tool does not run. The library's message reads "is not enabled for agent ... in this run" (the tool exposure policy filters tools the caller may not use, so the call is refused before execution).
 - **Hooks.** A rejected call also ends with a `ToolCallCompleted` event, so a naive condition would notify finance about a refund that never happened; the sample's condition excludes the rejection message. Hook tools must not need approval (nobody is there to approve), which is why `notify_finance` is a `Write` tool. Command hooks (`BashCommand`, `Script`) stay off: the allowlist is empty by default.
 - **Placeholders.** `${{company}}` (an operator placeholder of the tenant) expands in the system prompt only. In the user's text and in the tool's result it stays literal; run-context names such as `${{tenantId}}` do expand in user text, as the [trust table](../placeholders/index.md#trust-boundary) says.
-- **Budget.** The user's budget is 450 tokens with an alert at 30%. The first attempt records 184 tokens. The second shows `BudgetAlert` at the start, makes two model calls, and the runtime refuses the third before it is sent (it reserves the estimated size of the call first: the messages and the tool schemas, so the limit leaves room for that estimate), ending the run with `BudgetExceeded`. The scripted model reports deterministic usage, so the numbers are stable.
+- **Budget.** The user's budget is 500 tokens with an alert at 30%. The first attempt records 184 tokens. The second shows `BudgetAlert` at the start, makes two model calls, and the runtime refuses the third before it is sent (it reserves the estimated size of the call first: the messages, the tool schemas and the output limit of the agent, 50 tokens here; an agent without a limit is counted with the reserved output of its context budget, thousands of tokens, so a small budget needs `MaxOutputTokens`), ending the run with `BudgetExceeded`. The scripted model reports deterministic usage, so the numbers are stable.
 - **Managed API tool.** Its header is stored as a template `Bearer ${{secret:orders-api-key}}`. The secret is decrypted only when the request is built; the fake handler receives it (a test asserts that) and no printed line contains it. The example prints the header through the library's masking helper (`ApiToolHeaderMasking`), which hides all but the last four characters of a sensitive header.
 - **MCP.** After discovery both tools are disabled, `Privileged` and approval-required. The sample reviews one tool (`get_warehouse_stock`, enabled, `Write`, no approval) and the other stays off.
 

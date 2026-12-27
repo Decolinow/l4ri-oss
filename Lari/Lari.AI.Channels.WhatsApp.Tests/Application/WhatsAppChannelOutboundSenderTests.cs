@@ -29,6 +29,38 @@ public sealed class WhatsAppChannelOutboundSenderTests
         return new WhatsAppChannelOutboundSender(client);
     }
 
+    [Theory]
+    [InlineData(null, "Veja o calendário (no menu do console).")]
+    [InlineData("https://lari.example.test", "Veja o calendário: https://lari.example.test/marketing/calendar.")]
+    public async Task SendAsync_ARelativeLink_NeverLeavesAsWritten(string? console, string expected)
+    {
+        string? body = null;
+        var handler = new LinkCapture(sent => body = sent);
+        var options = Options.Create(new WhatsAppOptions
+        {
+            GraphApiVersion = "v23.0", PhoneNumberId = "1234", AccessToken = "token-123", ConsoleBaseUrl = console
+        });
+        var http = new HttpClient(handler) { BaseAddress = new Uri("https://graph.facebook.com/") };
+        var sender = new WhatsAppChannelOutboundSender(new WhatsAppCloudApiClient(http, options), options: options);
+
+        await sender.SendAsync(CreateMessage("Veja [o calendário](/marketing/calendar)."), CancellationToken.None);
+
+        using var json = JsonDocument.Parse(body!);
+        Assert.Equal(expected, json.RootElement.GetProperty("text").GetProperty("body").GetString());
+    }
+
+    private sealed class LinkCapture(Action<string> capture) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            capture(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"messages":[{"id":"wamid.1"}]}""", Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
     private static OutboundChannelMessage CreateMessage(string text = "Hello")
         => new(
             Channel: "whatsapp",
@@ -45,6 +77,77 @@ public sealed class WhatsAppChannelOutboundSenderTests
             ExternalConversationId: "15551234567",
             Text: text ?? string.Empty,
             Attachments: [attachment]);
+
+    private sealed class PaidService(decimal cap) : IWhatsAppSpendSettingsSource
+    {
+        public ValueTask<WhatsAppSpendSettings> GetAsync(string tenantId, CancellationToken cancellationToken)
+            => ValueTask.FromResult(new WhatsAppSpendSettings
+            {
+                MonthlyCap = cap,
+                FreeServiceMessages = 0,
+                Prices = new ChannelPriceTable("BRL", new Dictionary<string, decimal>
+                {
+                    [ChannelPricingCategories.Service] = 1m,
+                    [ChannelPricingCategories.Utility] = 1m,
+                }),
+            });
+    }
+
+    private sealed class Graph(HttpStatusCode status) : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent("""{"messages":[{"id":"wamid.direct"}]}""", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+
+    private static (WhatsAppChannelOutboundSender Sender, WhatsAppSpendGuard Guard) Metered(Graph graph, decimal cap = 10m)
+    {
+        var options = new WhatsAppOptions { GraphApiVersion = "v23.0", PhoneNumberId = "1234", AccessToken = "token-123" };
+        var http = new HttpClient(graph) { BaseAddress = new Uri("https://graph.facebook.com/") };
+        var guard = new WhatsAppSpendGuard(TimeProvider.System, new PaidService(cap));
+        return (new WhatsAppChannelOutboundSender(new WhatsAppCloudApiClient(http, Options.Create(options)), spendGuard: guard), guard);
+    }
+
+    [Fact]
+    public async Task SendAsync_DirectMessage_IsCountedOnce_AndAReservedOneIsNotCountedAgain()
+    {
+        var (sender, guard) = Metered(new Graph(HttpStatusCode.OK));
+
+        await sender.SendAsync(CreateMessage() with { TenantId = "tenant-a" }, CancellationToken.None);
+        await sender.SendAsync(CreateMessage() with { TenantId = "tenant-a", SpendReserved = true }, CancellationToken.None);
+
+        var spend = await guard.GetSpendAsync("tenant-a", CancellationToken.None);
+        Assert.Equal((1m, 1), (spend.Committed, spend.FreeServiceUsed));
+    }
+
+    [Fact]
+    public async Task SendAsync_AtTheCap_DoesNotCallTheProvider()
+    {
+        var graph = new Graph(HttpStatusCode.OK);
+        var (sender, _) = Metered(graph, cap: 0m);
+
+        var result = await sender.SendAsync(CreateMessage(), CancellationToken.None);
+
+        Assert.Equal((false, WhatsAppChannelOutboundSender.SpendHoldErrorCode), (result.IsSuccess, result.ErrorCode));
+        Assert.Equal(0, graph.Requests);
+    }
+
+    [Fact]
+    public async Task SendAsync_RefusedByTheProvider_ReleasesTheReservation()
+    {
+        var (sender, guard) = Metered(new Graph(HttpStatusCode.BadRequest));
+
+        await sender.SendAsync(CreateMessage(), CancellationToken.None);
+
+        Assert.Equal(0m, (await guard.GetSpendAsync("default", CancellationToken.None)).Committed);
+    }
 
     [Fact]
     public async Task SendAsync_WithImageAttachment_SendsMediaWithCaption()

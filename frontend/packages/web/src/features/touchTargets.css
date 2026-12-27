@@ -1,0 +1,19 @@
+/* Controls a finger has to hit: 44 px on a phone or any touch screen. */
+@media (max-width: 767px), (pointer: coarse) {
+  .message__actions button,
+  .lari-copy-chip button,
+  .user-memories__select.ant-checkbox-wrapper {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .user-memories__select.ant-checkbox-wrapper {
+    align-items: center;
+    justify-content: center;
+  }
+
+  .entity-table__title,
+  .entity-table__title button {
+    min-height: 44px;
+  }
+}

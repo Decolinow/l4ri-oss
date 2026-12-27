@@ -1,5 +1,6 @@
 import { Input, Select } from 'antd';
 import type { ModuleStatus } from '../../types';
+import { t } from '../../i18n';
 
 export interface ChatClientOption {
   value: string;
@@ -50,9 +51,9 @@ export function ChatClientSelect({
       showSearch
       virtual={false}
       className="lari-u-width-100-percent"
-      placeholder="Host default"
+      placeholder={t('Server default')}
       value={value || undefined}
-      options={value && !known ? [{ value, label: `${value} (not enabled)` }, ...options] : options}
+      options={value && !known ? [{ value, label: t('{name} (not enabled)', { name: value }) }, ...options] : options}
       onChange={(next) => onChange(next ?? null)}
     />
   );

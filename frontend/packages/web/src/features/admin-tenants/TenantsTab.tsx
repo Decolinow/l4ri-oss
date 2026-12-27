@@ -41,6 +41,9 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { msg, t, tn } from '../../i18n';
 
 interface TenantUserAccess {
   userId: string;
@@ -59,8 +62,8 @@ interface TenantUserAccess {
 
 /** The two permissions no profile carries: they are granted here, per user, and only by someone who holds them. */
 const HOST_LEVEL_GRANTS = [
-  { id: PERMISSIONS.tenantsManage, label: 'Manage tenants' },
-  { id: PERMISSIONS.platformView, label: 'View platform status' },
+  { id: PERMISSIONS.tenantsManage, label: msg('Manage organizations') },
+  { id: PERMISSIONS.platformView, label: msg('View platform status') },
 ] as const;
 
 const BUILT_IN_NAMES: Record<string, string> = { administrator: 'Administrator', developer: 'Developer', operator: 'Operator', viewer: 'Viewer' };
@@ -91,17 +94,17 @@ export interface TenantFormErrors {
 export function validateTenantForm(values: TenantFormValues, existingIds: readonly string[]): TenantFormErrors {
   const errors: TenantFormErrors = {};
   const id = values.tenantId.trim();
-  if (!id) errors.tenantId = 'Enter a tenant ID.';
-  else if (!TENANT_ID_PATTERN.test(id)) errors.tenantId = 'Use letters, digits, hyphens and underscores, starting with a letter or digit (63 characters at most).';
-  else if (existingIds.some((existing) => existing.toLowerCase() === id.toLowerCase())) errors.tenantId = 'A tenant with this ID already exists.';
-  if (!values.displayName.trim()) errors.displayName = 'Enter a display name.';
+  if (!id) errors.tenantId = t('Enter an organization ID.');
+  else if (!TENANT_ID_PATTERN.test(id)) errors.tenantId = t('Use letters, digits, hyphens and underscores, starting with a letter or digit (63 characters at most).');
+  else if (existingIds.some((existing) => existing.toLowerCase() === id.toLowerCase())) errors.tenantId = t('An organization with this ID already exists.');
+  if (!values.displayName.trim()) errors.displayName = t('Enter a display name.');
   return errors;
 }
 
 /** "12 users", "1 user"; a dash when the host does not report the count. */
 export function formatUserCount(count: number | undefined): string {
   if (count === undefined) return '—';
-  return `${count} ${count === 1 ? 'user' : 'users'}`;
+  return tn(count, '{count} user', '{count} users', { count });
 }
 
 function AddTenantModal({
@@ -137,16 +140,16 @@ function AddTenantModal({
       }) as { signInAvailable?: boolean } | undefined;
       await onCreated(created, displayName);
     } catch (error) {
-      setServerError(error instanceof Error ? error.message : 'Failed to create tenant.');
+      setServerError(error instanceof Error ? error.message : t('Failed to create organization.'));
       setIsSaving(false);
     }
   };
 
   return (
     <LariModal
-      title="Add tenant"
-      icon={<BankOutlined />}
-      subtitle="The current administrator receives access to the new tenant."
+      title={t('Add organization')}
+      icon={<BankOutlined aria-hidden />}
+      subtitle={t('The current administrator receives access to the new organization.')}
       onClose={onClose}
       error={serverError}
       footer={(
@@ -154,12 +157,12 @@ function AddTenantModal({
           onCancel={onClose}
           cancelDisabled={isSaving}
           blockedReason={describeMissingFields([
-            !values.tenantId.trim() && 'Tenant ID',
-            !values.displayName.trim() && 'Display name',
+            !values.tenantId.trim() && t('Organization ID'),
+            !values.displayName.trim() && t('Display name'),
           ])}
         >
-          <Button type="primary" icon={<PlusOutlined />} loading={isSaving} disabled={!isValid} onClick={() => void submit()}>
-            Add tenant
+          <Button type="primary" icon={<PlusOutlined aria-hidden />} loading={isSaving} disabled={!isValid} onClick={() => void submit()}>
+            {t('Add organization')}
           </Button>
         </FormFooter>
       )}
@@ -167,21 +170,20 @@ function AddTenantModal({
       <Flex vertical gap="middle">
         {singleTenantMode && (
           <LariAlert tone="info">
-            <strong>Single-tenant mode.</strong>{' '}
-            You can prepare more tenants now, but only the first tenant accepts sign-in while the tenant resolution is single tenant.
-            Switch it to multi tenant to let users sign in to the others.
+            <strong>{t('Single-organization mode.')}</strong>{' '}
+            {t('You can prepare more organizations now, but only the first organization accepts sign-in while the organization resolution is single organization. Switch it to multi organization to let users sign in to the others.')}
           </LariAlert>
         )}
         <form
-          aria-label="Add tenant"
+          aria-label={t('Add organization')}
           noValidate
           onSubmit={(event) => { event.preventDefault(); void submit(); }}
         >
           <FormGrid columns={2}>
             <FormField
-              label="Tenant ID"
+              label={t('Organization ID')}
               required
-              hint="Lower-case in the catalog; cannot be changed later."
+              hint={t('Lower-case in the catalog; cannot be changed later.')}
               error={touched.tenantId ? errors.tenantId : undefined}
             >
               <Input
@@ -194,7 +196,7 @@ function AddTenantModal({
               />
             </FormField>
             <FormField
-              label="Display name"
+              label={t('Display name')}
               required
               error={touched.displayName ? errors.displayName : undefined}
             >
@@ -275,7 +277,7 @@ export function TenantsTab({
     setAccessTenantId(value);
     setAccessUsers([]);
     setAccessUserId('');
-    loadAccess(value).catch((error) => onError(error instanceof Error ? error.message : 'Failed to load access.'));
+    loadAccess(value).catch((error) => onError(error instanceof Error ? error.message : t('Failed to load access.')));
   }, [loadAccess, onError]);
 
   // The address can name the tenant (`?view=access&tenant=acme`), for the link in the Users column and for back/forward.
@@ -323,9 +325,9 @@ export function TenantsTab({
       await loadAccess(accessTenantId);
       // Granting or revoking access changes the member count of the tenant.
       await loadCatalog().catch(() => undefined);
-      onNotice('Tenant access updated.');
+      onNotice(t('Organization access updated.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to update tenant access.');
+      onError(error instanceof Error ? error.message : t('Failed to update organization access.'));
     } finally {
       setIsSaving(false);
     }
@@ -339,11 +341,11 @@ export function TenantsTab({
     if (isConfirmingMode.current) return;
     isConfirmingMode.current = true;
     const description = mode === 'SingleTenant'
-      ? 'Single-tenant always uses the first tenant, so users can no longer switch between tenants. This applies to everyone immediately.'
-      : 'Multi-tenant lets authorized users switch between the tenants they have access to. This applies to everyone immediately.';
+      ? t('Single-organization always uses the first organization, so users can no longer switch between organizations. This applies to everyone immediately.')
+      : t('Multi-organization lets authorized users switch between the organizations they have access to. This applies to everyone immediately.');
     const accepted = await confirm(description, {
-      title: `Change tenant resolution to ${mode === 'SingleTenant' ? 'single' : 'multi'} tenant?`,
-      confirmLabel: 'Change mode',
+      title: mode === 'SingleTenant' ? t('Change organization resolution to single organization?') : t('Change organization resolution to multi organization?'),
+      confirmLabel: t('Change mode'),
       danger: false,
     }).finally(() => { isConfirmingMode.current = false; });
     if (!accepted) return;
@@ -358,9 +360,9 @@ export function TenantsTab({
       await loadCatalog();
       await refreshAuthStatus(profile?.tenantId);
       setSignInNote(null);
-      onNotice(`Tenant mode changed to ${mode === 'SingleTenant' ? 'single' : 'multi'}-tenant.`);
+      onNotice(mode === 'SingleTenant' ? t('Organization mode changed to single-organization.') : t('Organization mode changed to multi-organization.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to update tenant mode.');
+      onError(error instanceof Error ? error.message : t('Failed to update organization mode.'));
     } finally {
       setIsSaving(false);
     }
@@ -376,11 +378,11 @@ export function TenantsTab({
     await loadCatalog();
     closeAddModal();
     if (created?.signInAvailable === false) {
-      setSignInNote(`${displayName} was created, but nobody can sign in to it yet: the tenant resolution is single tenant, so only the first tenant accepts sign-in. Switch it to multi tenant on the Access view.`);
-      onNotice('Tenant created and administrator access provisioned. Nobody can sign in to it until the tenant resolution is switched to multi tenant.');
+      setSignInNote(t('{name} was created, but nobody can sign in to it yet: the organization resolution is single organization, so only the first organization accepts sign-in. Switch it to multi organization on the Access view.', { name: displayName }));
+      onNotice(t('Organization created and administrator access provisioned. Nobody can sign in to it until the organization resolution is switched to multi organization.'));
     } else {
       setSignInNote(null);
-      onNotice('Tenant created and administrator access provisioned.');
+      onNotice(t('Organization created and administrator access provisioned.'));
     }
   };
 
@@ -399,9 +401,9 @@ export function TenantsTab({
         tenants: current.tenants.map((candidate) =>
           candidate.id === updated.id ? { ...candidate, ...updated } : candidate),
       });
-      onNotice('Tenant updated.');
+      onNotice(t('Organization updated.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to update tenant.');
+      onError(error instanceof Error ? error.message : t('Failed to update organization.'));
     }
   };
 
@@ -411,18 +413,18 @@ export function TenantsTab({
       await requestJson(`/api/admin/tenants/${tenant.id}`, { method: 'DELETE' });
       await loadCatalog();
       if (selectedTenantRef.current === tenant.id) selectAccessTenant('');
-      onNotice('Tenant deleted.');
+      onNotice(t('Organization deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete tenant.');
+      onError(error instanceof Error ? error.message : t('Failed to delete organization.'));
     }
   };
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Tenants" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Organizations')} onRetry={loadFailure.retry} />;
   }
 
   if (!catalog) {
-    return <LariLoader variant="page" label="Loading tenants..." />;
+    return <LariPageSkeleton label={t('Loading organizations')} rows={6} card />;
   }
 
   const currentMode = catalog.tenantMode || authStatus.tenantMode;
@@ -431,43 +433,45 @@ export function TenantsTab({
 
   const columns: LariDataTableColumn<AdminTenant>[] = [
     {
-      header: 'Name',
+      header: t('Name'),
       key: 'name',
       sortValue: (tenant) => tenant.displayName.toLowerCase(),
       // The id is shown only when it says something the name does not ("default" / "default" would be the same word twice).
       render: (tenant) => <Flex vertical>
-        <Typography.Text strong>{tenant.displayName}</Typography.Text>
-        {tenant.id.trim().toLowerCase() !== tenant.displayName.trim().toLowerCase() && <LariCopyChip value={tenant.id} label="tenant id" />}
+        <Typography.Text strong>{tenant.id === 'default' && tenant.displayName === 'default' ? t('Main organization') : tenant.displayName}</Typography.Text>
+        {tenant.id.trim().toLowerCase() !== tenant.displayName.trim().toLowerCase() && <LariCopyChip value={tenant.id} label={t('organization id')} />}
       </Flex>,
     },
     {
-      header: 'Status',
+      header: t('Status'),
       key: 'status',
       sortValue: (tenant) => tenant.status,
       render: (tenant) => <Flex vertical gap="small" align="start">
         {tenant.isFirst && tenant.status === 'Active' ? (
           // The first tenant cannot be suspended: a locked value is shown as a value, not as an input that looks broken.
-          <Tooltip title="The first tenant must stay active."><span><LariStatusTag status="Active" /></span></Tooltip>
+          <Tooltip title={t('The first organization must stay active.')}><span><LariStatusTag status="Active" labels={{ Active: t('Active') }} /></span></Tooltip>
         ) : (
           <Select
-            aria-label={`Status for ${tenant.displayName}`}
+            aria-label={t('Status for {name}', { name: tenant.displayName })}
             value={tenant.status}
-            options={[{ value: 'Active', label: 'Active' }, { value: 'Suspended', label: 'Suspended' }]}
+            options={[{ value: 'Active', label: t('Active') }, { value: 'Suspended', label: t('Suspended') }]}
             onChange={(value) => updateTenant(tenant, { status: value as AdminTenant['status'] })}
           />
         )}
-        {(tenant.status as string) === 'Deleted' && <LariStatusTag status="Deleted" tone="error" />}
+        {(tenant.status as string) === 'Deleted' && <LariStatusTag status="Deleted" tone="error" labels={{ Deleted: t('Deleted') }} />}
       </Flex>,
     },
     {
-      header: 'Log hash',
+      header: t('Log hash'),
       key: 'tenantHash',
+      // A hash for support and log searches: it lives in the row detail, not in the scan line of the list.
+      role: 'detail',
       render: (tenant) => tenant.tenantHash
-        ? <Typography.Text code copyable={{ tooltips: ['Copy the log hash', 'Copied'] }} data-testid="tenant-hash">{tenant.tenantHash}</Typography.Text>
+        ? <Typography.Text code copyable={{ tooltips: [t('Copy the log hash'), t('Copied')] }} data-testid="tenant-hash">{tenant.tenantHash}</Typography.Text>
         : <Typography.Text type="secondary">-</Typography.Text>,
     },
     {
-      header: 'Users',
+      header: t('Users'),
       key: 'users',
       align: 'right',
       sortValue: (tenant) => tenant.userCount ?? -1,
@@ -475,46 +479,46 @@ export function TenantsTab({
         ? <Typography.Text type="secondary">—</Typography.Text>
         : <Button
           type="link"
-          aria-label={`Manage access for ${tenant.displayName}: ${formatUserCount(tenant.userCount)}`}
-          title="Open the access list of this tenant"
+          aria-label={t('Manage access for {name}: {count}', { name: tenant.displayName, count: formatUserCount(tenant.userCount) })}
+          title={t('Open the access list of this organization')}
           onClick={() => openAccess(tenant)}
         >
           {tenant.userCount}
         </Button>,
     },
     {
-      header: 'Context',
+      header: t('Context'),
       key: 'context',
       render: (tenant) => availableTenants.some((candidate) => candidate.tenantId === tenant.id)
         ? profile?.tenantId === tenant.id
-          ? <Typography.Text type="secondary">Current tenant</Typography.Text>
-          : <Button type="link" aria-label={`Switch to this tenant: ${tenant.displayName}`} onClick={() => switchTenant(tenant.id)}>Switch to this tenant</Button>
-        : tenant.isFirst ? 'First tenant' : 'Not assigned',
+          ? <Typography.Text type="secondary">{t('Current organization')}</Typography.Text>
+          : <Button type="link" aria-label={t('Switch to this organization: {name}', { name: tenant.displayName })} onClick={() => switchTenant(tenant.id)}>{t('Switch to this organization')}</Button>
+        : tenant.isFirst ? t('First organization') : t('Not assigned'),
     },
   ];
 
   const rowActions = (tenant: AdminTenant): LariRowAction[] => [{
     key: 'delete',
-    label: 'Delete',
-    icon: <DeleteOutlined />,
+    label: t('Delete'),
+    icon: <DeleteOutlined aria-hidden />,
     danger: true,
     disabled: tenant.isFirst,
-    disabledReason: 'The first tenant is protected from deletion.',
+    disabledReason: t('The first organization is protected from deletion.'),
     onClick: () => void deleteTenant(tenant),
     confirm: {
-      title: `Delete ${tenant.displayName}?`,
-      description: `The tenant ${tenant.displayName} and its configuration will be removed. This cannot be undone.`,
-      okText: 'Delete',
+      title: t('Delete {name}?', { name: tenant.displayName }),
+      description: t('The organization {name} and its configuration will be removed. This cannot be undone.', { name: tenant.displayName }),
+      okText: t('Delete'),
     },
   }];
 
   const tenantsPanel = (
     <Card
-      title="Tenant catalog"
-      extra={<Button ref={addButton} type="primary" icon={<PlusOutlined />} onClick={() => setIsAddOpen(true)}>Add tenant</Button>}
+      title={t('Organization catalog')}
+      extra={<Button ref={addButton} type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setIsAddOpen(true)}>{t('Add organization')}</Button>}
     >
       <Typography.Paragraph>
-        The first tenant is protected from deletion. The Users column counts the active members of a tenant; open it to manage their access.
+        {t('The first organization is protected from deletion. The Users column counts the active members of an organization; open it to manage their access.')}
       </Typography.Paragraph>
       <LariDataTable<AdminTenant>
         items={tenants}
@@ -523,12 +527,12 @@ export function TenantsTab({
         rowActions={rowActions}
         getRowLabel={(tenant) => tenant.displayName}
         getSearchText={(tenant) => `${tenant.displayName} ${tenant.id}`}
-        searchPlaceholder="Search tenants…"
+        searchPlaceholder={t('Search organizations…')}
         emptyState={(
           <LariEmptyState
-            title="No tenants yet"
-            description="The tenant catalog is empty. Add the first tenant to start; the current administrator receives access to it."
-            action={{ label: 'Add tenant', onClick: () => setIsAddOpen(true) }}
+            title={t('No organizations yet')}
+            description={t('The organization catalog is empty. Add the first organization to start; the current administrator receives access to it.')}
+            action={{ label: t('Add organization'), onClick: () => setIsAddOpen(true) }}
           />
         )}
       />
@@ -539,50 +543,50 @@ export function TenantsTab({
     <Card>
       <Flex vertical gap="large">
         <LariFormSection
-          title="Tenant resolution"
-          description="Single-tenant always uses the first tenant. Multi-tenant allows authorized users to switch context. This applies to everyone immediately."
+          title={t('Organization resolution')}
+          description={t('Single-organization always uses the first organization. Multi-organization allows authorized users to switch context. This applies to everyone immediately.')}
         >
-          <FormField label="Mode">
+          <FormField label={t('Mode')}>
             <Select
-              aria-label="Tenant resolution mode"
+              aria-label={t('Organization resolution mode')}
               className="tenant-mode-select"
               value={currentMode}
               disabled={isSaving}
               options={[
-                { value: 'SingleTenant', label: 'Single tenant' },
-                { value: 'MultiTenant', label: 'Multi tenant' },
+                { value: 'SingleTenant', label: t('Single organization') },
+                { value: 'MultiTenant', label: t('Multi organization') },
               ]}
               onChange={(value) => updateMode(value as 'SingleTenant' | 'MultiTenant')}
             />
           </FormField>
         </LariFormSection>
         <LariFormSection
-          title="Grant access to a tenant"
-          description="Give a user from the current tenant access to another tenant and choose their access profiles there."
+          title={t('Grant access to an organization')}
+          description={t('Give a user from the current organization access to another organization and choose their access profiles there.')}
         >
         <Flex vertical gap="middle">
         {tenants.length === 0 ? (
           <LariEmptyState
-            title="No tenants yet"
-            description="Add a tenant on the Tenants view first; access is granted per tenant."
-            action={{ label: 'Go to Tenants', onClick: () => changeView('tenants') }}
+            title={t('No organizations yet')}
+            description={t('Add an organization on the Organizations view first; access is granted per organization.')}
+            action={{ label: t('Go to Organizations'), onClick: () => changeView('tenants') }}
           />
         ) : (
           <>
             {selectedTenant && (
-              <Typography.Title level={5} className="tenant-access-header">
+              <LariSectionTitle className="tenant-access-header">
                 {selectedTenant.displayName} · {formatUserCount(selectedTenant.userCount)}
-              </Typography.Title>
+              </LariSectionTitle>
             )}
             <FormGrid columns={2}>
-              <FormField label="Tenant">
+              <FormField label={t('Organization')}>
                 <Select
-                  aria-label="Tenant to grant access"
+                  aria-label={t('Organization to grant access')}
                   popupMatchSelectWidth={false}
                   placement="bottomLeft"
                   classNames={{ popup: { root: 'tenant-select-popup' } }}
                   value={accessTenantId || undefined}
-                  placeholder="Select a tenant"
+                  placeholder={t('Select an organization')}
                   options={tenants.map((tenant) => ({
                     value: tenant.id,
                     label: `${tenant.displayName} · ${formatUserCount(tenant.userCount)}`,
@@ -593,53 +597,53 @@ export function TenantsTab({
                   }}
                 />
               </FormField>
-              <FormField label="User">
+              <FormField label={t('User')}>
                 <Select
-                  aria-label="User to grant access"
+                  aria-label={t('User to grant access')}
                   popupMatchSelectWidth={false}
                   placement="bottomLeft"
                   classNames={{ popup: { root: 'tenant-select-popup' } }}
                   value={accessUserId || undefined}
                   disabled={!accessUsers.length}
                   loading={isAccessLoading}
-                  placeholder={accessTenantId ? 'Select a user' : 'Select a tenant first'}
+                  placeholder={accessTenantId ? t('Select a user') : t('Select an organization first')}
                   options={accessUsers.map((user) => ({ value: user.userId, label: `${user.displayName} · ${user.email}` }))}
                   onChange={setAccessUserId}
                 />
               </FormField>
             </FormGrid>
-            {isAccessLoading && <LariLoader variant="page" label="Loading access..." />}
+            {isAccessLoading && <LariLoader variant="page" label={t('Loading access...')} />}
             {!accessTenantId && (
               <LariEmptyState
-                title="No tenant selected"
-                description="Choose a tenant to see which users of the current tenant can access it."
+                title={t('No organization selected')}
+                description={t('Choose an organization to see which users of the current organization can access it.')}
               />
             )}
             {accessTenantId && !isAccessLoading && accessUsers.length === 0 && (
               <LariEmptyState
-                title="No users to grant"
-                description="The current tenant has no users that could be given access to this tenant."
+                title={t('No users to grant')}
+                description={t('The current organization has no users that could be given access to this organization.')}
               />
             )}
             {selectedAccessUser && <Flex vertical gap="middle">
               <LariFormToggleField
-                label="Access"
-                optionLabel="Active access"
+                label={t('Access')}
+                optionLabel={t('Active access')}
                 control="switch"
                 checked={selectedAccessUser.isActive}
-                hint="An inactive grant keeps the profiles but gives no access to this tenant."
+                hint={t('An inactive grant keeps the profiles but gives no access to this organization.')}
                 onChange={(checked) => setAccessUsers((users) => users.map((user) => user.userId === accessUserId ? { ...user, isActive: checked } : user))}
               />
-              <FormField label="Access profiles" hint="The profiles are looked up in the selected tenant; the built-in ones exist in every tenant.">
+              <FormField label={t('Access profiles')} hint={t('The profiles are looked up in the selected organization; the built-in ones exist in every organization.')}>
                 <AccessProfileSelect
-                  aria-label="Tenant access profiles"
+                  aria-label={t('Organization access profiles')}
                   profiles={profileChoices}
                   knownRefs={normalizeProfileRefs(selectedAccessUser.profiles)}
                   value={selectedAccessUser.profileIds ?? []}
                   onChange={(values) => updateAccessUser({ profileIds: values })}
                 />
               </FormField>
-              <FormField label="Host-level permissions" hint="Granted to the person, never through a profile. You can grant only the ones you hold.">
+              <FormField label={t('Server-level permissions')} hint={t('Granted to the person, never through a profile. You can grant only the ones you hold.')}>
                 <Flex vertical>
                   {HOST_LEVEL_GRANTS.map((grant) => (
                     <Checkbox
@@ -651,14 +655,14 @@ export function TenantsTab({
                           : selectedAccessUser.permissions.filter((permission) => permission.toLowerCase() !== grant.id),
                       })}
                     >
-                      {grant.label}
+                      {t(grant.label)}
                     </Checkbox>
                   ))}
                 </Flex>
               </FormField>
               <FormFooter>
-                <Button type="primary" icon={<SaveOutlined />} loading={isSaving} onClick={saveAccess}>
-                  Save access
+                <Button type="primary" icon={<SaveOutlined aria-hidden />} loading={isSaving} onClick={saveAccess}>
+                  {t('Save access')}
                 </Button>
               </FormFooter>
             </Flex>}
@@ -675,7 +679,7 @@ export function TenantsTab({
       {signInNote && (
         <LariAlert
           tone="info"
-          action={{ label: 'Open Access', onClick: () => changeView('access', accessTenantId || undefined) }}
+          action={{ label: t('Open Access'), onClick: () => changeView('access', accessTenantId || undefined) }}
           onDismiss={() => setSignInNote(null)}
         >
           {signInNote}
@@ -685,12 +689,12 @@ export function TenantsTab({
       {/* Both panels stay mounted once opened and the inactive one is hidden, so the table's search and sort and the selected tenant survive a switch. */}
       <LariTabs
         keepMounted
-        ariaLabel="Tenant views"
+        ariaLabel={t('Organization views')}
         activeId={view}
         onChange={(id) => changeView(id as TenantsViewId, id === 'access' ? accessTenantId || undefined : undefined)}
         tabs={[
-          { id: 'tenants', label: 'Tenants', count: tenants.length, children: tenantsPanel },
-          { id: 'access', label: 'Access', children: accessPanel },
+          { id: 'tenants', label: t('Organizations'), count: tenants.length, children: tenantsPanel },
+          { id: 'access', label: t('Access'), children: accessPanel },
         ]}
       />
 

@@ -9,7 +9,7 @@ Lari.AI keeps two families that are easy to confuse because both talk to outside
 | Concept | Meaning | Direction and shape | Examples |
 | --- | --- | --- | --- |
 | **Channel** | A native technological or communication integration, and the messaging between functions of the library. It carries a message to or from a person or a service and is bridged into agent runs. | Conversation, inbound event, outbound message, status of a message, handoff to a human, pricing of a message. A message has a recipient or a conversation and a body. | WhatsApp, Email, gRPC execution endpoints, human handoff |
-| **Social** | Publishing content to a public social network account and reading the status of that publication. | Publish and read back. A publication has media, a caption, an optional schedule and no single recipient. It is addressed to an account, not to a person. | Facebook Page, Instagram, TikTok, YouTube, LinkedIn, X |
+| **Social** | Publishing content to a public social network account and reading the status of that publication. | Publish and read back. A publication has media, a caption, an optional schedule and no single recipient. It is addressed to an account, not to a person. | Facebook Page, Instagram, TikTok, YouTube, LinkedIn, Threads, X |
 
 `PublishableContent` says it in its own comment: a publish is deliberately distinct from `OutboundChannelMessage`. The split makes that distinction structural.
 
@@ -20,8 +20,8 @@ Lari.AI keeps two families that are easy to confuse because both talk to outside
 | `ChannelConversation`, `ChannelMessageType`, `ChannelMessageStatus`, `ChannelAttachment`, `ChannelInteractiveButton`, `ChannelStatusUpdate`, `InboundChannelEvent`, `InboundChannelMessage`, `OutboundChannelMessage`, `OutboundSendResult`, `MessagePricingDecision` | `PublishableContent`, `PublishResult`, `PublishingRemoteStatus`, `PublishingStatusRequest`, `PublishingStatusSnapshot`, `SocialAccountReference`, `SocialAccountCredential`, `PlatformMetadataKeys` |
 | `IChannelInboundNormalizer`, `IChannelOutboundAdapter`, `IChannelOutboundSender`, `IChannelConversationResolver`, `IChannelActivityObserver`, `IChannelPricingPolicy`, `IHumanHandoffService` | `IContentPublisher`, `IContentPublishingAdapter`, `IContentPublishingStatusAdapter`, `IContentPublishingStatusResolver`, `ISocialAccountResolver`, `ISocialAccountCredentialResolver`, `IPlatformMetadataValidator` |
 | `CompositeChannelOutboundSender` | `CompositeContentPublisher`, `CompositeContentPublishingStatusResolver`, `AddContentPublishingStatusAdapter`, the metadata validator registry |
-| Adapters `Lari.AI.Channels.WhatsApp`, `.Email`, `.Grpc` | Adapters `Lari.AI.Social.Meta` (Facebook Page and Instagram), `.TikTok`, `.YouTube`, `.LinkedIn`, `.X` |
-| Module category `Channels`: module ids `whatsapp`, `email`, `grpc` | Module category `Social`: module ids `meta`, `instagram`, `tiktok`, `youtube`, `linkedin`, `x` |
+| Adapters `Lari.AI.Channels.WhatsApp`, `.Email`, `.Grpc` | Adapters `Lari.AI.Social.Meta` (Facebook Page and Instagram), `.TikTok`, `.YouTube`, `.LinkedIn`, `.Threads`, `.X` |
+| Module category `Channels`: module ids `whatsapp`, `email`, `grpc` | Module category `Social`: module ids `meta`, `instagram`, `tiktok`, `youtube`, `linkedin`, `threads`, `x` |
 
 Shared helpers that both families need belong to **Core**, never to one family: the bounded outbound HTTP helper (`Lari.AI.Core.Shared.Http.OutboundHttp`) and the stable idempotency digest (`Lari.AI.Core.Shared.Idempotency.StableIdempotencyKey`). Email uses both, and every Social adapter uses the HTTP helper, so putting them in a family package would force the other family to depend on it.
 

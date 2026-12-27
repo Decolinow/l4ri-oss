@@ -1,3 +1,5 @@
+using System.Text;
+using Lari.AI.Core.Shared.Http;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -12,7 +14,7 @@ namespace Lari.AI.Providers.OpenAI.Image;
 /// <summary>
 /// Image generation and editing over the OpenAI-compatible <c>images/generations</c> (JSON) and <c>images/edits</c> (multipart) endpoints, always asking for <c>b64_json</c>.
 /// Each call is sent once, without retry, under the <see cref="OpenAIOptions.TimeoutSeconds"/> deadline; a non-success answer throws <see cref="HttpRequestException"/> with a bounded message.
-/// The image model is always <see cref="OpenAIOptions.ImageModel"/>.
+/// The image model is <see cref="ImageGenerationRequest.ModelId"/> when the request names one, else <see cref="OpenAIOptions.ImageModel"/>.
 /// </summary>
 /// <param name="options">Endpoint, key, model and timeout.</param>
 /// <param name="httpClient">HTTP client used for the calls (it should not follow redirects).</param>
@@ -22,8 +24,8 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Without references it posts JSON to <c>images/generations</c>; with references (all must be materialized, at most 16 are sent) it posts a multipart request to <c>images/edits</c>.
-    /// The count is clamped to 1 to 4 and the aspect ratio maps to <c>1536x1024</c> (16:9), <c>1024x1536</c> (9:16) or <c>1024x1024</c> (anything else, where no size is sent so the model picks one). The size is sent on the references path as well.
+    /// Without references it posts JSON to <c>images/generations</c>; with references (all must be materialized, at most 16) it posts a multipart request to <c>images/edits</c>.
+    /// A count outside 1 to 4 or more than 16 references throws <see cref="ArgumentException"/>; the aspect ratio maps to <c>1536x1024</c> (3:2 exactly, 16:9 approximated, and the result then carries a warning), <c>1024x1536</c> (2:3 exactly, 9:16 approximated) or <c>1024x1024</c> (1:1); an empty ratio sends no size so the model picks one, and any other ratio throws <see cref="ArgumentException"/> listing the accepted ones. The size is sent on the references path as well.
     /// An empty or image-less response throws <see cref="InvalidDataException"/>.
     /// </remarks>
     public async Task<ImageGenerationResult> GenerateAsync(
@@ -31,6 +33,15 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        EnsureCount(request.Count);
+        if (request.References.Count > MaxReferences)
+        {
+            throw new ArgumentException(
+                $"OpenAI images accept at most {MaxReferences} reference images; {request.References.Count} were given.", nameof(request));
+        }
+
+        var size = MapSize(request.AspectRatio);
+        var model = ImageModelIds.Resolve(request.ModelId, options.ImageModel);
         var requestId = Guid.NewGuid().ToString("N");
         using var message = new HttpRequestMessage(
             HttpMethod.Post,
@@ -48,13 +59,13 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
             }
 
             var content = new MultipartFormDataContent();
-            AddCommonFormFields(content, request.Prompt, request.Count, request.Quality, request.OutputFormat);
-            if (MapSize(request.AspectRatio) is { } size and not "auto")
+            AddCommonFormFields(content, model, request.Prompt, request.Count, request.Quality, request.OutputFormat);
+            if (size is not "auto")
             {
                 content.Add(new StringContent(size), "size");
             }
 
-            foreach (var reference in request.References.Take(16))
+            foreach (var reference in request.References)
             {
                 var image = new ByteArrayContent(reference.Content!);
                 image.Headers.ContentType = new MediaTypeHeaderValue(
@@ -68,10 +79,10 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         {
             message.Content = JsonContent.Create(new
             {
-                model = options.ImageModel,
+                model,
                 prompt = request.Prompt,
                 n = Math.Clamp(request.Count, 1, 4),
-                size = MapSize(request.AspectRatio),
+                size,
                 quality = request.Quality,
                 output_format = request.OutputFormat,
                 response_format = "b64_json"
@@ -81,7 +92,7 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         var (statusCode, payload, providerRequestId) = await SendAsync(message, cancellationToken).ConfigureAwait(false);
         if ((int)statusCode is < 200 or > 299)
         {
-            throw new HttpRequestException(BuildErrorMessage(statusCode, payload));
+            throw new HttpRequestException(OutboundHttp.Redact(BuildErrorMessage(statusCode, payload), options.ApiKey));
         }
 
         var result = JsonSerializer.Deserialize<OpenAIImageResponse>(payload, JsonOptions)
@@ -91,7 +102,8 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
             throw new InvalidDataException("OpenAI returned no generated images.");
         }
 
-        return ParseResult(result, providerRequestId ?? requestId);
+        var parsed = ParseResult(result, providerRequestId ?? requestId, model);
+        return ApproximationNote(request.AspectRatio) is { } note ? parsed with { Warnings = [note] } : parsed;
     }
 
     /// <inheritdoc/>
@@ -149,7 +161,7 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         var (statusCode, payload, providerRequestId) = await SendAsync(message, cancellationToken).ConfigureAwait(false);
         if ((int)statusCode is < 200 or > 299)
         {
-            throw new HttpRequestException(BuildErrorMessage(statusCode, payload));
+            throw new HttpRequestException(OutboundHttp.Redact(BuildErrorMessage(statusCode, payload), options.ApiKey));
         }
 
         var parsed = JsonSerializer.Deserialize<OpenAIImageResponse>(payload, JsonOptions)
@@ -158,8 +170,11 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         {
             throw new InvalidDataException("OpenAI returned no edited images.");
         }
-        return ParseResult(parsed, providerRequestId ?? requestId);
+        return ParseResult(parsed, providerRequestId ?? requestId, options.ImageModel);
     }
+
+    // Room for every image of one request as base64.
+    private const long MaxResponseBytes = 256L * 1024 * 1024;
 
     /// <summary>
     /// Sends one request under the <see cref="OpenAIOptions.TimeoutSeconds"/> deadline of this client (the named
@@ -176,7 +191,9 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         {
             using var response = await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
                 .ConfigureAwait(false);
-            var payload = await response.Content.ReadAsStringAsync(deadline.Token).ConfigureAwait(false);
+            var body = await BoundedBodyReader.TryReadAsync(response.Content, MaxResponseBytes, deadline.Token).ConfigureAwait(false)
+                ?? throw new InvalidDataException($"OpenAI returned an answer larger than {MaxResponseBytes} bytes.");
+            var payload = Encoding.UTF8.GetString(body);
             var requestId = response.Headers.TryGetValues("x-request-id", out var requestIds) ? requestIds.FirstOrDefault() : null;
             return (response.StatusCode, payload, requestId);
         }
@@ -188,7 +205,7 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
         }
     }
 
-    private ImageGenerationResult ParseResult(OpenAIImageResponse result, string requestId)
+    private static ImageGenerationResult ParseResult(OpenAIImageResponse result, string requestId, string model)
     {
         var usage = MapUsage(result.Usage);
         var images = result.Data!.Select(item =>
@@ -198,9 +215,11 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
                 throw new InvalidDataException("OpenAI image response did not contain b64_json content.");
             }
 
+            var bytes = Convert.FromBase64String(item.B64Json);
             return new GeneratedImage(
-                Convert.FromBase64String(item.B64Json),
-                ContentType(item.OutputFormat),
+                bytes,
+                // The bytes decide the type; the format named by the answer is only the fallback for a signature that is not known.
+                ImageSignature.DetectContentType(bytes) ?? ContentType(item.OutputFormat),
                 item.RevisedPrompt,
                 requestId,
                 "provider-checked",
@@ -208,7 +227,7 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
                 usage).WithDimensionsFromContent();
         }).ToArray();
 
-        return new ImageGenerationResult(images, "openai", options.ImageModel);
+        return new ImageGenerationResult(images, "openai", model);
     }
 
     private static GenerationUsage? MapUsage(OpenAIImageUsage? usage)
@@ -224,14 +243,15 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
             _ => "input.png"
         };
 
-    private void AddCommonFormFields(
+    private static void AddCommonFormFields(
         MultipartFormDataContent content,
+        string model,
         string prompt,
         int count,
         string? quality,
         string? outputFormat)
     {
-        content.Add(new StringContent(options.ImageModel), "model");
+        content.Add(new StringContent(model), "model");
         content.Add(new StringContent(prompt), "prompt");
         content.Add(new StringContent(Math.Clamp(count, 1, 4).ToString(System.Globalization.CultureInfo.InvariantCulture)), "n");
         AddOptionalFormField(content, "quality", quality);
@@ -253,11 +273,34 @@ public sealed class OpenAIImageGenerationClient(OpenAIOptions options, HttpClien
     private static string MapSize(string? aspectRatio)
         => aspectRatio?.Trim() switch
         {
-            "16:9" => "1536x1024",
-            "9:16" => "1024x1536",
+            null or "" => "auto",
+            "3:2" or "16:9" => "1536x1024",
+            "2:3" or "9:16" => "1024x1536",
             "1:1" => "1024x1024",
-            _ => "auto"
+            var other => throw new ArgumentException(
+                $"OpenAI images do not support the aspect ratio '{other}'. Supported ratios: {SupportedRatios}.", nameof(aspectRatio))
         };
+
+    private const int MaxReferences = 16;
+
+    private static void EnsureCount(int count)
+    {
+        if (count is < 1 or > 4)
+        {
+            throw new ArgumentException($"OpenAI images produce 1 to 4 images per call; {count} was asked for.", nameof(count));
+        }
+    }
+
+    // 16:9 and 9:16 have no exact size: the result says which one was used so the caller does not take it for the ratio asked.
+    private static string? ApproximationNote(string? aspectRatio)
+        => aspectRatio?.Trim() switch
+        {
+            "16:9" => "The aspect ratio 16:9 was approximated as 3:2 (1536x1024).",
+            "9:16" => "The aspect ratio 9:16 was approximated as 2:3 (1024x1536).",
+            _ => null
+        };
+
+    private const string SupportedRatios = "1:1, 3:2, 2:3, 16:9 (approximated as 3:2), 9:16 (approximated as 2:3)";
 
     private static string ContentType(string? outputFormat)
         => outputFormat?.Trim().ToLowerInvariant() switch

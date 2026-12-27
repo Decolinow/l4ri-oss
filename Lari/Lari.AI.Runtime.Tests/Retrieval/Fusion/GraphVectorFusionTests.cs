@@ -336,8 +336,8 @@ public sealed class GraphVectorFusionTests
         await NewService(fusedDocument.Catalog, new FixedVector(), graph).SearchDocumentAsync(fusedDocument.Record.Id, "tenant-a", "azure", 5, cancellationToken: Ct);
         await NewService(new TenantCatalog(plain), new FixedVector(), graph).SearchAsync(plain.Id, "tenant-a", "azure", 5, cancellationToken: Ct);
 
-        // Under a document filter the graph is asked for min(limit * 10, 200); without one the previous limits apply.
-        Assert.Equal([50, 50, 5], limits);
+        // The graph is asked for the candidate pool (max(4 x 5, 20) = 20), and under a document filter for min(pool * 10, 200).
+        Assert.Equal([200, 200, 20], limits);
     }
 
     private static async Task<(InMemoryRagCatalogStore Catalog, RagDocumentRecord Record)> SeedDocumentAsync(RagCollectionRecord collection)

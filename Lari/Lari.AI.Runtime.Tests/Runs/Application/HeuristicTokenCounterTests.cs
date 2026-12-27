@@ -52,4 +52,13 @@ public sealed class HeuristicTokenCounterTests
 
         Assert.Equal(ContextBudgetManager.EstimateTextTokens("hello world", 4), counter.CountTokens("hello world"));
     }
+
+    [Theory]
+    [InlineData("\u6771\u4EAC\u306E\u5929\u6C17\u306F\u6674\u308C", 8)]
+    [InlineData("\uC11C\uC6B8\uB0A0\uC528", 4)]
+    [InlineData("\u043F\u043E\u0433\u043E\u0434\u0430\u043F\u043E\u0433\u043E", 5)]
+    [InlineData("plain ascii text", 4)]
+    [InlineData("a\u00E7\u00E3o no \u00E9", 3)]
+    public void CountTokens_ForText_CountsDenseScriptsAsMoreThanFourCharactersPerToken(string text, int expected)
+        => Assert.Equal(expected, new HeuristicTokenCounter(charactersPerToken: 4).CountTokens(text));
 }

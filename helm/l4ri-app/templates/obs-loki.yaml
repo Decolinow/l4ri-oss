@@ -69,6 +69,7 @@ spec:
       annotations:
         checksum/config: {{ .Files.Get "files/observability/loki.yaml" | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

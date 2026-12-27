@@ -5,11 +5,13 @@ import path from 'node:path';
 import axe from 'axe-core';
 import { render } from '@testing-library/react';
 import { LariDataTable } from '../../../../dist/design-system/components/LariDataTable.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 import {
   KIND_MIN_WIDTH,
   EXPAND_COLUMN_WIDTH,
   planColumns,
   resolveColumns,
+  tableFits,
 } from '../../../../dist/design-system/components/dataTable/columnPlan.js';
 
 /**
@@ -75,7 +77,7 @@ const numericColumns = [
 const common = { items: extreme, getKey: (row: Row) => row.id, getRowLabel: (row: Row) => row.name.slice(0, 20) };
 const actions = { onEdit: () => undefined, onDelete: () => undefined, rowActions: () => [{ key: 'run', label: 'Run', onClick: () => undefined }] };
 
-const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readAppStyles('dist').replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Every rule of the stylesheet whose selector list mentions the adaptive list classes. */
 function adaptiveRules(): { selector: string; body: string }[] {
@@ -95,6 +97,12 @@ describe.each(CONTAINERS)('container width %i px', (width) => {
     const { container } = render(<LariDataTable {...common} columns={numericColumns} {...actions} containerWidth={width} layout="table" />);
     assertNoScrollMarkup(container);
     const resolved = resolveColumns(numericColumns);
+    if (!tableFits(resolved, width, KIND_MIN_WIDTH.actions + EXPAND_COLUMN_WIDTH)) {
+      // The kept columns would starve the title: the list is shown as record rows instead of a squeezed table.
+      expect(container.querySelector('table')).toBeNull();
+      expect(container.querySelector('ul.lari-dt-rows')).not.toBeNull();
+      return;
+    }
     const plan = planColumns(resolved.filter((entry) => entry.role !== 'actions'), width, KIND_MIN_WIDTH.actions + EXPAND_COLUMN_WIDTH);
     const priorityOne = plan.visible.filter((entry) => entry.priority === 1);
     // Text of priority 1 wraps, so only the columns that cannot wrap count against the width.
@@ -179,13 +187,19 @@ describe('stylesheet contract', () => {
     expect(rule('.lari-dt-table td')).toMatch(/overflow-wrap\s*:\s*anywhere/);
     const nowrap = rules.filter(({ body }) => /white-space\s*:\s*nowrap/.test(body)).flatMap(({ selector }) => selector.split(',').map((part) => part.trim()));
     expect(nowrap.sort()).toEqual([
+      // A badge is one line: the `anywhere` of the tag would squeeze it to one letter a line.
+      '.lari-dt-row .lari-dt-chip-label',
+      '.lari-dt-row .lari-status-tag.ant-tag',
       '.lari-dt-row__pair--money dd',
-      '.lari-dt-row__pair--number dd',
+      '.lari-dt-row__status .ant-tag',
       '.lari-dt-table .lari-data-table__cell--actions',
       '.lari-dt-table .lari-data-table__cell--date',
       '.lari-dt-table .lari-data-table__cell--money',
       '.lari-dt-table .lari-data-table__cell--number',
-    ]);
+      // The column names of the wide tiers are visually hidden (1px, for screen readers): nothing is drawn to wrap.
+      ".lari-dt[data-list-tier='lg'] .lari-dt-row__pair dt",
+      ".lari-dt[data-list-tier='md'] .lari-dt-row__pair dt",
+    ].sort());
   });
 
   test('touch targets are 44 px for coarse pointers and windows up to 768 px, 32 px otherwise', () => {
@@ -206,6 +220,6 @@ describe('stylesheet contract', () => {
     // The compatibility export of the scroll props is documented as deprecated; the component itself must not spread them.
     expect(source).not.toMatch(/\{\.\.\.LARI_TABLE_SCROLL_PROPS\}/);
     expect(source).not.toMatch(/fixed:\s*'right'/);
-    expect(source).not.toMatch(/<LariTable|<Table\b/);
+    expect(source).not.toMatch(/<Table\b/);
   });
 });

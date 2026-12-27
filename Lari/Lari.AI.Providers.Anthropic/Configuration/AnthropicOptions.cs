@@ -43,12 +43,19 @@ public sealed class AnthropicOptions
     /// <summary>Optional workspace selector for API keys that can access multiple workspaces.</summary>
     public string? WorkspaceId { get; set; }
 
-    /// <summary>Default <see cref="MaxOutputTokens"/>: 4096.</summary>
-    public const int DefaultMaxOutputTokens = 4096;
+    /// <summary>Default <see cref="MaxOutputTokens"/>: 0, the largest output the model allows.</summary>
+    public const int DefaultMaxOutputTokens = 0;
 
     /// <summary>
-    /// Output ceiling when the caller sets none. Thinking tokens count against it on models that think by
-    /// default, so very small values can end a turn before any text.
+    /// The output ceiling used when <see cref="MaxOutputTokens"/> is 0 and neither the model list nor the rule table says what
+    /// the model allows: 32,000 tokens, which every current Claude model accepts.
+    /// </summary>
+    public const int FallbackMaxOutputTokens = 32_000;
+
+    /// <summary>
+    /// Output ceiling when the caller sets none. 0 (the default) uses the largest output the model allows, as its model list
+    /// reports it (<see cref="FallbackMaxOutputTokens"/> when it does not say). Thinking tokens count against the ceiling on
+    /// models that think by default, so a small value can end a turn before any text.
     /// </summary>
     public int MaxOutputTokens { get; set; } = DefaultMaxOutputTokens;
 
@@ -129,6 +136,69 @@ public sealed class AnthropicOptions
 
     /// <summary>A <c>retry-after</c> above this many seconds ends the retries (default 60).</summary>
     public int MaxRetryAfterSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// When true (default false, because it changes which model answers), a request to a model that supports it asks the API to answer a refused request with another model
+    /// (<c>fallbacks: "default"</c>, beta <c>server-side-fallback-2026-07-01</c>). Only sent to <c>api.anthropic.com</c> and never in
+    /// a batch; elsewhere the reserve models of the agent answer a refusal.
+    /// </summary>
+    public bool ServerSideFallback { get; set; }
+
+    /// <summary>
+    /// When true, the tools of a skill are declared from the first request with <c>defer_loading</c> and offered by a
+    /// <c>tool_addition</c> system message when the skill is read, so reading a skill keeps the cached prefix and the signed
+    /// reasoning. Only for models that take mid-conversation system messages, on <c>api.anthropic.com</c> (default false).
+    /// </summary>
+    public bool MidConversationToolChanges { get; set; }
+
+    /// <summary>
+    /// When true, the runtime's tools with a closed schema are streamed with <c>eager_input_streaming</c>, so a large argument
+    /// arrives as it is written and is validated by the runtime instead of the API. Only <c>api.anthropic.com</c> (default false).
+    /// </summary>
+    public bool EagerToolInputStreaming { get; set; }
+
+    /// <summary>
+    /// The installation switch of server-side code execution: an agent with <c>AllowCodeExecution</c> runs code only when this is
+    /// on too (default false). What the code reads goes to an Anthropic container.
+    /// </summary>
+    public bool CodeExecution { get; set; }
+
+    /// <summary>
+    /// What one code execution container is counted as costing, in US dollars, added to the cost of the call that started it
+    /// (default 0: not counted). The API bills container time outside the token counts (checked 2026-12-23: at least 5 minutes,
+    /// USD 0.05 an hour after 1,550 free hours a month for the organization) and does not report it per call, so this is the
+    /// host's estimate; 0.0042 is the 5 minute minimum.
+    /// </summary>
+    public decimal CodeExecutionContainerCostUsd { get; set; }
+
+    /// <summary>
+    /// A tool marked <c>Strict</c> with a closed schema (<c>additionalProperties: false</c> and <c>required</c>) is always sent
+    /// with <c>strict: true</c>, so the API guarantees arguments that match it. When true (default false), every tool with such a
+    /// schema is, unless its function has the additional property <c>lari.tool.strict = false</c>. Only sent to
+    /// <c>api.anthropic.com</c>.
+    /// </summary>
+    public bool StrictTools { get; set; }
+
+    /// <summary>
+    /// When true, the runtime counts the conversation with the <c>count_tokens</c> endpoint before deciding to summarize or compact it
+    /// (default false: the local characters-per-token estimate).
+    /// </summary>
+    public bool ExactTokenCounting { get; set; }
+
+    /// <summary>
+    /// When true, a session keeps the system prompt it started with: changed instructions and effort levels are sent as
+    /// <c>role: "system"</c> messages, so the cached prefix and the signed reasoning stay valid. Only for models that take them, on
+    /// <c>api.anthropic.com</c> (default false).
+    /// </summary>
+    public bool MidConversationSystemMessages { get; set; }
+
+    /// <summary>
+    /// When true, a later request of a conversation sends only its new messages on an API message thread (beta
+    /// <c>message-threads-2026-08-12</c>); the whole conversation is sent again when the thread cannot continue. The API keeps the
+    /// conversation in memory for up to an hour, so the feature is not eligible for zero data retention. Not used with batches,
+    /// server-side compaction or context editing, or code execution. Only <c>api.anthropic.com</c> (default false).
+    /// </summary>
+    public bool MessageThreads { get; set; }
 }
 
 /// <summary>Prompt cache lifetime.</summary>

@@ -87,8 +87,8 @@ public sealed class PostgresFullTextMemoryBackendTests : IAsyncLifetime
     {
         if (_dataSource is null) return;
         var backend = new PostgresFullTextMemoryBackend(_dataSource);
-        await backend.SaveAsync(Memory("old", "alpha") with { CreatedAt = T0 }, Ct);
-        await backend.SaveAsync(Memory("fresh", "alpha") with { CreatedAt = T0.AddDays(2) }, Ct);
+        await backend.SaveAsync(Memory("old", "alpha old") with { CreatedAt = T0 }, Ct);
+        await backend.SaveAsync(Memory("fresh", "alpha fresh") with { CreatedAt = T0.AddDays(2) }, Ct);
         await backend.SaveAsync(Memory("foreign", "alpha", tenant: "other") with { CreatedAt = T0 }, Ct);
 
         var expired = await backend.ListExpiredAsync("t", T0.AddDays(1), 100, Ct);
@@ -101,9 +101,9 @@ public sealed class PostgresFullTextMemoryBackendTests : IAsyncLifetime
     {
         if (_dataSource is null) return;
         var backend = new PostgresFullTextMemoryBackend(_dataSource);
-        await backend.SaveAsync(Memory("second", "alpha") with { CreatedAt = T0.AddHours(2) }, Ct);
-        await backend.SaveAsync(Memory("first", "alpha") with { CreatedAt = T0.AddHours(1) }, Ct);
-        await backend.SaveAsync(Memory("third", "alpha") with { CreatedAt = T0.AddHours(3) }, Ct);
+        await backend.SaveAsync(Memory("second", "alpha second") with { CreatedAt = T0.AddHours(2) }, Ct);
+        await backend.SaveAsync(Memory("first", "alpha first") with { CreatedAt = T0.AddHours(1) }, Ct);
+        await backend.SaveAsync(Memory("third", "alpha third") with { CreatedAt = T0.AddHours(3) }, Ct);
 
         var expired = await backend.ListExpiredAsync("t", T0.AddDays(1), 2, Ct);
 

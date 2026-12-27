@@ -67,6 +67,18 @@ public sealed class ApiRagBackendExtensionsTests
     }
 
     [Fact]
+    public async Task AQdrantConfiguredByItsConnectionString_IsEnabledLikeOneConfiguredByItsModuleHost()
+    {
+        var fixture = new Fixture(["qdrant", "neo4j"]);
+
+        await fixture.Provider.EnableLariApiConfiguredRagBackendsAsync(
+            Config(("ConnectionStrings:Qdrant", "http://qdrant:6334")), cancellationToken: TestContext.Current.CancellationToken);
+
+        fixture.VerifyEnabled("qdrant", Times.Once());
+        fixture.VerifyEnabled("neo4j", Times.Never());
+    }
+
+    [Fact]
     public async Task ABackendThatIsNotRegistered_IsSkipped()
     {
         var fixture = new Fixture(["neo4j"]);

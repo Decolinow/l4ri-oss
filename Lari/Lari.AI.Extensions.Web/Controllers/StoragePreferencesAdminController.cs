@@ -30,7 +30,14 @@ public sealed class StoragePreferencesAdminController(
     IConfiguration configuration,
     StorageLayoutVerifier layoutVerifier) : ControllerBase
 {
+    private const int MaxUsageLength = 64;
+    private const int MaxPreferences = 100;
+
     private static readonly TimeSpan LayoutReadTimeout = TimeSpan.FromSeconds(5);
+
+    private static bool IsUsageName(string usage)
+        => usage.Length <= MaxUsageLength
+            && usage.Split('-').All(part => part.Length > 0 && part.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c)));
 
     /// <summary>
     /// The layout of every wired provider, read-only: the effective base path, the tenant folder setting and whether it
@@ -202,7 +209,9 @@ public sealed class StoragePreferencesAdminController(
     /// name a wired Storage module — an unknown or disabled name is caught
     /// here for unknown names (disabled providers are still accepted, since
     /// the resolver's enablement gate — not this endpoint — is the single
-    /// source of truth for whether a provider may actually be used).
+    /// source of truth for whether a provider may actually be used). The usage is a
+    /// kebab-case name of at most 64 characters and a tenant has at most 100
+    /// preferences (<c>400</c> otherwise).
     /// </summary>
     [HttpPut("{usage}")]
     public async Task<IActionResult> Put(
@@ -229,6 +238,17 @@ public sealed class StoragePreferencesAdminController(
             {
                 message = $"'{request.ProviderName}' is not a wired Storage module."
             });
+        }
+
+        if (!IsUsageName(usage))
+        {
+            return BadRequest(new { message = $"A usage is a kebab-case name of at most {MaxUsageLength} characters." });
+        }
+
+        var existing = await preferenceStore.ListAsync(TenantId, cancellationToken);
+        if (existing.Count >= MaxPreferences && existing.All(preference => !preference.Usage.Equals(usage, StringComparison.Ordinal)))
+        {
+            return BadRequest(new { message = $"A tenant can set at most {MaxPreferences} storage preferences." });
         }
 
         var record = new StoragePreferenceRecord(

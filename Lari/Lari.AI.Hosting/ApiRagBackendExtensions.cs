@@ -13,7 +13,8 @@ public static class ApiRagBackendExtensions
     private const string Neo4jModuleName = "neo4j";
 
     /// <summary>
-    /// Enables the backends the host configured (<c>Modules:qdrant:Host</c>, <c>Modules:neo4j:Uri</c>) for the bootstrap tenant,
+    /// Enables the backends the host configured (<c>Modules:qdrant:Host</c> or <c>ConnectionStrings:Qdrant</c>, and
+    /// <c>Modules:neo4j:Uri</c>) for the bootstrap tenant,
     /// so retrieval works after the first start without an extra administrator step. A backend is enabled only when its module
     /// is registered. An existing record, enabled or disabled, is an administrator decision and is never overwritten, and an
     /// explicit <c>Modules:{id}:Enabled=false</c> wins over a configured endpoint. Other tenants enable the modules themselves.
@@ -40,7 +41,8 @@ public static class ApiRagBackendExtensions
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Lari.AI.Hosting.RagBackends");
 
         var configured = new List<string>();
-        if (!string.IsNullOrWhiteSpace(configuration["Modules:qdrant:Host"]))
+        if (!string.IsNullOrWhiteSpace(configuration["Modules:qdrant:Host"])
+            || !string.IsNullOrWhiteSpace(configuration.GetConnectionString("Qdrant")))
         {
             configured.Add(QdrantModuleName);
         }

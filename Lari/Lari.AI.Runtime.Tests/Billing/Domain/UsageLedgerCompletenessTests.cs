@@ -65,7 +65,7 @@ public sealed class UsageLedgerCompletenessTests
     }
 
     [Fact]
-    public async Task ACallWithoutUsageWritesAnUnavailableRowWithNoTokensAndNoCost()
+    public async Task ACallWithoutUsageWritesAnEstimatedRowThatCountsTokensAndHasNoCost()
     {
         var ledger = new InMemoryEmbeddingUsageStore();
         var (runtime, agent) = CreateRuntime(ledger, _ => Stream(withUsage: false));
@@ -73,15 +73,17 @@ public sealed class UsageLedgerCompletenessTests
         await RunAsync(runtime, agent);
 
         var row = Assert.Single(await ledger.ListAsync(Tenant, cancellationToken: Token));
-        Assert.True(row.UsageUnavailable);
-        Assert.Equal(0, row.Tokens);
+        Assert.False(row.UsageUnavailable);
+        Assert.True(row.IsEstimated);
+        Assert.True(row.Tokens > 0);
+        Assert.Equal(row.Tokens, row.InputTokens + row.OutputTokens);
         Assert.Null(row.Cost);
         Assert.False(row.IsPartial);
         Assert.Equal(AgentExecutionKinds.Lari, row.Executor);
     }
 
     [Fact]
-    public async Task AStreamThatBreaksAfterOutputWritesOnePartialUnavailableRow()
+    public async Task AStreamThatBreaksAfterOutputWritesOnePartialEstimatedRow()
     {
         var ledger = new InMemoryEmbeddingUsageStore();
         var (runtime, agent) = CreateRuntime(ledger, _ => FailingStream());
@@ -89,7 +91,9 @@ public sealed class UsageLedgerCompletenessTests
         await RunAsync(runtime, agent); // the run ends Failed; nothing is thrown
 
         var row = Assert.Single(await ledger.ListAsync(Tenant, cancellationToken: Token));
-        Assert.True(row.UsageUnavailable);
+        Assert.False(row.UsageUnavailable);
+        Assert.True(row.IsEstimated);
+        Assert.True(row.Tokens > 0);
         Assert.True(row.IsPartial);
         Assert.Null(row.Cost);
     }
@@ -106,7 +110,7 @@ public sealed class UsageLedgerCompletenessTests
     }
 
     [Fact]
-    public async Task ACancelledCallWithNoUsageWritesAPartialUnavailableRow()
+    public async Task ACancelledCallWithNoUsageWritesAPartialEstimatedRow()
     {
         var ledger = new InMemoryEmbeddingUsageStore();
         using var cts = new CancellationTokenSource();
@@ -124,7 +128,9 @@ public sealed class UsageLedgerCompletenessTests
         }
 
         var row = Assert.Single(await ledger.ListAsync(Tenant, cancellationToken: Token));
-        Assert.True(row.UsageUnavailable);
+        Assert.False(row.UsageUnavailable);
+        Assert.True(row.IsEstimated);
+        Assert.True(row.Tokens > 0);
         Assert.True(row.IsPartial);
         Assert.Null(row.Cost);
     }

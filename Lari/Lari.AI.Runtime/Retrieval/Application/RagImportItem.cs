@@ -8,6 +8,7 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// <see cref="ContentSize"/> carries the original uploaded byte length so
 /// <see cref="Lari.AI.Core.Retrieval.Domain.RagImportSettings.MaxFileSizeMb"/> can be enforced per file;
 /// when omitted the size limit is not enforced for that file.
+/// <see cref="Source"/> is the original file to keep, and <see cref="SourceAccess"/> says whether it may be downloaded.
 /// </summary>
 public sealed record RagImportItem(
     string FileName,
@@ -15,4 +16,6 @@ public sealed record RagImportItem(
     string Content,
     long? ContentSize = null,
     bool ContentAlreadyExtracted = false,
-    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null);
+    IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans = null,
+    Lari.AI.Core.Retrieval.Domain.RagSourceUpload? Source = null,
+    Lari.AI.Core.Retrieval.Domain.RagSourceAccess? SourceAccess = null);

@@ -245,7 +245,7 @@ public sealed class OpenAISpeechHardeningTests
         {
             Interlocked.Increment(ref Calls);
             await Task.Delay(600, cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") };
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") };
         }
     }
 

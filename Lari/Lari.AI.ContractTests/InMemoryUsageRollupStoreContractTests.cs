@@ -10,6 +10,12 @@ public sealed class InMemoryUsageRollupStoreContractTests
     public Task RowsRoundTripFieldByField() => UsageRollupStoreContract.RowsRoundTripFieldByFieldAsync(new InMemoryUsageRollupStore());
 
     [Fact]
+    public Task SumsMatchTheFoldOfTheRows() => UsageRollupStoreContract.SumsMatchTheFoldOfTheRowsAsync(new InMemoryUsageRollupStore());
+
+    [Fact]
+    public Task MergedRowsGiveTheSameReport() => UsageRollupStoreContract.MergedRowsGiveTheSameReportAsync(new InMemoryUsageRollupStore());
+
+    [Fact]
     public Task AnEmptyDayIsADay() => UsageRollupStoreContract.AnEmptyDayIsADayAsync(new InMemoryUsageRollupStore());
 
     [Fact]

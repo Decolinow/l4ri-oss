@@ -8,7 +8,7 @@ namespace Lari.AI.Channels.WhatsApp.Application;
 /// received through the webhook to the outbox, preserving monotonic
 /// transitions.
 /// </summary>
-public sealed class WhatsAppStatusProcessor(IChannelOutboxStore outbox)
+public sealed class WhatsAppStatusProcessor(IChannelOutboxStore outbox, WhatsAppSpendGuard? spendGuard = null)
 {
     private readonly IChannelOutboxStore _outbox = outbox;
 
@@ -24,6 +24,10 @@ public sealed class WhatsAppStatusProcessor(IChannelOutboxStore outbox)
         foreach (var update in updates)
         {
             await _outbox.ApplyStatusUpdateAsync(update, cancellationToken);
+            if (spendGuard is not null)
+            {
+                await spendGuard.SettleAsync(update.ExternalMessageId, update.Status, update.PricingCategory, cancellationToken);
+            }
         }
     }
 }

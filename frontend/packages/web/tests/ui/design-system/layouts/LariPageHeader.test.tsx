@@ -131,3 +131,52 @@ test('LariPageContainer wraps content in the shared width and padding rules', ()
   expect(container.firstElementChild).toHaveClass('lari-page-container', 'extra');
   expect(screen.getByText('Body')).toBeInTheDocument();
 });
+
+test('hideSubtitle drops the line under the title without the caller removing it', () => {
+  const { rerender } = render(<LariPageHeader title="Agents" subtitle="Acme Console" />);
+  expect(screen.getByText('Acme Console')).toBeInTheDocument();
+  rerender(<LariPageHeader title="Agents" subtitle="Acme Console" hideSubtitle />);
+  expect(screen.queryByText('Acme Console')).not.toBeInTheDocument();
+  expect(document.querySelector('.lari-page-header__subtitle')).toBeNull();
+});
+
+test('the primary action stays the last control of the actions, inside its own wrapper', () => {
+  render(<LariPageHeader title="Agents" extra={<button type="button">Export</button>} primaryAction={<button type="button">New agent</button>} />);
+  const actions = document.querySelector('.lari-page-header__actions')!;
+  expect(actions.lastElementChild).toHaveClass('lari-page-header__primary');
+  expect(within(actions.lastElementChild as HTMLElement).getByRole('button', { name: 'New agent' })).toBeInTheDocument();
+  expect(within(actions as HTMLElement).getAllByRole('button').map((button) => button.textContent)).toEqual(['Export', 'New agent']);
+});
+
+test('folds occasional actions behind one "More actions" button', async () => {
+  const onExport = vi.fn();
+  render(<LariPageHeader title="Companies" menuActions={[{ key: 'export', label: 'Export', onClick: onExport }]} />);
+
+  expect(screen.queryByText('Export')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Export' }));
+  expect(onExport).toHaveBeenCalledTimes(1);
+});
+
+test('marks the nearest navigable ancestor of a long trail as the one "level above" of a phone', () => {
+  const { rerender } = render(
+    <LariPageHeader
+      title="General settings"
+      breadcrumb={[{ label: 'Settings', path: '/admin' }, { label: 'Advanced', path: '/admin/advanced' }, { label: 'Group' }, { label: 'General settings' }]}
+    />
+  );
+  const nav = () => screen.getByRole('navigation', { name: 'Breadcrumb' });
+  expect(nav()).toHaveClass('lari-page-header__breadcrumb--up');
+  expect(nav().querySelectorAll('.lari-page-header__up')).toHaveLength(1);
+  expect(nav().querySelector('.lari-page-header__up')).toHaveTextContent('Advanced');
+
+  rerender(
+    <LariPageHeader
+      title="Detail"
+      back={{ label: 'Back', onClick: () => undefined }}
+      breadcrumb={[{ label: 'Settings', path: '/admin' }, { label: 'List', path: '/admin/list' }, { label: 'Detail' }]}
+    />
+  );
+  expect(nav()).toHaveClass('lari-page-header__breadcrumb--short');
+  expect(nav().querySelector('.lari-page-header__up')).toBeNull();
+});

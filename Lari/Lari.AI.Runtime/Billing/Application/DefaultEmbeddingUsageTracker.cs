@@ -34,6 +34,9 @@ public sealed class DefaultEmbeddingUsageTracker : IEmbeddingUsageTracker
         _telemetry = telemetry ?? new Lari.AI.Runtime.Observability.Application.ModelCallTelemetry();
     }
 
+    // What the provider says the embedding call being tracked cost; set by the caller around TrackAsync, whose signature has no place for it.
+    internal static readonly AsyncLocal<decimal?> CurrentReportedCost = new();
+
     /// <inheritdoc />
     public async ValueTask TrackAsync(
         EmbeddingUsagePurpose purpose,
@@ -68,6 +71,7 @@ public sealed class DefaultEmbeddingUsageTracker : IEmbeddingUsageTracker
 
         decimal? cost = null;
         var currency = "USD";
+        string? pricedModel = null;
         if (_pricing is not null && !string.IsNullOrWhiteSpace(moduleName) && !string.IsNullOrWhiteSpace(model))
         {
             // A price that cannot be read leaves the row unpriced; it never stops the embedding that was already billed.
@@ -77,6 +81,7 @@ public sealed class DefaultEmbeddingUsageTracker : IEmbeddingUsageTracker
                 {
                     cost = price.PricePer1M / 1_000_000m * tokens;
                     currency = price.Currency;
+                    pricedModel = price.ModelName;
                 }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -111,7 +116,10 @@ public sealed class DefaultEmbeddingUsageTracker : IEmbeddingUsageTracker
             Collection: collectionName,
             IsEstimated: isEstimated,
             RootRunId: ambient?.RootRunId,
-            AgentName: agentName);
+            AgentName: agentName,
+            BrandId: ambient?.BrandId,
+            PricedModel: pricedModel,
+            ReportedCost: CurrentReportedCost.Value);
 
         // The provider has already been called and billed, so the row is written first; the per-embedding check then stops
         // the ingestion (a spent budget is not retried) without losing the usage that caused it.

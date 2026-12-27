@@ -1,0 +1,70 @@
+/* The composer's controls say what they do: an icon alone does not tell dictation from a voice conversation. */
+.composer__actions .icon-button:is(.attach-button, .voice-mic) {
+  display: inline-flex;
+  width: auto;
+  min-width: var(--lari-touch-target, 44px);
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.composer__label {
+  font-size: var(--lari-font-2, 13px);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .composer__label {
+    display: none;
+  }
+
+  /* Seen once, under the icon, the first time a person opens the chat on a phone. */
+  .composer-dock--labels-first .composer__label {
+    display: inline;
+  }
+
+  .composer-dock--labels-first .composer__actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* The title takes the room of the header: one line, cut only where the screen ends. */
+.chat-header .chat-header__heading h1 {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.chat-header__more {
+  position: relative;
+}
+
+/* Showing every step changes what the conversation looks like, so the button carries a small mark while it is on. */
+.chat-header__more[data-display-mode='debug']::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  content: '';
+  background: var(--ant-color-warning);
+  border-radius: 50%;
+}
+
+@media (max-width: 700px) {
+  .chat-header {
+    width: 100%;
+    margin-inline: 0;
+    padding-inline: 8px;
+  }
+
+  /* The bar at the bottom and the account menu already lead home. */
+  .chat-header__heading .chat-header__return--home.ant-btn {
+    display: none;
+  }
+}
+
+/* Keeps the label of an unchosen menu option aligned with the chosen one. */
+.chat-header__unchecked {
+  visibility: hidden;
+}

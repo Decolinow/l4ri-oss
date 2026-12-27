@@ -92,6 +92,22 @@ public static class PricingModelKeys
         return null;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex DateSuffix = new(
+        @"(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2})$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
+    /// <summary>
+    /// The id without a trailing release date (<c>-20251001</c>, <c>-2025-10-01</c> or <c>@20251001</c>), or <c>null</c>
+    /// when the id has none.
+    /// </summary>
+    public static string? WithoutDateSuffix(string? modelId)
+    {
+        var id = (modelId ?? string.Empty).Trim();
+        var match = DateSuffix.Match(id);
+        return match.Success && match.Index > 0 ? id[..match.Index] : null;
+    }
+
     /// <summary>Exact (case-insensitive) match of the whole id.</summary>
     public const int Exact = 3;
 

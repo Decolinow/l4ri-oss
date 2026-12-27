@@ -229,7 +229,8 @@ public sealed class IntegrationsAdminController : ControllerBase
                     TenantId)
                 {
                     UserId = User.FindFirstValue(
-                        ClaimTypes.NameIdentifier) ?? string.Empty
+                        ClaimTypes.NameIdentifier) ?? string.Empty,
+                    PermissionCeiling = Lari.AI.Core.Identity.Domain.PermissionCeilings.FromPrincipal(User)
                 },
                 cancellationToken);
             return Ok(result);
@@ -388,6 +389,7 @@ public sealed class IntegrationsAdminController : ControllerBase
             var server = await _management.DiscoverMcpToolsAsync(
                 serverId,
                 TenantId,
+                UserId,
                 cancellationToken);
             return Ok(await ToServerViewAsync(server, cancellationToken));
         }
@@ -453,7 +455,7 @@ public sealed class IntegrationsAdminController : ControllerBase
     /// <returns><c>200</c> with the status view.</returns>
     [HttpGet("mcp-servers/{serverId:guid}/oauth")]
     public Task<IActionResult> GetMcpOAuthStatus(Guid serverId, CancellationToken cancellationToken)
-        => RunOAuthAsync(async flow => Ok(await flow.GetStatusAsync(TenantId, serverId, cancellationToken)));
+        => RunOAuthAsync(async flow => Ok(await flow.GetStatusAsync(TenantId, serverId, UserId, cancellationToken)));
 
     /// <summary>
     /// <c>POST api/admin/integrations/mcp-servers/{serverId}/oauth/preview</c>. Previews the sign-in (what would
@@ -625,13 +627,16 @@ public sealed class IntegrationsAdminController : ControllerBase
                 ["clientId"] = settings.ClientId,
                 ["clientSecretKey"] = settings.ClientSecretKey,
                 ["scopes"] = settings.Scopes,
-                ["registration"] = settings.Registration == McpOAuthRegistrationMode.PreRegistered ? "preRegistered" : "auto"
+                ["registration"] = settings.Registration == McpOAuthRegistrationMode.PreRegistered ? "preRegistered" : "auto",
+                ["connectionMode"] = McpOAuthTokenService.IsPerUser(server) ? "user" : "tenant"
             };
             if (_oauth is { Enabled: true })
             {
                 var view = McpOAuthFlowService.ToView(
                     server,
-                    await _oauthStore!.GetConnectionAsync(TenantId, server.Id, McpOAuthTokenService.SubjectFor(TenantId), cancellationToken));
+                    McpOAuthTokenService.SubjectFor(server, TenantId, UserId) is { } subject
+                        ? await _oauthStore!.GetConnectionAsync(TenantId, server.Id, subject, cancellationToken)
+                        : null);
                 json["oauthStatus"] = System.Text.Json.JsonSerializer.SerializeToNode(view, ViewJson);
             }
         }
@@ -652,6 +657,8 @@ public sealed class IntegrationsAdminController : ControllerBase
 
     private string TenantId
         => User.FindFirstValue(LariClaimTypes.TenantId) ?? string.Empty;
+
+    private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
 }
 
 /// <summary>Optional scopes to ask for in the review and authorize steps (omitted: the scopes saved on the server).</summary>
@@ -661,7 +668,23 @@ public sealed record McpOAuthScopesRequest(string? Scopes);
 public sealed record McpOAuthCallbackBody(string? Code, string? State, string? Iss, string? Error, string? ErrorDescription);
 
 /// <summary>The OAuth sign-in settings of a remote MCP server in a save request: an optional pre-registered client and scopes.</summary>
-public sealed record McpOAuthRequest(string? ClientId, string? ClientSecretKey, string? Scopes);
+public sealed record McpOAuthRequest(string? ClientId, string? ClientSecretKey, string? Scopes)
+{
+    /// <summary>
+    /// <c>tenant</c> (one connection made by an administrator, the default) or <c>user</c> (each user connects their own
+    /// account). Omitted on update keeps the stored mode.
+    /// </summary>
+    public string? ConnectionMode { get; init; }
+
+    // An unknown word becomes a value the service refuses, so it is a 400 and never silently the shared connection.
+    internal McpOAuthConnectionMode? ParsedConnectionMode => ConnectionMode?.Trim().ToLowerInvariant() switch
+    {
+        null or "" => null,
+        "tenant" => McpOAuthConnectionMode.Tenant,
+        "user" => McpOAuthConnectionMode.User,
+        _ => (McpOAuthConnectionMode)(-1)
+    };
+}
 
 /// <summary>
 /// Prevents integration administration from using a shared/default tenant
@@ -701,9 +724,9 @@ public sealed class RequireIntegrationTenantIdActionFilter : IAsyncActionFilter
 /// <param name="IsEnabled">Whether agents can call the tool.</param>
 /// <param name="Risk">Risk class of the tool.</param>
 /// <param name="RequiresApproval">Whether a call needs an approval.</param>
-/// <param name="RequiredRoles">Roles of which the caller needs at least one; <see langword="null"/> for
-/// none.</param>
-/// <param name="RequiredPermissions">Permissions the caller needs; <see langword="null"/> for none.</param>
+/// <param name="RequiredRoles">Roles of which the caller needs at least one. Omitted, a new tool has none and an
+/// update keeps the stored roles; an empty list removes them.</param>
+/// <param name="RequiredPermissions">Permissions the caller needs. Omitted, a new tool requires <c>lari.tools.execute</c> and an update keeps the stored choice; an empty list opens the tool to every caller.</param>
 /// <param name="TimeoutSeconds">Seconds to wait for the API; the service clamps it to 1-120.</param>
 /// <param name="Authentication">Authentication by tenant secret key; the credential itself is never part of the
 /// request. <see langword="null"/> for none.</param>
@@ -794,6 +817,9 @@ public sealed record SaveMcpServerRequest(
                     OAuth.ClientSecretKey,
                     OAuth.Scopes,
                     string.IsNullOrWhiteSpace(OAuth.ClientId) ? McpOAuthRegistrationMode.Auto : McpOAuthRegistrationMode.PreRegistered)
+                {
+                    ConnectionMode = OAuth.ParsedConnectionMode
+                }
         };
 }
 
@@ -804,9 +830,9 @@ public sealed record SaveMcpServerRequest(
 /// <param name="IsEnabled">Whether agents can call the tool.</param>
 /// <param name="Risk">Risk class of the tool.</param>
 /// <param name="RequiresApproval">Whether a call needs an approval.</param>
-/// <param name="RequiredRoles">Roles of which the caller needs at least one; <see langword="null"/> for
-/// none.</param>
-/// <param name="RequiredPermissions">Permissions the caller needs; <see langword="null"/> for none.</param>
+/// <param name="RequiredRoles">Roles of which the caller needs at least one. Omitted keeps the stored roles; an
+/// empty list removes them.</param>
+/// <param name="RequiredPermissions">Permissions the caller needs. Omitted keeps the stored choice; an empty list opens the tool to every caller.</param>
 /// <param name="Annotation">Activity label. Omitted or <see langword="null"/> keeps the stored label; an empty or
 /// blank string clears it.</param>
 /// <param name="ExecutionMode"><c>Inline</c> or <c>Background</c>. Omitted or <see langword="null"/> keeps the

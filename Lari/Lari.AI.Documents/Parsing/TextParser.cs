@@ -28,16 +28,19 @@ public class TextParser : IDocumentParser
     }
 
     /// <inheritdoc/>
-    /// <remarks>The stream is read to the end as text (UTF-8, or the encoding of its byte order mark) and is left open: the caller owns it. The decision between Markdown and plain text is made on the extension of <paramref name="fileName"/>, compared case-insensitively.</remarks>
+    /// <remarks>The stream is read to the end as text (the encoding of its byte order mark, else strict UTF-8, else Windows-1252; <c>metadata["encoding"]</c> says which) and is left open: the caller owns it. The decision between Markdown and plain text is made on the extension of <paramref name="fileName"/>, compared case-insensitively.</remarks>
     public async Task<DocumentModel> ParseStructuredAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
     {
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
-        var text = await reader.ReadToEndAsync(cancellationToken);
+        var (text, encoding) = await TextDecoding.ReadAsync(stream, cancellationToken);
 
         var model = IsMarkdownExtension(Path.GetExtension(fileName))
             ? ParseMarkdown(text)
             : new DocumentModel([new ParagraphBlock(text.Trim())]);
-        return model with { Blocks = DocumentLocations.Annotate(model.Blocks) };
+        return model with
+        {
+            Blocks = DocumentLocations.Annotate(model.Blocks),
+            Metadata = new Dictionary<string, object> { ["encoding"] = encoding }
+        };
     }
 
     private static DocumentModel ParseMarkdown(string markdown)

@@ -5,6 +5,7 @@ import { LariLocaleProvider } from '../../../../dist/design-system/theme/LariLoc
 import { UsageCostChart } from '../../../../dist/features/admin-usage-analytics/UsageCostChart.js';
 import { UsageEntityTable } from '../../../../dist/features/admin-usage-analytics/UsageEntityTable.js';
 import { UsageRankedBars } from '../../../../dist/features/admin-usage-analytics/UsageRankedBars.js';
+import { setUsdToBrlRate } from '../../../../dist/utils/reais.js';
 
 const originalMatchMedia = window.matchMedia;
 
@@ -18,7 +19,7 @@ function stubListWidth(width: number): () => void {
   return () => spy.mockRestore();
 }
 
-/** A phone-width viewport: antd reports `xs`, which turns an ordinary LariTable into cards. */
+/** A phone-width viewport: antd reports `xs`, which must not turn a list into stacked table cards. */
 function phone() {
   window.matchMedia = vi.fn().mockImplementation((query: string) => {
     const max = /max-width:\s*(\d+)px/.exec(query);
@@ -66,6 +67,16 @@ const bodyRows = (container: HTMLElement) => container.querySelectorAll('tr.lari
 describe('UsageEntityTable', () => {
   beforeEach(() => phone());
 
+  it('writes the cost of a session in the same reais as the cost', () => {
+    setUsdToBrlRate(5);
+    try {
+      const { container } = renderAgents(agents(1));
+      expect(container.querySelector('tr.lari-dt-table__row')?.textContent).not.toContain('US$');
+    } finally {
+      setUsdToBrlRate(null);
+    }
+  });
+
   it('is the adaptive table: no scroll region, no stacked cards, every column at 1280 px', () => {
     const { container } = renderAgents(agents(3));
     expect(container.querySelector('.lari-table-cards')).toBeNull();
@@ -100,7 +111,7 @@ describe('UsageEntityTable', () => {
     ]);
     const alpha = within(bodyRows(container)[0] as HTMLElement);
     expect(alpha.getByText('75%')).toBeInTheDocument();
-    expect(alpha.getByText('$0.75')).toBeInTheDocument();
+    expect(alpha.getByText('US$ 0.75')).toBeInTheDocument();
     expect((bodyRows(container)[0].querySelector('.usage-share') as HTMLElement).dataset.share).toBe('0.7500');
     // No sessions, no average.
     const beta = bodyRows(container)[1] as HTMLElement;
@@ -108,12 +119,12 @@ describe('UsageEntityTable', () => {
     expect(beta.querySelector('.usage-share__fill')).not.toBeNull();
   });
 
-  it('follows the tenant locale for numbers, currency and percentages', () => {
+  it('writes numbers, currency and percentages in the Administration pattern whatever the tenant locale', () => {
     const { container } = renderAgents([{ agentId: 'a', name: 'Alpha', sessionCount: 1234, totalTokens: 5_000_000, totalCost: 1234.5 }], { locale: 'pt-BR' });
     const row = bodyRows(container)[0] as HTMLElement;
-    expect(row).toHaveTextContent('1.234');
-    expect(row).toHaveTextContent('5.000.000');
-    expect(row).toHaveTextContent('US$');
+    expect(row).toHaveTextContent('1,234');
+    expect(row).toHaveTextContent('5,000,000');
+    expect(row).toHaveTextContent('US$ 1,234.50');
     expect(row).toHaveTextContent('100%');
   });
 
@@ -159,7 +170,7 @@ describe('UsageEntityTable', () => {
 
   it('shows no pager for a short list and an empty state without a table', () => {
     const { container, unmount } = renderAgents(agents(1));
-    expect(screen.getByRole('status')).toHaveTextContent('1 agents');
+    expect(screen.getByRole('status')).toHaveTextContent(/^1 agent$/);
     expect(screen.queryByTitle('2')).toBeNull();
     unmount();
     const empty = renderAgents([]);
@@ -177,7 +188,7 @@ describe('UsageEntityTable', () => {
     );
     const row = bodyRows(container)[0] as HTMLElement;
     expect(row).toHaveTextContent('4,000 (2 estimated)');
-    expect(row).toHaveTextContent('$1.00 (+ 1 unpriced)');
+    expect(row).toHaveTextContent('US$ 1.00 (+ 1 unpriced)');
   });
 });
 
@@ -207,7 +218,7 @@ describe('UsageCostChart', () => {
     expect(bars).toHaveLength(1);
     expect(Number(bars[0].getAttribute('width'))).toBeLessThanOrEqual(40);
     expect(container.querySelector('.usage-chart__average')).toBeNull();
-    expect(screen.getByRole('figure')).toHaveTextContent('$12.50 in 1 day');
+    expect(screen.getByRole('figure')).toHaveTextContent('US$ 12.50 in 1 day');
     expect(Array.from(container.querySelectorAll('.usage-chart__tick')).map((tick) => tick.textContent)).toContain('Jun 1');
   });
 
@@ -215,7 +226,7 @@ describe('UsageCostChart', () => {
     const { container } = renderChart({ buckets: [bucket('2026-06-01', 0), bucket('2026-06-02', 0)] });
     expect(container.querySelectorAll('.usage-chart__bar')).toHaveLength(0);
     expect(container.querySelector('.usage-chart__empty')).toHaveTextContent('No cost recorded in this range');
-    expect(screen.getByRole('figure')).toHaveTextContent('$0.00 in 2 days');
+    expect(screen.getByRole('figure')).toHaveTextContent('US$ 0.00 in 2 days');
   });
 
   it('sums 90 days into weekly bars, so the plot stays readable', () => {
@@ -247,11 +258,11 @@ describe('UsageCostChart', () => {
     fireEvent.keyDown(svg, { key: 'End' });
     const tooltip = screen.getByTestId('usage-chart-tooltip');
     expect(tooltip).toHaveTextContent('Jun 2, 2026');
-    expect(tooltip).toHaveTextContent('$0.25');
+    expect(tooltip).toHaveTextContent('US$ 0.25');
     expect(tooltip).toHaveTextContent('1,000');
-    expect(screen.getByRole('status')).toHaveTextContent('Jun 2, 2026: $0.25');
+    expect(screen.getByRole('status')).toHaveTextContent('Jun 2, 2026: US$ 0.25');
     fireEvent.keyDown(svg, { key: 'Home' });
-    expect(screen.getByTestId('usage-chart-tooltip')).toHaveTextContent('$1.50');
+    expect(screen.getByTestId('usage-chart-tooltip')).toHaveTextContent('US$ 1.50');
     fireEvent.keyDown(svg, { key: 'Escape' });
     expect(screen.queryByTestId('usage-chart-tooltip')).toBeNull();
   });
@@ -298,14 +309,14 @@ describe('UsageCostChart', () => {
     expect(names(container)[0]).toBe(long);
   });
 
-  it('formats the axis and the total in the tenant locale and currency', () => {
+  it('formats the axis and the total in the Administration pattern with the currency of the chart', () => {
     const { container } = render(
       <LariLocaleProvider locale="pt-BR" currency="BRL" timeZone="UTC">
         <UsageCostChart buckets={[bucket('2026-06-01', 1500), bucket('2026-06-02', 500)]} currency="BRL" />
       </LariLocaleProvider>,
     );
-    expect(screen.getByRole('figure')).toHaveTextContent('R$ 2.000,00');
-    expect(Array.from(container.querySelectorAll('.usage-chart__tick')).map((tick) => tick.textContent)).toContain('R$ 1.000');
+    expect(screen.getByRole('figure')).toHaveTextContent('R$ 2,000.00');
+    expect(Array.from(container.querySelectorAll('.usage-chart__tick')).map((tick) => tick.textContent)).toContain('R$\u00a01,000');
   });
 });
 
@@ -324,7 +335,7 @@ describe('UsageRankedBars', () => {
     expect(rows[0]).toHaveTextContent('Model 1');
     expect(rows[6]).toHaveTextContent('Other');
     expect(rows[6]).toHaveAttribute('data-other', 'true');
-    expect(rows[0]).toHaveTextContent('$100.00');
+    expect(rows[0]).toHaveTextContent('US$ 100.00');
   });
 
   it('says so when no entry has a cost', () => {

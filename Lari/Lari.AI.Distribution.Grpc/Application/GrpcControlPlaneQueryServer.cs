@@ -65,7 +65,8 @@ public sealed class GrpcControlPlaneQueryServer(
 
             var boundTenants = await _tenantBindingStore.ListByTargetAsync(
                 mapped.TargetName, mapped.Capability, context.CancellationToken);
-            if (!boundTenants.Any(b => b.TenantId.Equals(mapped.TenantId, StringComparison.OrdinalIgnoreCase)))
+            if (!boundTenants.Any(b => b.TenantId.Equals(mapped.TenantId, StringComparison.OrdinalIgnoreCase))
+                && !await RoutesByDefaultAsync(mapped, context.CancellationToken))
             {
                 throw new RpcException(new Status(
                     StatusCode.PermissionDenied,
@@ -87,6 +88,19 @@ public sealed class GrpcControlPlaneQueryServer(
             await RecordAuditAsync(mapped, "Failed", ex.Message, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+    }
+
+    // Calls of a tenant with no usable binding go to the capability's default target, so that target may query for it.
+    private async ValueTask<bool> RoutesByDefaultAsync(ControlPlaneQueryRequest request, CancellationToken cancellationToken)
+    {
+        if (_targetCatalog.GetDefault(request.Capability) is not { } fallback
+            || !fallback.Name.Equals(request.TargetName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var binding = await _tenantBindingStore.GetAsync(request.TenantId, request.Capability, cancellationToken);
+        return binding is null || !_targetCatalog.TryGet(request.Capability, binding.TargetName, out _);
     }
 
     private async ValueTask VerifyClaimOrThrowAsync(

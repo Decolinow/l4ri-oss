@@ -54,6 +54,12 @@ public sealed record AgentUsageSummary(
     public SupportingUsage Supporting { get; init; } = SupportingUsage.None;
 
     /// <summary>
+    /// Every prompt token of the agent's calls: uncached input plus cache reads and writes. <c>CacheReadTokens</c> over this is the
+    /// share of the prompt that was read from the cache.
+    /// </summary>
+    public long PromptTokens { get; init; }
+
+    /// <summary>
     /// The name to show for <see cref="AgentId"/>, see <see cref="Lari.AI.Core.Agents.Domain.AgentLabelResolver"/>: the agent's current name, or, when the agent no longer exists,
     /// the name its ledger rows carried. Null when the agent is gone and no row named it (show "unknown agent" and the short id), and for the unattributed bucket.
     /// </summary>

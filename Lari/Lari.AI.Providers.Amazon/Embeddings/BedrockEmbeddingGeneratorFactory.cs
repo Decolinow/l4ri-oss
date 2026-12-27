@@ -66,6 +66,11 @@ public sealed class BedrockEmbeddingGeneratorFactory : IEmbeddingGeneratorFactor
                 options.EndpointOverride, (_hostPolicy?.Value ?? new BedrockHostPolicy()).AllowedEndpointHosts, "Bedrock");
         }
 
+        if (_clientOverride is null)
+        {
+            (_hostPolicy?.Value ?? new BedrockHostPolicy()).RequireCredentials(options);
+        }
+
         return new BedrockEmbeddingGenerator(options, _clientOverride);
     }
 }

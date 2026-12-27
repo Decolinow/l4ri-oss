@@ -40,6 +40,45 @@ public class SystemToolsTests
         Assert.True(descriptor.RequiresApproval);
     }
 
+    [Theory]
+    [InlineData("Asia/Tokyo", "+09:00")]
+    [InlineData("Asia/Kolkata", "+05:30")]
+    [InlineData(" UTC ", "+00:00")]
+    public void GetCurrentDateTime_WithATimeZone_ReturnsThatLocalTimeWithItsOffset(string timeZone, string offset)
+    {
+        var before = DateTimeOffset.UtcNow.AddSeconds(-1);
+
+        var result = _tools.GetCurrentDateTime(timeZone);
+
+        var iso = result.Split('\n').Single(line => line.StartsWith("ISO 8601: ", StringComparison.Ordinal))["ISO 8601: ".Length..];
+        var local = DateTimeOffset.Parse(iso, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.EndsWith(offset, iso, StringComparison.Ordinal);
+        Assert.InRange(local.UtcDateTime, before.UtcDateTime, DateTime.UtcNow);
+        Assert.Contains($"UTC offset: {offset}", result);
+        Assert.Contains($"Time zone: {timeZone.Trim()}", result);
+    }
+
+    [Fact]
+    public void GetCurrentDateTime_WithAnUnknownTimeZone_IsRefused()
+    {
+        var result = ToolText.Run(() => _tools.GetCurrentDateTime("Mars/Olympus_Mons"));
+
+        Assert.StartsWith("Error: Unknown time zone 'Mars/Olympus_Mons'", result);
+    }
+
+    [Fact]
+    public async Task ToolRegistry_GetCurrentDateTime_TakesAnOptionalTimeZone()
+    {
+        var registry = new InMemoryToolRegistry();
+        await registry.RegisterAsync(_tools, cancellationToken: TestContext.Current.CancellationToken);
+
+        var descriptors = await registry.ListAsync(new ToolQuery(), cancellationToken: TestContext.Current.CancellationToken);
+
+        var schema = System.Text.Json.Nodes.JsonNode.Parse(descriptors.Single(tool => tool.Name == "get_current_datetime").InputSchemaJson!)!;
+        Assert.NotNull(schema["properties"]!["timeZone"]);
+        Assert.Null(schema["required"]);
+    }
+
     [Fact]
     public void GetCurrentDateTime_ReturnsNonEmptyString()
     {

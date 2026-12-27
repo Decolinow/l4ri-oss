@@ -1,10 +1,14 @@
 import React, { ReactNode, isValidElement } from 'react';
-import { Button, Checkbox, Form, Input, InputNumber, Radio, Select, Switch, Tooltip, Typography } from 'antd';
+import { Button, Checkbox, Form, Input, Radio, Select, Switch, Tooltip, Typography } from 'antd';
 import type { InputNumberProps } from 'antd/es/input-number';
 import type { InputProps } from 'antd/es/input';
 import type { TextAreaProps } from 'antd/es/input/TextArea';
 import type { SelectProps } from 'antd/es/select';
 import { InfoCircleOutlined } from '@ant-design/icons';
+import { LariHeadingLevelContext, nextHeadingLevel } from './LariSectionTitle';
+import type { LariHeadingLevel } from './LariSectionTitle';
+import { t } from '../../i18n';
+import { LariNumberInput } from './LariNumberInput';
 
 /**
  * Thin antd-backed replacements for components/ui/FormControls.tsx,
@@ -31,7 +35,7 @@ export type LariFormNumberProps = Omit<InputNumberProps<number>, 'style'>;
  */
 export function LariFormNumber(props: LariFormNumberProps) {
   const { className, ...antdProps } = props;
-  return <InputNumber<number> {...antdProps} className={[CONTROL_CLASS, className].filter(Boolean).join(' ')} />;
+  return <LariNumberInput<number> {...antdProps} className={[CONTROL_CLASS, className].filter(Boolean).join(' ')} />;
 }
 
 export type LariFormTextareaProps = Omit<TextAreaProps, 'style'>;
@@ -99,7 +103,7 @@ export function LariFormRadio({ onChange, label, children, ...props }: LariFormR
 export function InfoTooltip({ text }: { text: string }) {
   return (
     <Tooltip title={text}>
-      <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label={`More information: ${text}`} />
+      <Button type="text" size="small" icon={<InfoCircleOutlined aria-hidden />} aria-label={t('More information: {text}', { text })} />
     </Tooltip>
   );
 }
@@ -201,12 +205,16 @@ export interface LariFormSectionProps {
   description?: ReactNode;
   /** `card` frames the group with the shared panel padding, border and surface; `plain` (default) is unframed. */
   variant?: 'plain' | 'card';
+  /** Heading level of the title; the size stays the same. Defaults to the level of the surrounding page, card or group. */
+  headingLevel?: LariHeadingLevel;
   className?: string;
   children: ReactNode;
 }
 
 /** A titled group of fields with an optional explanation. */
-export function LariFormSection({ title, description, variant = 'plain', className, children }: LariFormSectionProps) {
+export function LariFormSection({ title, description, variant = 'plain', headingLevel, className, children }: LariFormSectionProps) {
+  const contextLevel = React.useContext(LariHeadingLevelContext);
+  const level = headingLevel ?? contextLevel;
   const uid = React.useId().replace(/:/g, '');
   const titleId = `lari-section-${uid}`;
   return (
@@ -215,10 +223,10 @@ export function LariFormSection({ title, description, variant = 'plain', classNa
       aria-labelledby={titleId}
     >
       <header className="lari-form-section__header">
-        <Typography.Title level={5} id={titleId} className="lari-form-section__title">{title}</Typography.Title>
+        <Typography.Title level={level} id={titleId} className="lari-form-section__title">{title}</Typography.Title>
         {description ? <Typography.Text type="secondary">{description}</Typography.Text> : null}
       </header>
-      {children}
+      <LariHeadingLevelContext.Provider value={nextHeadingLevel(level)}>{children}</LariHeadingLevelContext.Provider>
     </section>
   );
 }
@@ -248,7 +256,7 @@ export interface LariFormFooterProps {
  */
 export function describeMissingFields(missing: ReadonlyArray<string | false | null | undefined>): string | undefined {
   const names = missing.filter((name): name is string => Boolean(name));
-  return names.length > 0 ? `Required: ${names.join(', ')}` : undefined;
+  return names.length > 0 ? t('Required: {names}', { names: names.join(', ') }) : undefined;
 }
 
 /**
@@ -257,7 +265,7 @@ export function describeMissingFields(missing: ReadonlyArray<string | false | nu
  */
 export function LariFormFooter({
   onCancel,
-  cancelLabel = 'Cancel',
+  cancelLabel = t('Cancel'),
   cancelDisabled,
   start,
   danger,

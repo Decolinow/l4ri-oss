@@ -47,6 +47,7 @@ public sealed class HeyGenTalkingAvatarClientFactory(
             PollIntervalSeconds = ModuleConfigReader.Positive(config, "PollIntervalSeconds", 5),
             MaxPollAttempts = ModuleConfigReader.Positive(config, "MaxPollAttempts", 240),
             TimeoutSeconds = ModuleConfigReader.Positive(config, "TimeoutSeconds", 1800),
+            MaxRetryAfterSeconds = ModuleConfigReader.Positive(config, "MaxRetryAfterSeconds", 60),
             MaxDurationSeconds = ModuleConfigReader.Positive(config, "MaxDurationSeconds", 180),
             PreferAssetUpload = ModuleConfigReader.Flag(config, "PreferAssetUpload", true),
             EnablePersistentAvatars = ModuleConfigReader.Flag(config, "EnablePersistentAvatars", false),

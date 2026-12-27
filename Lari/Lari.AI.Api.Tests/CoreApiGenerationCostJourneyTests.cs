@@ -113,6 +113,12 @@ public sealed class CoreApiGenerationCostJourneyTests
         Assert.Equal(0.20m, report.GetProperty("byAgent").EnumerateArray()
             .Single(item => item.GetProperty("agentId").GetString() == world.AgentId).GetProperty("totalCost").GetDecimal());
 
+        using var reconciliation = JsonDocument.Parse(await world.Client.GetStringAsync("/api/admin/analytics/usage/reconciliation", Ct));
+        var currency = Assert.Single(reconciliation.RootElement.GetProperty("currencies").EnumerateArray());
+        Assert.Equal((0.20m, 0.20m), (currency.GetProperty("generation").GetDecimal(), currency.GetProperty("total").GetDecimal()));
+        using var inverted = await world.Client.GetAsync("/api/admin/analytics/usage/reconciliation?from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z", Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, inverted.StatusCode);
+
         using var progress = JsonDocument.Parse(await world.Client.GetStringAsync("/api/admin/budgets/progress", Ct));
         var budget = Assert.Single(progress.RootElement.GetProperty("budgets").EnumerateArray());
         Assert.Equal(0.20m, budget.GetProperty("currentSpend").GetDecimal());

@@ -42,6 +42,7 @@ public static class HeyGenMediaServiceExtensions
                 Parameter("PollIntervalSeconds", "Poll interval", "Seconds between status checks", "5") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("MaxPollAttempts", "Poll attempts", "Maximum status checks per render", "240") with { Type = ModuleParameterType.Int, Min = 1 },
                 Parameter("TimeoutSeconds", "Timeout", "Timeout of one HTTP call, in seconds", "1800") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
+                Parameter("MaxRetryAfterSeconds", "Max Retry-After", "Longest Retry-After waited out before a retry; a longer one fails the call, in seconds", "60") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("MaxDurationSeconds", "Max duration", "Longest video requested, in seconds", "180") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("PreferAssetUpload", "Upload assets", "Upload image and audio bytes as assets", "true") with { Type = ModuleParameterType.Bool },
                 Parameter("EnablePersistentAvatars", "Stored avatars", "Allow a request to name a stored avatar", "false") with { Type = ModuleParameterType.Bool },

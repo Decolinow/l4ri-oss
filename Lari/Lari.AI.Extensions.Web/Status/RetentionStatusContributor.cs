@@ -16,7 +16,8 @@ public sealed class RetentionStatusContributor(
     RunArtifactCleanupOptions? artifacts = null,
     ChatInputOptions? chatInput = null,
     RunStepStoreCleanupOptions? runSteps = null,
-    BackgroundActionOptions? backgroundActions = null) : ISystemStatusContributor
+    BackgroundActionOptions? backgroundActions = null,
+    IEnumerable<IRetentionSettingSource>? modules = null) : ISystemStatusContributor
 {
     /// <summary>The key of this contributor's section (<c>retention</c>) in the status answer.</summary>
     public const string SectionKey = "retention";
@@ -63,6 +64,11 @@ public sealed class RetentionStatusContributor(
                 "Lari:Runtime:BackgroundActions:PendingExpiry"));
             rows.Add(Row("background-result", "Finished background actions", backgroundActions.ResultRetention,
                 "Lari:Runtime:BackgroundActions:ResultRetention"));
+        }
+
+        foreach (var setting in (modules ?? []).SelectMany(module => module.RetentionSettings))
+        {
+            rows.Add(Row(setting.Key, setting.Label, setting.Retention, setting.Source));
         }
 
         return ValueTask.FromResult(new StatusSection(Key, StatusSeverity.Ok, null, rows, []));

@@ -32,6 +32,7 @@ public static class InMemoryRuntimeStoreExtensions
         services.TryAddSingleton<IRunCheckpointStore, InMemoryRunCheckpointStore>();
         services.TryAddSingleton<IRunStepIdempotencyStore, InMemoryRunStepIdempotencyStore>();
         services.TryAddSingleton<IRunArtifactStore, InMemoryRunArtifactStore>();
+        services.TryAddSingleton<Lari.AI.Core.UserMedia.Ports.IRunMediaReferences, Lari.AI.Runtime.Runs.Application.RunStoreMediaReferences>();
         services.TryAddSingleton<InMemoryChatStore>();
         services.TryAddSingleton<IChatSessionStore>(provider =>
             provider.GetRequiredService<InMemoryChatStore>());
@@ -52,6 +53,7 @@ public static class InMemoryRuntimeStoreExtensions
         services.TryAddSingleton<InMemoryRagCleanupStore>();
         services.TryAddSingleton<IRagCleanupStore>(provider =>
             provider.GetRequiredService<InMemoryRagCleanupStore>());
+        services.TryAddSingleton<IRagSourceSettingsStore, Lari.AI.Runtime.Retrieval.Infrastructure.InMemory.InMemoryRagSourceSettingsStore>();
 
         return services;
     }

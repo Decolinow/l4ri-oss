@@ -3,7 +3,9 @@ using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Modules.Ports;
 using Lari.AI.Core.Secrets.Ports;
+using Lari.AI.Runtime.Modules.Application;
 using Lari.AI.Runtime.Modules.Infrastructure.InMemory;
+using Microsoft.Extensions.Logging.Abstractions;
 using Lari.AI.Runtime.Secrets.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -38,14 +40,16 @@ public sealed class ModulesAdminControllerParameterTests
         IModuleConfigStore? configStore = null,
         string tenantId = "default",
         ISecretEncryptionService? encryptionService = null,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        IModuleActivationService? activation = null)
     {
         var controller = new ModulesAdminController(
             moduleRegistry,
             enablement,
             configuration ?? new ConfigurationBuilder().Build(),
             configStore,
-            encryptionService);
+            encryptionService,
+            activationService: activation);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext
@@ -157,6 +161,43 @@ public sealed class ModulesAdminControllerParameterTests
         var conflict = Assert.IsType<ConflictObjectResult>(result);
         Assert.Contains("Database", conflict.Value!.ToString());
         Assert.Null(await configStore.GetAsync("default", "mongodb", "Database", TestContext.Current.CancellationToken));
+    }
+
+    private sealed class RecordingHandler : IModuleActivationHandler
+    {
+        public string ModuleName => "sample";
+        public List<string> Changes { get; } = [];
+        public Task OnEnabledAsync(string tenantId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task OnConfigurationChangedAsync(string tenantId, CancellationToken cancellationToken)
+        {
+            Changes.Add(tenantId);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task UpdateParameter_TellsTheHandlersOfAnEnabledModuleOnly(bool enabled, int expected)
+    {
+        var moduleRegistry = new InMemoryModuleRegistry([
+            new ModuleDescriptor("sample", ModuleCategory.Persistence, "Sample")
+            {
+                Parameters = [new ModuleParameterDefinition("Database", "Database", null, IsRequired: true, IsSecret: false)]
+            }
+        ]);
+        var enablement = new InMemoryModuleEnablementStore();
+        await enablement.UpsertAsync(
+            new ModuleEnablementRecord("default", "sample", enabled, DateTimeOffset.UtcNow, "admin"), TestContext.Current.CancellationToken);
+        var handler = new RecordingHandler();
+        var activation = new ModuleActivationService(enablement, [handler], NullLogger<ModuleActivationService>.Instance);
+        var controller = CreateController(moduleRegistry, enablement, new InMemoryModuleConfigStore(), activation: activation);
+
+        var result = await controller.UpdateParameter(
+            "sample", "Database", new UpdateModuleParameterRequest { Value = "db" }, TestContext.Current.CancellationToken);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(expected, handler.Changes.Count);
     }
 
     private static readonly string[] StorageProviderIds = ["aws-s3", "gcp-gcs", "azure-blob", "storage-local"];

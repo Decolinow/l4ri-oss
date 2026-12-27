@@ -66,14 +66,14 @@ Run support-desk: completed
 Run triage-desk: completed
 Run flaky-upstream: failed
 == Step 3: Span trees (one trace per run)
-AgentRun lari.agent.name=support-desk
+AgentRun lari.agent.name=support-desk gen_ai.operation.name=invoke_agent
   chat scripted-model ...
-  ToolCall lari.tool.name=lookup_runbook
+  ToolCall lari.tool.name=lookup_runbook gen_ai.operation.name=execute_tool
   chat scripted-model ...
-AgentRun lari.agent.name=triage-desk
+AgentRun lari.agent.name=triage-desk gen_ai.operation.name=invoke_agent
   chat scripted-model ...
   AgentDelegation
-    AgentRun lari.agent.name=runbook-specialist
+    AgentRun lari.agent.name=runbook-specialist gen_ai.operation.name=invoke_agent
   ...
 == Step 6: Redaction failure
 lari.logs.redaction.failures = 1

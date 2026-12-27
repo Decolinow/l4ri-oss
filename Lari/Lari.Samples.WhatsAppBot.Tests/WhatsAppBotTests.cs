@@ -66,12 +66,12 @@ public sealed class WhatsAppBotTests(WhatsAppBotScenarioFixture fixture) : IClas
     }
 
     [Fact(Timeout = 120000)]
-    public void Outside_the_window_free_text_is_held_and_a_template_is_sent()
+    public void Outside_the_window_free_text_and_a_paid_template_are_held()
     {
         TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         Assert.Equal("Pending", Report.HeldStatus);
         Assert.Equal(0, Report.SendsWhileHeld);
-        Assert.Equal("template", Report.TemplateSendType);
+        Assert.Equal(0, Report.SendsAfterTemplate);
         Assert.True(Report.HeldStillPending);
     }
 
@@ -103,6 +103,16 @@ public sealed class WhatsAppBotTests(WhatsAppBotScenarioFixture fixture) : IClas
         var host = Assert.Single(Report.GraphHosts);
         Assert.StartsWith("127.0.0.1:", host, StringComparison.Ordinal);
         Assert.True(Report.AllGraphRequestsAuthenticated);
+    }
+
+    [Fact(Timeout = 120000)]
+    public void A_question_is_sent_with_previews_and_a_number_answers_it()
+    {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
+        Assert.Contains("1) Cartão", Report.QuestionText, StringComparison.Ordinal);
+        Assert.Contains("```\nPrazo: na hora\n```", Report.QuestionText, StringComparison.Ordinal);
+        Assert.Equal("Certo, vou registrar o reembolso em vale-compra.", Report.AnswerReply);
+        Assert.Equal(1, Report.RunsForQuestion);
     }
 
     [Fact(Timeout = 120000)]

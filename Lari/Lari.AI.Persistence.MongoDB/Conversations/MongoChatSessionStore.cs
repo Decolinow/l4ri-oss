@@ -4,6 +4,7 @@ using Lari.AI.Core.Conversations.Domain;
 using Lari.AI.Core.Conversations.Ports;
 using Lari.AI.Persistence.MongoDB.Billing;
 using Lari.AI.Persistence.MongoDB.Migrations;
+using Lari.AI.Persistence.MongoDB.Serialization;
 using Lari.AI.Persistence.MongoDB.Shared;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -20,11 +21,14 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
     private readonly IMongoCollection<ChatSession> _sessions;
     private readonly IMongoCollection<ChatMessageRecord> _messages;
     private readonly IMongoCollection<MongoChatStore.ChatMessageCounter> _counters;
+    private readonly IMongoDatabase _database;
+    private bool? _supportsTransactions;
 
     /// <summary>Binds the store to the <c>chat_sessions</c> and <c>chat_messages</c> collections and the message counter collection of <paramref name="database"/>.</summary>
     /// <param name="database">The Mongo database that owns the collections.</param>
     public MongoChatSessionStore(IMongoDatabase database)
     {
+        _database = database;
         _sessions = database.GetCollection<ChatSession>("chat_sessions");
         _messages = database.GetCollection<ChatMessageRecord>("chat_messages");
         _counters = database.GetCollection<MongoChatStore.ChatMessageCounter>(MongoChatStore.ChatMessageCounter.CollectionName);
@@ -100,7 +104,7 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
 
         return await MongoResiliencePipelines.Transient.ExecuteAsync(
             async ct => await _sessions.Find(filter)
-                .SortByDescending(session => session.CreatedAt)
+                .Sort(Builders<ChatSession>.Sort.Descending(session => session.CreatedAt).Descending(session => session.Id))
                 .Skip(offset)
                 .Limit(limit)
                 .ToListAsync(ct),
@@ -124,6 +128,113 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
                 .Limit(pageSize)
                 .ToListAsync(ct),
             cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Keyset page of one user's sessions ordered by (creation time, id) descending; served by the (tenant, user, created) index.</remarks>
+    public async ValueTask<IReadOnlyList<ChatSession>> ListUserPageAsync(
+        string tenantId,
+        string userId,
+        UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var filter = BuildPageFilter(tenantId, null, null, after) & Builders<ChatSession>.Filter.Eq(s => s.UserId, userId);
+        return await MongoResiliencePipelines.Transient.ExecuteAsync(
+            async ct => await _sessions.Find(filter)
+                .Sort(Builders<ChatSession>.Sort.Descending(session => session.CreatedAt).Descending(session => session.Id))
+                .Limit(pageSize)
+                .ToListAsync(ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Keyset page served by the (tenant, user, created) index, filtered on the pinned and archived dates.</remarks>
+    public async ValueTask<IReadOnlyList<ChatSession>> ListUserSectionPageAsync(
+        string tenantId,
+        string userId,
+        bool pinned,
+        bool archived,
+        UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var builder = Builders<ChatSession>.Filter;
+        // Equality with null also matches the sessions stored before the two dates existed.
+        var filter = BuildPageFilter(tenantId, null, null, after)
+            & builder.Eq(s => s.UserId, userId)
+            & (pinned ? builder.Ne(s => s.PinnedAt, null) : builder.Eq(s => s.PinnedAt, null))
+            & (archived ? builder.Ne(s => s.ArchivedAt, null) : builder.Eq(s => s.ArchivedAt, null));
+        return await MongoResiliencePipelines.Transient.ExecuteAsync(
+            async ct => await _sessions.Find(filter)
+                .Sort(Builders<ChatSession>.Sort.Descending(session => session.CreatedAt).Descending(session => session.Id))
+                .Limit(pageSize)
+                .ToListAsync(ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>One <c>FindOneAndUpdate</c> of the pinned and archived dates only, so it cannot lose a concurrent usage increment.</remarks>
+    public async ValueTask<ChatSession?> SetListStateAsync(
+        Guid sessionId,
+        string tenantId,
+        bool? pinned,
+        bool? archived,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var update = Builders<ChatSession>.Update;
+        var changes = new List<UpdateDefinition<ChatSession>>(2);
+        if (archived == true)
+        {
+            changes.Add(update.Set(s => s.ArchivedAt, now));
+            changes.Add(update.Set(s => s.PinnedAt, null));
+        }
+        else if (pinned == true)
+        {
+            changes.Add(update.Set(s => s.PinnedAt, now));
+            changes.Add(update.Set(s => s.ArchivedAt, null));
+        }
+        else
+        {
+            if (pinned == false) changes.Add(update.Set(s => s.PinnedAt, null));
+            if (archived == false) changes.Add(update.Set(s => s.ArchivedAt, null));
+        }
+
+        if (changes.Count == 0)
+        {
+            return await GetAsync(sessionId, tenantId, cancellationToken);
+        }
+
+        return await MongoResiliencePipelines.Transient.ExecuteAsync(
+            async ct => await _sessions.FindOneAndUpdateAsync<ChatSession>(
+                session => session.Id == sessionId && session.TenantId == tenantId,
+                update.Combine(changes),
+                new FindOneAndUpdateOptions<ChatSession> { ReturnDocument = ReturnDocument.After },
+                ct),
+            cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>One update of the entry of that run only.</remarks>
+    public async ValueTask<bool> SetAnswerFeedbackAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid runId,
+        string? rating,
+        CancellationToken cancellationToken = default)
+    {
+        var field = $"{nameof(ChatSession.AnswerFeedback)}.{runId:N}";
+        var update = rating is null
+            ? Builders<ChatSession>.Update.Unset(field)
+            : Builders<ChatSession>.Update.Set(field, rating);
+        var result = await MongoResiliencePipelines.Transient.ExecuteAsync(
+            async ct => await _sessions.UpdateOneAsync(
+                session => session.Id == sessionId && session.TenantId == tenantId, update, cancellationToken: ct),
+            cancellationToken);
+        return result.MatchedCount > 0;
     }
 
     /// <summary>The keyset predicate: the window, then strictly after the cursor in <c>(CreatedAt, Id)</c> descending order.</summary>
@@ -293,7 +404,7 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
     }
 
     /// <inheritdoc/>
-    /// <remarks>Atomic <c>$inc</c> of the session totals and of the per-model entry keyed <c>{provider}|{modelId}</c>, returning the updated session. Not retried at the application level, so a transient failure surfaces to the caller instead of risking a double count.</remarks>
+    /// <remarks>Atomic <c>$inc</c> of the session totals and of the per-model entry keyed <c>{provider}|{modelId}</c> (percent-encoded as a field name, so dots in a model id are kept), returning the updated session. Not retried at the application level, so a transient failure surfaces to the caller instead of risking a double count.</remarks>
     public async ValueTask<ChatSession?> IncrementUsageAsync(
         Guid sessionId,
         string tenantId,
@@ -313,7 +424,7 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
         // (idempotently) $set on every call so the subdocument is well-formed
         // even the first time this model is seen for the session — $inc alone
         // would create a subdocument with only the numeric leaves populated.
-        var modelKey = $"{provider}|{modelId}";
+        var modelKey = ModelUsageMapSerializer.FieldName($"{provider}|{modelId}");
         var update = Builders<ChatSession>.Update
             .Inc(s => s.TotalUsage.InputTokens, usageDelta.InputTokens)
             .Inc(s => s.TotalUsage.OutputTokens, usageDelta.OutputTokens)
@@ -363,7 +474,7 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
         CancellationToken cancellationToken = default)
     {
         // Atomic $inc like IncrementUsageAsync, and for the same reason not retried at the application level.
-        var modelKey = $"{provider}|{modelId}";
+        var modelKey = ModelUsageMapSerializer.FieldName($"{provider}|{modelId}");
         var update = Builders<ChatSession>.Update
             .Inc($"ModelUsage.{modelKey}.UnpricedCalls", calls)
             // Create the token counts too: an entry written by this call alone must still read back with Tokens set.
@@ -378,16 +489,81 @@ public sealed class MongoChatSessionStore : IChatSessionStore, IMongoCollectionM
     }
 
     /// <inheritdoc/>
-    /// <remarks>Idempotent and retryable: deletes the session's messages, then the session, then its message counter (only when no session with the same id remains in any tenant). Messages of a session not owned by the tenant are limited to the tenant's own rows.</remarks>
-    // The delete is idempotent and self-repairing: children go first, the parent next, the counter last, and every
-    // step can be retried. A failure before the parent delete leaves the parent in place, so a retry finds it; a
-    // failure after it is repaired by the retry through the tenant-scoped message delete and the counter check.
-    // Known race: a message appended after the message delete can survive; writers must not append to a session
-    // that is being deleted.
+    /// <remarks>
+    /// On a replica set or a sharded cluster the messages, the session and the message counter go in one transaction, so a failure leaves
+    /// all of it in place. On a standalone server, which has no transactions, the same steps run one after the other and the delete is
+    /// idempotent and retryable (messages, then session, then counter; see <see cref="DeleteInStepsAsync"/>). Messages of a session not
+    /// owned by the tenant are limited to the tenant's own rows.
+    /// </remarks>
     public async ValueTask DeleteAsync(
         Guid sessionId,
         string tenantId,
         CancellationToken cancellationToken = default)
+    {
+        if (await SupportsTransactionsAsync(cancellationToken))
+        {
+            await MongoResiliencePipelines.Transient.ExecuteAsync(
+                async ct =>
+                {
+                    using var session = await _sessions.Database.Client.StartSessionAsync(cancellationToken: ct);
+                    await session.WithTransactionAsync(
+                        async (handle, token) =>
+                        {
+                            var owns = await _sessions.Find(handle, s => s.Id == sessionId && s.TenantId == tenantId).AnyAsync(token);
+                            if (owns)
+                            {
+                                await _messages.DeleteManyAsync(handle, message => message.SessionId == sessionId, cancellationToken: token);
+                            }
+                            else
+                            {
+                                await _messages.DeleteManyAsync(
+                                    handle, message => message.SessionId == sessionId && message.TenantId == tenantId, cancellationToken: token);
+                            }
+
+                            await _sessions.DeleteOneAsync(handle, s => s.Id == sessionId && s.TenantId == tenantId, cancellationToken: token);
+                            if (!await _sessions.Find(handle, s => s.Id == sessionId).AnyAsync(token))
+                            {
+                                await _counters.DeleteOneAsync(handle, counter => counter.Id == sessionId, cancellationToken: token);
+                            }
+
+                            return true;
+                        },
+                        cancellationToken: ct);
+                    return true;
+                },
+                cancellationToken);
+            return;
+        }
+
+        await DeleteInStepsAsync(sessionId, tenantId, cancellationToken);
+    }
+
+    /// <summary>True when the server can run a multi-document transaction: a replica set member or a sharded cluster router.</summary>
+    private async ValueTask<bool> SupportsTransactionsAsync(CancellationToken cancellationToken)
+    {
+        if (_supportsTransactions is { } known)
+        {
+            return known;
+        }
+
+        var hello = await MongoResiliencePipelines.Transient.ExecuteAsync(
+            async ct => await _database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: ct),
+            cancellationToken);
+        var supported = hello.Contains("setName")
+            || (hello.TryGetValue("msg", out var message) && message.IsString && message.AsString == "isdbgrid");
+        _supportsTransactions = supported;
+        return supported;
+    }
+
+    // The delete of a server without transactions is idempotent and self-repairing: children go first, the parent next,
+    // the counter last, and every step can be retried. A failure before the parent delete leaves the parent in place, so a retry
+    // finds it; a failure after it is repaired by the retry through the tenant-scoped message delete and the counter check.
+    // Known race: a message appended after the message delete can survive; writers must not append to a session
+    // that is being deleted.
+    private async ValueTask DeleteInStepsAsync(
+        Guid sessionId,
+        string tenantId,
+        CancellationToken cancellationToken)
     {
         var ownsSession = await MongoResiliencePipelines.Transient.ExecuteAsync(
             async ct => await _sessions.Find(session => session.Id == sessionId && session.TenantId == tenantId)

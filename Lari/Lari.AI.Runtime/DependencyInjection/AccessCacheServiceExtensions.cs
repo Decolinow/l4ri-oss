@@ -2,6 +2,7 @@ using Lari.AI.Core.Identity.Caching;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Runtime.Identity.Authorization;
 using Lari.AI.Runtime.Identity.Caching;
+using Lari.AI.Runtime.Secrets.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -53,13 +54,15 @@ public static class AccessCacheServiceExtensions
     /// replaces the resolver and the invalidator registrations and wraps the three stores. In <see cref="AccessCacheMode.Redis"/> an
     /// <see cref="IAccessCacheBackend"/> must be registered first (<c>AddLariRedisAccessCacheBackend</c>) and
     /// <paramref name="secret"/> (the host's <c>LARI_ENCRYPTION_KEY</c>) is required: the cached values are authenticated with a key derived
-    /// from it. Idempotent.
+    /// from it. <paramref name="previousSecrets"/> (the host's <c>LARI_ENCRYPTION_PREVIOUS_KEYS</c>; read from the configuration when
+    /// omitted) are retired secrets whose values are still accepted, so a rotation of the key does not read as tampering. Idempotent.
     /// </summary>
     public static IServiceCollection AddLariAccessCache(
         this IServiceCollection services,
         AccessCacheOptions options,
         AccessCacheMode mode,
-        string? secret = null)
+        string? secret = null,
+        IEnumerable<string>? previousSecrets = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
@@ -93,7 +96,7 @@ public static class AccessCacheServiceExtensions
             options,
             mode,
             provider.GetRequiredService<IAccessCacheBackend>(),
-            () => new AccessCacheValueCodec(CodecKey(provider)),
+            () => new AccessCacheValueCodec(CodecKey(provider), PreviousCodecKeys(provider)),
             provider.GetService<TimeProvider>(),
             provider.GetService<ILoggerFactory>()?.CreateLogger<AccessCacheCoordinator>()));
         services.AddSingleton<IAccessChangeNotifier>(provider => provider.GetRequiredService<AccessCacheCoordinator>());
@@ -129,6 +132,19 @@ public static class AccessCacheServiceExtensions
             return string.IsNullOrWhiteSpace(value)
                 ? throw new InvalidOperationException($"The Redis access cache authenticates its values with a key derived from {SecretConfigurationKey}, which is not configured.")
                 : AccessCacheValueCodec.DeriveKey(value);
+        }
+
+        // A process-only cache has no value that outlives the process, so only the Redis mode has anything to keep readable.
+        IEnumerable<byte[]> PreviousCodecKeys(IServiceProvider provider)
+        {
+            if (mode != AccessCacheMode.Redis)
+            {
+                return [];
+            }
+
+            var previous = previousSecrets
+                ?? (provider.GetService<IConfiguration>() is { } configuration ? AesEncryptionService.ReadPreviousKeys(configuration) : []);
+            return previous.Where(value => !string.IsNullOrWhiteSpace(value)).Select(AccessCacheValueCodec.DeriveKey).ToArray();
         }
     }
 

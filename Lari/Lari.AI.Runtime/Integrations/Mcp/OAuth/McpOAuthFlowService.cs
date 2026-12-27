@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -65,6 +64,7 @@ public sealed partial class McpOAuthFlowService
     private readonly McpOAuthDiscoveryService _discovery;
     private readonly McpOAuthHttpClient _http;
     private readonly McpOAuthTokenClient _tokenClient;
+    private readonly McpOAuthTokenService _tokens;
     private readonly IMcpOAuthStore _store;
     private readonly IIntegrationCatalogStore _catalog;
     private readonly IntegrationSecrets _secrets;
@@ -72,12 +72,12 @@ public sealed partial class McpOAuthFlowService
     private readonly McpOAuthAuditor _auditor;
     private readonly IDistributedLockService? _locks;
     private readonly McpSessionPool? _pool;
-    private readonly ITenantStore? _tenants;
     private readonly TimeProvider _clock;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRegistration = new(StringComparer.Ordinal);
+    // The spacing of client registrations of this process; bounded, and an entry is dropped once its spacing has passed.
+    private readonly ExpiringCache<bool> _lastRegistration = new(10_000);
 
     /// <summary>
-    /// Creates the service from the discovery, token, store, secret and audit services it coordinates.
+    /// Creates the service from the discovery, token, store, secret and audit services it coordinates. <paramref name="tenants"/> is not read.
     /// </summary>
     public McpOAuthFlowService(
         McpRemoteClientFactory remote,
@@ -99,6 +99,7 @@ public sealed partial class McpOAuthFlowService
         _discovery = discovery;
         _http = http;
         _tokenClient = tokenClient;
+        _tokens = tokens;
         _store = store;
         _catalog = catalog;
         _secrets = secrets;
@@ -106,7 +107,6 @@ public sealed partial class McpOAuthFlowService
         _encryption = encryption;
         _locks = locks;
         _pool = pool;
-        _tenants = tenants;
         _clock = clock ?? TimeProvider.System;
     }
 
@@ -136,6 +136,7 @@ public sealed partial class McpOAuthFlowService
             {
                 McpOAuthClientRegistration.PreRegistered => "preRegistered",
                 McpOAuthClientRegistration.Dynamic => "dynamic",
+                McpOAuthClientRegistration.MetadataDocument => "metadataDocument",
                 _ => server.OAuth is { ClientId.Length: > 0 } ? "preRegistered" : null
             },
             connection?.LastError,
@@ -144,23 +145,107 @@ public sealed partial class McpOAuthFlowService
     /// <summary>
     /// Returns the OAuth status of the server. Throws when OAuth is not enabled or the server does not exist.
     /// </summary>
-    public async Task<McpOAuthStatusView> GetStatusAsync(string tenantId, Guid serverId, CancellationToken cancellationToken)
+    public Task<McpOAuthStatusView> GetStatusAsync(string tenantId, Guid serverId, CancellationToken cancellationToken)
+        => GetStatusAsync(tenantId, serverId, null, cancellationToken);
+
+    /// <summary>
+    /// The status of the connection a call of <paramref name="userId"/> uses: the user's own for a per-user server, the tenant's
+    /// otherwise.
+    /// </summary>
+    public async Task<McpOAuthStatusView> GetStatusAsync(string tenantId, Guid serverId, string? userId, CancellationToken cancellationToken)
     {
         EnsureEnabled();
         var server = await RequireServerAsync(tenantId, serverId, cancellationToken).ConfigureAwait(false);
-        return ToView(server, await _store.GetConnectionAsync(tenantId, serverId, McpOAuthTokenService.SubjectFor(tenantId), cancellationToken).ConfigureAwait(false));
+        return ToView(server, await FindConnectionAsync(tenantId, server, userId, cancellationToken).ConfigureAwait(false));
     }
 
+    // Never the registration row of a per-user server, and never another user's.
+    private async Task<McpOAuthConnection?> FindConnectionAsync(
+        string tenantId, McpServerRecord server, string? userId, CancellationToken cancellationToken)
+        => McpOAuthTokenService.SubjectFor(server, tenantId, userId) is { } subject
+            ? await _store.GetConnectionAsync(tenantId, server.Id, subject, cancellationToken).ConfigureAwait(false)
+            : null;
+
     /// <summary>The status of every OAuth server of the tenant, by server id (for the list screen and the system status).</summary>
-    public async Task<IReadOnlyDictionary<Guid, McpOAuthStatusView>> ListStatusesAsync(
+    public Task<IReadOnlyDictionary<Guid, McpOAuthStatusView>> ListStatusesAsync(
         string tenantId, IEnumerable<McpServerRecord> servers, CancellationToken cancellationToken)
+        => ListStatusesAsync(tenantId, servers, null, cancellationToken);
+
+    /// <summary>The same as each user sees it: for a per-user server, the connection of <paramref name="userId"/>.</summary>
+    public async Task<IReadOnlyDictionary<Guid, McpOAuthStatusView>> ListStatusesAsync(
+        string tenantId, IEnumerable<McpServerRecord> servers, string? userId, CancellationToken cancellationToken)
     {
         var connections = (await _store.ListConnectionsAsync(tenantId, cancellationToken).ConfigureAwait(false))
-            .Where(connection => connection.Subject == McpOAuthTokenService.SubjectFor(tenantId))
-            .ToDictionary(connection => connection.ServerId);
+            .ToDictionary(connection => (connection.ServerId, connection.Subject));
         return servers
             .Where(server => server.OAuth is not null)
-            .ToDictionary(server => server.Id, server => ToView(server, connections.GetValueOrDefault(server.Id)));
+            .ToDictionary(
+                server => server.Id,
+                server => ToView(
+                    server,
+                    McpOAuthTokenService.SubjectFor(server, tenantId, userId) is { } subject
+                        ? connections.GetValueOrDefault((server.Id, subject))
+                        : null));
+    }
+
+    // ---- a user's own connections ------------------------------------------------------------------------------------
+    // What a user without the integrations permission may do: only for enabled per-user servers, only their own connection, and
+    // with the scopes the administrator saved. The shared connection of a tenant server is never reachable from here.
+
+    /// <summary>The per-user servers of the tenant and the state of the caller's own connection to each.</summary>
+    public async Task<IReadOnlyList<McpOAuthStatusView>> ListPersonalAsync(string tenantId, string userId, CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        var servers = (await _catalog.ListMcpServersAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            .Where(IsOpenToUsers)
+            .ToArray();
+        var statuses = await ListStatusesAsync(tenantId, servers, userId, cancellationToken).ConfigureAwait(false);
+        // Who else signed in and why it failed for them is not part of any of these: every view is the caller's own row.
+        return servers.Select(server => statuses[server.Id]).ToArray();
+    }
+
+    /// <summary>The review step of the caller's own sign-in.</summary>
+    public async Task<McpOAuthPreviewResult> PreviewPersonalAsync(string tenantId, Guid serverId, CancellationToken cancellationToken)
+    {
+        await RequirePersonalServerAsync(tenantId, serverId, cancellationToken).ConfigureAwait(false);
+        return await PreviewAsync(tenantId, serverId, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts the caller's own sign-in.</summary>
+    public async Task<McpOAuthAuthorizationResult> AuthorizePersonalAsync(
+        string tenantId, string userId, Guid serverId, CancellationToken cancellationToken)
+    {
+        await RequirePersonalServerAsync(tenantId, serverId, cancellationToken).ConfigureAwait(false);
+        return await AuthorizeAsync(tenantId, userId, serverId, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Completes the caller's own sign-in; an attempt for the tenant's shared connection is refused.</summary>
+    public Task<McpOAuthStatusView> CompletePersonalAsync(
+        string tenantId, string userId, McpOAuthCallbackRequest request, CancellationToken cancellationToken)
+        => CompleteCoreAsync(tenantId, userId, request, null, personal: true, cancellationToken);
+
+    /// <summary>Removes the caller's own connection, also of a server that was disabled.</summary>
+    public async Task<McpOAuthStatusView> DisconnectPersonalAsync(
+        string tenantId, string userId, Guid serverId, CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        var server = await _catalog.GetMcpServerAsync(serverId, tenantId, cancellationToken).ConfigureAwait(false);
+        return server is null || !McpOAuthTokenService.IsPerUser(server) || string.IsNullOrWhiteSpace(userId)
+            ? throw new KeyNotFoundException("MCP server not found.")
+            : await DisconnectAsync(tenantId, userId, serverId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool IsOpenToUsers(McpServerRecord server)
+        => server.IsEnabled && McpTransports.IsRemote(server.Transport) && McpOAuthTokenService.IsPerUser(server);
+
+    private async Task RequirePersonalServerAsync(string tenantId, Guid serverId, CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        if (await _catalog.GetMcpServerAsync(serverId, tenantId, cancellationToken).ConfigureAwait(false) is not { } server
+            || !IsOpenToUsers(server))
+        {
+            throw new KeyNotFoundException("MCP server not found.");
+        }
     }
 
     // ---- preview and authorize -------------------------------------------------------------------------------------
@@ -179,7 +264,12 @@ public sealed partial class McpOAuthFlowService
             discovery.IssuerHost,
             discovery.AuthorizationHost,
             discovery.Scopes,
-            client.Registration == McpOAuthClientRegistration.Dynamic ? "dynamic" : "preRegistered",
+            client.Registration switch
+            {
+                McpOAuthClientRegistration.Dynamic => "dynamic",
+                McpOAuthClientRegistration.MetadataDocument => "metadataDocument",
+                _ => "preRegistered"
+            },
             Options.CallbackUri!.AbsoluteUri,
             discovery.RefreshExpected);
     }
@@ -225,7 +315,8 @@ public sealed partial class McpOAuthFlowService
             TokenAuthMethod = client.TokenAuthMethod,
             Scopes = discovery.Scopes,
             IssuerParameterRequired = discovery.IssuerParameterSupported,
-            RefreshExpected = discovery.RefreshExpected
+            RefreshExpected = discovery.RefreshExpected,
+            Subject = McpOAuthTokenService.IsPerUser(server) ? McpOAuthTokenService.SubjectFor(server, tenantId, userId) : null
         };
         await _store.DeleteExpiredAttemptsAsync(now, cancellationToken).ConfigureAwait(false);
         await _store.SaveAttemptAsync(attempt, cancellationToken).ConfigureAwait(false);
@@ -254,8 +345,12 @@ public sealed partial class McpOAuthFlowService
     /// checked, so a replayed or foreign callback cannot be tried again. Every failure throws <see cref="McpOAuthException"/>
     /// with a message free of the code, the state and any secret.
     /// </summary>
-    public async Task<McpOAuthStatusView> CompleteAsync(
+    public Task<McpOAuthStatusView> CompleteAsync(
         string tenantId, string userId, McpOAuthCallbackRequest request, Guid? expectedServerId, CancellationToken cancellationToken)
+        => CompleteCoreAsync(tenantId, userId, request, expectedServerId, personal: false, cancellationToken);
+
+    private async Task<McpOAuthStatusView> CompleteCoreAsync(
+        string tenantId, string userId, McpOAuthCallbackRequest request, Guid? expectedServerId, bool personal, CancellationToken cancellationToken)
     {
         EnsureEnabled();
         // The route of a server answers 404 for a server that does not exist, like every other route of that server.
@@ -285,11 +380,21 @@ public sealed partial class McpOAuthFlowService
             throw new McpOAuthException("The MCP server of this sign-in no longer exists or no longer uses OAuth.");
         }
 
+        // The connection the sign-in was started for must be the one the server uses now: after a change of the connection mode a
+        // token of one user must never become the tenant's, nor the other way round.
+        var subject = attempt.Subject ?? McpOAuthTokenService.SubjectFor(tenantId);
+        if (McpOAuthTokenService.SubjectFor(server, tenantId, attempt.UserId) != subject || (personal && attempt.Subject is null))
+        {
+            throw new McpOAuthException("The connection settings of the MCP server changed during the sign-in. Start the connection again.");
+        }
+
         var issuerHost = McpOAuthTokenService.IssuerHost(attempt.Issuer);
         if (!string.Equals(attempt.UserId, userId, StringComparison.Ordinal))
         {
             await FailAsync(tenantId, userId, server, attempt, "The sign-in was completed by a different user than the one who started it.", issuerHost, cancellationToken).ConfigureAwait(false);
-            throw new McpOAuthException("The sign-in must be completed by the administrator who started it. Start the connection again.");
+            throw new McpOAuthException(attempt.Subject is null
+                ? "The sign-in must be completed by the administrator who started it. Start the connection again."
+                : "The sign-in must be completed by the user who started it. Start the connection again.");
         }
 
         if (attempt.ExpiresAt <= _clock.GetUtcNow())
@@ -359,7 +464,6 @@ public sealed partial class McpOAuthFlowService
         }
 
         var now = _clock.GetUtcNow();
-        var subject = McpOAuthTokenService.SubjectFor(tenantId);
         var tokenKey = McpOAuthSecretKeys.Token(server.Id, subject);
         var tokens = new McpOAuthTokenSet(
             response.AccessToken,
@@ -381,6 +485,7 @@ public sealed partial class McpOAuthFlowService
             ClientSecretKey = attempt.ClientSecretKey,
             TokenAuthMethod = attempt.TokenAuthMethod,
             RegisteredRedirectUri = existing?.RegisteredRedirectUri,
+            RegistrationClientUri = existing?.ClientId == attempt.ClientId ? existing?.RegistrationClientUri : null,
             GrantedScopes = granted,
             HasRefreshToken = !string.IsNullOrEmpty(tokens.RefreshToken),
             AccessTokenExpiresAt = tokens.ExpiresAt,
@@ -401,7 +506,11 @@ public sealed partial class McpOAuthFlowService
     {
         EnsureEnabled();
         var server = await RequireServerAsync(tenantId, serverId, cancellationToken).ConfigureAwait(false);
-        var remaining = await DisconnectCoreAsync(tenantId, userId, server, keepPublicRegistration: true, cancellationToken).ConfigureAwait(false);
+        var subject = McpOAuthTokenService.SubjectFor(server, tenantId, userId)
+            ?? throw new McpOAuthException("A connection of this server belongs to a user, and this request has none.");
+        // In a per-user server the client registration belongs to the server, so one user leaving does not touch it.
+        var remaining = await DisconnectCoreAsync(
+            tenantId, userId, server, subject, keepRegistration: !McpOAuthTokenService.IsPerUser(server), deleteClientSecret: !McpOAuthTokenService.IsPerUser(server), cancellationToken).ConfigureAwait(false);
         return ToView(server, remaining);
     }
 
@@ -411,7 +520,16 @@ public sealed partial class McpOAuthFlowService
     /// </summary>
     public async Task CleanupServerAsync(string tenantId, string? userId, McpServerRecord server, CancellationToken cancellationToken)
     {
-        await DisconnectCoreAsync(tenantId, userId, server, keepPublicRegistration: false, cancellationToken).ConfigureAwait(false);
+        // Every connection of the server: the tenant's and each user's.
+        var subjects = (await _store.ListConnectionsAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            .Where(connection => connection.ServerId == server.Id)
+            .Select(connection => connection.Subject)
+            .ToArray();
+        foreach (var subject in subjects)
+        {
+            await DisconnectCoreAsync(tenantId, userId, server, subject, keepRegistration: false, deleteClientSecret: true, cancellationToken).ConfigureAwait(false);
+        }
+
         await _store.DeleteForServerAsync(tenantId, server.Id, cancellationToken).ConfigureAwait(false);
     }
 
@@ -427,14 +545,42 @@ public sealed partial class McpOAuthFlowService
         }
     }
 
-    private async Task<McpOAuthConnection?> DisconnectCoreAsync(
-        string tenantId, string? userId, McpServerRecord server, bool keepPublicRegistration, CancellationToken cancellationToken)
+    /// <summary>
+    /// The user is erased: their own connection to each per-user server is revoked (best effort) and deleted with its tokens, also
+    /// when OAuth sign-in was turned off since. The connections the tenant shares are kept.
+    /// </summary>
+    public async Task CleanupUserAsync(string tenantId, string userId, CancellationToken cancellationToken)
     {
-        var subject = McpOAuthTokenService.SubjectFor(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        foreach (var server in await _catalog.ListMcpServersAsync(tenantId, cancellationToken).ConfigureAwait(false))
+        {
+            if (McpOAuthTokenService.IsPerUser(server))
+            {
+                await DisconnectCoreAsync(
+                    tenantId, userId, server, McpOAuthTokenService.SubjectFor(server, tenantId, userId)!,
+                    keepRegistration: false, deleteClientSecret: false, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<McpOAuthConnection?> DisconnectCoreAsync(
+        string tenantId,
+        string? userId,
+        McpServerRecord server,
+        string subject,
+        bool keepRegistration,
+        bool deleteClientSecret,
+        CancellationToken cancellationToken)
+    {
+        await using var refreshLock = await _tokens.LockConnectionAsync(tenantId, server.Id, subject, cancellationToken).ConfigureAwait(false);
         var connection = await _store.GetConnectionAsync(tenantId, server.Id, subject, cancellationToken).ConfigureAwait(false);
         if (connection is null)
         {
-            await _store.DeleteForServerAsync(tenantId, server.Id, cancellationToken).ConfigureAwait(false);
+            if (!McpOAuthTokenService.IsPerUser(server))
+            {
+                await _store.DeleteForServerAsync(tenantId, server.Id, cancellationToken).ConfigureAwait(false);
+            }
+
             return null;
         }
 
@@ -446,12 +592,12 @@ public sealed partial class McpOAuthFlowService
 
         McpOAuthConnection? kept = null;
         var dynamicWithSecret = connection.Registration == McpOAuthClientRegistration.Dynamic && !string.IsNullOrEmpty(connection.ClientSecretKey);
-        if (dynamicWithSecret)
+        if (dynamicWithSecret && deleteClientSecret)
         {
             await _secrets.DeleteAsync(tenantId, connection.ClientSecretKey!, CancellationToken.None).ConfigureAwait(false);
         }
 
-        if (keepPublicRegistration && connection.Registration == McpOAuthClientRegistration.Dynamic && !dynamicWithSecret)
+        if (keepRegistration && connection.Registration == McpOAuthClientRegistration.Dynamic && !dynamicWithSecret)
         {
             // A dynamically registered public client is kept for the next connection (it is not deregistered).
             kept = new McpOAuthConnection(tenantId, server.Id, subject, Guid.NewGuid(), McpOAuthConnectionStatus.NotConnected, _clock.GetUtcNow())
@@ -460,13 +606,21 @@ public sealed partial class McpOAuthFlowService
                 ClientId = connection.ClientId,
                 Registration = connection.Registration,
                 TokenAuthMethod = connection.TokenAuthMethod,
-                RegisteredRedirectUri = connection.RegisteredRedirectUri
+                RegisteredRedirectUri = connection.RegisteredRedirectUri,
+                RegistrationClientUri = connection.RegistrationClientUri
             };
             await _store.UpsertConnectionAsync(kept, CancellationToken.None).ConfigureAwait(false);
         }
         else
         {
             await _store.DeleteConnectionAsync(tenantId, server.Id, subject, CancellationToken.None).ConfigureAwait(false);
+            if (connection.RegistrationClientUri is { } clientUri)
+            {
+                // The registration is dropped here, so the client is deleted at the authorization server too.
+                var token = await TryReadRegistrationTokenAsync(tenantId, server.Id).ConfigureAwait(false);
+                await TryDeleteClientAsync(clientUri, token, cancellationToken).ConfigureAwait(false);
+                await _secrets.DeleteAsync(tenantId, McpOAuthSecretKeys.Registration(server.Id), CancellationToken.None).ConfigureAwait(false);
+            }
         }
 
         await InvalidatePoolAsync(tenantId, server.Id).ConfigureAwait(false);
@@ -552,7 +706,10 @@ public sealed partial class McpOAuthFlowService
         return (server, discovery);
     }
 
-    private sealed record ResolvedClient(string? ClientId, string? ClientSecretKey, McpOAuthClientRegistration Registration, string TokenAuthMethod);
+    private sealed record ResolvedClient(string? ClientId, string? ClientSecretKey, McpOAuthClientRegistration Registration, string TokenAuthMethod)
+    {
+        public string? RegistrationClientUri { get; init; }
+    }
 
     private async Task<ResolvedClient> ResolveClientAsync(
         string tenantId,
@@ -569,7 +726,14 @@ public sealed partial class McpOAuthFlowService
             return new ResolvedClient(settings.ClientId.Trim(), secretKey, McpOAuthClientRegistration.PreRegistered, secretKey is null ? "none" : discovery.TokenAuthMethodForSecret);
         }
 
+        if (discovery.ClientMetadataDocumentSupported && Options.ClientMetadataUri is { } document)
+        {
+            return new ResolvedClient(document.AbsoluteUri, null, McpOAuthClientRegistration.MetadataDocument, "none");
+        }
+
         var callback = Options.CallbackUri!.AbsoluteUri;
+        // One dynamically registered client per server: its row is the tenant's also when each user has their own connection
+        // (it then never holds a token).
         var subject = McpOAuthTokenService.SubjectFor(tenantId);
         var existing = await _store.GetConnectionAsync(tenantId, server.Id, subject, cancellationToken).ConfigureAwait(false);
         if (existing is { Registration: McpOAuthClientRegistration.Dynamic, ClientId.Length: > 0 }
@@ -599,12 +763,19 @@ public sealed partial class McpOAuthFlowService
 
         var rateKey = $"{tenantId}:{server.Id:N}";
         var now = _clock.GetUtcNow();
-        if (_lastRegistration.TryGetValue(rateKey, out var last) && now - last < RegistrationSpacing)
+        if (_lastRegistration.TryGet(rateKey, now, out _))
         {
             throw new McpOAuthException("A client was registered for this server a moment ago. Wait a minute before trying again.");
         }
 
-        _lastRegistration[rateKey] = now;
+        _lastRegistration.Set(rateKey, true, now + RegistrationSpacing, now);
+        if (!await _store.TryClaimRegistrationAsync(tenantId, server.Id, now, RegistrationSpacing, cancellationToken).ConfigureAwait(false))
+        {
+            throw new McpOAuthException("A client was registered for this server a moment ago. Wait a minute before trying again.");
+        }
+
+        // Read before the new registration stores its own token under the same key.
+        var oldToken = existing?.RegistrationClientUri is null ? null : await TryReadRegistrationTokenAsync(tenantId, server.Id).ConfigureAwait(false);
         var registered = await RegisterClientAsync(tenantId, userId, server, discovery, callback, cancellationToken).ConfigureAwait(false);
         await _store.UpsertConnectionAsync(
             (existing ?? new McpOAuthConnection(tenantId, server.Id, subject, Guid.NewGuid(), McpOAuthConnectionStatus.NotConnected, now)) with
@@ -615,10 +786,79 @@ public sealed partial class McpOAuthFlowService
                 ClientSecretKey = registered.ClientSecretKey,
                 TokenAuthMethod = registered.TokenAuthMethod,
                 RegisteredRedirectUri = callback,
+                RegistrationClientUri = registered.RegistrationClientUri,
                 UpdatedAt = now
             },
             cancellationToken).ConfigureAwait(false);
+        if (existing is { Registration: McpOAuthClientRegistration.Dynamic, ClientId: { Length: > 0 } oldClient })
+        {
+            await DropReplacedClientAsync(tenantId, server.Id, subject, oldClient, existing.RegistrationClientUri, oldToken, registered, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return registered;
+    }
+
+    // The client the new registration replaces is deleted, unless another connection of the server still holds tokens of it.
+    private async Task DropReplacedClientAsync(
+        string tenantId,
+        Guid serverId,
+        string subject,
+        string oldClient,
+        string? oldClientUri,
+        string? oldToken,
+        ResolvedClient registered,
+        CancellationToken cancellationToken)
+    {
+        var others = (await _store.ListConnectionsAsync(tenantId, cancellationToken).ConfigureAwait(false))
+            .Where(connection => connection.ServerId == serverId && connection.Subject != subject && !string.IsNullOrEmpty(connection.TokenSecretKey))
+            .ToArray();
+        if (!others.Any(connection => connection.ClientId == oldClient))
+        {
+            await TryDeleteClientAsync(oldClientUri, oldToken, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (registered.ClientSecretKey is null && !others.Any(connection => !string.IsNullOrEmpty(connection.ClientSecretKey)))
+        {
+            await _secrets.DeleteAsync(tenantId, McpOAuthSecretKeys.Client(serverId), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        if (registered.RegistrationClientUri is null && oldClientUri is not null)
+        {
+            await _secrets.DeleteAsync(tenantId, McpOAuthSecretKeys.Registration(serverId), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string?> TryReadRegistrationTokenAsync(string tenantId, Guid serverId)
+    {
+        try
+        {
+            return await _secrets.ResolveAsync(tenantId, McpOAuthSecretKeys.Registration(serverId), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // Best effort (RFC 7592): a refusal or an unreachable server never blocks the local cleanup.
+    private async Task TryDeleteClientAsync(string? clientUri, string? token, CancellationToken cancellationToken)
+    {
+        if (clientUri is null || token is null)
+        {
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(RevokeTimeout);
+        try
+        {
+            await _http.DeleteAsync(_http.Policy.ValidateEndpoint(clientUri), token, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is McpEndpointRejectedException or InvalidOperationException or OperationCanceledException or McpOAuthException)
+        {
+            // Best effort.
+        }
     }
 
     private async Task<ResolvedClient> RegisterClientAsync(
@@ -636,7 +876,8 @@ public sealed partial class McpOAuthFlowService
 
         var body = new JsonObject
         {
-            ["client_name"] = "Lari.AI (" + await TenantNameAsync(tenantId, cancellationToken).ConfigureAwait(false) + ")",
+            // The authorization server is a third party: it is not told which tenant registers.
+            ["client_name"] = "Lari.AI",
             ["redirect_uris"] = new JsonArray(callback),
             ["grant_types"] = new JsonArray("authorization_code", "refresh_token"),
             ["response_types"] = new JsonArray("code"),
@@ -666,33 +907,25 @@ public sealed partial class McpOAuthFlowService
 
         await _auditor.RecordAsync(
             SecurityAuditAction.McpOAuthClientRegistered, tenantId, userId, server.Id, server.Name, discovery.IssuerHost, null, "dynamic").ConfigureAwait(false);
-        return new ResolvedClient(clientId, secretKey, McpOAuthClientRegistration.Dynamic, method);
-    }
-
-    private async Task<string> TenantNameAsync(string tenantId, CancellationToken cancellationToken)
-    {
-        string name = tenantId;
-        try
+        // RFC 7592: kept only when it is on the server that registered the client, because the token is sent there.
+        string? clientUri = null;
+        if (response.Json["registration_client_uri"] is JsonValue uriValue && uriValue.TryGetValue<string>(out var uriText)
+            && response.Json["registration_access_token"] is JsonValue tokenValue && tokenValue.TryGetValue<string>(out var managementToken)
+            && !string.IsNullOrEmpty(managementToken)
+            && Uri.TryCreate(uriText, UriKind.Absolute, out var managementUri)
+            && managementUri.GetLeftPart(UriPartial.Authority) == endpoint.GetLeftPart(UriPartial.Authority))
         {
-            if (_tenants is not null && await _tenants.GetAsync(tenantId, cancellationToken).ConfigureAwait(false) is { } tenant
-                && !string.IsNullOrWhiteSpace(tenant.DisplayName))
-            {
-                name = tenant.DisplayName;
-            }
-        }
-        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
-        {
-            // The tenant identifier is a fine name.
+            clientUri = managementUri.AbsoluteUri;
+            await _secrets.StoreAsync(tenantId, McpOAuthSecretKeys.Registration(server.Id), managementToken, cancellationToken).ConfigureAwait(false);
         }
 
-        var clean = new string(name.Where(character => !char.IsControl(character)).ToArray()).Trim();
-        return clean.Length > 80 ? clean[..80] : clean;
+        return new ResolvedClient(clientId, secretKey, McpOAuthClientRegistration.Dynamic, method) { RegistrationClientUri = clientUri };
     }
 
     private async Task FailAsync(
         string tenantId, string userId, McpServerRecord server, McpOAuthAttempt attempt, string reason, string? issuerHost, CancellationToken cancellationToken)
     {
-        var subject = McpOAuthTokenService.SubjectFor(tenantId);
+        var subject = attempt.Subject ?? McpOAuthTokenService.SubjectFor(tenantId);
         var existing = await _store.GetConnectionAsync(tenantId, server.Id, subject, cancellationToken).ConfigureAwait(false);
         // A failed reconnect does not take a working connection down.
         if (existing is null || existing.Status != McpOAuthConnectionStatus.Connected)
@@ -727,7 +960,7 @@ public sealed partial class McpOAuthFlowService
         }
 
         var handle = await _locks.AcquireLockAsync($"mcp-oauth-connect:{tenantId}:{serverId:N}", TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false)
-            ?? throw new McpOAuthException("Another administrator is starting this connection right now. Try again in a moment.");
+            ?? throw new McpOAuthException("Somebody else is starting a connection of this server right now. Try again in a moment.");
         return handle;
     }
 

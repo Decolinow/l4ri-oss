@@ -11,6 +11,21 @@ namespace Lari.AI.Runtime.Tests.Agents.Execution.Faults;
 /// </summary>
 internal sealed class FaultyRunStore(IRunStore inner, FaultPlan plan) : IRunStore
 {
+    /// <summary>Runs after a recorded decision, before the caller of the decision gets control back.</summary>
+    public Func<Task>? AfterDecision { get; set; }
+
+    private async ValueTask<bool> ThenAsync(ValueTask<bool> decision)
+    {
+        var recorded = await decision;
+        if (recorded && AfterDecision is { } hook)
+        {
+            AfterDecision = null;
+            await hook();
+        }
+
+        return recorded;
+    }
+
     public ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         plan.Check(nameof(CreateAsync), cancellationToken);
@@ -91,6 +106,12 @@ internal sealed class FaultyRunStore(IRunStore inner, FaultPlan plan) : IRunStor
         return inner.RecordHeartbeatAsync(runId, heartbeatAt, cancellationToken);
     }
 
+    public bool SupportsUserQuestions => inner.SupportsUserQuestions;
+
+    public ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId, string tenantId, string toolCallId, UserQuestionResponse response, CancellationToken cancellationToken = default)
+        => inner.TryRecordUserQuestionResponseAsync(runId, tenantId, toolCallId, response, cancellationToken);
+
     public ValueTask<bool> TryDecideToolCallAsync(
         AgentRunId runId,
         string tenantId,
@@ -100,8 +121,20 @@ internal sealed class FaultyRunStore(IRunStore inner, FaultPlan plan) : IRunStor
         CancellationToken cancellationToken = default)
     {
         plan.Check(nameof(TryDecideToolCallAsync), cancellationToken);
-        return inner.TryDecideToolCallAsync(runId, tenantId, toolCallId, approved, reason, cancellationToken);
+        return ThenAsync(inner.TryDecideToolCallAsync(runId, tenantId, toolCallId, approved, reason, cancellationToken));
     }
+
+    public ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId, string tenantId, string toolCallId, ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+    {
+        plan.Check(nameof(TryDecideToolCallAsync), cancellationToken);
+        return ThenAsync(inner.TryRecordToolCallDecisionAsync(runId, tenantId, toolCallId, decision, cancellationToken));
+    }
+
+    public ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId, string tenantId, IReadOnlyList<string> ceiling, CancellationToken cancellationToken = default)
+        => inner.TryNarrowPermissionCeilingAsync(runId, tenantId, ceiling, cancellationToken);
 
     public ValueTask<IReadOnlyList<AgentRun>> ListStaleByStateAsync(
         AgentRunState state,

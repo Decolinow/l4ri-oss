@@ -12,12 +12,12 @@ extensions.
 
 | Capability | Packages and guide |
 | --- | --- |
-| Model providers | Anthropic, OpenRouter, Z.AI, Google (Vertex, Imagen, Veo), Google Gemini (chat, embeddings, image, video and speech by API key), Amazon Bedrock, OpenAI (media and speech), Pollinations, Runway, ElevenLabs, fal, HeyGen, MuseTalk, VoiceStudio and ComfyUI; see [Providers](../providers/index.md). |
+| Model providers | Anthropic, OpenRouter, Z.AI, Google (Vertex, Imagen, Veo), Google Gemini (chat, embeddings, image, video and speech by API key), Amazon Bedrock, OpenAI (media and speech), Pollinations, Runway, ElevenLabs, fal, HeyGen, MuseTalk, VoiceStudio and ComfyUI, plus the guardrail models TypeSafe and LocalGuard (no module id); see [Providers](../providers/index.md). |
 | Persistence, vector and graph search | MongoDB, PostgreSQL, Qdrant, Neo4j and in-memory vector storage, plus Redis for locks and coordination; see [Persistence](../persistence/index.md). |
 | Documents and OCR | Parsing, chunking, and optional Tesseract OCR; see [Documents](../documents/index.md). |
 | Object storage | Local disk, S3-compatible, Google Cloud Storage, and Azure Blob; see [Storage](../storage/index.md). |
 | Channels | Email, WhatsApp and gRPC adapters; see [Channels](../channels/index.md) and the per-adapter guides listed there. |
-| Social | Meta (Facebook Page and Instagram), TikTok, LinkedIn, X and YouTube publishing adapters; see [Social](../social/index.md) and [Channels versus Social](../social/channels-versus-social.md). |
+| Social | Meta (Facebook Page and Instagram), Threads, TikTok, LinkedIn, X and YouTube publishing adapters; see [Social](../social/index.md) and [Channels versus Social](../social/channels-versus-social.md). |
 | Export | The Parquet export of the usage data; see [Parquet export](../operations/usage-export.md). |
 | Distributed execution | Control-plane contracts, gRPC transport, and retrieval/memory workers; see [Distribution](../distribution/index.md). |
 | Event streaming | Run-event routing and the optional Kafka sink; see [Event streaming](../streaming/index.md). |
@@ -32,13 +32,13 @@ registers each id is listed in the [registration reference](../packages/index.md
 
 | Category | Module ids |
 | --- | --- |
-| Model providers | `openrouter`, `zai`, `anthropic`, `google` (Vertex chat and embeddings), `amazon`, `pollinations`, `google-media`, `google-gemini`, `google-gemini-media`, `openai-media`, `openai-speech`, `runway-media`, `elevenlabs-media`, `fal-media`, `heygen-media`, `musetalk-media`, [`voicestudio-media`](../providers/voicestudio.md), `comfyui-media` |
+| Model providers | `openrouter`, `zai`, `anthropic`, `google` (Vertex chat and embeddings), `amazon`, `pollinations`, `google-media`, `google-gemini`, `google-gemini-media`, `openai-media`, `openai-speech`, `openai-transcription`, `runway-media`, `elevenlabs-media`, `fal-media`, `heygen-media`, `musetalk-media`, [`voicestudio-media`](../providers/voicestudio.md), `comfyui-media`, `local-echo` |
 | Persistence | `mongodb` (core), `mongodb-rag`, `postgresql` |
 | Cache, locking and events | `redis`, `redis-eventbus`, `redis-lock`, `in-memory-eventbus` |
 | Vector and graph storage | `qdrant`, `in-memory-vector`, `neo4j` (named instances add further ids) |
 | Object storage | `storage-local`, `aws-s3`, `azure-blob`, `gcp-gcs` |
 | Channels | `email`, `grpc`, `whatsapp` |
-| Social | `instagram`, `linkedin`, `meta`, `tiktok`, `x`, `youtube` |
+| Social | `instagram`, `linkedin`, `meta`, `threads`, `tiktok`, `x`, `youtube` |
 | Export | `usage-export-parquet` (informational parameters `Prefix`, `Schedule` and `Compression`; the settings are the host's `Billing:Export:*`) |
 | Streaming | `kafka` (informational: `KafkaStreamingOptions` are configured in code) |
 | Documents | `documents`, `tesseract` (document extraction runs OCR only for tenants that enabled it; see [Documents](../documents/index.md#register-the-services)) |
@@ -114,7 +114,7 @@ Declared that way today:
 | `email` | `MaxMessageCharacters`, `RequestTimeoutSeconds` |
 | `musetalk-media` | `BaseUrl`, `ApiKey` (secret), `MaxInputBytes`, `MaxResultBytes` |
 | `tesseract` | `DataPath`, `Language` (also `TESSERACT_DATA_PATH`, `TESSERACT_LANGUAGE`) |
-| `postgres` | `ConnectionString` (secret, `ConnectionStrings:Postgres`), like `mongodb` |
+| `postgresql` | `ConnectionString` (secret, `ConnectionStrings:Postgres`), like `mongodb` |
 
 These modules have no settings at all, so an empty Configure dialog is correct: `documents`, `in-memory-eventbus`,
 `prompts`, `skills`, `mongodb-rag` and `usage-analytics` (its retention and export settings are host options of the

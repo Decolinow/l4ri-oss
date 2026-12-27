@@ -17,6 +17,14 @@ public interface IRunArtifactStore
     /// <summary>One artifact of a run, or <c>null</c> when that file id was not recorded for that tenant and run.</summary>
     ValueTask<RunArtifactRecord?> GetAsync(string tenantId, AgentRunId runId, string fileId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Deletes the records of the runs of <paramref name="tenantId"/>, for a deleted conversation. It removes the records only; the file bytes
+    /// stay in the host's file store. Returns how many records were removed.
+    /// </summary>
+    /// <remarks>A default member that removes nothing, so a third-party store compiles; the shipped stores override it.</remarks>
+    ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
     /// <summary>Deletes the records created before <paramref name="createdBefore"/> and returns how many were removed.</summary>
     ValueTask<int> RemoveCreatedBeforeAsync(DateTimeOffset createdBefore, CancellationToken cancellationToken = default);
 }

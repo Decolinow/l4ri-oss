@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Lari.AI.Core.Generation.Domain;
 using Lari.AI.Core.Generation.Ports;
+using Lari.AI.Providers.Fal.Media;
 using Lari.AI.Testing.Http;
+using Lari.AI.Core.Generation.Download;
 using Xunit;
 using static Lari.AI.Providers.Fal.Tests.FalTestSupport;
 
@@ -27,6 +29,92 @@ public sealed class FalKlingImageToVideoClientTests
             ["cancelUrl"] = "https://queue.fal.run" + CancelPath,
             ["durationSeconds"] = "5"
         });
+
+    [Fact]
+    public async Task SubmitAsync_TakesTheNegativePromptAndAudioFlagFromTheRequestAndRefusesASeedOrFrameRate()
+    {
+        var handler = Handler();
+        var client = Client(handler);
+
+        await client.SubmitAsync(
+            Request() with { GenerateAudio = false } with { NegativePrompt = "blur" }, null, TestContext.Current.CancellationToken);
+
+        var body = Body(handler);
+        Assert.Equal("blur", body.GetProperty("negative_prompt").GetString());
+        Assert.False(body.GetProperty("generate_audio").GetBoolean());
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => client.SubmitAsync(Request() with { Seed = 3 }, null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => client.SubmitAsync(Request() with { Fps = 24 }, null, TestContext.Current.CancellationToken));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task GenerateFromImageAsync_WhenTheCallerCancelsWhileWaiting_CancelsTheRenderAtFal()
+    {
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Put && path == CancelPath)
+            {
+                return HttpResponses.Json(System.Net.HttpStatusCode.OK, """{"status":"CANCELLATION_REQUESTED"}""");
+            }
+
+            if (path == StatusPath)
+            {
+                cancelled.Cancel();
+                return HttpResponses.Json(System.Net.HttpStatusCode.OK, FixtureFile.ReadText("status-in-progress.json"));
+            }
+
+            return HttpResponses.Json(System.Net.HttpStatusCode.OK, FixtureFile.ReadText("submit-success.json"));
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Client(handler).GenerateFromImageAsync(Request(), cancelled.Token));
+
+        Assert.Contains(handler.Requests, r => r.Method == HttpMethod.Put && r.Uri!.AbsolutePath == CancelPath);
+    }
+
+    [Fact]
+    public async Task TheCoreCancelPortCancelsTheRender_AndEatsNoOutcome()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Json(System.Net.HttpStatusCode.Accepted, """{"status":"CANCELLATION_REQUESTED"}"""));
+        ICancelableGenerationClient client = Client(handler);
+
+        await client.CancelAsync(StoredHandle(), TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Put, request.Method);
+        Assert.Equal(CancelPath, request.Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WithNoStoredDuration_UsesTheShortestLengthAndSaysItIsAnEstimate()
+    {
+        var handler = Handler();
+        var bare = new GenerationJobHandle("req-123", "fal", null, StoredHandle().ProviderData!
+            .Where(pair => pair.Key != "durationSeconds").ToDictionary(pair => pair.Key, pair => pair.Value));
+
+        var result = await Client(handler).GetResultAsync(bare, TestContext.Current.CancellationToken);
+
+        Assert.Equal(5, result.Video.DurationSeconds);
+        Assert.True(result.Video.DurationIsEstimated);
+    }
+
+    [Fact]
+    public async Task GetResultAsync_PrefersTheLengthOfTheFileOverTheRequestedOne()
+    {
+        var handler = Handler();
+
+        var result = await Client(handler).GetResultAsync(StoredHandle(), TestContext.Current.CancellationToken);
+
+        var fromFile = Mp4Duration.TryReadSeconds(FixtureFile.ReadBytes("output.mp4"));
+        Assert.Equal(fromFile is not null, !result.Video.DurationIsEstimated);
+        if (!result.Video.DurationIsEstimated)
+        {
+            Assert.Equal(fromFile, result.Video.DurationSeconds);
+        }
+    }
 
     [Fact]
     public async Task SubmitAsync_PostsTheModelPayload()

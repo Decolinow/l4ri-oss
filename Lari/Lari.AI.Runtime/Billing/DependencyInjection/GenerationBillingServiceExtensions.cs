@@ -26,12 +26,16 @@ public static class GenerationBillingServiceExtensions
     /// </summary>
     public static IServiceCollection AddGenerationCostTracking(this IServiceCollection services)
     {
+        services.TryAddSingleton(new GenerationJobOptions());
         services.TryAddSingleton<IGenerationCostCalculator, DefaultGenerationCostCalculator>();
         services.TryAddSingleton<IGenerationUsageStore, InMemoryGenerationUsageStore>();
+        // Submitted jobs: durable in a MongoDB or PostgreSQL host, process-local otherwise.
+        services.TryAddSingleton<IGenerationJobLedger, InMemoryGenerationJobLedger>();
         // Media costing reads the same override-first resolver as chat pricing; IPricingService is the PricingService that implements it.
         services.TryAddSingleton<IMediaCostService>(provider => new DefaultMediaCostService(
             provider.GetService<IPricingSourceService>() ?? provider.GetService<IPricingService>() as IPricingSourceService,
-            provider.GetService<ILogger<DefaultMediaCostService>>()));
+            provider.GetService<ILogger<DefaultMediaCostService>>(),
+            provider.GetService<LocalGpuCostOptions>()));
         services.TryAddSingleton<IGenerationUsageRecorder>(provider => new DefaultGenerationUsageRecorder(
             provider.GetRequiredService<IMediaCostService>(),
             provider.GetRequiredService<IGenerationUsageStore>(),
@@ -46,7 +50,27 @@ public static class GenerationBillingServiceExtensions
             provider.GetService<IBudgetService>(),
             provider.GetService<ILogger<DefaultGenerationUsageCapture>>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<Lari.AI.Runtime.Observability.Application.ModelCallTelemetry>()));
+            provider.GetService<Lari.AI.Runtime.Observability.Application.ModelCallTelemetry>(),
+            provider.GetService<IGenerationJobLedger>(),
+            provider.GetService<Lari.AI.Core.Secrets.Ports.ISecretEncryptionService>(),
+            provider.GetRequiredService<GenerationJobOptions>(),
+            provider.GetService<IMediaCostService>())
+        {
+            Guardrails = () => provider.GetService<Lari.AI.Core.Guardrails.Ports.IGuardrailEvaluator>(),
+        });
+        // The estimated cost of the jobs that were sent and not closed yet.
+        services.TryAddSingleton<IPendingGenerationJobCostService>(provider => new PendingGenerationJobCostService(
+            provider.GetRequiredService<IGenerationJobLedger>(),
+            provider.GetRequiredService<IMediaCostService>()));
+        // The sweep of overdue pending jobs: registered always, does nothing unless Lari:Billing:GenerationJobs:Enabled is true.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService, GenerationJobSweepService>(
+            provider => new GenerationJobSweepService(
+                provider.GetRequiredService<IGenerationJobLedger>(),
+                provider,
+                provider.GetRequiredService<GenerationJobOptions>(),
+                provider.GetService<Lari.AI.Core.Secrets.Ports.ISecretEncryptionService>(),
+                provider.GetService<TimeProvider>(),
+                provider.GetService<ILogger<GenerationJobSweepService>>())));
         return services;
     }
 }

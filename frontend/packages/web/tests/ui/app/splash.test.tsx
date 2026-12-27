@@ -65,6 +65,35 @@ describe('splash handshake', () => {
     expect(splash()).toHaveClass('is-done');
   });
 
+  function pendingStylesheet(): HTMLLinkElement {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.media = 'print';
+    document.head.appendChild(link);
+    return link;
+  }
+
+  test('stays up while the non-blocking stylesheet has not arrived, so no unstyled page shows', () => {
+    installSplash();
+    const link = pendingStylesheet();
+    window.__lariSplashDone?.();
+    vi.advanceTimersByTime(2000);
+    expect(splash()).not.toHaveClass('is-done');
+    link.media = 'all';
+    vi.advanceTimersByTime(60);
+    expect(splash()).toHaveClass('is-done');
+    link.remove();
+  });
+
+  test('a stylesheet that never arrives does not hold the splash for ever', () => {
+    installSplash();
+    const link = pendingStylesheet();
+    window.__lariSplashDone?.();
+    vi.advanceTimersByTime(11000);
+    expect(splash()).toBeNull();
+    link.remove();
+  });
+
   test('is idempotent and never shows the slow message after the app is done', () => {
     installSplash();
     window.__lariSplashDone?.();

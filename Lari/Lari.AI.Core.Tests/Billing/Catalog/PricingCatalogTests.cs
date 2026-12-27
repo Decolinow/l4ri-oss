@@ -207,6 +207,37 @@ public sealed class PricingCatalogTests
         Assert.Throws<JsonException>(() => PricingCatalog.Parse("null"));
     }
 
+    [Theory]
+    [InlineData("2026-12-31T23:59:59Z", 1, "0.5")]
+    [InlineData("2027-01-01T00:00:00Z", 2, "1")]
+    public void AScheduledPriceTakesOverOnItsDay(string now, int input, string batch)
+    {
+        var document = PricingCatalog.Parse("""
+            { "schemaVersion": 1, "provider": "acme", "asOf": "2026-12-01", "currency": "USD", "sources": ["https://example.com"],
+              "entries": [ { "id": "m", "displayName": "M", "kind": "chat", "status": "verified", "sourceUrl": "https://example.com",
+                "prices": { "per_1m_input_tokens": 1, "per_1m_output_tokens": 4 },
+                "variants": [ { "name": "batch", "prices": { "per_1m_input_tokens": 0.5, "per_1m_output_tokens": 2 } } ],
+                "scheduledPrices": [ { "effectiveFrom": "2027-01-01",
+                  "prices": { "per_1m_input_tokens": 2, "per_1m_output_tokens": 8 },
+                  "variants": [ { "name": "batch", "prices": { "per_1m_input_tokens": 1, "per_1m_output_tokens": 4 } } ] } ] } ] }
+            """);
+        var catalog = new PricingCatalog([document], new FixedTime(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
+
+        var price = catalog.GetModelPricing("acme", "m")!;
+
+        Assert.Equal(input, price.PricePer1MInput);
+        Assert.Equal(decimal.Parse(batch, System.Globalization.CultureInfo.InvariantCulture), price.ForServiceTier("batch")!.PricePer1MInput);
+        Assert.Equal(input, catalog.GetUnitPrice("acme", "m", PricingUnits.Per1MInputTokens));
+        Assert.Equal(input, Assert.Single(catalog.GetEntries("acme")).Prices[PricingUnits.Per1MInputTokens]);
+        // A row of the old year keeps the old price after the change.
+        Assert.Equal(1m, price.AtDate(new DateOnly(2026, 12, 15)).PricePer1MInput);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     [Fact]
     public void EmbeddedCatalogResolvesKnownPricesAndKeepsUnknownUnknown()
     {
@@ -218,12 +249,51 @@ public sealed class PricingCatalogTests
         Assert.Equal(10m, sonnet.PricePer1MOutput);
         Assert.Equal(0.1m, sonnet.PricePer1MCacheRead);
 
+        var sonnet56 = catalog.GetModelPricing("anthropic", "claude-sonnet-5-6");
+        Assert.Equal((2m, 10m, 0.1m), (sonnet56!.PricePer1MInput, sonnet56.PricePer1MOutput, sonnet56.PricePer1MCacheRead!.Value));
+
+        var opus56 = catalog.GetModelPricing("anthropic", "claude-opus-5-6");
+        Assert.Equal((4m, 20m, 0.2m), (opus56!.PricePer1MInput, opus56.PricePer1MOutput, opus56.PricePer1MCacheRead!.Value));
+
         var haiku = catalog.GetModelPricing("anthropic", "claude-haiku-5-5");
         Assert.Equal(100_001, Assert.Single(haiku!.Tiers!).MinimumPromptTokens);
 
         Assert.Null(catalog.GetModelPricing("anthropic", "claude-not-a-model"));
         Assert.Null(catalog.GetModelPricing("heygen", "avatar-iv"));
         Assert.NotNull(catalog.GetModelPricing("openrouter", "anthropic/claude-sonnet-5.5"));
+    }
+
+    [Fact]
+    public void EveryShippedUnknownPriceSaysWhyAndSince()
+    {
+        static bool Dated(string? value) => value is not null && System.Text.RegularExpressions.Regex.IsMatch(value, @"\d{4}-\d{2}-\d{2}");
+
+        var catalog = PricingCatalog.Embedded;
+        var entries = catalog.Providers.SelectMany(provider => catalog.GetEntries(provider.Provider)).ToArray();
+
+        Assert.NotEmpty(entries);
+        Assert.Empty(entries
+            .Where(entry => !entry.IsVerified)
+            .Where(entry => string.IsNullOrWhiteSpace(entry.UnverifiedReason) || !(Dated(entry.AsOf) || Dated(entry.UnverifiedReason)))
+            .Select(entry => entry.Id));
+        Assert.Empty(entries
+            .SelectMany(entry => (entry.ServiceTiers ?? []).Where(tier => !tier.IsVerified).Select(tier => (entry, tier)))
+            .Where(row => string.IsNullOrWhiteSpace(row.tier.UnverifiedReason) || !(Dated(row.entry.AsOf) || Dated(row.tier.UnverifiedReason)))
+            .Select(row => $"{row.entry.Id} ({row.tier.Tier})"));
+    }
+
+    [Fact]
+    public void HeyGenEnginesWithoutAPublishedRateStayUnknown()
+    {
+        var catalog = PricingCatalog.Embedded;
+
+        Assert.Equal(4.83m, catalog.GetUnitPrice("heygen-media", "avatar_iv", PricingUnits.PerMinute));
+        Assert.NotNull(catalog.GetUnitPrice("heygen", "heygen-video", PricingUnits.PerMinute));
+        foreach (var engine in new[] { "avatar_iii", "avatar_v", "heygen-avatar-6", "heygen-avatar-6-turbo" })
+        {
+            Assert.False(catalog.Find("heygen", engine)!.IsVerified);
+            Assert.Null(catalog.GetUnitPrice("heygen", engine, PricingUnits.PerMinute));
+        }
     }
 
     [Theory]

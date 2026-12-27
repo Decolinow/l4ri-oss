@@ -164,6 +164,14 @@ public abstract class VectorStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DeleteCollection_UnknownCollection_DoesNotThrow()
+    {
+        var store = RequireStore();
+
+        await store.DeleteCollectionAsync($"lari-contract-missing-{Guid.NewGuid():N}", Ct);
+    }
+
+    [Fact]
     public async Task Delete_UnknownId_DoesNotThrow()
     {
         var (store, collection) = await NewCollectionAsync();

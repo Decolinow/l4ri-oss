@@ -115,7 +115,7 @@ public class BackgroundActionToolsTests
         var rig = new Rig();
         var (action, _) = await rig.Request();
         var stored = (await rig.H.Store.GetAsync(BackgroundHarness.Tenant, action.Id, Ct))!;
-        var big = """{"password":"p4ssw0rd-secret"} """ + new string('y', 20_000);
+        var big = """{"password":"p4ssw0rd-secret"} """ + new string('y', 60_000);
         await rig.H.Store.TryUpdateAsync(
             stored.Approve("a", null, rig.H.Clock.GetUtcNow()) with { Result = big }, stored.Version, Ct);
         var context = await rig.RunAsync();
@@ -123,7 +123,7 @@ public class BackgroundActionToolsTests
         var json = Parse(await rig.Tools.GetBackgroundAction(context, action.Id, Ct));
 
         Assert.DoesNotContain("p4ssw0rd-secret", json.GetRawText());
-        Assert.True(json.GetProperty("result").GetString()!.Length <= 8000);
+        Assert.True(json.GetProperty("result").GetString()!.Length <= 32_000);
         Assert.True(json.GetProperty("resultTruncated").GetBoolean());
     }
 

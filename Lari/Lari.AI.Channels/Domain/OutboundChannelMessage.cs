@@ -5,8 +5,11 @@ namespace Lari.AI.Channels.Domain;
 /// <see cref="Lari.AI.Channels.Ports.IChannelOutboundSender"/>. A message
 /// carries exactly one content kind: text (no attachments/template/buttons),
 /// media (first attachment wins), an approved template
-/// (<see cref="TemplateName"/>), or an interactive button list
-/// (<see cref="InteractiveButtons"/>).
+/// (<see cref="TemplateName"/>), or an interactive message: reply buttons
+/// (<see cref="InteractiveButtons"/>), a list (<see cref="InteractiveList"/>)
+/// or a link button (<see cref="InteractiveLink"/>).
+/// <see cref="TenantId"/> is the tenant a direct send is metered against, and <see cref="SpendReserved"/> says the
+/// caller already metered it, so a metering adapter must not count it again.
 /// </summary>
 public sealed record OutboundChannelMessage(
     string Channel,
@@ -20,4 +23,8 @@ public sealed record OutboundChannelMessage(
     IReadOnlyCollection<string>? TemplateBodyParameters = null,
     IReadOnlyCollection<string>? TemplateHeaderParameters = null,
     IReadOnlyCollection<ChannelInteractiveButton>? InteractiveButtons = null,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    ChannelInteractiveList? InteractiveList = null,
+    ChannelInteractiveLink? InteractiveLink = null,
+    string? TenantId = null,
+    bool SpendReserved = false);

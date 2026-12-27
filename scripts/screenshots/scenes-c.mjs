@@ -55,7 +55,7 @@ export const scenes = {
   async 'integrations-api-tool-authentication'({ browser }) {
     const p = await open(browser, '/admin/integrations', { height: 1100 }); await click(p, 'New API tool');
     await inModal(p, 'Authentication'); await p.waitForTimeout(500);
-    await p.locator('.ant-modal').getByLabel(/Authentication/).first().click().catch(() => {}); await p.waitForTimeout(500);
+    await p.locator('.ant-modal').getByRole('combobox', { name: 'Authentication type' }).click(); await p.waitForTimeout(500);
     await p.locator('.ant-select-item-option', { hasText: /Bearer/ }).first().click().catch(() => {}); await p.waitForTimeout(700);
     await p.locator('.ant-modal').getByLabel(/Secret/i).first().click().catch(() => {}); await p.waitForTimeout(600);
     await shot(p, 'integrations-api-tool-authentication'); await p.context().close();

@@ -7,8 +7,9 @@ namespace Lari.AI.Runtime.Memory.Graph.Extraction;
 
 /// <summary>
 /// Canonical keys, ids and the conservative resolution of entities of one user. Same type and same folded name are one entity; an
-/// alias is merged only when the memory itself states it in one quote; anything else (a first name against a full name, an
-/// abbreviation, a near spelling) is not merged and at most produces a hint. Never across users, never across types.
+/// alias is merged only when the memory itself states it in one quote or writes two well-known spellings of one thing; anything
+/// else (a first name against a full name, another abbreviation, a near spelling) is not merged and at most produces a hint.
+/// Never across users, never across types.
 /// </summary>
 public static class EntityResolver
 {
@@ -16,6 +17,38 @@ public static class EntityResolver
     [
         @"aka", @"a\.k\.a\.", @"also known as", @"also called", @"(?:tamb[eé]m|tbm) conhecid[oa] como", @"(?:tamb[eé]m|tbm) chamad[oa] de", @"conhecid[oa] como"
     ];
+
+    // Unambiguous spellings of one thing, the preferred one first.
+    private static readonly string[][] KnownSpellings =
+    [
+        ["PostgreSQL", "Postgres"],
+        ["MongoDB", "Mongo"],
+        ["Kubernetes", "K8s"],
+        ["JavaScript", "JS"],
+        ["TypeScript", "TS"],
+        ["New York", "NYC"]
+    ];
+
+    /// <summary>
+    /// Which name to keep when a memory writes one thing in two well-known spellings: the preferred spelling as written, with the
+    /// other one as its alias. A memory that writes only one of them keeps <paramref name="name"/> and no alias.
+    /// </summary>
+    public static (string Name, string? Alias) PreferredSpelling(string content, string name)
+    {
+        var group = Array.Find(KnownSpellings, spellings => spellings.Contains(name, StringComparer.OrdinalIgnoreCase));
+        if (group is null)
+        {
+            return (name, null);
+        }
+
+        var written = group
+            .Select(spelling => Regex.Match(
+                content, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(spelling)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            .Where(match => match.Success)
+            .Select(match => match.Value)
+            .ToArray();
+        return written.Length < 2 ? (name, null) : (written[0], written[1]);
+    }
 
     /// <summary>
     /// Builds the key that identifies an entity within a memory: the type, a colon and the folded name.

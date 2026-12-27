@@ -37,7 +37,7 @@ public class MemoryRankingStrategyBenchmarks
         Seed(ftBackend, "ft", 25);
 
         var scoreMergeRanker = new ScoreMergeRanker();
-        var rrfRanker = new FusedMemoryRanker(new Lari.AI.Runtime.Retrieval.Fusion.ReciprocalRankFusion());
+        var rrfRanker = new ReciprocalRankFusionMemoryRanker();
 
         _scoreMergeService = new CompositeMemoryService(
             [ftBackend, vectorBackend, graphBackend],
@@ -51,7 +51,7 @@ public class MemoryRankingStrategyBenchmarks
         _graphBoostedService = new CompositeMemoryService(
             [ftBackend, vectorBackend, graphBackend],
             rankingPolicyStore: new FixedRankingPolicyStore(MemoryRankingStrategyKind.GraphBoosted),
-            rankers: [scoreMergeRanker, rrfRanker, new StubGraphBoostedRanker()]);
+            rankers: [scoreMergeRanker, rrfRanker, new GraphBoostedMemoryRanker()]);
     }
 
     [Benchmark(Baseline = true)]
@@ -114,22 +114,11 @@ public class MemoryRankingStrategyBenchmarks
         public Task<bool> DeleteAsync(string tenantId, string userId, string memoryId, CancellationToken ct = default) => Task.FromResult(true);
     }
 
-    private sealed class StubGraphBoostedRanker : IMemoryResultRanker
-    {
-        public MemoryRankingStrategyKind Strategy => MemoryRankingStrategyKind.GraphBoosted;
-
-        public IReadOnlyList<MemorySearchResult> Rank(
-            IReadOnlyDictionary<string, IReadOnlyList<MemorySearchResult>> resultsByBackend,
-            MemoryRankingPolicy policy)
-        {
-            var all = resultsByBackend.Values.SelectMany(r => r).ToList();
-            return all.OrderByDescending(r => r.Score).Take(policy.FinalTopK).ToList();
-        }
-    }
-
     private sealed class FixedRankingPolicyStore : IMemoryRankingPolicyStore
     {
         private readonly MemoryRankingStrategyKind _strategy;
+
+        public Task DeleteAsync(string tenantId, AgentId agentId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public FixedRankingPolicyStore(MemoryRankingStrategyKind strategy)
         {

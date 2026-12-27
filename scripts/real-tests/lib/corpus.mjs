@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(here, '..', '..', '..');
 const CORPUS_DIR = resolve(here, '..', 'corpus');
 
-const EXCLUDED_PREFIXES = ['docs/roadmap/', 'docs/adr/', 'docs/proposals/', 'docs/oss-planning-archive/', 'docs/frontend/admin-ui-review.md', 'docs/documentation-coverage.md', 'docs/pending-work.md', 'docs/observability/quality-audit-2026-11-25.md', 'docs/observability/performance-and-storage-review.md', 'docs/operations/verification-2026-11-24-infra-cluster.md', 'scripts/internal/'];
+const EXCLUDED_PREFIXES = ['docs/roadmap/', 'docs/adr/', 'docs/proposals/', 'docs/oss-planning-archive/', 'docs/documentation-coverage.md', 'docs/pending-work.md', 'docs/observability/performance-and-storage-review.md', 'docs/operations/verification-2026-11-24-infra-cluster.md', 'scripts/internal/'];
 
 // The small corpus keeps the run cheap (every file is embedded and, with entity extraction on, sent to a chat model; every question is
 // a model run): a fixed selection of the gold questions in each difficulty, the files they need and a few more files as distractors.
@@ -30,6 +30,16 @@ export function loadCorpus(size = corpusSize()) {
   const needed = new Set(questions.flatMap((question) => question.sources ?? []));
   const distractors = allFiles.filter((file) => !needed.has(file)).slice(0, SMALL_DISTRACTORS);
   const files = allFiles.filter((file) => needed.has(file) || distractors.includes(file));
+  return { files, questions };
+}
+
+/** 'en' (default: the documentation corpus) or 'pt' (the Portuguese set), from LARI_RAG_QUESTIONS. */
+export function questionSet() {
+  return (process.env.LARI_RAG_QUESTIONS || 'en').toLowerCase() === 'pt' ? 'pt' : 'en';
+}
+
+export function loadPortugueseCorpus() {
+  const { files, questions } = JSON.parse(readFileSync(join(CORPUS_DIR, 'rag-questions-pt.json'), 'utf8'));
   return { files, questions };
 }
 

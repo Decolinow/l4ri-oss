@@ -54,7 +54,8 @@ internal sealed class BedrockRequestShaper(BedrockOptions options)
         ApplySampling(shaped, profile, chatOptions, thinking.Active);
         var explicitThinking = thinking.Fields.TryGetValue("thinking", out var thinkingField)
             && thinkingField is Dictionary<string, object?> { } thinkingBody && thinkingBody.GetValueOrDefault("type") is "adaptive" or "enabled";
-        ApplyTools(shaped, chatOptions, explicitThinking || profile.ForcedToolChoiceRejected);
+        var hasToolBlocks = materialized.Any(m => m.Contents.Any(c => c is FunctionCallContent or FunctionResultContent));
+        ApplyTools(shaped, chatOptions, explicitThinking || profile.ForcedToolChoiceRejected, hasToolBlocks);
         ApplyStructuredOutput(shaped, profile, chatOptions);
         ApplyCaching(shaped, profile, modelId);
         ApplyTierAndLatency(shaped);
@@ -294,9 +295,9 @@ internal sealed class BedrockRequestShaper(BedrockOptions options)
             : config;
     }
 
-    private void ApplyTools(BedrockShapedRequest shaped, ChatOptions? chatOptions, bool forcedChoiceRejected)
+    private void ApplyTools(BedrockShapedRequest shaped, ChatOptions? chatOptions, bool forcedChoiceRejected, bool hasToolBlocks)
     {
-        var tools = BedrockChatClient.BuildToolConfig(chatOptions);
+        var tools = BedrockChatClient.BuildToolConfig(chatOptions, hasToolBlocks);
         if (tools is null)
         {
             return;

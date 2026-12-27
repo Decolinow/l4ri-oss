@@ -18,4 +18,10 @@ public sealed class GoogleVertexHostPolicy
     /// <c>localhost</c> or a <c>*.localhost</c> name is accepted only when listed by its exact name.
     /// </summary>
     public IReadOnlyList<string> AllowedApiEndpoints { get; set; } = DefaultAllowedApiEndpoints;
+
+    /// <summary>
+    /// <c>Lari:Providers:GoogleVertex:AllowHostCredentials</c>. Off by default: a module built from tenant configuration is refused instead of
+    /// using the application default credentials of the host, which would also let the tenant choose the Google Cloud project.
+    /// </summary>
+    public bool AllowHostCredentials { get; set; }
 }

@@ -22,10 +22,10 @@ public sealed record RegisterUserCommand(
             || string.IsNullOrWhiteSpace(Email)
             || string.IsNullOrWhiteSpace(DisplayName)
             || string.IsNullOrEmpty(Password)
-            || Password.Length < 8)
+            || Password.Length < 10)
         {
             throw new ArgumentException(
-                "Tenant, email, name, and a password of at least 8 characters are required.");
+                "Tenant, email, name, and a password of at least 10 characters are required.");
         }
 
         var userName = (UserName ?? Email.Trim().Split('@')[0]).Trim().ToLowerInvariant();

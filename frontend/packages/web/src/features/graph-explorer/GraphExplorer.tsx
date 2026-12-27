@@ -10,6 +10,7 @@ import { GraphLegend } from './GraphLegend';
 import { GraphListView } from './GraphListView';
 import { GraphFilterPanel, GraphToolbar } from './GraphToolbar';
 import { resolveGraphLabels, type GraphExplorerLabels } from './labels';
+import { getLanguage } from '../../i18n';
 import { GRAPH_NODE_LIMIT_STEP, connectionsOf, edgeKindOf } from './model';
 import { useGraphExplorer, type UseGraphExplorerOptions } from './useGraphExplorer';
 import type { GraphConnection, GraphDetailContent, GraphEdge, GraphEdgeStyle, GraphKindStyle, GraphModel, GraphNode } from './types';
@@ -65,7 +66,9 @@ export function GraphExplorer<N = unknown, E = unknown>(props: GraphExplorerProp
     model, labels: labelOverrides, ariaLabel, loading, emptyState, renderNodeDetail, renderEdgeDetail, filterExtra, onResetExtraFilters,
     toolbarLeading, toolbarTrailing, notice, nodeColumns, edgeColumns, formatCount = String, className, ...options
   } = props;
-  const labels = useMemo(() => resolveGraphLabels(labelOverrides), [labelOverrides]);
+  const language = getLanguage();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the default labels depend on the language.
+  const labels = useMemo(() => resolveGraphLabels(labelOverrides), [labelOverrides, language]);
   const state = useGraphExplorer<N, E>(model, options);
   const canvasRef = useRef<GraphCanvasHandle | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);

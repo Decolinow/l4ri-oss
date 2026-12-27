@@ -54,6 +54,15 @@ export interface SystemStatusApprovals {
   backgroundRunning: number;
 }
 
+/** The last run of one scheduled job in the tenant; the duration is null while it runs. */
+export interface SystemStatusScheduledTrigger {
+  name: string;
+  lastStartedAt: string;
+  lastDurationSeconds: number | null;
+  outcome: string;
+  error: string | null;
+}
+
 /** One retention setting in force; `seconds` is null for a setting that is off. */
 export interface SystemStatusRetentionRow {
   key: string;
@@ -149,6 +158,7 @@ export interface SystemStatusReport {
   budgets: { active: number; breached: number } | null;
   approvals: SystemStatusApprovals | null;
   host: SystemStatusHost | null;
+  scheduledTriggers?: SystemStatusScheduledTrigger[] | null;
   hostWithheld: boolean;
   unavailable: SystemStatusUnavailable[];
 }

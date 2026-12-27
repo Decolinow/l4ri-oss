@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Flex, Input, Select, Typography } from 'antd';
+import { t } from '../../i18n';
 
 const CUSTOM_VALUE = '__lari-custom-value__';
 
@@ -44,8 +45,8 @@ export function LariComboSelect({
   onChange,
   options,
   allowCustom = true,
-  customLabel = 'Custom value…',
-  customPlaceholder = 'Enter a value',
+  customLabel = t('Custom value…'),
+  customPlaceholder = t('Enter a value'),
   customAriaLabel,
   emptyHint,
   loading,
@@ -67,7 +68,7 @@ export function LariComboSelect({
   ], [options, allowCustom, customLabel]);
 
   if (loading) {
-    return <Select id={id} aria-label={ariaLabel} loading disabled placeholder="Loading…" className="lari-u-width-100-percent" />;
+    return <Select id={id} aria-label={ariaLabel} loading disabled placeholder={t('Loading…')} className="lari-u-width-100-percent" />;
   }
 
   if (options.length === 0) {
@@ -120,7 +121,7 @@ export function LariComboSelect({
       />
       {customMode && (
         <Input
-          aria-label={customAriaLabel ?? (ariaLabel ? `${ariaLabel} (custom)` : 'Custom value')}
+          aria-label={customAriaLabel ?? (ariaLabel ? t('{label} (custom)', { label: ariaLabel }) : t('Custom value'))}
           value={value}
           status={status}
           placeholder={customPlaceholder}

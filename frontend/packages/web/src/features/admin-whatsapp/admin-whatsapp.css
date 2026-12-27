@@ -1,0 +1,33 @@
+.admin-whatsapp__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 992px) {
+  .admin-whatsapp__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.admin-whatsapp,
+.admin-whatsapp__grid > *,
+.admin-whatsapp__text { min-width: 0; overflow-wrap: anywhere; }
+
+/* Controls a finger has to hit: 44 px on a phone or any touch screen. */
+@media (max-width: 767px), (pointer: coarse) {
+  .admin-whatsapp .ant-btn,
+  .admin-whatsapp .ant-input,
+  .admin-whatsapp .ant-select-single,
+  .admin-whatsapp-dialog .ant-btn,
+  .admin-whatsapp-dialog .ant-input,
+  .admin-whatsapp-dialog .ant-select-single { min-height: 44px; }
+}
+
+.admin-whatsapp__danger {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lari-space-2);
+  width: 100%;
+  padding-top: var(--lari-space-2);
+  border-top: 1px solid var(--ant-color-error-border, rgba(255, 77, 79, 0.4));
+}

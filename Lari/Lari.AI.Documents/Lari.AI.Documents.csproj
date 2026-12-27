@@ -22,4 +22,8 @@
     <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lari.AI.Documents.Tests" />
+  </ItemGroup>
+
 </Project>

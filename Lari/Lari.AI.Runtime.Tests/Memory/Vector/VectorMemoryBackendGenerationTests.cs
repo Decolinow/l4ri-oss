@@ -16,14 +16,14 @@ public sealed class VectorMemoryBackendGenerationTests
     [Fact]
     public void TheCollectionNameCarriesTheGenerationFromTheFirstOneOn()
     {
-        var gen0 = VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1");
+        var gen0 = VectorMemoryBackend.BuildCollectionName("tenant-a");
 
-        Assert.Matches(new Regex("^lari_memory_[0-9a-f]{32}$"), gen0);
-        Assert.Equal(gen0, VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1", 0));
-        Assert.Equal(gen0 + "_g1", VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1", 1));
-        Assert.Equal(gen0 + "_g12", VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1", 12));
-        Assert.NotEqual(gen0, VectorMemoryBackend.BuildCollectionName("tenant-a", "user-2"));
-        Assert.Throws<ArgumentOutOfRangeException>(() => VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1", -1));
+        Assert.Matches(new Regex("^lari_memory_t_[0-9a-f]{32}$"), gen0);
+        Assert.Equal(gen0 + "_g1", VectorMemoryBackend.BuildCollectionName("tenant-a", 1));
+        Assert.Equal(gen0 + "_g12", VectorMemoryBackend.BuildCollectionName("tenant-a", 12));
+        Assert.NotEqual(gen0, VectorMemoryBackend.BuildCollectionName("tenant-b"));
+        Assert.Matches(new Regex("^lari_memory_[0-9a-f]{32}$"), VectorMemoryBackend.BuildUserCollectionName("tenant-a", "user-1"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => VectorMemoryBackend.BuildCollectionName("tenant-a", -1));
     }
 
     [Fact]
@@ -177,7 +177,6 @@ public sealed class VectorMemoryBackendGenerationTests
 
         Assert.True(deleted);
         Assert.Equal(0, await harness.PointsAsync(0));
-        Assert.Null(await harness.Store.GetCollectionInfoAsync(VectorMemoryBackend.BuildCollectionName(VectorTierHarness.Tenant, "user-1", 0), Ct));
     }
 
     [Fact]

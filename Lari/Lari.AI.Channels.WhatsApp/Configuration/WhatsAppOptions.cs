@@ -1,3 +1,5 @@
+using Lari.AI.Core.ChannelSettings;
+
 namespace Lari.AI.Channels.WhatsApp.Configuration;
 
 /// <summary>
@@ -12,11 +14,17 @@ public sealed class WhatsAppOptions
     public const string SectionName = "WhatsApp";
 
     /// <summary>
-    /// Meta Graph API version segment, e.g. <c>v23.0</c> or <c>23.0</c>. Must be updated as
+    /// <c>Modules:whatsapp:Mode</c> for the host's tenant while it saved no configuration. Null: <see cref="WhatsAppMode.Meta"/>
+    /// when a phone number id is configured, else <see cref="WhatsAppMode.Off"/>.
+    /// </summary>
+    public WhatsAppMode? Mode { get; set; }
+
+    /// <summary>
+    /// Meta Graph API version segment, e.g. <c>v27.0</c> or <c>27.0</c>. Must be updated as
     /// Meta deprecates versions — never hardcoded in the API client. The client refuses any value that is not
     /// <c>v{major}.{minor}</c> (it is placed in the request path) before it sends a request.
     /// </summary>
-    public string GraphApiVersion { get; set; } = "v23.0";
+    public string GraphApiVersion { get; set; } = "v27.0";
 
     /// <summary>
     /// Graph API base address (default <c>https://graph.facebook.com/</c>). A proxy, regional endpoint or local fake
@@ -119,10 +127,30 @@ public sealed class WhatsAppOptions
         "Não consegui processar sua solicitação no momento. Por favor, tente novamente.";
 
     /// <summary>
+    /// Where the console is opened from a phone, put before a console path an answer links to. Empty: the answer only names the screen.
+    /// </summary>
+    public string? ConsoleBaseUrl { get; set; }
+
+    /// <summary>
     /// Sent when a run requests human approval before continuing.
     /// </summary>
     public string ApprovalRequiredMessage { get; set; } =
         "Sua solicitação requer aprovação de um atendente humano e será tratada em breve.";
+
+    /// <summary>
+    /// Lets the agent ask the contact a question with <c>ask_user_question</c>: the options are sent numbered and the next message of the
+    /// same contact answers. Off by default; it needs a run store that records answers.
+    /// </summary>
+    public bool UserQuestionsEnabled { get; set; }
+
+    /// <summary>Closing line of a question with one choice.</summary>
+    public string UserQuestionChoiceHint { get; set; } = "Responda com o número da opção ou escreva sua resposta.";
+
+    /// <summary>Closing line of a question that takes several choices.</summary>
+    public string UserQuestionMultiChoiceHint { get; set; } = "Responda com um ou mais números (ex.: 1, 3) ou escreva sua resposta.";
+
+    /// <summary>Closing line of a message with several questions.</summary>
+    public string UserQuestionLinesHint { get; set; } = "Responda com uma linha para cada pergunta, na ordem: o número da opção ou sua resposta.";
 
     /// <summary>
     /// Maximum size, in bytes, of an inbound webhook body. Larger bodies are

@@ -261,9 +261,10 @@ public sealed class GrpcModuleInvocationClient : IModuleInvocationClient, IDispo
             return _channelFactory(target.Endpoint);
         }
 
+        var (address, options) = GrpcChannelTarget.Resolve(target.Endpoint, _retryOptions);
         if (clientCertificate is null)
         {
-            return GrpcChannel.ForAddress(target.Endpoint);
+            return GrpcChannel.ForAddress(address, options);
         }
 
         var handler = new SocketsHttpHandler
@@ -274,8 +275,21 @@ public sealed class GrpcModuleInvocationClient : IModuleInvocationClient, IDispo
             },
         };
 
-        return GrpcChannel.ForAddress(target.Endpoint, new GrpcChannelOptions { HttpHandler = handler });
+        options.HttpHandler = handler;
+        return GrpcChannel.ForAddress(address, options);
     }
+
+    /// <summary>
+    /// The size limits of an outbound channel are the ones the transport is configured with (<see cref="DistributionTransportOptions.MaxReceiveMessageSize"/>
+    /// for the answers it reads, <see cref="DistributionTransportOptions.MaxSendMessageSize"/> for the requests it sends), so a result the
+    /// worker is allowed to send is not refused by the client's own default of 4 MiB.
+    /// </summary>
+    internal static GrpcChannelOptions CreateChannelOptions(DistributionTransportOptions options)
+        => new()
+        {
+            MaxReceiveMessageSize = options.MaxReceiveMessageSize,
+            MaxSendMessageSize = options.MaxSendMessageSize,
+        };
 
     private static Metadata? CreateChannelMetadata(X509Certificate2? clientCertificate)
         => clientCertificate is null

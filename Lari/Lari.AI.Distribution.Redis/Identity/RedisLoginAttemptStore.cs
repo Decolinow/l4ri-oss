@@ -73,6 +73,52 @@ public sealed class RedisLoginAttemptStore : ILoginAttemptStore
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Compare and set: the new entry is written only if the key still holds what was read (a <c>WATCH</c> transaction), and the
+    /// read is repeated otherwise, so no concurrent failure is lost.
+    /// </remarks>
+    public async ValueTask<LoginAttemptIncrement> IncrementAsync(
+        string key,
+        int maxAttempts,
+        TimeSpan lockoutDuration,
+        CancellationToken cancellationToken = default)
+    {
+        var database = _redis.GetDatabase();
+        var redisKey = AttemptKey(key);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var value = await database.StringGetAsync(redisKey);
+            var now = _clock.GetUtcNow();
+            var entry = value.IsNullOrEmpty ? null : JsonSerializer.Deserialize<Entry>(value.ToString());
+            var live = entry is not null && entry.ExpiresAt > now ? entry : null;
+            if (live?.LockedUntil is { } lockedUntil && lockedUntil > now)
+            {
+                return new LoginAttemptIncrement(new LoginAttemptState(live.FailureCount, lockedUntil), AlreadyLocked: true);
+            }
+
+            var count = (live?.FailureCount ?? 0) + 1;
+            var state = new LoginAttemptState(count, count >= maxAttempts ? now.Add(lockoutDuration) : null);
+            var expiresAt = now.Add(_entryLifetime);
+            if (state.LockedUntil is { } until && until > expiresAt)
+            {
+                expiresAt = until;
+            }
+
+            var transaction = database.CreateTransaction();
+            transaction.AddCondition(value.IsNull ? Condition.KeyNotExists(redisKey) : Condition.StringEqual(redisKey, value));
+            _ = transaction.StringSetAsync(
+                redisKey,
+                JsonSerializer.Serialize(new Entry(state.FailureCount, state.LockedUntil, expiresAt)),
+                expiresAt - now);
+            if (await transaction.ExecuteAsync())
+            {
+                return new LoginAttemptIncrement(state, AlreadyLocked: false);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
     /// <remarks>Deletes the key.</remarks>
     public async ValueTask ResetAsync(
         string key,

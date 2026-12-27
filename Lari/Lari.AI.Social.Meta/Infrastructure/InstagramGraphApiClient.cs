@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Lari.AI.Social.Application;
 using Lari.AI.Social.Domain;
+using Lari.AI.Social.Meta.Application;
 using Lari.AI.Social.Meta.Configuration;
 using Lari.AI.Social.Meta.Ports;
 using Lari.AI.Social.Ports;
@@ -47,6 +48,15 @@ public sealed class InstagramGraphApiClient(
         => PublishAsync(content, mediaUrl, isVideo, idempotencyKey, null, cancellationToken);
 
     /// <inheritdoc/>
+    public Task<PublishResult> PublishAsync(
+        PublishableContent content,
+        IReadOnlyList<InstagramMediaItem> media,
+        string idempotencyKey,
+        string? coverUrl,
+        CancellationToken cancellationToken)
+        => PublishMediaAsync(content, media, idempotencyKey, coverUrl, cancellationToken);
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Failures before any request are non-retryable: <c>invalid_sponsor_ids</c> (more than two), <c>invalid_api_version</c>, <c>channel_account_not_authorized</c>, <c>provider_not_configured</c> and an invalid account id.
     /// A container remembered for the tenant and idempotency key is reused. A container that stays unready is a retryable <c>container_not_ready</c>; an <c>ERROR</c> container is permanent and is forgotten.
@@ -59,7 +69,27 @@ public sealed class InstagramGraphApiClient(
         string idempotencyKey,
         string? coverUrl,
         CancellationToken cancellationToken)
+        => await PublishMediaAsync(content, [new InstagramMediaItem(mediaUrl, isVideo)], idempotencyKey, coverUrl, cancellationToken)
+            .ConfigureAwait(false);
+
+    private async Task<PublishResult> PublishMediaAsync(
+        PublishableContent content,
+        IReadOnlyList<InstagramMediaItem> media,
+        string idempotencyKey,
+        string? coverUrl,
+        CancellationToken cancellationToken)
     {
+        var validation = InstagramAssetSpec.Validate(content);
+        if (validation is not null || media.Count != content.MediaStorageKeys.Count || media.Any(item => string.IsNullOrWhiteSpace(item.PublicUrl)))
+        {
+            return PublishResult.Failure("invalid_asset", validation ?? "Every Instagram media attachment needs a public URL.");
+        }
+
+        if (media.Count > 1 && coverUrl is not null)
+        {
+            return PublishResult.Failure("invalid_asset", "Instagram carousel items do not accept a separate cover asset.");
+        }
+
         var sponsorIds = PlatformMetadataReader.GetList(content.PlatformMetadata, PlatformMetadataKeys.Instagram.SponsorIds);
         if (sponsorIds.Count > 2)
         {
@@ -114,7 +144,7 @@ public sealed class InstagramGraphApiClient(
         if (creationId is null)
         {
             var (createdId, createFailure) = await CreateContainerAsync(
-                content, mediaUrl, isVideo, coverUrl, sponsorIds, igUserId, accessToken, cancellationToken).ConfigureAwait(false);
+                content, media, coverUrl, sponsorIds, igUserId, accessToken, cancellationToken).ConfigureAwait(false);
             if (createFailure is not null)
             {
                 return createFailure;
@@ -192,20 +222,57 @@ public sealed class InstagramGraphApiClient(
 
     private async Task<(string? Id, PublishResult? Failure)> CreateContainerAsync(
         PublishableContent content,
-        string mediaUrl,
-        bool isVideo,
+        IReadOnlyList<InstagramMediaItem> media,
         string? coverUrl,
         IReadOnlyList<string> sponsorIds,
         string igUserId,
         string accessToken,
         CancellationToken cancellationToken)
     {
+        if (media.Count == 1)
+        {
+            return await CreateRawContainerAsync(
+                BuildContainerBody(content, media[0].PublicUrl, media[0].IsVideo, coverUrl, sponsorIds, accessToken),
+                igUserId,
+                accessToken,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var childIds = new List<string>(media.Count);
+        foreach (var item in media)
+        {
+            var (childId, childFailure) = await CreateRawContainerAsync(
+                BuildCarouselChildBody(item, accessToken), igUserId, accessToken, cancellationToken).ConfigureAwait(false);
+            if (childFailure is not null)
+            {
+                return (null, childFailure);
+            }
+
+            var childFailureToProcess = await WaitForContainerAsync(childId!, accessToken, cancellationToken).ConfigureAwait(false);
+            if (childFailureToProcess is not null)
+            {
+                return (null, childFailureToProcess);
+            }
+
+            childIds.Add(childId!);
+        }
+
+        return await CreateRawContainerAsync(
+            BuildCarouselContainerBody(content, childIds, sponsorIds, accessToken), igUserId, accessToken, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<(string? Id, PublishResult? Failure)> CreateRawContainerAsync(
+        Dictionary<string, object?> body,
+        string igUserId,
+        string accessToken,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            using var createRequest = new HttpRequestMessage(
-                HttpMethod.Post, $"/{ApiVersion}/{igUserId}/media")
+            using var createRequest = new HttpRequestMessage(HttpMethod.Post, $"/{ApiVersion}/{igUserId}/media")
             {
-                Content = JsonContent.Create(BuildContainerBody(content, mediaUrl, isVideo, coverUrl, sponsorIds, accessToken))
+                Content = JsonContent.Create(body)
             };
 
             var createResponse = await GraphHttp.SendAsync(_httpClient, createRequest, _options.RequestTimeoutSeconds, cancellationToken)
@@ -232,6 +299,55 @@ public sealed class InstagramGraphApiClient(
         {
             return (null, PublishFailures.Transport(Safe(exception.Message, accessToken), retryable: true));
         }
+    }
+
+    private static Dictionary<string, object?> BuildCarouselChildBody(InstagramMediaItem media, string accessToken)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            [media.IsVideo ? "video_url" : "image_url"] = media.PublicUrl,
+            ["is_carousel_item"] = true,
+            ["access_token"] = accessToken
+        };
+
+        if (media.IsVideo)
+        {
+            body["media_type"] = "VIDEO";
+        }
+
+        return body;
+    }
+
+    private static Dictionary<string, object?> BuildCarouselContainerBody(
+        PublishableContent content,
+        IReadOnlyList<string> childIds,
+        IReadOnlyList<string> sponsorIds,
+        string accessToken)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["media_type"] = "CAROUSEL",
+            ["children"] = string.Join(',', childIds),
+            ["caption"] = content.Caption,
+            ["access_token"] = accessToken
+        };
+
+        if (PlatformMetadataReader.GetBool(content.PlatformMetadata, PlatformMetadataKeys.Instagram.IsAiGenerated) is { } isAi)
+        {
+            body["is_ai_generated"] = isAi;
+        }
+
+        if (PlatformMetadataReader.GetBool(content.PlatformMetadata, PlatformMetadataKeys.Instagram.PaidPartnership) is { } paid)
+        {
+            body["is_paid_partnership"] = paid;
+        }
+
+        if (sponsorIds.Count > 0)
+        {
+            body["branded_content_sponsor_ids"] = sponsorIds;
+        }
+
+        return body;
     }
 
     private static Dictionary<string, object?> BuildContainerBody(

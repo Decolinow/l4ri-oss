@@ -68,6 +68,20 @@ groups:
         annotations:
           summary: 'Runs are being stopped by budgets'
           runbook: 'Open Budgets: raise the limit or find the agent or user that consumes it (the usage analytics screen shows the attribution).'
+      - alert: LariBudgetHoldFallbackLocal
+        expr: 'increase(lari_budget_holds_fallback_total{to="local"}[5m]) > 0'
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Budget holds are kept in each replica alone'
+          runbook: 'Neither Redis nor the durable store answers the budget holds, so replicas do not see each other''s calls in flight and a budget can be overshot by them. Restore MongoDB or PostgreSQL first, then Redis; the rule clears 5 minutes after the last fallback.'
+      - alert: LariBudgetHoldFallbackDurable
+        expr: 'increase(lari_budget_holds_fallback_total{to="durable"}[5m]) > 0'
+        labels:
+          severity: info
+        annotations:
+          summary: 'Budget holds skip Redis and go to the database'
+          runbook: 'The budgets stay exact, but every model call pays a database round trip. Check Redis (LariRedisUnreachable, latency against Lari:Billing:Holds:StoreTimeout) and the API logs.'
       - alert: LariLedgerRowLost
         expr: 'increase(lari_ledger_write_failures_total{outcome="lost"}[10m]) > 0'
         labels:
@@ -167,14 +181,14 @@ groups:
           summary: 'A dependency fails its probe: {{ $labels.dependency }}'
           runbook: 'Infrastructure, dependency health and the row of the store; check the store pod or container and its credentials.'
       - alert: LariContainerOomKilled
-        expr: 'increase(container_oom_events_total{service!="", service!="POD"}[10m]) > 0'
+        expr: 'increase(container_oom_events_total{service!="", service!="POD", namespace="__RELEASE_NAMESPACE__"}[10m]) > 0'
         labels:
           severity: critical
         annotations:
           summary: 'A container was OOM-killed: {{ $labels.service }}'
           runbook: 'Rightsizing: memory peak against the limit; raise the limit and the request together. Neo4j and MongoDB keep caches inside the limit.'
       - alert: LariContainerMemoryNearLimit
-        expr: 'max by (service) (container_memory_working_set_bytes{service!="", service!="POD"}) / max by (service) (container_spec_memory_limit_bytes{service!="", service!="POD"} > 0) > 0.9'
+        expr: 'max by (service) (container_memory_working_set_bytes{service!="", service!="POD", namespace="__RELEASE_NAMESPACE__"}) / max by (service) (container_spec_memory_limit_bytes{service!="", service!="POD", namespace="__RELEASE_NAMESPACE__"} > 0) > 0.9'
         for: 10m
         labels:
           severity: warning
@@ -182,7 +196,7 @@ groups:
           summary: 'A container is above 90 percent of its memory limit: {{ $labels.service }}'
           runbook: 'Infrastructure, memory against limit; Rightsizing for the new limit.'
       - alert: LariContainerCpuThrottled
-        expr: 'sum by (service) (rate(container_cpu_cfs_throttled_periods_total{service!="", service!="POD"}[5m])) / sum by (service) (rate(container_cpu_cfs_periods_total{service!="", service!="POD"}[5m])) > 0.25'
+        expr: 'sum by (service) (rate(container_cpu_cfs_throttled_periods_total{service!="", service!="POD", namespace="__RELEASE_NAMESPACE__"}[5m])) / sum by (service) (rate(container_cpu_cfs_periods_total{service!="", service!="POD", namespace="__RELEASE_NAMESPACE__"}[5m])) > 0.25'
         for: 15m
         labels:
           severity: warning
@@ -190,14 +204,14 @@ groups:
           summary: 'A container is CPU throttled more than 25 percent of the time: {{ $labels.service }}'
           runbook: 'Raise the CPU limit (Rightsizing) or reduce the load; throttling shows as latency, not errors.'
       - alert: LariContainerRestarting
-        expr: 'increase(kube_pod_container_status_restarts_total[30m]) > 2'
+        expr: 'increase(kube_pod_container_status_restarts_total{namespace="__RELEASE_NAMESPACE__"}[30m]) > 2'
         labels:
           severity: warning
         annotations:
           summary: 'A container restarted more than twice in 30 minutes: {{ $labels.container }}'
           runbook: 'kubectl describe pod and kubectl logs --previous; the termination reason says OOMKilled, Error or a failed probe.'
       - alert: LariVolumeNearlyFull
-        expr: 'kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.15'
+        expr: 'kubelet_volume_stats_available_bytes{namespace="__RELEASE_NAMESPACE__"} / kubelet_volume_stats_capacity_bytes{namespace="__RELEASE_NAMESPACE__"} < 0.15'
         for: 10m
         labels:
           severity: warning

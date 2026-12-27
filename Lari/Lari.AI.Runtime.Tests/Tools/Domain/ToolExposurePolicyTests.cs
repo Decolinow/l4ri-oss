@@ -85,6 +85,45 @@ public sealed class ToolExposurePolicyTests
         Assert.DoesNotContain(options!.Tools?.OfType<AIFunction>() ?? [], candidate => candidate.Name == "secure_tool");
     }
 
+    // The server setting, or the agent's own mode over a server that shows everything.
+    [Theory]
+    [InlineData(ToolExposureMode.Deferred, null)]
+    [InlineData(ToolExposureMode.Always, ToolExposureMode.Deferred)]
+    [InlineData(ToolExposureMode.Always, ToolExposureMode.PermittedOnly)]
+    public async Task ToolSearch_NeitherDeclaresNorWithholdsAToolTheUserCannotExecute(ToolExposureMode server, ToolExposureMode? own)
+    {
+        var registry = new InMemoryToolRegistry();
+        await registry.RegisterAsync(new SecureTool(), cancellationToken: TestContext.Current.CancellationToken);
+        var secure = (await registry.ListAsync(ToolQuery.All, cancellationToken: TestContext.Current.CancellationToken)).Single();
+        var open = new ToolDescriptor("open_tool", "Open to everyone.", []) { FromMcpServer = true };
+        var agent = AgentDefinitions.CreateDefault("secure-agent", "Uses a secure tool", tools: [secure with { FromMcpServer = true }, open]) with
+        {
+            TenantId = "tenant-a",
+            ToolExposureMode = own
+        };
+        ChatOptions? options = null;
+        var client = ChatClientReturningText("Done.", captured => options = captured);
+        var access = new Lari.AI.Runtime.Tests.Shared.AccessFixture();
+        await access.SeedAsync("tenant-a", "user-a", permissions: [LariPermissions.ToolsExecute], cancellationToken: TestContext.Current.CancellationToken);
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: new InMemoryAgentRegistry([agent]),
+            toolRegistry: registry,
+            chatClientProvider: new DefaultChatClientProvider(client.Object),
+            authorizationService: new DefaultAuthorizationService(access.Resolver),
+            contextOptions: new RuntimeContextOptions { ToolExposureMode = server, DeferredToolsMinimum = 1 });
+
+        await runtime.RunAsync(new AgentRunRequest(agent.Id, "Start")
+        {
+            TenantId = "tenant-a",
+            UserId = "user-a"
+        }, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        // The search only reaches what is in the request, so a tool that is not there cannot be found.
+        var names = options!.Tools!.OfType<AIFunction>().Select(function => function.Name).ToList();
+        Assert.Contains("open_tool", names);
+        Assert.DoesNotContain("secure_tool", names);
+    }
+
     [Fact]
     public async Task Always_InjectsToolMetadataEvenWhenInvocationWouldBeDenied()
     {

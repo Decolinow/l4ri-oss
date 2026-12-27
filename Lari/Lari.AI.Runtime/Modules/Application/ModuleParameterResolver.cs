@@ -22,7 +22,7 @@ namespace Lari.AI.Runtime.Modules.Application;
 ///    standard .NET configuration precedence, "environment variable" and
 ///    "code-configured value" are the same tier here — an operator can
 ///    always pin a value this way, and no tenant admin can override it.
-/// 2. <b>Tenant configuration</b> — <see cref="IModuleConfigStore"/>, written
+/// 2. <b>Tenant configuration</b> (never for a <see cref="ModuleParameterDefinition.IsReadOnly"/> parameter) — <see cref="IModuleConfigStore"/>, written
 ///    through <c>ModulesAdminController.UpdateParameter</c>. Decrypted first
 ///    when <see cref="ModuleConfigValue.IsSecret"/> is set.
 /// 3. <b>Declared default</b> — <see cref="ModuleParameterDefinition.DefaultValue"/>.
@@ -168,6 +168,12 @@ public static class ModuleParameterResolver
             ? []
             : await configStore.ListAsync(tenantId, moduleName, cancellationToken);
         var dbByParameter = dbValues.ToDictionary(v => v.ParameterName, StringComparer.OrdinalIgnoreCase);
+
+        // A read-only parameter is the operator's: a row stored for it (older versions let a tenant write some) never applies.
+        foreach (var parameter in descriptor?.Parameters.Where(parameter => parameter.IsReadOnly) ?? [])
+        {
+            dbByParameter.Remove(parameter.Name);
+        }
 
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var allowPlaintext = AllowsPlaintextSecrets(configuration);
@@ -370,10 +376,27 @@ public static class ModuleParameterResolver
 internal static class SecretIvFormat
 {
     private const string VersionTwoPrefix = "v2:";
+    private const string VersionThreePrefix = "v3:";
 
     public static bool LooksLikeIv(string iv)
     {
-        var candidate = iv.StartsWith(VersionTwoPrefix, StringComparison.Ordinal) ? iv[VersionTwoPrefix.Length..] : iv;
+        var candidate = iv;
+        if (iv.StartsWith(VersionThreePrefix, StringComparison.Ordinal))
+        {
+            // "v3:{keyId}:{nonce}": the key id sits between the prefix and the nonce.
+            var separator = iv.IndexOf(':', VersionThreePrefix.Length);
+            if (separator <= VersionThreePrefix.Length)
+            {
+                return false;
+            }
+
+            candidate = iv[(separator + 1)..];
+        }
+        else if (iv.StartsWith(VersionTwoPrefix, StringComparison.Ordinal))
+        {
+            candidate = iv[VersionTwoPrefix.Length..];
+        }
+
         Span<byte> buffer = stackalloc byte[64];
         return Convert.TryFromBase64String(candidate, buffer, out var written) && written is 12 or 16;
     }

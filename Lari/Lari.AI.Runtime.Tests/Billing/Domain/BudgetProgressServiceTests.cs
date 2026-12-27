@@ -208,6 +208,27 @@ public sealed class BudgetProgressServiceTests
     }
 
     [Fact]
+    public async Task Report_CountsCacheWritesInFullAndCacheReadsAtTheWeightInTokenBudgetSpend()
+    {
+        // A cached call reports input and output apart from the cache: only 6 tokens in all, yet it processed over 6,000.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var store = new InMemoryBudgetStore();
+        var ledger = new InMemoryEmbeddingUsageStore();
+        var service = new BudgetProgressService(new BudgetService(store, ledger));
+        await store.UpsertAsync(
+            new LariBudget(Guid.CreateVersion7(), "tenant-1", LimitType: BudgetLimitType.Tokens, Limit: 10_000, Period: BudgetPeriod.Monthly),
+            cancellationToken);
+        await ledger.RecordAsync(
+            ChatRow(tokens: 6) with { InputTokens = 2, OutputTokens = 4, CacheWriteTokens = 3129, CacheReadTokens = 3000 },
+            cancellationToken);
+
+        var progress = Assert.Single((await service.GetReportAsync("tenant-1", cancellationToken)).Budgets);
+
+        var weighted = 6 + 3129 + (long)decimal.Ceiling(3000 * TokenBudgetWeights.CacheReadWeight);
+        Assert.Equal(weighted, progress.CurrentSpend);
+    }
+
+    [Fact]
     public async Task Report_LifetimeBudgetHasLifetimePeriodLabel()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -449,6 +470,25 @@ public sealed class BudgetProgressServiceTests
         var none = Assert.Single((await withoutPrice.Service.GetReportAsync("tenant-1", cancellationToken)).Budgets);
         Assert.Null(none.EstimatedNextCallUsd);
         Assert.False(none.WouldBlockNextCall);
+    }
+
+    [Fact]
+    public async Task SmallCurrencyAmounts_AreNotShownAsZero()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var registry = new Lari.AI.Runtime.Agents.Infrastructure.InMemory.InMemoryAgentRegistry();
+        registry.Register(Agent("small", 400, maxOutput: 100));
+        var pricing = new ModelPricing("model-x", PricePer1MInput: 10m, PricePer1MOutput: 20m, Currency: "USD");
+        var service = Create(new AgentPreflightEstimator(options: NoAssumptions(), pricing: new FixedPricing(pricing)), registry);
+        await service.Budgets.UpsertAsync(
+            new LariBudget(Guid.CreateVersion7(), "tenant-1", LimitType: BudgetLimitType.Currency, Limit: 0.0005m, Period: BudgetPeriod.Monthly),
+            cancellationToken);
+
+        var progress = Assert.Single((await service.Service.GetReportAsync("tenant-1", cancellationToken)).Budgets);
+
+        Assert.True(progress.WouldBlockNextCall);
+        Assert.Contains("remaining 0.0005 ", progress.BlockingReason, StringComparison.Ordinal);
+        Assert.Contains("limit 0.0005)", progress.BlockingReason, StringComparison.Ordinal);
     }
 
     [Fact]

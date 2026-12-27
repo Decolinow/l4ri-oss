@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -34,9 +35,14 @@ public static class LariWebExtensions
         services.AddExceptionHandler<Lari.AI.Api.ModuleNotConfiguredExceptionHandler>();
         services.AddExceptionHandler<Lari.AI.Api.BudgetExceededExceptionHandler>();
         services.AddExceptionHandler<Lari.AI.Api.AccessCacheUnavailableExceptionHandler>();
+        services.AddExceptionHandler<Lari.AI.Api.UserMediaQuotaExceededExceptionHandler>();
         // ExceptionHandlerMiddleware requires IProblemDetailsService, even when a typed
         // IExceptionHandler is registered and resolvable.
         services.AddProblemDetails();
+        // Runs before the host's own middleware, so rate limits and the audit trail see the real client.
+        services.TryAddEnumerable(ServiceDescriptor.Transient<Microsoft.AspNetCore.Hosting.IStartupFilter, LariClientOriginStartupFilter>());
+        // The server does not announce what it is.
+        services.Configure<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>(options => options.AddServerHeader = false);
         services.AddLariHealthChecks();
         services.AddLariRunHub();
         return services.AddControllers().AddLariApiControllers();
@@ -64,7 +70,13 @@ public static class LariWebExtensions
     {
         return mvc.AddApplicationPart(typeof(Lari.AI.Api.Controllers.ModulesController).Assembly)
             // The caller of a request is the user that its embeddings and supporting model calls are billed to.
-            .AddMvcOptions(options => options.Filters.Add<Lari.AI.Api.Security.UsageAttributionFilter>())
+            .AddMvcOptions(options =>
+            {
+                options.Filters.Add<Lari.AI.Api.Security.UsageAttributionFilter>();
+                // Refusals in pt-BR when Accept-Language asks for Portuguese.
+                // The order is given here: a filter added by type ignores the IOrderedFilter of its class.
+                options.Filters.Add<Lari.AI.Extensions.Web.Localization.PortugueseErrorFilter>(order: 1000);
+            })
             .AddJsonOptions(options => ConfigureLariJsonConverters(options.JsonSerializerOptions));
     }
 
@@ -76,6 +88,10 @@ public static class LariWebExtensions
     public static ISignalRServerBuilder AddLariRunHub(this IServiceCollection services)
     {
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<HubAccessWatcher>(services);
+        services.AddLariConversationPublisher();
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(
+            services,
+            Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Singleton<Lari.AI.Core.Conversations.Ports.ISessionEventSink, HubSessionEventSink>());
         return services.AddSignalR()
             .AddJsonProtocol(options => ConfigureLariJsonConverters(options.PayloadSerializerOptions));
     }
@@ -97,6 +113,11 @@ public static class LariWebExtensions
         services.AddSingleton<IProviderStore, InMemoryProviderStore>();
         services.AddSingleton<IModuleRegistry, InMemoryModuleRegistry>();
         services.AddSingleton<ILariStatusService, DefaultLariStatusService>();
+        // Seals the host access token of the user media store with the host's data protection key ring (a store registered by AddLariUserMedia uses it).
+        services.AddDataProtection();
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Lari.AI.Storage.Ports.IUserMediaTokenProtector>(
+            services,
+            sp => new Lari.AI.Api.Security.DataProtectionUserMediaTokenProtector(sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
         
         services.AddLariCorePricingServices();
 
@@ -104,18 +125,26 @@ public static class LariWebExtensions
     }
 
     /// <summary>
-    /// Maps LARI infrastructure endpoints.
+    /// Maps the status endpoint. A signed-in caller receives the full status report; an anonymous caller receives only
+    /// <c>{"status":"up"}</c>, which tells a probe or monitor that the process answers.
+    /// A host that maps it without authentication middleware serves the anonymous answer to every caller.
     /// </summary>
     public static IEndpointRouteBuilder MapLariStatus(this IEndpointRouteBuilder endpoints, string pattern = "/api/lari/status")
     {
-        endpoints.MapGet(pattern, async (ILariStatusService statusService, CancellationToken ct) =>
+        endpoints.MapGet(pattern, async (HttpContext context, ILariStatusService statusService, CancellationToken ct) =>
         {
+            // The report names modules, versions and features: it is for signed-in callers only.
+            if (context.User.Identity?.IsAuthenticated != true)
+            {
+                return Results.Ok(new { status = "up" });
+            }
+
             var status = await statusService.GetStatusAsync(ct);
             return Results.Ok(status);
         })
         .WithName("GetLariStatus")
         .WithTags("Lari")
-        .AllowAnonymous(); // Status can be public or auth-protected as needed
+        .AllowAnonymous(); // The handler withholds the report from anonymous callers.
 
         return endpoints;
     }
@@ -126,6 +155,7 @@ public static class LariWebExtensions
         endpoints.MapControllers();
         endpoints.MapLariStatus();
         endpoints.MapLariRunHub();
+        endpoints.MapLariVoiceHub();
         endpoints.MapLariHealthChecks();
         return endpoints;
     }
@@ -154,6 +184,7 @@ public static class LariWebExtensions
         }
 
         app.UseAuthentication();
+        app.Use(Lari.AI.Api.Security.MfaEnrollmentGate.InvokeAsync);
         app.UseAuthorization();
         app.UseRateLimiter();
         app.MapLariWebApiEndpoints();

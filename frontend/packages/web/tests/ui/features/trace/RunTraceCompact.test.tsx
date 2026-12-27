@@ -7,6 +7,7 @@ import {
   friendlyToolName,
   reduceTraceEvent,
   summarizeTrace,
+  summarizeTraceUsage,
 } from '../../../../dist/features/trace/traceProjection.js';
 import { AgentRunEventType } from '../../../../dist/types/index.js';
 import type { RunTrace } from '../../../../dist/types/trace.js';
@@ -106,4 +107,89 @@ test('a tool known only by its id gets a friendly title and the id in a copy chi
   fireEvent.click(screen.getByRole('button', { name: /expand tool requested/i }));
   expect(screen.getAllByText(GUID).length).toBeGreaterThan(0);
   expect(screen.getAllByRole('button', { name: /copy/i }).length).toBeGreaterThan(0);
+});
+
+const usageEvent = (sequence: number, data: Record<string, unknown>) => ({
+  type: AgentRunEventType.UsageRecorded,
+  sequence,
+  timestamp: '2026-01-01T10:00:05Z',
+  data,
+});
+
+test('summarizeTraceUsage adds the usage events and keeps the cache-read weights', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, usageEvent(1, {
+    tokens: { inputTokens: 50, outputTokens: 40, cacheReadTokens: 1000, cacheWriteTokens: 20, reasoningTokens: 5 },
+    estimatedCost: 0.25, currency: 'USD', cacheReadWeight: 0.1, budgetTokens: 210,
+  }));
+  trace = withEvent(trace, usageEvent(2, { tokens: { inputTokens: 10, outputTokens: 5 }, budgetTokens: 15 }));
+
+  const usage = summarizeTraceUsage(trace.steps, 'run-1');
+  expect(usage).toMatchObject({
+    calls: 2, inputTokens: 60, outputTokens: 45, cacheReadTokens: 1000, cacheWriteTokens: 20, reasoningTokens: 5,
+    budgetTokens: 225, cacheReadWeights: [0.1], costs: [{ currency: 'USD', amount: 0.25 }], unpricedCalls: 1,
+  });
+  expect(summarizeTraceUsage(createEmptyTrace('run-1').steps, 'run-1')).toBeNull();
+});
+
+test('shows the usage panel with the tokens, the cache read weight and the cost', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, usageEvent(1, {
+    tokens: { inputTokens: 50, outputTokens: 40, cacheReadTokens: 1000 },
+    estimatedCost: 0.25, currency: 'USD', cacheReadWeight: 0.1, budgetTokens: 190,
+  }));
+  mockState.trace = trace;
+  render(<RunTraceView runId="run-1" />);
+
+  const panel = screen.getByTestId('trace-usage');
+  expect(within(panel).getByText('Cache read weight')).toBeInTheDocument();
+  expect(within(panel).getByText('10%')).toBeInTheDocument();
+  expect(within(panel).getByText('Budget tokens')).toBeInTheDocument();
+  expect(within(panel).queryByText('Estimated cost')).toBeNull();
+  expect(within(screen.getByTestId('trace-summary')).getByText('US$ 0.25')).toBeInTheDocument();
+});
+
+test('shows no usage panel when no event carries tokens', () => {
+  mockState.trace = withEvent(createEmptyTrace('run-1'), { type: AgentRunEventType.RunStarted, sequence: 1 });
+  render(<RunTraceView runId="run-1" />);
+  expect(screen.queryByTestId('trace-usage')).toBeNull();
+});
+
+test('reads the token counts of a stored history whose nested keys keep the capital letter', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, usageEvent(1, { tokens: { InputTokens: 120, OutputTokens: 30, CacheReadTokens: 400 }, estimatedCost: 0.02, currency: 'USD' }));
+
+  const usage = summarizeTraceUsage(trace.steps, 'run-1');
+  expect(usage).toMatchObject({ inputTokens: 120, outputTokens: 30, cacheReadTokens: 400, unreportedCalls: 0 });
+});
+
+test('a usage event without any token says "Not reported" and not zero', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, usageEvent(1, { tokens: { inputTokens: 0, outputTokens: 0 }, estimatedCost: 0.02, currency: 'USD' }));
+  expect(summarizeTraceUsage(trace.steps, 'run-1')).toMatchObject({ calls: 1, unreportedCalls: 1 });
+  mockState.trace = trace;
+  render(<RunTraceView runId="run-1" />);
+  expect(screen.getAllByText('Not reported').length).toBe(2);
+});
+
+test('the cost is printed once: in the summary strip, not again in the usage panel', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, usageEvent(1, { tokens: { inputTokens: 50, outputTokens: 40 }, estimatedCost: 0.25, currency: 'USD' }));
+  mockState.trace = trace;
+  render(<RunTraceView runId="run-1" />);
+  expect(screen.getAllByText('US$ 0.25')).toHaveLength(1);
+});
+
+test('shows the final response above the timeline, once, and names the run by its agent', () => {
+  let trace = createEmptyTrace('run-1');
+  trace = withEvent(trace, { type: AgentRunEventType.RunStarted, sequence: 1, message: "Run started for agent 'Support Bot'." });
+  trace = withEvent(trace, { type: AgentRunEventType.RunCompleted, sequence: 2, data: { output: 'The refund was issued.' } });
+  mockState.trace = trace;
+  render(<RunTraceView runId="run-1" />);
+
+  expect(screen.getByTestId('trace-run-name')).toHaveTextContent(/^Support Bot run/);
+  expect(screen.getAllByText('The refund was issued.')).toHaveLength(1);
+  const page = screen.getByTestId('trace-final-response');
+  const firstStep = screen.getAllByTestId('trace-step')[0];
+  expect(page.compareDocumentPosition(firstStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

@@ -10,6 +10,14 @@ namespace Lari.AI.Core.BackgroundActions.Ports;
 public interface IBackgroundActionStore
 {
     /// <summary>
+    /// Clears the copied names of <paramref name="userId"/> (<see cref="BackgroundAction.UserName"/> and
+    /// <see cref="BackgroundAction.DecidedByName"/>) in the tenant, for the erasure of that person's data. Returns how many names were
+    /// cleared. The default does nothing, for a store that keeps no name; a decorator must forward it.
+    /// </summary>
+    ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0L);
+
+    /// <summary>
     /// Stores <paramref name="action"/> unless an action with the same tenant and <see cref="BackgroundAction.IdempotencyKey"/>
     /// exists, in which case that one is returned and nothing is written. <c>Created</c> tells which happened. The stored action has
     /// <see cref="BackgroundAction.Version"/> 1.

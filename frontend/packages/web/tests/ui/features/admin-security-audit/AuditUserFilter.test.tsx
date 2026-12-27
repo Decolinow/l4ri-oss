@@ -205,7 +205,7 @@ describe('audit user filter', () => {
       </AuthProvider>
     );
 
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
     fireEvent.click(screen.getByRole('tab', { name: /Audit trail/i }));
     await waitFor(() => expect(auditCalls.length).toBeGreaterThanOrEqual(1));
     const before = auditCalls.length;

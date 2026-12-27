@@ -10,6 +10,11 @@ public sealed class InMemoryRunEventBus : IRunEventBus, IRunEventFeed
 {
     private static readonly TimeSpan DefaultCompletedRunRetention = TimeSpan.FromMinutes(10);
 
+    /// <summary>How many events a subscriber of one run may have waiting; past it the subscription ends with <see cref="RunEventSubscriberFellBehindException"/>.</summary>
+    public const int DefaultSubscriberCapacity = 10_000;
+
+    private readonly int _subscriberCapacity;
+
     private readonly TimeSpan _completedRunRetention;
     private readonly object _gate = new();
     private readonly Dictionary<Guid, List<AgentRunEvent>> _eventsByRun = [];
@@ -38,8 +43,19 @@ public sealed class InMemoryRunEventBus : IRunEventBus, IRunEventFeed
     /// tests can exercise eviction without waiting on the real default.
     /// </summary>
     public InMemoryRunEventBus(TimeSpan completedRunRetention)
+        : this(completedRunRetention, DefaultSubscriberCapacity)
     {
+    }
+
+    /// <summary>
+    /// <paramref name="subscriberCapacity"/> bounds the events a subscriber of one run may leave unread; the all-runs feed is never bounded,
+    /// because the durable history and the sinks read it and must not lose an event.
+    /// </summary>
+    public InMemoryRunEventBus(TimeSpan completedRunRetention, int subscriberCapacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(subscriberCapacity, 1);
         _completedRunRetention = completedRunRetention;
+        _subscriberCapacity = subscriberCapacity;
     }
 
     /// <inheritdoc />
@@ -140,12 +156,20 @@ public sealed class InMemoryRunEventBus : IRunEventBus, IRunEventFeed
         CancellationToken cancellationToken = default)
     {
         var subscriberId = Guid.NewGuid();
-        var channel = Channel.CreateUnbounded<AgentRunEvent>(
-            new UnboundedChannelOptions
-            {
-                SingleReader = true,
-                SingleWriter = false
-            });
+        var channel = runId.Value == Guid.Empty
+            ? Channel.CreateUnbounded<AgentRunEvent>(
+                new UnboundedChannelOptions
+                {
+                    SingleReader = true,
+                    SingleWriter = false
+                })
+            : Channel.CreateBounded<AgentRunEvent>(
+                new BoundedChannelOptions(_subscriberCapacity)
+                {
+                    SingleReader = true,
+                    SingleWriter = false,
+                    FullMode = BoundedChannelFullMode.Wait
+                });
         var subscribersForRun = _subscribers.GetOrAdd(
             runId.Value,
             _ => new ConcurrentDictionary<Guid, Channel<AgentRunEvent>>());
@@ -289,7 +313,12 @@ public sealed class InMemoryRunEventBus : IRunEventBus, IRunEventFeed
 
         foreach (var channel in subscribers.Values)
         {
-            channel.Writer.TryWrite(runEvent);
+            if (!channel.Writer.TryWrite(runEvent))
+            {
+                // A reader that stopped reading must not hold the run's events in memory without end: its subscription ends with an
+                // error after what it already has, and it subscribes again from the last sequence it saw.
+                channel.Writer.TryComplete(new RunEventSubscriberFellBehindException(new AgentRunId(runId), _subscriberCapacity));
+            }
         }
     }
 

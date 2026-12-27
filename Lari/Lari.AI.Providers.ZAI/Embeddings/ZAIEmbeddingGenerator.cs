@@ -1,4 +1,5 @@
-﻿using Lari.AI.Providers.ZAI.Configuration;
+﻿using Lari.AI.Core.Shared.Http;
+using Lari.AI.Providers.ZAI.Configuration;
 using Microsoft.Extensions.AI;
 using System.Net;
 using System.Net.Http.Json;
@@ -61,20 +62,21 @@ public sealed class ZAIEmbeddingGenerator : IEmbeddingGenerator<string, Embeddin
     /// <param name="inputs">The texts to embed.</param>
     /// <param name="options">Optional per-call options; only <c>ModelId</c> is used.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    /// <returns>The embeddings in the order Z.ai returned them, each tagged with the model the service reported (or the requested one).</returns>
+    /// <returns>The embeddings in the order of the inputs (by the index of each item of the response), each tagged with the model the service reported (or the requested one).</returns>
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> inputs,
         EmbeddingGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         var model = options?.ModelId ?? EmbeddingModel;
-        var request = new ZAIEmbeddingRequest(model, inputs.ToList());
+        var inputList = inputs.ToList();
+        var request = new ZAIEmbeddingRequest(model, inputList);
 
         using var response = await _httpClient.PostAsJsonAsync("embeddings", request, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
-            var error = await response.Content.ReadAsStringAsync(cancellationToken);
+            var error = OutboundHttp.Redact(await response.Content.ReadAsStringAsync(cancellationToken), _options.ApiKey);
             // The body is bounded: it can reach logs, the UI and model context, and a proxy may answer with a large HTML page.
             const int maxErrorLength = 500;
             var detail = error.Length > maxErrorLength ? $"{error[..maxErrorLength]}... [truncated]" : error;
@@ -96,7 +98,7 @@ public sealed class ZAIEmbeddingGenerator : IEmbeddingGenerator<string, Embeddin
             throw new InvalidOperationException("Z.ai returned an empty embedding response.");
         }
 
-        var embeddings = result.Data.Select(d => new Embedding<float>(d.Embedding)
+        var embeddings = OrderByIndex(result.Data, inputList.Count).Select(d => new Embedding<float>(d.Embedding)
         {
             ModelId = result.Model ?? model
         }).ToList();
@@ -109,6 +111,38 @@ public sealed class ZAIEmbeddingGenerator : IEmbeddingGenerator<string, Embeddin
                 TotalTokenCount = result.Usage.TotalTokens
             }
         };
+    }
+
+    // The service may answer in any order: the vector of an input is the one whose index names it. A missing index (all zero) keeps
+    // the order of the response; a wrong count or a repeated or out-of-range index is an error, not a silent shift of the vectors.
+    private static IReadOnlyList<ZAIEmbeddingData> OrderByIndex(List<ZAIEmbeddingData> data, int expected)
+    {
+        if (data.Count != expected)
+        {
+            throw new LariException(
+                LariErrorCategory.ProviderError,
+                $"Z.ai returned {data.Count} embeddings for {expected} inputs.");
+        }
+
+        if (data.Count > 1 && data.All(d => d.Index == 0))
+        {
+            return data;
+        }
+
+        var ordered = new ZAIEmbeddingData?[expected];
+        foreach (var item in data)
+        {
+            if (item.Index < 0 || item.Index >= expected || ordered[item.Index] is not null)
+            {
+                throw new LariException(
+                    LariErrorCategory.ProviderError,
+                    "Z.ai returned embeddings whose indexes do not match the inputs.");
+            }
+
+            ordered[item.Index] = item;
+        }
+
+        return ordered!;
     }
 
     /// <summary>Disposes the <see cref="HttpClient"/> only when this generator created it; a supplied client is left to its owner.</summary>

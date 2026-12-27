@@ -20,5 +20,15 @@ public enum AgentRunState
     /// <summary>The run was cancelled. Terminal.</summary>
     Cancelled,
     /// <summary>The run exceeded its time limit. Terminal.</summary>
-    TimedOut
+    TimedOut,
+    /// <summary>
+    /// The run is paused until its user answers or dismisses a question it asked. Kept apart from <see cref="WaitingForApproval"/>:
+    /// no approval permission applies to it. Appended last: stored values are numeric.
+    /// </summary>
+    WaitingForInput,
+    /// <summary>
+    /// A limit of the run stopped it (iterations, tool calls, the cost ceiling, a repeated call), or it used up its task budget. Terminal.
+    /// Appended last: stored values are numeric.
+    /// </summary>
+    Capped
 }

@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Ports;
 using System.Text;
 using Lari.AI.Core.BackgroundActions.Domain;
 using Lari.AI.Core.BackgroundActions.Ports;
@@ -51,6 +52,33 @@ public sealed class PostgresBackgroundActionStore : PostgresStoreBase, IBackgrou
     /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
     public PostgresBackgroundActionStore(NpgsqlDataSource dataSource) : base(dataSource, CreateTableSql) { }
 
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Creates a store that also keeps the display names the people have in <paramref name="users"/>.</summary>
+    /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
+    /// <param name="users">Where the display names are read from.</param>
+    public PostgresBackgroundActionStore(NpgsqlDataSource dataSource, IUserAccessStore users) : this(dataSource) => _users = users;
+
+    /// <inheritdoc />
+    public async ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        long changed = 0;
+        foreach (var sql in new[]
+        {
+            "UPDATE lari_background_actions SET action_json = action_json - 'UserName' WHERE tenant_id = @tenant AND user_id = @user AND action_json->>'UserName' IS NOT NULL",
+            "UPDATE lari_background_actions SET action_json = action_json - 'DecidedByName' WHERE tenant_id = @tenant AND action_json->>'DecidedBy' = @user AND action_json->>'DecidedByName' IS NOT NULL"
+        })
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("user", userId);
+            changed += await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return changed;
+    }
+
     /// <inheritdoc />
     /// <remarks>
     /// Stores the action with <c>Version</c> 1 and the requested time truncated to microseconds. An <c>INSERT ... ON CONFLICT (tenant_id, idempotency_key) DO NOTHING</c>
@@ -62,6 +90,7 @@ public sealed class PostgresBackgroundActionStore : PostgresStoreBase, IBackgrou
         BackgroundAction action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
+        action = await action.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
         var stored = action with { Version = 1, RequestedAt = ToMicroseconds(action.RequestedAt) };
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (var insert = new NpgsqlCommand(
@@ -98,6 +127,7 @@ public sealed class PostgresBackgroundActionStore : PostgresStoreBase, IBackgrou
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(limits);
+        action = await action.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
         var stored = action with { Version = 1, RequestedAt = ToMicroseconds(action.RequestedAt) };
         var active = limits.ActiveStatuses.Select(s => (int)s).ToArray();
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -260,6 +290,7 @@ public sealed class PostgresBackgroundActionStore : PostgresStoreBase, IBackgrou
     public async ValueTask<BackgroundAction?> TryUpdateAsync(BackgroundAction next, long expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(next);
+        next = await next.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
         var stored = next with { Version = expectedVersion + 1 };
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(

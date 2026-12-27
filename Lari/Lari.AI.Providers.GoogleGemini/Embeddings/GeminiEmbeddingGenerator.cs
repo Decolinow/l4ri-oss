@@ -11,18 +11,19 @@ using Microsoft.Extensions.AI;
 namespace Lari.AI.Providers.GoogleGemini.Embeddings;
 
 /// <summary>
-/// The task a caller embeds for. Nothing in the framework sets it by itself: a caller that knows whether it embeds
+/// The task a caller embeds for, in the words of the Gemini API. Document ingestion and search set it through
+/// <see cref="Lari.AI.Core.Retrieval.Domain.EmbeddingTask"/> (the same key and values); another caller that knows whether it embeds
 /// documents or search queries passes it in <see cref="EmbeddingGenerationOptions.AdditionalProperties"/> under
 /// <see cref="OptionKey"/>; without it the service picks its general default.
 /// </summary>
 public static class GeminiEmbeddingTask
 {
     /// <summary>Key in <see cref="EmbeddingGenerationOptions.AdditionalProperties"/> that carries the embedding task: <c>lari.embedding.task</c>.</summary>
-    public const string OptionKey = "lari.embedding.task";
+    public const string OptionKey = Lari.AI.Core.Retrieval.Domain.EmbeddingTask.OptionKey;
     /// <summary>Task value for embedding documents to be searched: <c>retrieval_document</c>.</summary>
-    public const string RetrievalDocument = "retrieval_document";
+    public const string RetrievalDocument = Lari.AI.Core.Retrieval.Domain.EmbeddingTask.Document;
     /// <summary>Task value for embedding a search query: <c>retrieval_query</c>.</summary>
-    public const string RetrievalQuery = "retrieval_query";
+    public const string RetrievalQuery = Lari.AI.Core.Retrieval.Domain.EmbeddingTask.Query;
 }
 
 /// <summary>

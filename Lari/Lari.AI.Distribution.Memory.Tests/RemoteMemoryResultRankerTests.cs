@@ -1,4 +1,5 @@
 using Lari.AI.Core.Memory.Domain;
+using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Distribution.Application;
 using Lari.AI.Distribution.Contracts;
 using Lari.AI.Distribution.Domain;
@@ -26,6 +27,23 @@ public sealed class RemoteMemoryResultRankerTests
     [Fact]
     public void Strategy_AdvertisesTheWeightedFusionPilotRanker()
         => Assert.Equal(MemoryRankingStrategyKind.WeightedFusion, CreateHarness().Service.Strategy);
+
+    [Fact]
+    public async Task RankAsync_StopsWaitingForTheWorkerWhenTheSearchIsCancelled()
+    {
+        var catalog = new InMemoryDistributionTargetCatalog();
+        catalog.Register(new DistributionTarget(
+            "cluster-a", "memory", new Uri("https://memory-worker-a:5443"),
+            DistributionAuthMode.ServiceToken, ServiceToken, IsDefault: true, TimeSpan.FromSeconds(30)));
+        var service = new RemoteMemoryResultRanker(
+            TenantId, new InMemoryDistributionTenantBindingStore(), catalog, new TenantClaimSigner(), new SilentClient());
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var ranking = ((IQueryAwareMemoryResultRanker)service).RankAsync(EmptyResults, Policy(), "query", cancellation.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => ranking.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
 
     [Fact]
     public async Task Rank_WithNoExplicitBinding_DispatchesToTheDefaultTarget()
@@ -209,5 +227,19 @@ public sealed class RemoteMemoryResultRankerTests
         var service = new RemoteMemoryResultRanker(TenantId, bindingStore, catalog, new TenantClaimSigner(), client);
 
         return (service, ranker, catalog, bindingStore, client);
+    }
+
+    private sealed class SilentClient : IModuleInvocationClient
+    {
+        public async Task<ModuleInvocationResponse> InvokeAsync(
+            DistributionTarget target, ModuleInvocationRequest request, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("unreachable");
+        }
+
+        public IAsyncEnumerable<ModuleInvocationChunk> InvokeStreamAsync(
+            DistributionTarget target, ModuleInvocationRequest request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 }

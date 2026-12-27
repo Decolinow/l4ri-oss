@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Retrieval.Ports;
 using Microsoft.Extensions.Hosting;
@@ -7,7 +8,7 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 
 /// <summary>
 /// Resumes document ingestion that a crash, a restart or a transient failure left <c>Processing</c>: every poll interval it
-/// asks the management service to run one recovery pass for every tenant that is not deleted
+/// asks the management service to run one recovery pass for every active tenant
 /// (<see cref="IRagManagementService.RecoverIngestionAsync"/>). A document is claimed with a lease before it runs, so any
 /// number of replicas can run this worker over the same catalog and each document is indexed by one of them; a document
 /// that a live request is still indexing carries a live claim and is left alone.
@@ -81,7 +82,7 @@ public sealed class RagIngestionWorker : BackgroundService
     }
 
     /// <summary>
-    /// Runs a single pass over every tenant and returns the number of documents that became <c>Ready</c>. Exposed so tests
+    /// Runs a single pass over every active tenant and returns the number of documents that became <c>Ready</c>. Exposed so tests
     /// can drive exactly one pass. A tenant whose pass fails is logged and does not stop the others; a
     /// <see cref="NotSupportedException"/> (a catalog without claims) propagates.
     /// </summary>
@@ -89,7 +90,8 @@ public sealed class RagIngestionWorker : BackgroundService
     {
         var recovered = 0;
         var tenants = await _tenantStore.ListAsync(includeDeleted: false, cancellationToken);
-        foreach (var tenant in tenants)
+        // Indexing calls an embedding model: the documents of a suspended tenant wait until it is active again.
+        foreach (var tenant in tenants.Where(tenant => tenant.Status == TenantStatus.Active))
         {
             try
             {

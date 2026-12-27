@@ -35,9 +35,11 @@ public sealed record MemoryConfig
     public double RecencyHalfLifeHours { get; init; }
     /// <summary>
     /// Share, from 0 to 1, of the recency/importance boost that comes from the importance of the memory (scale 1 to 5, normalised as
-    /// <c>(importance - 1) / 4</c>); the rest of the boost comes from recency. Used by the <c>RecencyImportance</c> strategy only.
+    /// <c>(importance - 1) / 4</c>); the rest of the boost comes from recency (<c>RecencyImportance</c> strategy). Every other strategy
+    /// uses it to order the results, more important memories first, without changing their scores. Default
+    /// <see cref="MemoryRetrievalLimits.DefaultImportanceWeight"/>; 0 ignores importance.
     /// </summary>
-    public double ImportanceWeight { get; init; }
+    public double ImportanceWeight { get; init; } = MemoryRetrievalLimits.DefaultImportanceWeight;
     /// <summary>
     /// Whether a model reranks the best candidates (see <see cref="RerankCandidates"/>). Default <c>false</c>.
     /// </summary>
@@ -67,6 +69,12 @@ public sealed record MemoryConfig
     /// automatically (see <see cref="MemoryRetrievalLimits.FollowUpMaxChars"/>).
     /// </summary>
     public bool AutoInjectUsePreviousMessage { get; init; } = true;
+
+    /// <summary>
+    /// The score a memory must reach to be added to the prompt automatically; <c>null</c> adds whatever the search returns. A search
+    /// the agent asks for is not affected. It is compared with the score the search returns, which is small under rank fusion.
+    /// </summary>
+    public double? AutoInjectMinScore { get; init; }
 
     /// <summary>
     /// The default configuration: full-text tier, score merge, 20 candidates per tier, 5 results, no reranking and no automatic injection.

@@ -1,3 +1,4 @@
+import { t } from '../../i18n';
 import { chatClientOptions } from '../admin/ChatClientSelect';
 import type { ModuleStatus } from '../../types';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -9,31 +10,36 @@ import {
   LariFormGrid as FormGrid,
   LariFormSection,
 } from '../../design-system/components';
+import { searchChoiceName, searchChoiceOf, searchChoices, searchPresets, type RagSearchChoice } from './RagSearchPresets';
+import { useHydeAvailable } from './ragSearchSettings';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
 import { useAuth } from '../../app/AuthContext';
 import { useLariConfirm } from '../../design-system/hooks';
-import { LariDataTable as EntityTable, LariEmptyState as EmptyState, LariLoading as LoadingState, LariModal as Modal } from '../../design-system/components';
+import { LariDataTable as EntityTable, LariEmptyState as EmptyState, LariLoader, LariModal as Modal } from '../../design-system/components';
 import {
   ChunkingOptions,
   HybridSearchConfig,
   RagPolicy,
+  RagPolicyUsage,
   defaultChunkingOptions,
   defaultHybridSearchConfig,
 } from '../../types';
 import { HybridSearchConfigFields } from './HybridSearchConfigFields';
 import { ChunkingOptionsFields } from './ChunkingOptionsFields';
-import { Button, Input } from 'antd';
+import { Button, Collapse, Flex, Input, Radio, Tag, Typography } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { FileTextOutlined as FileText, LoadingOutlined as Loader2, SaveOutlined as Save } from '@ant-design/icons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
 
 interface PolicyDraft {
   name: string;
   description: string;
   queryLogEnabled: boolean;
   hybridSearch: HybridSearchConfig;
-  customizeHybridSearch: boolean;
+  choice: RagSearchChoice;
+  isTenantDefault: boolean;
   chunkingEnabled: boolean;
   chunking: ChunkingOptions;
 }
@@ -43,7 +49,8 @@ const emptyPolicy: PolicyDraft = {
   description: '',
   queryLogEnabled: true,
   hybridSearch: defaultHybridSearchConfig,
-  customizeHybridSearch: false,
+  choice: 'meaning',
+  isTenantDefault: false,
   chunkingEnabled: false,
   chunking: defaultChunkingOptions,
 };
@@ -54,7 +61,10 @@ export default function RagPoliciesPanel({
   modules,
   onNotice,
   onError,
+  readOnly = false,
 }: {
+  /** Lists only: no create, edit or delete. */
+  readOnly?: boolean;
   /** Used to offer the enabled model providers where a chat client is chosen. */
   modules?: ModuleStatus[];
   onNotice: (message: string) => void;
@@ -66,15 +76,21 @@ export default function RagPoliciesPanel({
   const { apiFetch } = useAuth();
   const { confirm } = useLariConfirm();
   const [policies, setPolicies] = useState<RagPolicy[]>([]);
+  const [usage, setUsage] = useState<ReadonlyMap<string, string[]>>(new Map());
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<RagPolicy | null>(null);
   const [draft, setDraft] = useState<PolicyDraft>(emptyPolicy);
   const [showEditor, setShowEditor] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const hydeAvailable = useHydeAvailable(showEditor);
 
   const loadPolicies = useCallback(async () => {
     const data = await requestJson('/api/admin/rag/policies') as RagPolicy[];
     setPolicies(data);
+    // Best effort: without it the column is empty.
+    const used = await (requestJson('/api/admin/rag/policies/usage') as Promise<unknown>).catch(() => []);
+    setUsage(new Map((Array.isArray(used) ? used as RagPolicyUsage[] : []).map((item) => [item.policyId, item.agents])));
   }, [requestJson]);
 
   useEffect(() => {
@@ -92,11 +108,13 @@ export default function RagPoliciesPanel({
           description: policy.description,
           queryLogEnabled: policy.queryLogEnabled,
           hybridSearch: policy.hybridSearch,
-          customizeHybridSearch: true,
+          choice: searchChoiceOf(policy.hybridSearch),
+          isTenantDefault: policy.isTenantDefault === true,
           chunkingEnabled: Boolean(policy.chunking),
           chunking: policy.chunking || defaultChunkingOptions,
         }
       : emptyPolicy);
+    setShowAdvanced(false);
     setShowEditor(true);
   };
 
@@ -114,7 +132,8 @@ export default function RagPoliciesPanel({
           body: JSON.stringify({
             name: draft.name,
             description: draft.description || null,
-            hybridSearch: draft.customizeHybridSearch ? draft.hybridSearch : null,
+            hybridSearch: draft.hybridSearch,
+            isTenantDefault: draft.isTenantDefault,
             chunking: draft.chunkingEnabled ? draft.chunking : null,
             // The server keeps the stored value when chunking is omitted, so
             // switching the override off has to ask for the clear explicitly.
@@ -125,79 +144,83 @@ export default function RagPoliciesPanel({
       ) as RagPolicy;
       await loadPolicies();
       setShowEditor(false);
-      onNotice(`Policy ${saved.name} saved.`);
+      onNotice(t('Rule {name} saved.', { name: saved.name }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save policy.');
+      onError(error instanceof Error ? error.message : t('Failed to save the rule.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const deletePolicy = async (policy: RagPolicy) => {
-    if (!(await confirm(`Delete the policy ${policy.name}?`))) return;
+    if (!(await confirm(t('Delete the rule {name}?', { name: policy.name })))) return;
     setIsSaving(true);
     onError(null);
     try {
       const response = await apiFetch(`/api/admin/rag/policies/${policy.id}`, {
         method: 'DELETE',
       });
-      if (!response.ok) throw new Error('Could not delete the policy.');
+      if (!response.ok) throw new Error(t('Could not delete the rule.'));
       await loadPolicies();
-      onNotice('Policy deleted.');
+      onNotice(t('Rule deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete policy.');
+      onError(error instanceof Error ? error.message : t('Failed to delete the rule.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   if (isLoading) {
-    return <LoadingState className="rag-loading" label="Loading RAG policies" />;
+    return <LariPageSkeleton label={t('Loading search rules')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="RAG policies" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Search rules')} onRetry={loadFailure.retry} />;
   }
 
   return (
     <>
       <div className="admin-stack">
         <EntityTable
-          newLabel="New policy"
+          newLabel={readOnly ? undefined : t('New rule')}
           onNew={() => beginPolicy()}
           items={policies}
           getKey={(policy) => policy.id}
-          onEdit={(policy) => beginPolicy(policy)}
-          onDelete={(policy) => deletePolicy(policy)}
+          onEdit={readOnly ? undefined : (policy) => beginPolicy(policy)}
+          onDelete={readOnly ? undefined : (policy) => deletePolicy(policy)}
           getRowLabel={(policy) => policy.name}
-          searchPlaceholder="Search policies…"
+          searchPlaceholder={t('Search the rules…')}
           getSearchText={(policy) => `${policy.name} ${policy.description}`}
           emptyState={
-            <EmptyState>Create your first RAG policy to reuse retrieval settings.</EmptyState>
+            <EmptyState
+              description={readOnly ? t('No search rules yet.') : t('Create a search rule to reuse the same settings in several assistants.')}
+              action={readOnly ? undefined : { label: t('Create rule'), onClick: () => beginPolicy() }}
+            />
           }
           columns={[
             {
-              header: 'Policy',
+              header: t('Rule'),
               render: (policy) => (
                 <div className="entity-table__title">
-                  <span className="entity-card__icon"><PolicyIcon className="lari-u-font-size-16px" /></span>
+                  <span className="entity-card__icon"><PolicyIcon aria-hidden className="lari-u-font-size-16px" /></span>
                   <div>
                     <strong>{policy.name}</strong>
-                    <small>{policy.description || 'No description'}</small>
+                    {policy.isTenantDefault && <Tag>{t('Organization default')}</Tag>}
+                    <small>{policy.description || t('No description')}</small>
                   </div>
                 </div>
               ),
             },
             {
-              header: 'Search modes',
-              render: (policy) => [
-                policy.hybridSearch.vectorEnabled && 'Vector',
-                policy.hybridSearch.keywordEnabled && 'Keyword',
-                policy.hybridSearch.graphEnabled && 'Graph',
-              ].filter(Boolean).join(' + ') || '—',
+              header: t('Search'),
+              render: (policy) => t(searchChoiceName(policy.hybridSearch)),
             },
             {
-              header: 'Query log',
+              header: t('Used by'),
+              render: (policy) => usage.get(policy.id)?.join(', ') || '—',
+            },
+            {
+              header: t('Query log'),
               render: (policy) => (
                 <LariStatusTag status={policy.queryLogEnabled ? 'Enabled' : 'Disabled'} />
               ),
@@ -208,36 +231,36 @@ export default function RagPoliciesPanel({
 
       {showEditor && (
         <Modal
-          title={editingPolicy ? 'Edit RAG policy' : 'New RAG policy'}
-          subtitle={editingPolicy?.name || 'Reusable retrieval configuration template'}
-          icon={<FileText className="lari-u-font-size-18px" />}
+          title={editingPolicy ? t('Edit search rule') : t('New search rule')}
+          subtitle={editingPolicy?.name || t('Search settings that assistants can share')}
+          icon={<FileText aria-hidden className="lari-u-font-size-18px" />}
           onClose={() => setShowEditor(false)}
           wide
           footer={(
             <FormFooter
               onCancel={() => setShowEditor(false)}
-              blockedReason={describeMissingFields([!draft.name.trim() && 'Name'])}
+              blockedReason={describeMissingFields([!draft.name.trim() && t('Name')])}
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2  className="spin lari-u-font-size-15px" /> : <Save className="lari-u-font-size-15px" />}
+                icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-15px" /> : <Save aria-hidden className="lari-u-font-size-15px" />}
                 disabled={isSaving || !draft.name.trim()}
                 onClick={savePolicy}
               >
-                Save policy
+                {t('Save rule')}
               </Button>
             </FormFooter>
           )}
         >
           <FormGrid columns={2}>
-            <FormField label="Name" required>
+            <FormField label={t('Name')} required>
               <Input
                 autoFocus
                 value={draft.name}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </FormField>
-            <FormField label="Description">
+            <FormField label={t('Description')}>
               <Input
                 value={draft.description}
                 onChange={(event) => setDraft({ ...draft, description: event.target.value })}
@@ -249,28 +272,53 @@ export default function RagPoliciesPanel({
                   ...draft,
                   queryLogEnabled: event.target.checked,
                 })}
-            >Record the query log</FormCheckbox>
+            >{t('Record the query log')}</FormCheckbox>
             <FormCheckbox
-                checked={draft.customizeHybridSearch}
-                onChange={(event) => setDraft({
-                  ...draft,
-                  customizeHybridSearch: event.target.checked,
-                })}
-            >Customize hybrid search</FormCheckbox>
+                checked={draft.isTenantDefault}
+                onChange={(event) => setDraft({ ...draft, isTenantDefault: event.target.checked })}
+            >{t('Organization default')}</FormCheckbox>
           </FormGrid>
 
-          {draft.customizeHybridSearch && (
-            <LariFormSection title="Hybrid search">
-              <HybridSearchConfigFields
-                chatClients={chatClients}
-                value={draft.hybridSearch}
-                onChange={(patch) => setDraft({
-                  ...draft,
-                  hybridSearch: { ...draft.hybridSearch, ...patch },
-                })}
-              />
-            </LariFormSection>
-          )}
+          <LariFormSection title={t('How to search')}>
+            <Radio.Group
+              aria-label={t('How to search')}
+              value={draft.choice}
+              onChange={(event) => {
+                const choice = event.target.value as RagSearchChoice;
+                setDraft({ ...draft, choice, hybridSearch: choice === 'custom' ? draft.hybridSearch : searchPresets[choice] });
+                if (choice === 'custom') setShowAdvanced(true);
+              }}
+            >
+              <Flex vertical gap="small">
+                {searchChoices.map((choice) => (
+                  <Flex key={choice.value} vertical>
+                    <Radio value={choice.value}>{t(choice.label)}</Radio>
+                    <Typography.Text type="secondary">{t(choice.help)}</Typography.Text>
+                  </Flex>
+                ))}
+              </Flex>
+            </Radio.Group>
+            <Collapse
+              ghost
+              activeKey={showAdvanced ? ['advanced'] : []}
+              onChange={(keys) => setShowAdvanced(keys.length > 0)}
+              items={[{
+                key: 'advanced',
+                label: t('Advanced'),
+                children: (
+                  <HybridSearchConfigFields
+                    chatClients={chatClients}
+                    hydeAvailable={hydeAvailable}
+                    value={draft.hybridSearch}
+                    onChange={(patch) => {
+                      const hybridSearch = { ...draft.hybridSearch, ...patch };
+                      setDraft({ ...draft, hybridSearch, choice: searchChoiceOf(hybridSearch) });
+                    }}
+                  />
+                ),
+              }]}
+            />
+          </LariFormSection>
 
           <FormCheckbox
               checked={draft.chunkingEnabled}
@@ -278,9 +326,9 @@ export default function RagPoliciesPanel({
                 ...draft,
                 chunkingEnabled: event.target.checked,
               })}
-          >Override import chunking defaults</FormCheckbox>
+          >{t('Override import chunking defaults')}</FormCheckbox>
           {draft.chunkingEnabled && (
-            <LariFormSection title="Chunking">
+            <LariFormSection title={t('Chunking')}>
               <ChunkingOptionsFields
                 value={draft.chunking}
                 onChange={(patch) => setDraft({

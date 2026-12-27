@@ -4,6 +4,7 @@ using Lari.AI.Channels.Domain;
 using Lari.AI.Channels.Ports;
 using Lari.AI.Channels.WhatsApp.Infrastructure;
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
 using Lari.Samples.Common;
@@ -57,10 +58,18 @@ public sealed class SupportBotChatClient : DelegatingChatClient
         {
             if (request.Messages.LastOrDefault()?.Role == ChatRole.Tool)
             {
-                return ScriptStep.Text(request.LastToolResultText);
+                var result = request.LastToolResultText;
+                return ScriptStep.Text(!result.Contains("\"status\":\"answered\"", StringComparison.Ordinal) ? result
+                    : result.Contains("Vale-compra", StringComparison.Ordinal) ? "Certo, vou registrar o reembolso em vale-compra."
+                    : "Certo, vou registrar o reembolso no cartão.");
             }
 
             var text = request.LastUserText.ToLowerInvariant();
+            if (text.Contains("reembolso"))
+            {
+                return AskRefund();
+            }
+
             if (text.Contains("horário") || text.Contains("horario") || text.Contains("atendimento"))
             {
                 return Lookup("horario");
@@ -143,6 +152,25 @@ public sealed class SupportBotChatClient : DelegatingChatClient
 
         return list;
     }
+
+    // Each option carries a preview, which WhatsApp shows as a fixed-width block under it.
+    private static ScriptStep AskRefund()
+        => ScriptStep.ToolCall(UserQuestionTool.Name, new Dictionary<string, object?>
+        {
+            ["questions"] = JsonSerializer.SerializeToElement(new[]
+            {
+                new
+                {
+                    header = "Reembolso",
+                    question = "Como você prefere receber o reembolso?",
+                    options = new[]
+                    {
+                        new { label = "Cartão", preview = "Prazo: até 2 faturas" },
+                        new { label = "Vale-compra", preview = "Prazo: na hora" }
+                    }
+                }
+            })
+        });
 
     private static ScriptStep Lookup(string topic)
         => ScriptStep.ToolCall("lookup_faq", new Dictionary<string, object?> { ["topic"] = topic });

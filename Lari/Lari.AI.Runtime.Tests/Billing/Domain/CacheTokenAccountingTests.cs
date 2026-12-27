@@ -1,5 +1,6 @@
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Conversations.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Runtime.Agents.Application;
@@ -9,6 +10,7 @@ using Lari.AI.Runtime.Billing.Infrastructure.InMemory;
 using Lari.AI.Runtime.Conversations.Infrastructure.InMemory;
 using Lari.AI.Runtime.Providers.Application;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Moq;
 using Xunit;
 
@@ -18,22 +20,46 @@ namespace Lari.AI.Runtime.Tests.Billing.Domain;
 public sealed class CacheTokenAccountingTests
 {
     [Fact]
-    public void TotalTokensIsUnchangedAndProcessedTokensIncludeTheCache()
+    public void TotalTokensIsUnchangedAndProcessedTokensCountCacheReadsAtTheirReducedWeight()
     {
         var usage = new TokenUsage(50, 50, CacheReadTokens: 900, CacheWriteTokens: 25);
 
         Assert.Equal(100, usage.TotalTokens);
         Assert.Equal(975, usage.BillableInputTokens);
-        Assert.Equal(1025, usage.TotalProcessedTokens);
+        // Cache reads weigh 0.1 by default (900 -> 90); cache writes and normal tokens count in full.
+        Assert.Equal(TokenBudgetWeights.DefaultCacheReadWeight, TokenBudgetWeights.CacheReadWeight);
+        Assert.Equal(50 + 50 + 25 + 90, usage.TotalProcessedTokens);
         Assert.Equal(100, new TokenUsage(50, 50).TotalProcessedTokens);
     }
 
     [Fact]
-    public async Task AConversationTokenBudgetCountsCacheReadsAndWrites()
+    public void ACacheReadNeverRoundsDownToNothing()
+    {
+        Assert.Equal(1, new TokenUsage(0, 0, CacheReadTokens: 1).TotalProcessedTokens);
+        Assert.Equal(0, TokenBudgetWeights.WeightedCacheRead(0));
+    }
+
+    [Fact]
+    public void TheWeightComesFromTheBillingConfigurationAndIsValidated()
+    {
+        static BillingOptions Read(string? value) => BillingOptions.FromConfiguration(
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(value is null ? [] : new Dictionary<string, string?> { ["Lari:Billing:CacheReadTokenWeight"] = value })
+                .Build());
+
+        Assert.Equal(0.1m, Read(null).CacheReadTokenWeight);
+        Assert.Equal(0.5m, Read("0.5").CacheReadTokenWeight);
+        Assert.Throws<InvalidOperationException>(() => Read("1.5"));
+        Assert.Throws<InvalidOperationException>(() => Read("cheap"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TokenBudgetWeights.Configure(-0.1m));
+    }
+
+    [Fact]
+    public async Task AConversationTokenBudgetCountsCacheReadsAtTheirReducedWeight()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var (runtime, agent, ledger, sessionId) = await Create(
-            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 950 }),
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 9_950 }),
             conversationLimit: 1000);
 
         var events = await runtime.RunAsync(
@@ -41,7 +67,7 @@ public sealed class CacheTokenAccountingTests
                 cancellationToken: cancellationToken)
             .ToListAsync(cancellationToken: cancellationToken);
 
-        // Input plus output alone is 100 tokens, far below the limit; the processed tokens are 1,050.
+        // Input plus output alone is 100 tokens, far below the limit; with the cache reads at a tenth the count is 1,095.
         Assert.Contains(events, e => e.Type == AgentRunEventType.BudgetExceeded);
         Assert.Single(await ledger.ListAsync("tenant-1", cancellationToken: cancellationToken));
     }
@@ -51,7 +77,7 @@ public sealed class CacheTokenAccountingTests
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var (runtime, agent, _, sessionId) = await Create(
-            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 800 }),
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 8_000 }),
             conversationLimit: 1000);
 
         var events = await runtime.RunAsync(
@@ -83,6 +109,41 @@ public sealed class CacheTokenAccountingTests
 
         var message = events.Single(e => e.Type == AgentRunEventType.UsageRecorded).Message;
         Assert.Equal("Input: 50 | Output: 40 | Cache read: 100 | Cache write: 20 | Thinking: 5", message);
+    }
+
+    [Fact]
+    public async Task TheUsageEventCarriesTheCacheReadWeightAndTheBudgetTokens()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (runtime, agent, _, sessionId) = await Create(
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 1_000 }),
+            conversationLimit: null);
+
+        var events = await runtime.RunAsync(
+                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", SessionId = sessionId.ToString() },
+                cancellationToken: cancellationToken)
+            .ToListAsync(cancellationToken: cancellationToken);
+
+        var data = Assert.IsType<LariUsageRecorded>(events.Single(e => e.Type == AgentRunEventType.UsageRecorded).Data);
+        Assert.Equal(TokenBudgetWeights.CacheReadWeight, data.CacheReadWeight);
+        Assert.Equal(50 + 50 + (int)(1_000 * TokenBudgetWeights.CacheReadWeight), data.BudgetTokens);
+    }
+
+    [Fact]
+    public async Task TheUsageEventHasNoCacheReadWeightWhenNothingWasReadFromTheCache()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (runtime, agent, _, sessionId) = await Create(
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50 }), conversationLimit: null);
+
+        var events = await runtime.RunAsync(
+                new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", SessionId = sessionId.ToString() },
+                cancellationToken: cancellationToken)
+            .ToListAsync(cancellationToken: cancellationToken);
+
+        var data = Assert.IsType<LariUsageRecorded>(events.Single(e => e.Type == AgentRunEventType.UsageRecorded).Data);
+        Assert.Null(data.CacheReadWeight);
+        Assert.Equal(100, data.BudgetTokens);
     }
 
     [Fact]
@@ -134,6 +195,51 @@ public sealed class CacheTokenAccountingTests
         Assert.Equal(0, model.CacheReadTokens + model.CacheWriteTokens + day.CacheReadTokens + day.CacheWriteTokens);
     }
 
+    [Fact]
+    public void TheWeightOfAModelIsItsCacheReadPriceOverItsInputPrice()
+    {
+        Assert.Equal(0.25m, TokenBudgetWeights.WeightFor(new ModelPricing("m", 4m, 20m, PricePer1MCacheRead: 1m)));
+        Assert.Equal(0m, TokenBudgetWeights.WeightFor(new ModelPricing("m", 4m, 20m, PricePer1MCacheRead: 0m)));
+        Assert.Equal(1m, TokenBudgetWeights.WeightFor(new ModelPricing("m", 4m, 20m, PricePer1MCacheRead: 8m)));
+        Assert.Null(TokenBudgetWeights.WeightFor(new ModelPricing("m", 4m, 20m)));
+        Assert.Null(TokenBudgetWeights.WeightFor(new ModelPricing("m", 0m, 20m, PricePer1MCacheRead: 1m)));
+        Assert.Null(TokenBudgetWeights.WeightFor(null));
+
+        var usage = new TokenUsage(50, 50, CacheReadTokens: 1000);
+        Assert.Equal(100 + 250, usage.ProcessedTokens(0.25m));
+        Assert.Equal(usage.TotalProcessedTokens, usage.ProcessedTokens(null));
+    }
+
+    [Fact]
+    public async Task AModelWithACacheReadPriceCountsItsCacheReadsAtItsOwnWeightInsteadOfTheDefault()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var cheap = new Mock<IPricingService>();
+        cheap.Setup(p => p.GetPricingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ModelPricing("model-alpha", 10m, 30m, PricePer1MCacheRead: 0.1m));
+        var noCachePrice = new Mock<IPricingService>();
+        noCachePrice.Setup(p => p.GetPricingAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ModelPricing("model-alpha", 10m, 30m));
+
+        // 9,950 cache reads: at the default 0.1 the call counts 1,095 (over 1,000); at the model's 0.01 it counts 200.
+        var (cheapRuntime, cheapAgent, _, cheapSession) = await Create(
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 9_950 }), 1000, cheap.Object);
+        var (defaultRuntime, defaultAgent, _, defaultSession) = await Create(
+            Stream(new UsageDetails { InputTokenCount = 50, OutputTokenCount = 50, CachedInputTokenCount = 9_950 }), 1000, noCachePrice.Object);
+
+        var cheapEvents = await cheapRuntime.RunAsync(
+                new AgentRunRequest(cheapAgent.Id, "Hello") { TenantId = "tenant-1", SessionId = cheapSession.ToString() },
+                cancellationToken: cancellationToken)
+            .ToListAsync(cancellationToken: cancellationToken);
+        var defaultEvents = await defaultRuntime.RunAsync(
+                new AgentRunRequest(defaultAgent.Id, "Hello") { TenantId = "tenant-1", SessionId = defaultSession.ToString() },
+                cancellationToken: cancellationToken)
+            .ToListAsync(cancellationToken: cancellationToken);
+
+        Assert.DoesNotContain(cheapEvents, e => e.Type == AgentRunEventType.BudgetExceeded);
+        Assert.Contains(defaultEvents, e => e.Type == AgentRunEventType.BudgetExceeded);
+    }
+
     private static async IAsyncEnumerable<ChatResponseUpdate> Stream(UsageDetails usage)
     {
         yield return new ChatResponseUpdate { ModelId = "model-alpha", Contents = { new TextContent("Hello") } };
@@ -142,7 +248,7 @@ public sealed class CacheTokenAccountingTests
     }
 
     private static async Task<(InMemoryAgentRuntime Runtime, AgentDefinition Agent, InMemoryEmbeddingUsageStore Ledger, Guid SessionId)>
-        Create(IAsyncEnumerable<ChatResponseUpdate> stream, int? conversationLimit)
+        Create(IAsyncEnumerable<ChatResponseUpdate> stream, int? conversationLimit, IPricingService? pricing = null)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var sessionStore = new InMemoryChatStore();
@@ -175,6 +281,7 @@ public sealed class CacheTokenAccountingTests
             chatClientProvider: new DefaultChatClientProvider(client.Object),
             sessionStore: sessionStore,
             budgetService: budgetService,
+            pricingService: pricing,
             ledgerWriter: UsageLedgerWriter.Over(ledger));
         return (runtime, agent, ledger, sessionId);
     }

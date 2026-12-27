@@ -5,8 +5,14 @@ using System.Text;
 
 namespace Lari.AI.Runtime.Secrets.Infrastructure;
 
-/// <summary>Encrypts secrets with AES. The key comes from <c>LARI_ENCRYPTION_KEY</c>.</summary>
-public sealed class AesEncryptionService : ISecretEncryptionService
+/// <summary>
+/// Encrypts secrets with AES. The key comes from <c>LARI_ENCRYPTION_KEY</c>; <c>LARI_ENCRYPTION_PREVIOUS_KEYS</c> (comma separated)
+/// lists keys that are no longer used to encrypt but still decrypt, so the key can be rotated without stopping the service: put the new
+/// key in <c>LARI_ENCRYPTION_KEY</c> and the old one in the previous list. A value written by <see cref="Encrypt"/> names the key that
+/// encrypted it (<c>v3:{keyId}:{nonce}</c>), so <see cref="Decrypt"/> goes straight to that key and a retired key fails with a message
+/// that names the missing id; a value written before key ids existed is tried against the current key and then each previous one.
+/// </summary>
+public sealed class AesEncryptionService : IKeyAwareSecretEncryption
 {
     /// <summary>
     /// Minimum accepted length for the raw <c>LARI_ENCRYPTION_KEY</c> value. This is a floor on
@@ -21,19 +27,25 @@ public sealed class AesEncryptionService : ISecretEncryptionService
         "LARI_DEVELOPMENT_KEY_DO_NOT_USE_IN_PROD_123456",
     ];
 
-    /// <summary>Prefix of the nonce written by <see cref="Encrypt"/>; marks a value encrypted with the versioned key.</summary>
+    /// <summary>Prefix of a value written before key ids existed, encrypted with the current key of that time.</summary>
     public const string VersionTwoPrefix = "v2:";
+
+    /// <summary>Prefix of the nonce written by <see cref="Encrypt"/>: <c>v3:{keyId}:{nonce}</c>.</summary>
+    public const string VersionThreePrefix = "v3:";
+
+    /// <summary>Configuration name of the comma separated keys that still decrypt but no longer encrypt.</summary>
+    public const string PreviousKeysSetting = "LARI_ENCRYPTION_PREVIOUS_KEYS";
 
     private static readonly byte[] VersionTwoInfo = "lari-secret-v2"u8.ToArray();
 
-    // Key that values written before versioning were encrypted with (one SHA-256 of the configured string).
-    private readonly byte[] _key;
+    // The key that encrypts, then the retired keys in the order they were configured.
+    private readonly KeyMaterial _current;
+    private readonly IReadOnlyList<KeyMaterial> _all;
 
-    // Key for values written with the "v2:" nonce prefix, derived with HKDF so it can be told apart from _key.
-    private readonly byte[] _keyV2;
+    private sealed record KeyMaterial(string Id, byte[] LegacyKey, byte[] KeyV2);
 
     /// <summary>
-    /// Creates the service. Throws <see cref="InvalidOperationException"/> when <c>LARI_ENCRYPTION_KEY</c> is missing or too short.
+    /// Creates the service. Throws <see cref="InvalidOperationException"/> when <c>LARI_ENCRYPTION_KEY</c> is missing, or it or a previous key is too short, a placeholder or repeated.
     /// </summary>
     public AesEncryptionService(IConfiguration configuration)
     {
@@ -48,25 +60,61 @@ public sealed class AesEncryptionService : ISecretEncryptionService
                 "There is no safe default.");
         }
 
+        _current = Validate(keyString, "LARI_ENCRYPTION_KEY");
+        var all = new List<KeyMaterial> { _current };
+        foreach (var entry in ReadPreviousKeys(configuration))
+        {
+            var key = Validate(entry, PreviousKeysSetting);
+            if (all.Any(existing => existing.Id == key.Id))
+            {
+                throw new InvalidOperationException(
+                    $"{PreviousKeysSetting} repeats a key (id {key.Id}) that is already configured.");
+            }
+
+            all.Add(key);
+        }
+
+        _all = all;
+    }
+
+    /// <summary>
+    /// The raw retired keys of <c>LARI_ENCRYPTION_PREVIOUS_KEYS</c> (comma separated, blanks dropped), in the order configured. Anything
+    /// that derives a key from the host secret (the data-protection key ring, the access cache MAC) reads the same list, so a rotation
+    /// that moves the current key to this list keeps everything that was written under it readable.
+    /// </summary>
+    public static IReadOnlyList<string> ReadPreviousKeys(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var previous = configuration[PreviousKeysSetting];
+        return string.IsNullOrWhiteSpace(previous)
+            ? []
+            : previous.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static KeyMaterial Validate(string keyString, string setting)
+    {
         if (keyString.Length < MinimumKeyLength)
         {
             throw new InvalidOperationException(
-                $"LARI_ENCRYPTION_KEY is too short ({keyString.Length} characters). It must be " +
+                $"{setting} is too short ({keyString.Length} characters). It must be " +
                 $"at least {MinimumKeyLength} characters to provide adequate entropy.");
         }
 
         if (KnownInsecureKeys.Contains(keyString, StringComparer.Ordinal))
         {
             throw new InvalidOperationException(
-                "LARI_ENCRYPTION_KEY is set to a well-known placeholder value that must never " +
+                $"{setting} is set to a well-known placeholder value that must never " +
                 "be used outside local development. Generate a unique random key.");
         }
 
+        var bytes = Encoding.UTF8.GetBytes(keyString);
         // Ensure 32 bytes (256 bits)
-        using var sha256 = SHA256.Create();
-        _key = sha256.ComputeHash(Encoding.UTF8.GetBytes(keyString));
-        _keyV2 = HKDF.DeriveKey(
-            HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(keyString), 32, salt: null, info: VersionTwoInfo);
+        var legacy = SHA256.HashData(bytes);
+        var keyV2 = HKDF.DeriveKey(HashAlgorithmName.SHA256, bytes, 32, salt: null, info: VersionTwoInfo);
+        // The id is a short hash of a separate derivation, so it says nothing usable about the key itself.
+        var id = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes("lari-key-id:" + keyString))[..4]).ToLowerInvariant();
+        return new KeyMaterial(id, legacy, keyV2);
     }
 
     /// <summary>
@@ -81,6 +129,26 @@ public sealed class AesEncryptionService : ISecretEncryptionService
     /// <summary>AES-CBC IV size written by every value encrypted before the move to AES-GCM.</summary>
     private const int LegacyCbcIvSizeBytes = 16;
 
+    // Refuses bytes that are not UTF-8: how a wrong key is noticed on a value that carries no authentication tag.
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <inheritdoc />
+    public string CurrentKeyId => _current.Id;
+
+    /// <inheritdoc />
+    public string? KeyIdOf(string iv)
+    {
+        ArgumentNullException.ThrowIfNull(iv);
+        if (!iv.StartsWith(VersionThreePrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var rest = iv[VersionThreePrefix.Length..];
+        var separator = rest.IndexOf(':', StringComparison.Ordinal);
+        return separator > 0 ? rest[..separator] : null;
+    }
+
     /// <inheritdoc />
     public (string EncryptedValue, string Iv) Encrypt(string plainText)
     {
@@ -89,7 +157,7 @@ public sealed class AesEncryptionService : ISecretEncryptionService
         var cipherBytes = new byte[plainBytes.Length];
         var tag = new byte[TagSizeBytes];
 
-        using (var aesGcm = new AesGcm(_keyV2, TagSizeBytes))
+        using (var aesGcm = new AesGcm(_current.KeyV2, TagSizeBytes))
         {
             aesGcm.Encrypt(nonce, plainBytes, cipherBytes, tag);
         }
@@ -100,34 +168,83 @@ public sealed class AesEncryptionService : ISecretEncryptionService
         tag.CopyTo(combined, 0);
         cipherBytes.CopyTo(combined, TagSizeBytes);
 
-        return (Convert.ToBase64String(combined), VersionTwoPrefix + Convert.ToBase64String(nonce));
+        return (Convert.ToBase64String(combined), $"{VersionThreePrefix}{_current.Id}:{Convert.ToBase64String(nonce)}");
     }
 
     /// <inheritdoc />
     public string Decrypt(string encryptedValue, string iv)
     {
-        if (iv.StartsWith(VersionTwoPrefix, StringComparison.Ordinal))
+        if (iv.StartsWith(VersionThreePrefix, StringComparison.Ordinal))
         {
-            var nonce = Convert.FromBase64String(iv[VersionTwoPrefix.Length..]);
-            if (nonce.Length != NonceSizeBytes)
+            var rest = iv[VersionThreePrefix.Length..];
+            var separator = rest.IndexOf(':', StringComparison.Ordinal);
+            if (separator <= 0)
             {
-                throw new CryptographicException(
-                    $"Unrecognized nonce length ({nonce.Length} bytes) for a versioned value — expected {NonceSizeBytes}.");
+                throw new CryptographicException("A versioned value does not name its key.");
             }
 
-            return DecryptGcm(encryptedValue, nonce, _keyV2);
+            var keyId = rest[..separator];
+            var key = _all.FirstOrDefault(candidate => candidate.Id == keyId)
+                ?? throw new CryptographicException(
+                    $"The value was encrypted with key id {keyId}, which is not configured. " +
+                    $"Add that key to {PreviousKeysSetting} to read it.");
+            return DecryptGcm(encryptedValue, ReadNonce(rest[(separator + 1)..]), key.KeyV2);
+        }
+
+        if (iv.StartsWith(VersionTwoPrefix, StringComparison.Ordinal))
+        {
+            var nonce = ReadNonce(iv[VersionTwoPrefix.Length..]);
+            return TryEachKey(key => DecryptGcm(encryptedValue, nonce, key.KeyV2));
         }
 
         var ivBytes = Convert.FromBase64String(iv);
 
         return ivBytes.Length switch
         {
-            NonceSizeBytes => DecryptGcm(encryptedValue, ivBytes, _key),
-            LegacyCbcIvSizeBytes => DecryptLegacyCbc(encryptedValue, ivBytes),
+            NonceSizeBytes => TryEachKey(key => DecryptGcm(encryptedValue, ivBytes, key.LegacyKey)),
+            LegacyCbcIvSizeBytes => TryEachKey(key => DecryptLegacyCbc(encryptedValue, ivBytes, key.LegacyKey)),
             _ => throw new CryptographicException(
                 $"Unrecognized IV/nonce length ({ivBytes.Length} bytes) — expected " +
                 $"{NonceSizeBytes} (AES-GCM) or {LegacyCbcIvSizeBytes} (legacy AES-CBC)."),
         };
+    }
+
+    private static byte[] ReadNonce(string base64)
+    {
+        var nonce = Convert.FromBase64String(base64);
+        if (nonce.Length != NonceSizeBytes)
+        {
+            throw new CryptographicException(
+                $"Unrecognized nonce length ({nonce.Length} bytes) for a versioned value — expected {NonceSizeBytes}.");
+        }
+
+        return nonce;
+    }
+
+    /// <summary>
+    /// Reads a value that does not name its key: the current key first, then each previous one, so a value written before key
+    /// ids existed survives a rotation. When no key opens it, the failure of the current key is thrown.
+    /// </summary>
+    private string TryEachKey(Func<KeyMaterial, string> decrypt)
+    {
+        CryptographicException? first = null;
+        foreach (var key in _all)
+        {
+            try
+            {
+                return decrypt(key);
+            }
+            catch (CryptographicException exception)
+            {
+                first ??= exception;
+            }
+            catch (FormatException exception)
+            {
+                first ??= new CryptographicException(exception.Message, exception);
+            }
+        }
+
+        throw first!;
     }
 
     private static string DecryptGcm(string encryptedValue, byte[] nonce, byte[] key)
@@ -151,21 +268,31 @@ public sealed class AesEncryptionService : ISecretEncryptionService
     /// <summary>
     /// Reads values written before the move to AES-GCM. AES-CBC has no authentication
     /// tag, so this path offers no tamper detection — it exists only so pre-existing secrets and
-    /// MFA data stay readable. Every value passed back through <see cref="Encrypt"/> (e.g. on the
+    /// MFA data stay readable. A wrong key passes the padding check about once in 256 times, so the result must also be valid UTF-8
+    /// (everything that was ever encrypted is); that makes a wrong key all but certain to fail, but it is not authentication:
+    /// re-encrypt old values (<c>api/admin</c> secret re-encryption) to retire this path. Every value passed back through <see cref="Encrypt"/> (e.g. on the
     /// next update) is re-written with the versioned key, so this path is exercised less over time without
     /// needing a dedicated migration sweep.
     /// </summary>
-    private string DecryptLegacyCbc(string encryptedValue, byte[] ivBytes)
+    private static string DecryptLegacyCbc(string encryptedValue, byte[] ivBytes, byte[] key)
     {
         using var aes = Aes.Create();
-        aes.Key = _key;
+        aes.Key = key;
         aes.IV = ivBytes;
 
         using var decryptor = aes.CreateDecryptor(aes.Key, aes.IV);
         using var ms = new MemoryStream(Convert.FromBase64String(encryptedValue));
         using var cs = new CryptoStream(ms, decryptor, CryptoStreamMode.Read);
-        using var sr = new StreamReader(cs);
+        using var plain = new MemoryStream();
+        cs.CopyTo(plain);
 
-        return sr.ReadToEnd();
+        try
+        {
+            return StrictUtf8.GetString(plain.ToArray()).TrimStart('\uFEFF');
+        }
+        catch (DecoderFallbackException exception)
+        {
+            throw new CryptographicException("The value could not be decrypted with this key.", exception);
+        }
     }
 }

@@ -76,6 +76,35 @@ public sealed class ScheduledTriggerDispatchServiceTests
         Assert.Equal(["failing", "healthy"], healthy.TenantIds.OrderBy(id => id));
     }
 
+    [Theory]
+    [InlineData(TenantStatus.Suspended)]
+    [InlineData(TenantStatus.Deleted)]
+    public async Task DispatchDueAsync_DoesNotRunAnInactiveTenant_AndResumesWhenItIsActiveAgain(TenantStatus status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var tenants = await CreateTenantsAsync("first", "stopped");
+        var enablement = new InMemoryModuleEnablementStore();
+        await enablement.UpsertAsync(Enabled("first", "reporting"), ct);
+        await enablement.UpsertAsync(Enabled("stopped", "reporting"), ct);
+        var stopped = (await tenants.GetAsync("stopped", ct))!;
+        await tenants.UpdateAsync(stopped with { Status = status }, ct);
+        var trigger = new RecordingTrigger("publish", "reporting", TimeSpan.FromHours(1));
+        var service = CreateService(trigger, tenants, enablement, clock);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await service.DispatchDueAsync(ct);
+        Assert.Equal(["first"], trigger.TenantIds);
+
+        if (status == TenantStatus.Suspended)
+        {
+            await tenants.UpdateAsync(stopped with { Status = TenantStatus.Active }, ct);
+            clock.Advance(TimeSpan.FromHours(1));
+            await service.DispatchDueAsync(ct);
+            Assert.Equal(["first", "first", "stopped"], trigger.TenantIds.OrderBy(id => id));
+        }
+    }
+
     [Fact]
     public void Constructor_RejectsInvalidTriggerInterval()
     {

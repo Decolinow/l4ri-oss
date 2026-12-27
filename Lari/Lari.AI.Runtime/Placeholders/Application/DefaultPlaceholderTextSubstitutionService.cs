@@ -38,6 +38,8 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
     private readonly IModuleConfigStore? _moduleConfigStore;
     private readonly IPromptCatalog? _promptCatalog;
     private readonly IReadOnlyList<IRuntimePlaceholderProvider> _runtimeProviders;
+    private readonly ISystemSettingsStore? _systemSettings;
+    private readonly TimeProvider _clock;
 
     /// <summary>
     /// Creates the service over the registry and the resolvers; the secret store and encryption are optional.
@@ -49,8 +51,12 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
         ISecretEncryptionService? encryption = null,
         IModuleConfigStore? moduleConfigStore = null,
         IEnumerable<IRuntimePlaceholderProvider>? runtimeProviders = null,
-        IPromptCatalog? promptCatalog = null)
+        IPromptCatalog? promptCatalog = null,
+        ISystemSettingsStore? systemSettings = null,
+        TimeProvider? clock = null)
     {
+        _systemSettings = systemSettings;
+        _clock = clock ?? TimeProvider.System;
         _registry = registry;
         _resolvers = resolvers.ToDictionary(r => r.Source);
         _secretStore = secretStore;
@@ -70,7 +76,9 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
         ISecretEncryptionService? encryption = null,
         IModuleConfigStore? moduleConfigStore = null,
         IEnumerable<IRuntimePlaceholderProvider>? runtimeProviders = null,
-        IPromptCatalog? promptCatalog = null) =>
+        IPromptCatalog? promptCatalog = null,
+        ISystemSettingsStore? systemSettings = null,
+        TimeProvider? clock = null) =>
         new(
             registry ?? new InMemoryPlaceholderRegistry(),
             [
@@ -82,7 +90,9 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
             encryption,
             moduleConfigStore,
             runtimeProviders,
-            promptCatalog);
+            promptCatalog,
+            systemSettings,
+            clock);
 
     /// <inheritdoc />
     public async ValueTask<string> SubstituteAsync(
@@ -156,14 +166,14 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
         {
             // Untrusted text sees only run-context values. Everything else stays literal, including
             // secrets, module configuration, prompts, configured and tool-backed placeholders.
-            resolved = ResolveSystemPlaceholder(name, context);
+            resolved = await ResolveSystemPlaceholderAsync(name, context, cancellationToken).ConfigureAwait(false);
         }
         else
         {
             resolved = await ResolvePromptPlaceholderAsync(name, context, promptStack, depth, cancellationToken)
                 ?? await ResolveModuleConfigPlaceholderAsync(name, context, cancellationToken)
                 ?? await ResolveSecretPlaceholderAsync(name, context, cancellationToken)
-                ?? ResolveSystemPlaceholder(name, context)
+                ?? await ResolveSystemPlaceholderAsync(name, context, cancellationToken).ConfigureAwait(false)
                 ?? await ResolveRuntimePlaceholderAsync(name, context, cancellationToken)
                 ?? await ResolveConfiguredPlaceholderAsync(name, context, cancellationToken);
         }
@@ -260,7 +270,8 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
         var config = await _moduleConfigStore.GetAsync(
             context.TenantId, moduleName, parameterName, cancellationToken);
 
-        if (config == null || string.IsNullOrEmpty(config.Value))
+        // A secret parameter (an API key) is for the module only: placeholders are written without the secrets permission.
+        if (config == null || config.IsSecret || string.IsNullOrEmpty(config.Value))
         {
             return null;
         }
@@ -299,7 +310,26 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
         }
     }
 
-    private static string? ResolveSystemPlaceholder(string name, PlaceholderResolutionContext context) =>
+    private async ValueTask<string?> ResolveSystemPlaceholderAsync(
+        string name, PlaceholderResolutionContext context, CancellationToken cancellationToken)
+    {
+        switch (name.ToLowerInvariant())
+        {
+            case "date":
+                return (await LocalNowAsync(context, cancellationToken).ConfigureAwait(false)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            case "time":
+                return (await LocalNowAsync(context, cancellationToken).ConfigureAwait(false)).ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            case "timehour":
+                // Whole hours only: a prompt that states the hour keeps its text, and so its prompt cache, for sixty minutes.
+                return (await LocalNowAsync(context, cancellationToken).ConfigureAwait(false)).ToString("HH':00'", System.Globalization.CultureInfo.InvariantCulture);
+            case "utcnow":
+                return _clock.GetUtcNow().ToString("O");
+            default:
+                return ResolveRunContextPlaceholder(name, context);
+        }
+    }
+
+    private static string? ResolveRunContextPlaceholder(string name, PlaceholderResolutionContext context) =>
         name.ToLowerInvariant() switch
         {
             "userid" => context.UserId,
@@ -309,11 +339,28 @@ public sealed partial class DefaultPlaceholderTextSubstitutionService : IPlaceho
             "agentid" => context.AgentId.Value.ToString(),
             "agentname" => context.AgentName,
             "approvalgranted" => context.ApprovalGranted.ToString().ToLowerInvariant(),
-            "utcnow" => DateTimeOffset.UtcNow.ToString("O"),
-            "date" => DateTimeOffset.UtcNow.ToString("yyyy-MM-dd"),
-            "time" => DateTimeOffset.UtcNow.ToString("HH:mm:ss"),
             _ => null
         };
+
+    /// <summary>The current time on the calendar of the tenant's time zone (UTC when the tenant has none or it cannot be read).</summary>
+    private async ValueTask<DateTimeOffset> LocalNowAsync(PlaceholderResolutionContext context, CancellationToken cancellationToken)
+    {
+        var now = _clock.GetUtcNow();
+        if (_systemSettings is null || string.IsNullOrWhiteSpace(context.TenantId))
+        {
+            return now;
+        }
+
+        try
+        {
+            var settings = await _systemSettings.GetAsync(context.TenantId, cancellationToken).ConfigureAwait(false);
+            return TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(settings.Presentation.TimeZone));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return now;
+        }
+    }
 
     private async ValueTask<string?> ResolveConfiguredPlaceholderAsync(
         string name, PlaceholderResolutionContext context, CancellationToken cancellationToken)

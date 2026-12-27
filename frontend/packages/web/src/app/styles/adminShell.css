@@ -1,0 +1,145 @@
+/* ---- round 2: settings-shell ---- */
+/*
+ * Settings, Regional, Context, Storage, Preferences, the admin shell and navigation, sign-in and the phone layout
+ * (src/features/admin-settings, admin-context, admin-storage, preferences, src/pages/AdminPage, src/pages/LoginPage,
+ * src/app/frontend). Plain CSS, tokens only, light and dark through the theme variables. The lead merges this fragment
+ * into App.css.
+ */
+
+/* ---- Admin page shell ----------------------------------------------------------------------------------------- */
+
+/* The header, the notices and the tabs are one 16 px rhythm: the header's own bottom margin is not added to the gap. */
+.admin-page-shell.ant-flex {
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--lari-space-4);
+}
+
+.admin-page-shell > .lari-page-header {
+  margin-bottom: 0;
+}
+
+/* ---- Settings, Regional and Context ----------------------------------------------------------------------------- */
+
+/* A quiet note under the toggles: a 16 px step away from them and a readable line length. */
+.context-settings__note.lari-alert {
+  max-width: var(--lari-measure);
+  margin-top: var(--lari-space-4);
+}
+
+/* ---- Storage ---------------------------------------------------------------------------------------------------- */
+
+/* A cell of the storage tables: the main line and its secondary lines at a 2 px step, at a readable width. */
+.storage-panel__cell {
+  display: flex;
+  max-width: 320px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+}
+
+.storage-panel .ant-table-wrapper .ant-table-tbody > tr > td {
+  padding-block: var(--lari-space-2);
+}
+
+.storage-panel__set {
+  margin-top: var(--lari-space-5);
+}
+
+/* ---- Navigation groups ------------------------------------------------------------------------------------------ */
+
+/*
+ * One group style at every level: sentence case, the text colour, semibold, with the chevron that tells it opens and
+ * closes. A group header never gets a fill (resting, hovered, open or holding the selected page); only the selected
+ * page does.
+ */
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title {
+  color: var(--ant-color-text);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu:hover > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-active > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-open > .ant-menu-submenu-title,
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--ant-color-text);
+  background: transparent;
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title .ant-menu-submenu-arrow {
+  color: var(--ant-color-text-secondary);
+}
+
+.lari-nav-menu.ant-menu.ant-menu-inline .ant-menu-submenu > .ant-menu-submenu-title:hover .ant-menu-submenu-arrow {
+  color: var(--ant-color-text);
+}
+
+/* ---- Sign-in and first access ----------------------------------------------------------------------------------- */
+
+/* The default card border is the lightest token; on the dark surface it disappears, so the card takes the standard one. */
+:root[data-lari-theme='dark'] .login-card.ant-card {
+  border-color: var(--ant-color-border);
+}
+
+/* ---- Phone layout (390 px) -------------------------------------------------------------------------------------- */
+
+/* A status tag in the page header stays beside the title and wraps with it, instead of floating in a row of its own. */
+@media (max-width: 575px) {
+  .lari-page-header__row:has(> .lari-page-header__actions > .ant-tag:only-child) > .lari-page-header__heading {
+    flex: 1 1 0;
+  }
+
+  .lari-page-header__row:has(> .lari-page-header__actions > .ant-tag:only-child) > .lari-page-header__actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+}
+
+/*
+ * Primary actions are tap targets on a phone, whatever the density (the compact density makes a button 32 px). One rule for every
+ * screen, dialog, drawer and dropdown: these are global class selectors, so portal content is reached too. `min-height` wins over
+ * the generated `height` of antd's size variants, so no per-screen override is needed.
+ */
+@media (max-width: 576px) {
+  .ant-btn.ant-btn-primary,
+  .lari-form-footer .ant-btn,
+  .button--primary,
+  .send-button {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+}
+
+@media (max-width: 576px) {
+  /* Touch targets of 44 px: icon buttons and row actions in tables, the header controls and the navigation entries. */
+  .lari-row-actions .ant-btn,
+  .ant-table .ant-btn-icon-only,
+  .frontend-app-shell__header .ant-btn,
+  .frontend-app-shell__header .user-menu__trigger {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Ant Design's circle buttons fix their own width at 32 px with the same specificity, injected later: repeat the class to win. */
+  .frontend-app-shell__header.frontend-app-shell__header .ant-btn.ant-btn-circle {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  .lari-nav-menu.ant-menu .ant-menu-item,
+  .lari-nav-menu.ant-menu .ant-menu-submenu > .ant-menu-submenu-title {
+    height: 44px;
+    line-height: 44px;
+  }
+}
+
+/* The drawer already has its own header (close button and title): the wordmark is not repeated under it. */
+.frontend-app-shell__mobile-drawer .frontend-navigation-sidebar__brand {
+  display: none;
+}
+

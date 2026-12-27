@@ -73,6 +73,80 @@ public sealed class SupportingModelCallUsageTests
     }
 
     [Fact]
+    public async Task ACallWithoutReportedUsageIsEstimatedFromTheCharactersAndFlaggedEstimated()
+    {
+        var store = new InMemoryEmbeddingUsageStore();
+        var recorder = Recorder(store, Price);
+        using (ModelCallUsageScope.Begin(new ModelCallAttribution("t1", "u1", "s1")))
+        {
+            // 400 characters in and 100 out: about 100 and 25 tokens at four characters per token.
+            await recorder.RecordAsync(EmbeddingUsagePurpose.Reranking, "prov", "model-x", null, null, new UsageSizeHint(400, 100), Ct);
+        }
+
+        var row = Assert.Single(await store.ListAsync("t1", cancellationToken: Ct));
+        Assert.Equal((125, 100, 25), (row.Tokens, row.InputTokens, row.OutputTokens));
+        Assert.True(row.IsEstimated);
+        Assert.False(row.UsageUnavailable);
+        Assert.Equal(100m + 50m, row.Cost); // priced like a reported call, flagged estimated
+    }
+
+    [Fact]
+    public async Task EstimatesRoundUpAndAReportedCallIgnoresTheSizeHint()
+    {
+        var store = new InMemoryEmbeddingUsageStore();
+        var recorder = Recorder(store);
+        using (ModelCallUsageScope.Begin(new ModelCallAttribution("t1", "u1", "s1")))
+        {
+            await recorder.RecordAsync(EmbeddingUsagePurpose.Reranking, "prov", "model-x", null, null, new UsageSizeHint(5, 1), Ct);
+            await recorder.RecordAsync(
+                EmbeddingUsagePurpose.Reranking, "prov", "model-x", new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 }, null, new UsageSizeHint(4000, 4000), Ct);
+        }
+
+        var rows = (await store.ListAsync("t1", cancellationToken: Ct)).OrderBy(r => r.IsEstimated).ToArray();
+        Assert.Equal((15, false), (rows[0].Tokens, rows[0].IsEstimated));
+        Assert.Equal((3, 2, 1, true), (rows[1].Tokens, rows[1].InputTokens, rows[1].OutputTokens, rows[1].IsEstimated));
+        Assert.Null(rows[1].Cost);
+    }
+
+    [Fact]
+    public async Task ACallWithoutUsageAndWithoutAnySizeStaysUnavailable()
+    {
+        var store = new InMemoryEmbeddingUsageStore();
+        var recorder = Recorder(store, Price);
+        using (ModelCallUsageScope.Begin(new ModelCallAttribution("t1", "u1", "s1")))
+        {
+            await recorder.RecordAsync(EmbeddingUsagePurpose.Reranking, "prov", "model-x", null, Ct);
+            await recorder.RecordAsync(EmbeddingUsagePurpose.Reranking, "prov", "model-x", null, null, new UsageSizeHint(0, 0), Ct);
+        }
+
+        var rows = await store.ListAsync("t1", cancellationToken: Ct);
+        Assert.All(rows, row => Assert.Equal((true, false, 0), (row.UsageUnavailable, row.IsEstimated, row.Tokens)));
+        Assert.Equal(2, rows.Count);
+    }
+
+    [Fact]
+    public async Task TheRerankerReportsThePromptAndTheAnswerSizeWhenTheProviderReportsNoUsage()
+    {
+        var store = new InMemoryEmbeddingUsageStore();
+        var reranker = new ChatModelReranker(new FakeChat("0,1", usage: null), usageRecorder: Recorder(store));
+        using (ModelCallUsageScope.Begin(new ModelCallAttribution("t1", "u1", "s1")))
+        {
+            await reranker.RerankAsync(
+                "a question about reports",
+                [
+                    new("a", "first passage of text", 0.9, "vector", new Dictionary<string, object>()),
+                    new("b", "second passage of text", 0.8, "vector", new Dictionary<string, object>())
+                ],
+                Ct);
+        }
+
+        var row = Assert.Single(await store.ListAsync("t1", cancellationToken: Ct));
+        Assert.True(row.IsEstimated);
+        Assert.True(row.InputTokens > 5);
+        Assert.Equal(1, row.OutputTokens); // "0,1" is three characters
+    }
+
+    [Fact]
     public async Task RecorderIncludesReportedCacheWriteTokensInTheCost()
     {
         var store = new InMemoryEmbeddingUsageStore();

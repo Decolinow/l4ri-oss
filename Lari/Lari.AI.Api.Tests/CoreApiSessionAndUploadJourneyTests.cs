@@ -141,6 +141,47 @@ public sealed class CoreApiSessionAndUploadJourneyTests
     }
 
     [Fact]
+    public async Task DeleteSession_RemovesItsRunsAndRunEvents()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var owner = await CoreApiTestTenant.CreateAsync(factory);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        using var createResponse = await owner.Client.PostAsJsonAsync("/api/lari/sessions", new { title = "To delete" }, cancellationToken);
+        using var createdDocument = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(cancellationToken));
+        var sessionId = createdDocument.RootElement.GetProperty("id").GetGuid();
+
+        var runs = factory.Services.GetRequiredService<Lari.AI.Core.Runs.Ports.IRunStore>();
+        var events = factory.Services.GetRequiredService<Lari.AI.Core.Runs.Ports.IAgentRunEventStore>();
+        var run = new Lari.AI.Core.Runs.Domain.AgentRun(
+            Lari.AI.Core.Runs.Domain.AgentRunId.Create(),
+            new Lari.AI.Core.Agents.Domain.AgentId(Guid.NewGuid()),
+            new Lari.AI.Core.Agents.Domain.AgentVersionId(Guid.NewGuid()),
+            Lari.AI.Core.Runs.Domain.AgentRunState.Created,
+            "secret question",
+            owner.TenantId,
+            DateTimeOffset.UtcNow) { SessionId = sessionId.ToString() };
+        await runs.CreateAsync(run, cancellationToken);
+        await events.AppendAsync(
+            new Lari.AI.Core.Runs.Domain.AgentRunEvent(
+                Lari.AI.Core.Runs.Domain.AgentRunEventType.OutputDeltaProduced, "secret answer", DateTimeOffset.UtcNow)
+            {
+                RunId = run.Id,
+                SessionId = sessionId.ToString(),
+                TenantId = owner.TenantId,
+                Sequence = 1
+            },
+            cancellationToken);
+
+        using var deleted = await owner.Client.DeleteAsync($"/api/lari/sessions/{sessionId}", cancellationToken);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Null(await runs.GetAsync(run.Id, owner.TenantId, cancellationToken));
+        Assert.Empty(await events.GetBySessionAsync(sessionId.ToString(), cancellationToken: cancellationToken));
+        Assert.Empty(await events.GetByRunAsync(run.Id, cancellationToken: cancellationToken));
+    }
+
+    [Fact]
     public async Task RenameSession_ChangesTheTitle_ValidatesIt_AndHidesAnotherUsersSession()
     {
         await using var factory = new CoreApiFactory();
@@ -237,6 +278,17 @@ public sealed class CoreApiSessionAndUploadJourneyTests
             Assert.Equal("line one\nline two", body.GetProperty("content").GetString());
             Assert.False(body.GetProperty("contentOmitted").GetBoolean());
             Assert.Equal(2, body.GetProperty("lineCount").GetInt32());
+            Assert.Equal(JsonValueKind.Null, body.GetProperty("warning").ValueKind);
+
+            using var blank = new MultipartFormDataContent();
+            using var blankFile = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("  \n  "));
+            blankFile.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+            blank.Add(blankFile, "file", "blank.txt");
+            using var blankResponse = await owner.Client.PostAsync("/api/FileUpload/parse", blank, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, blankResponse.StatusCode);
+            using var blankDocument = JsonDocument.Parse(
+                await blankResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Contains("No text could be extracted", blankDocument.RootElement.GetProperty("warning").GetString(), StringComparison.Ordinal);
         }
         finally
         {

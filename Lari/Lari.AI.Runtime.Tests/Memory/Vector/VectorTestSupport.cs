@@ -1,3 +1,4 @@
+using Moq;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Memory.Domain;
@@ -176,8 +177,30 @@ internal sealed class VectorTierHarness
         => new("run-1", MemoryReindexMode.Reindex, target, MemoryReindexState.Running, now, now, "admin");
 
     public async Task<long> PointsAsync(int generation, string userId = "user-1")
-        => (await Store.GetCollectionInfoAsync(VectorMemoryBackend.BuildCollectionName(Tenant, userId, generation)))?.Points ?? 0;
+    {
+        var name = VectorMemoryBackend.BuildCollectionName(Tenant, generation);
+        if (await Store.GetCollectionInfoAsync(name) is not { } info) return 0;
+        var probe = new float[info.Dimensions];
+        probe[0] = 1f;
+        var found = await Store.SearchAsync(name, new VectorSearchParams(
+            probe, Limit: 100, MinScore: -1.0, Filter: new Dictionary<string, object> { [MemoryMetadataKeys.UserId] = userId }));
+        return found.Count;
+    }
 
     public static UserMemory Memory(string id = "memory-1", string content = "Prefers concise answers.")
         => new(id, content, Tenant, "user-1", "session-1", "run-1", "preference", 4, "Useful later", DateTimeOffset.UtcNow);
+}
+
+/// <summary>A mocked vector store that reports every collection as existing, as a store does once a memory was saved.</summary>
+internal static class VectorStoreMocks
+{
+    public static Mock<IVectorStore> WithCollections()
+    {
+        var store = new Mock<IVectorStore>();
+        store
+            .Setup(s => s.GetCollectionInfoAsync(
+                It.Is<string>(name => name.StartsWith("lari_memory_t_", StringComparison.Ordinal)), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VectorCollectionInfo(1, 1, 1, 4, VectorDistance.Cosine, "green"));
+        return store;
+    }
 }

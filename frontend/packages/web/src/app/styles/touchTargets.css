@@ -1,0 +1,178 @@
+/* ------------------------------------------------------------------------------------------------
+   Shared touch targets (copy chips, pagination, number-input steppers): 44 px for a coarse pointer or a window up to 768 px,
+   the same condition as the data-table targets above, with the shared --lari-touch-target token. Desktop sizes are unchanged. Tabs have their own rule near the tab strip.
+   ------------------------------------------------------------------------------------------------ */
+
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-copy-chip .ant-btn {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  /* The account button and the Rename and Delete buttons of a conversation row (they were 36 px and 32 px). */
+  .user-menu__trigger,
+  .session-item__rename,
+  .session-item__delete {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  /* The way up a breadcrumb trail (the links were 22 px high). */
+  .lari-page-header__breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+
+  /*
+   * Small buttons (a quiet "Copy" or "Full" beside an id, a "Review" or "Open parent run" in a row, which antd draws 24 px
+   * high) and the labelled actions of a row are tap targets: 44 px high, and a word as short as "Full" is 44 px wide too.
+   */
+  .ant-btn.ant-btn-sm,
+  .lari-row-actions .ant-btn {
+    min-height: var(--lari-touch-target);
+  }
+
+  /* Two labelled actions of a row take a second line rather than leave the screen. */
+  .lari-row-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    white-space: normal;
+  }
+
+  .ant-btn.ant-btn-sm,
+  .lari-row-actions .ant-btn.ant-btn-icon-only {
+    min-width: var(--lari-touch-target);
+  }
+
+  /* A switch keeps its look (44 x 22 px); an invisible 44 px square around it takes the tap. */
+  .ant-switch::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--lari-touch-target));
+    height: var(--lari-touch-target);
+    transform: translate(-50%, -50%);
+  }
+
+  /* A touch screen has no hover: the row's buttons are always visible there. */
+  .session-item__rename,
+  .session-item__delete {
+    opacity: 1;
+  }
+
+  /* The buttons are always shown here and are 44 px wide, so the title ends before them. */
+  .session-item__rename {
+    right: calc(6px + var(--lari-touch-target));
+  }
+
+  .ant-pagination .ant-pagination-item,
+  .ant-pagination .ant-pagination-prev,
+  .ant-pagination .ant-pagination-next,
+  .ant-pagination .ant-pagination-jump-prev,
+  .ant-pagination .ant-pagination-jump-next,
+  .ant-pagination .ant-pagination-item-link {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+    height: var(--lari-touch-target);
+    line-height: calc(var(--lari-touch-target) - 2px);
+  }
+
+  .ant-pagination .ant-pagination-options .ant-select-selector {
+    min-height: var(--lari-touch-target);
+  }
+
+  /* The steppers sit side by side (one 44 x 44 px button each) instead of stacked in half the field height. */
+  .ant-input-number {
+    min-height: var(--lari-touch-target);
+  }
+
+  .ant-input-number .ant-input-number-input {
+    min-height: calc(var(--lari-touch-target) - 2px);
+    padding-inline-end: calc(var(--lari-touch-target) * 2);
+  }
+
+  .ant-input-number .ant-input-number-handler-wrap {
+    display: flex;
+    flex-direction: row-reverse;
+    width: calc(var(--lari-touch-target) * 2);
+    height: 100%;
+    opacity: 1;
+  }
+
+  .ant-input-number .ant-input-number-handler {
+    display: flex;
+    flex: 0 0 var(--lari-touch-target);
+    align-items: center;
+    justify-content: center;
+    width: var(--lari-touch-target);
+    height: 100%;
+    min-height: var(--lari-touch-target);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--ant-color-border);
+  }
+}
+
+/* The entry is a real anchor (open in a new tab, copy the link); it looks like the menu text it replaced. A collapsed menu
+   draws its entries in a flyout or tooltip outside the menu element, so the entry rules do not depend on an ancestor. */
+.lari-nav-item-label.lari-nav-item-link,
+.lari-nav-item-label.lari-nav-item-link:hover {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Count badge of a navigation entry (LariNavigationItem.badge). */
+.lari-nav-item-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.lari-nav-badge {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--lari-radius-md);
+  background: var(--ant-color-primary, #1677ff);
+  color: var(--ant-color-white, #fff);
+  font-size: var(--lari-font-1);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Text and password fields of the sign-in card share one height; the input inside the password wrapper takes its own. */
+.login-card input.ant-input,
+.login-card .ant-input-affix-wrapper {
+  height: var(--ant-control-height, 40px);
+}
+
+.login-card .ant-input-affix-wrapper > input.ant-input {
+  height: auto;
+}
+
+/* On a short window the document editor's actions follow the form instead of sticking over its fields. */
+@media (max-height: 900px) {
+  .rag-document-editor .lari-form-footer--sticky {
+    position: static;
+  }
+}
+
+.rag-source-settings {
+  margin-bottom: 14px;
+}
+
+/*
+ * Every button is a finger target on a touch screen or a narrow window, and keeps its size with a mouse. `:where` leaves the
+ * rule without specificity, so a component that needs a different height still sets one.
+ */
+@media (pointer: coarse), (max-width: 768px) {
+  :where(.ant-btn) {
+    min-height: var(--lari-touch-target);
+  }
+}

@@ -30,6 +30,9 @@ export interface AgentUsageSummary {
   sessionCount: number;
   totalTokens: number;
   totalCost: number;
+  cacheReadTokens?: number;
+  /** Uncached input plus cache reads and writes; `cacheReadTokens` over this is the share of the prompt read from the cache. */
+  promptTokens?: number;
   supporting?: SupportingUsage;
 }
 

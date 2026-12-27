@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import type { Dayjs } from 'dayjs';
 import { Button, Space, Typography } from 'antd';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { LariFilterBar, LariFormFooter as FormFooter, LariModal as Modal } from '../../design-system/components';
 import type { UsageRecomputeResult, UsageRepriceResult } from '../../types';
+import { t, tn } from '../../i18n';
 
 export type UsageMaintenanceMode = 'reprice' | 'recompute';
 
@@ -35,7 +36,7 @@ export function UsageMaintenanceDialog({
   onDone: (notice: string) => void;
 }) {
   const requestJson = useApiRequest();
-  const { formatNumber, pluralize } = useFormatters();
+  const { formatNumber } = useAdminFormatters();
   const [range, setRange] = useState<[Dayjs, Dayjs]>(initialRange);
   const [preview, setPreview] = useState<UsageRepriceResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,7 +45,7 @@ export function UsageMaintenanceDialog({
   const limit = mode === 'reprice' ? MAX_REPRICE_DAYS : MAX_RECOMPUTE_DAYS;
   const days = dayCount(range);
   const tooLong = days > limit;
-  const daysText = `${formatNumber(days)} ${pluralize(days, 'day', 'days')}`;
+  const daysText = tn(days, '{count} day', '{count} days', { count: formatNumber(days) });
 
   const post = async <T,>(path: string, body: unknown): Promise<T> => {
     setBusy(true);
@@ -72,34 +73,37 @@ export function UsageMaintenanceDialog({
           setPreview(result);
           return;
         }
-        onDone(`Repriced ${formatNumber(result.changed)} ${pluralize(result.changed, 'row', 'rows')} in ${formatNumber(result.daysMarked)} ${pluralize(result.daysMarked, 'day', 'days')}; the rollups of those days are rebuilt at the next pass.`);
+        onDone(t('Repriced {rows} in {days}; the rollups of those days are rebuilt at the next pass.', {
+          rows: tn(result.changed, '{count} row', '{count} rows', { count: formatNumber(result.changed) }),
+          days: tn(result.daysMarked, '{count} day', '{count} days', { count: formatNumber(result.daysMarked) }),
+        }));
       } else {
         const result = await post<UsageRecomputeResult>('/api/admin/analytics/usage/rollups/recompute', {
           since: dayParam(range[0]),
           until: dayParam(range[1]),
         });
-        onDone(`${formatNumber(result.markedDays)} ${pluralize(result.markedDays, 'day', 'days')} will be rebuilt from the raw rows at the next pass.`);
+        onDone(tn(result.markedDays, '{count} day will be rebuilt from the raw rows at the next pass.', '{count} days will be rebuilt from the raw rows at the next pass.', { count: formatNumber(result.markedDays) }));
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The request failed.');
+      setError(failure instanceof Error ? failure.message : t('The request failed.'));
     }
   };
 
-  const title = mode === 'reprice' ? 'Reprice interval' : 'Recompute rollups';
+  const title = mode === 'reprice' ? t('Reprice interval') : t('Recompute rollups');
   // One sentence says what the action does; the rules that surprise people are a short list under the interval.
   const subtitle = mode === 'reprice'
-    ? 'Prices the token rows of the interval again with the prices in force today and rewrites the cost of the rows that change.'
-    : 'Marks the rolled days of the interval to be rebuilt from the raw rows at the next pass.';
+    ? t('Prices the token rows of the interval again with the prices in force today and rewrites the cost of the rows that change.')
+    : t('Marks the rolled days of the interval to be rebuilt from the raw rows at the next pass.');
   const notes = mode === 'reprice'
-    ? ['Generation rows stay as charged.', 'A row with no price today keeps its recorded cost.', 'The action is audited.']
-    : ['Figures do not change meanwhile: the report reads those days from the raw rows.'];
+    ? [t('Generation rows stay as charged.'), t('A row with no price today keeps its recorded cost.'), t('The action is audited.')]
+    : [t('Figures do not change meanwhile: the report reads those days from the raw rows.')];
   // Why the primary action is unavailable, beside the buttons.
   const blockedReason = tooLong
-    ? `The interval is ${daysText}; the limit is ${formatNumber(limit)} days.`
+    ? t('The interval is {days}; the limit is {limit} days.', { days: daysText, limit: formatNumber(limit) })
     : mode === 'reprice' && preview === null
-      ? 'Run the preview first: it counts the rows that would change.'
+      ? t('Run the preview first: it counts the rows that would change.')
       : mode === 'reprice' && preview !== null && preview.changed === 0
-        ? 'Nothing would change in this interval, so there is nothing to reprice.'
+        ? t('Nothing would change in this interval, so there is nothing to reprice.')
         : undefined;
 
   return (
@@ -117,7 +121,7 @@ export function UsageMaintenanceDialog({
           {mode === 'reprice' ? (
             <Space>
               <Button disabled={busy || tooLong} loading={busy && preview === null} onClick={() => void run(true)}>
-                Preview (dry run)
+                {t('Preview (dry run)')}
               </Button>
               <Button
                 type="primary"
@@ -126,12 +130,14 @@ export function UsageMaintenanceDialog({
                 loading={busy && preview !== null}
                 onClick={() => void run(false)}
               >
-                Reprice {preview ? formatNumber(preview.changed) : ''} {preview ? pluralize(preview.changed, 'row', 'rows') : 'rows'}
+                {preview
+                  ? tn(preview.changed, 'Reprice {count} row', 'Reprice {count} rows', { count: formatNumber(preview.changed) })
+                  : t('Reprice rows')}
               </Button>
             </Space>
           ) : (
             <Button type="primary" disabled={busy || tooLong} loading={busy} onClick={() => void run(false)}>
-              Mark {daysText} for rebuild
+              {t('Mark {days} for rebuild', { days: daysText })}
             </Button>
           )}
         </FormFooter>
@@ -149,7 +155,7 @@ export function UsageMaintenanceDialog({
               }
             },
             presets: true,
-            ariaLabel: 'Interval to apply to',
+            ariaLabel: t('Interval to apply to'),
           }}
         />
         <ul className="usage-dialog-notes">
@@ -158,12 +164,11 @@ export function UsageMaintenanceDialog({
         {mode === 'reprice' && preview && (
           <LariAlert tone={preview.changed > 0 ? 'info' : 'success'}>
             <span data-testid="reprice-preview">
-              Dry run: {formatNumber(preview.rows)} {pluralize(preview.rows, 'row was', 'rows were')} looked at,{' '}
-              {formatNumber(preview.changed)} would change, {formatNumber(preview.skipped)} keep their cost (no price today or not a priced
-              call) and {formatNumber(preview.unavailable)} reported no usage.{' '}
+              {tn(preview.rows, 'Dry run: {count} row was looked at,', 'Dry run: {count} rows were looked at,', { count: formatNumber(preview.rows) })}{' '}
+              {t('{changed} would change, {skipped} keep their cost (no price today or not a priced call) and {unavailable} reported no usage.', { changed: formatNumber(preview.changed), skipped: formatNumber(preview.skipped), unavailable: formatNumber(preview.unavailable) })}{' '}
               {preview.changed > 0
-                ? `${formatNumber(preview.daysMarked)} ${pluralize(preview.daysMarked, 'day', 'days')} would be rebuilt.`
-                : 'Nothing to reprice in this interval.'}
+                ? tn(preview.daysMarked, '{count} day would be rebuilt.', '{count} days would be rebuilt.', { count: formatNumber(preview.daysMarked) })
+                : t('Nothing to reprice in this interval.')}
             </span>
           </LariAlert>
         )}

@@ -1,6 +1,8 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Layout } from 'antd';
 import { expect, test, vi } from 'vitest';
+import { declaredBy } from '../../design-system/cascade';
 import { LariThemeProvider } from '../../../../dist/design-system/theme/LariThemeProvider.js';
 import {
   FrontendNavigationSidebar,
@@ -73,6 +75,43 @@ test('expands the active module group and navigates to a selected route', () => 
   fireEvent.click(screen.getByRole('menuitem', { name: 'Beta' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Tasks' }));
   expect(navigate).toHaveBeenCalledWith('/beta/tasks');
+});
+
+test('every entry is a real anchor to its route, so it can open in a new tab', () => {
+  const registry = new FrontendModuleRegistry(modules);
+  render(
+    <FrontendHostProvider value={{ context, path: '/alpha', registry }}>
+      <FrontendNavigationSidebar navigate={() => undefined} />
+    </FrontendHostProvider>,
+  );
+  const link = screen.getByRole('menuitem', { name: 'Runs' }).querySelector('a');
+  expect(link).toHaveAttribute('href', '/alpha/tasks');
+  // The menu stays the one keyboard stop.
+  expect(link).toHaveAttribute('tabindex', '-1');
+  expect(link).toHaveTextContent('Runs');
+});
+
+test('a plain click navigates once inside the app; a modified click is left to the browser', () => {
+  const navigate = vi.fn();
+  const registry = new FrontendModuleRegistry(modules);
+  render(
+    <FrontendHostProvider value={{ context, path: '/alpha', registry }}>
+      <FrontendNavigationSidebar navigate={navigate} />
+    </FrontendHostProvider>,
+  );
+  const link = screen.getByRole('menuitem', { name: 'Runs' }).querySelector('a') as HTMLAnchorElement;
+
+  // fireEvent returns false when the default was cancelled (the browser would not follow the link).
+  expect(fireEvent.click(link)).toBe(false);
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(navigate).toHaveBeenCalledWith('/alpha/tasks');
+
+  navigate.mockClear();
+  expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+  expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+  expect(fireEvent.click(link, { shiftKey: true })).toBe(true);
+  expect(fireEvent.click(link, { button: 1 })).toBe(true);
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 test('keeps the active section open and collapses inactive sections', () => {
@@ -330,4 +369,52 @@ test('keeps the group heading when a leafWhenSingle group has two visible items 
   cleanup();
   renderSolo({}, ['solo.workers']);
   expect(screen.getByRole('menuitem', { name: 'Workers group' })).toBeInTheDocument();
+});
+
+test('honours leafWhenSingle when a later module of a shared group declares it', () => {
+  const base = soloModule({}, []);
+  const second: LariFrontendModule = {
+    id: 'solo-extra',
+    version: '1.0.0',
+    label: 'Solo extra',
+    navigationGroups: [{ id: 'solo', label: 'Workers group', leafWhenSingle: true }],
+    navigation: [],
+    routes: [],
+  };
+  const registry = new FrontendModuleRegistry([base, second]);
+  expect(registry.errors).toEqual([]);
+  render(
+    <FrontendHostProvider value={{ context: { ...context, permissions: ['solo.audit'] }, path: '/', registry }}>
+      <FrontendNavigationSidebar navigate={vi.fn()} />
+    </FrontendHostProvider>,
+  );
+  expect(screen.queryByRole('menuitem', { name: 'Workers group' })).not.toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Audit trail' })).toBeInTheDocument();
+});
+
+test('styles the count the same in the flyout of a collapsed menu, which is drawn outside the menu', async () => {
+  const registry = new FrontendModuleRegistry([badgeModule(() => 3)]);
+  const declared = declaredBy('dist/app/App.css', 'dist/app/chat.css');
+  render(
+    <FrontendHostProvider value={{ context, path: '/inbox/done', registry }}>
+      <Layout>
+        <Layout.Sider collapsed>
+          <FrontendNavigationSidebar navigate={() => undefined} collapseInactiveGroups={false} />
+        </Layout.Sider>
+      </Layout>
+    </FrontendHostProvider>,
+  );
+  // A collapsed group shows only its icon, so its title is found by structure.
+  fireEvent.mouseEnter(document.querySelector('.ant-menu-submenu-title')!);
+
+  const badge = await waitFor(() => {
+    const found = document.querySelector('.ant-menu-submenu-popup .lari-nav-badge');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  expect(badge.closest('.lari-nav-menu.ant-menu-root')).toBeNull();
+  expect(declared(badge, 'border-radius')).toBe('var(--lari-radius-md)');
+  expect(declared(badge, 'height')).toBe('20px');
+  expect(declared(badge.parentElement!, 'display')).toBe('inline-flex');
+  expect(declared(badge.parentElement!, 'gap')).toBe('8px');
 });

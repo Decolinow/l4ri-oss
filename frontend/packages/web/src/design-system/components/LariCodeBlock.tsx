@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Button, Card } from 'antd';
 import { Check, Copy } from 'lucide-react';
+import { t } from '../../i18n';
 
 /** A block longer than this many lines shows its first lines and a "Show all" toggle (the CSS caps the collapsed height to match). */
 export const CODE_BLOCK_COLLAPSED_LINES = 12;
@@ -19,7 +20,7 @@ export function LariCodeBlock({ code, label, className }: { code: string; label?
       className={['lari-code-block', className].filter(Boolean).join(' ')}
       size="small"
       title={label}
-      extra={<Button type="text" size="small" aria-label="Copy code" icon={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copy()} />}
+      extra={<Button type="text" size="small" aria-label={t('Copy code')} icon={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copy()} />}
     >
       <pre className={preClass}>{code}</pre>
       {collapsible ? (
@@ -30,7 +31,7 @@ export function LariCodeBlock({ code, label, className }: { code: string; label?
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
         >
-          {expanded ? 'Show less' : `Show all ${lineCount} lines`}
+          {expanded ? t('Show less') : t('Show all {count} lines', { count: lineCount })}
         </Button>
       ) : null}
     </Card>

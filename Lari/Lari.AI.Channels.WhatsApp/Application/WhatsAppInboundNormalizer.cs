@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using Lari.AI.Channels.Domain;
 using Lari.AI.Channels.Ports;
+using Lari.AI.Core.Voice.Domain;
 
 namespace Lari.AI.Channels.WhatsApp.Application;
 
@@ -21,7 +23,8 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
     /// <inheritdoc/>
     /// <remarks>
     /// Reads <c>entry[].changes[].value</c>; <c>messages</c> become inbound messages (with an empty tenant id, to be resolved later) and <c>statuses</c> become status updates.
-    /// Items missing required ids, and status values other than sent/delivered/read/failed, are skipped. Throws <see cref="JsonException"/> when the payload is not valid JSON.
+    /// Items missing required ids, and status values other than sent/delivered/read/played/failed, are skipped.
+    /// A message without <c>from</c> is kept when it carries a business-scoped user id (<c>from_user_id</c>). Throws <see cref="JsonException"/> when the payload is not valid JSON.
     /// </remarks>
     public ValueTask<IReadOnlyCollection<InboundChannelEvent>> NormalizeAsync(
         ReadOnlyMemory<byte> payload,
@@ -55,6 +58,7 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
                 var channelAccountId = ReadString(value, "metadata", "phone_number_id")
                     ?? string.Empty;
                 var senderNames = ReadSenderNames(value);
+                var senderUserIds = ReadSenderUserIds(value);
 
                 if (value.TryGetProperty("messages", out var messages))
                 {
@@ -63,6 +67,7 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
                         var inbound = NormalizeMessage(
                             channelAccountId,
                             senderNames,
+                            senderUserIds,
                             message);
                         if (inbound is not null)
                         {
@@ -99,12 +104,19 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
     private static InboundChannelMessage? NormalizeMessage(
         string channelAccountId,
         IReadOnlyDictionary<string, string> senderNames,
+        IReadOnlyDictionary<string, string> senderUserIds,
         JsonElement message)
     {
         var externalMessageId = ReadString(message, "id");
-        var from = ReadString(message, "from");
+        var from = NullIfEmpty(ReadString(message, "from"));
+        var userId = NullIfEmpty(ReadString(message, "from_user_id"));
+        if (userId is null && from is not null && senderUserIds.TryGetValue(from, out var contactUserId))
+        {
+            userId = contactUserId;
+        }
 
-        if (externalMessageId is null || from is null)
+        var sender = from ?? userId;
+        if (externalMessageId is null || sender is null)
         {
             return null;
         }
@@ -115,16 +127,21 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
             TenantId: string.Empty, // resolved from phone_number_id by the conversation resolver
             Channel: ChannelName,
             ChannelAccountId: channelAccountId,
-            ExternalConversationId: from,
+            ExternalConversationId: sender,
             ExternalMessageId: externalMessageId,
-            SenderId: from,
-            SenderName: senderNames.TryGetValue(from, out var name) ? name : null,
+            SenderId: sender,
+            SenderName: senderNames.TryGetValue(sender, out var name) ? name : null,
             Type: type,
             Text: ReadMessageText(message, type),
             OccurredAt: ReadUnixTimestamp(message),
             ReplyToExternalMessageId: ReadString(message, "context", "id"),
             Attachments: ReadAttachments(message, type),
-            Metadata: JsonDocument.Parse(message.GetRawText()));
+            Metadata: JsonDocument.Parse(message.GetRawText()),
+            ReplyId: ReadReplyId(message, type),
+            SenderUserId: userId)
+        {
+            InputOrigin = type == ChannelMessageType.Audio ? InputOrigin.ChannelVoiceNote : InputOrigin.Typed
+        };
     }
 
     private static ChannelStatusUpdate? NormalizeStatus(JsonElement status)
@@ -137,24 +154,40 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
             return null;
         }
 
+        var errors = ReadStatusErrors(status);
         return new ChannelStatusUpdate(
             externalMessageId,
             mapped.Value,
             ReadUnixTimestamp(status),
-            ErrorDescription: ReadStatusError(status));
+            ErrorDescription: errors is null ? null : errors[0].Message ?? errors[0].Title,
+            Errors: errors,
+            PricingModel: ReadString(status, "pricing", "pricing_model"),
+            PricingCategory: ReadString(status, "pricing", "category"),
+            Billable: ReadBillable(status));
     }
 
-    private static string? ReadStatusError(JsonElement status)
+    // "billable" is being retired by Meta in favour of "type", where only "regular" is charged.
+    private static bool? ReadBillable(JsonElement status)
+        => bool.TryParse(ReadString(status, "pricing", "billable"), out var billable)
+            ? billable
+            : ReadString(status, "pricing", "type") is { } type ? type == "regular" : null;
+
+    private static IReadOnlyList<ChannelStatusError>? ReadStatusErrors(JsonElement status)
     {
         if (!status.TryGetProperty("errors", out var errors) ||
             errors.ValueKind != JsonValueKind.Array ||
-            !errors.EnumerateArray().Any())
+            errors.GetArrayLength() == 0)
         {
             return null;
         }
 
-        var first = errors.EnumerateArray().First();
-        return ReadString(first, "message") ?? ReadString(first, "title");
+        return errors.EnumerateArray()
+            .Select(error => new ChannelStatusError(
+                int.TryParse(ReadString(error, "code"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) ? code : null,
+                ReadString(error, "title"),
+                ReadString(error, "message"),
+                ReadString(error, "error_data", "details")))
+            .ToList();
     }
 
     private static IReadOnlyDictionary<string, string> ReadSenderNames(JsonElement value)
@@ -167,51 +200,63 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var contact in contacts.EnumerateArray())
         {
-            var waId = ReadString(contact, "wa_id");
             var name = ReadString(contact, "profile", "name");
-            if (waId is not null && name is not null)
+            if (name is null)
+            {
+                continue;
+            }
+
+            if (ReadString(contact, "wa_id") is { } waId)
             {
                 names[waId] = name;
+            }
+
+            if (ReadString(contact, "user_id") is { } userId)
+            {
+                names[userId] = name;
             }
         }
 
         return names;
     }
 
+    private static IReadOnlyDictionary<string, string> ReadSenderUserIds(JsonElement value)
+    {
+        var userIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!value.TryGetProperty("contacts", out var contacts))
+        {
+            return userIds;
+        }
+
+        foreach (var contact in contacts.EnumerateArray())
+        {
+            if (ReadString(contact, "wa_id") is { } waId && NullIfEmpty(ReadString(contact, "user_id")) is { } userId)
+            {
+                userIds[waId] = userId;
+            }
+        }
+
+        return userIds;
+    }
+
     private static IReadOnlyCollection<ChannelAttachment> ReadAttachments(
         JsonElement message,
         ChannelMessageType type)
     {
-        if (type is ChannelMessageType.Text
-            or ChannelMessageType.Location
-            or ChannelMessageType.Contacts
-            or ChannelMessageType.Reaction
-            or ChannelMessageType.Unknown)
+        // Only the object named after a media type is media: a quoted-message "context" also has an "id".
+        if (type is not (ChannelMessageType.Audio
+            or ChannelMessageType.Image
+            or ChannelMessageType.Document
+            or ChannelMessageType.Video
+            or ChannelMessageType.Sticker)
+            || !message.TryGetProperty(type.ToString().ToLowerInvariant(), out var media)
+            || ReadString(media, "id") is not { } mediaId)
         {
             return [];
         }
 
-        var attachments = new List<ChannelAttachment>();
-        foreach (var property in message.EnumerateObject())
-        {
-            if (property.Value.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var mediaId = ReadString(property.Value, "id");
-            if (mediaId is null)
-            {
-                continue;
-            }
-
-            attachments.Add(new ChannelAttachment(
-                mediaId,
-                type,
-                ReadString(property.Value, "mime_type") ?? "application/octet-stream"));
-        }
-
-        return attachments;
+        var mimeType = ReadString(media, "mime_type") ?? "application/octet-stream";
+        return [new ChannelAttachment(mediaId, type, mimeType, ReadString(media, "filename"))];
     }
 
     private static string? ReadMessageText(JsonElement message, ChannelMessageType type)
@@ -219,8 +264,25 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
         {
             ChannelMessageType.Text => ReadString(message, "text", "body"),
             ChannelMessageType.Button => ReadString(message, "button", "text"),
+            ChannelMessageType.Interactive => ReadString(message, "interactive", "button_reply", "title")
+                ?? ReadString(message, "interactive", "list_reply", "title"),
+            // The caption written with a picture, a file or a video is what the person said.
+            ChannelMessageType.Image => ReadString(message, "image", "caption"),
+            ChannelMessageType.Document => ReadString(message, "document", "caption"),
+            ChannelMessageType.Video => ReadString(message, "video", "caption"),
             _ => null,
         };
+
+    private static string? ReadReplyId(JsonElement message, ChannelMessageType type)
+        => type switch
+        {
+            ChannelMessageType.Button => ReadString(message, "button", "payload"),
+            ChannelMessageType.Interactive => ReadString(message, "interactive", "button_reply", "id")
+                ?? ReadString(message, "interactive", "list_reply", "id"),
+            _ => null,
+        };
+
+    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static ChannelMessageType MapMessageType(string? raw)
         => raw?.ToLowerInvariant() switch
@@ -245,6 +307,7 @@ public sealed class WhatsAppInboundNormalizer : IChannelInboundNormalizer
             "sent" => ChannelMessageStatus.Sent,
             "delivered" => ChannelMessageStatus.Delivered,
             "read" => ChannelMessageStatus.Read,
+            "played" => ChannelMessageStatus.Played,
             "failed" => ChannelMessageStatus.Failed,
             _ => null,
         };

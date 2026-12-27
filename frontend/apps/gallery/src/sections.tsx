@@ -19,6 +19,7 @@ export const sections: Section[] = [
   { id: 'foundations-nav-overlays', title: 'Foundations: Menu, Tabs, Tooltip, Popover', render: NavOverlays },
   { id: 'lari-alerts-states', title: 'Lari: Alert, ErrorState, EmptyState, Loading', render: C.Alerts },
   { id: 'lari-states', title: 'Lari: ErrorState by cause, EmptyState with action', render: C.States },
+  { id: 'lari-approval-card', title: 'Lari: paused tool-call approval card (sentence, arguments, Deny and Approve)', render: C.ApprovalCard },
   { id: 'lari-status', title: 'Lari: StatusTag, BadgeCount, humanize', render: C.Status },
   { id: 'lari-cards', title: 'Lari: AdminCard, MetricCard, ExpandableCard, TableTitle, CodeBlock', render: C.Cards },
   { id: 'lari-forms', title: 'Lari: Form*, EntitySelect, MultiSelect, ChoiceGroup, SettingToggle, RepeatableFieldList', render: C.FormsC },

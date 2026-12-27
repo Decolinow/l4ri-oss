@@ -1,0 +1,193 @@
+/* MediaViewer: one media file of a chat message (image, video, audio or file) and its lightbox. */
+
+.lari-media {
+  display: flex;
+  width: min(100%, 480px);
+  max-width: 100%;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: var(--lari-space-2) 0 0;
+  padding: var(--lari-space-2);
+  color: var(--ink-700);
+  background: var(--ink-50);
+  border: 1px solid var(--ink-100);
+  border-radius: 12px;
+}
+
+.message--user .lari-media {
+  background: var(--surface-card);
+  border-color: var(--ant-color-primary-border);
+}
+
+.lari-media__stage {
+  min-width: 0;
+}
+
+.lari-media__image-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  cursor: zoom-in;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.lari-media__image-button:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.lari-media__image,
+.lari-media__video {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  height: auto;
+  object-fit: contain;
+  background: var(--ink-100);
+  border-radius: 8px;
+}
+
+.lari-media__audio {
+  display: block;
+  width: 100%;
+}
+
+.lari-media__notice {
+  display: flex;
+  min-height: 56px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+  padding: var(--lari-space-2) var(--lari-space-3);
+  color: var(--ink-600);
+  background: var(--surface-card);
+  border: 1px dashed var(--ink-200);
+  border-radius: 8px;
+}
+
+.lari-media__notice-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ink-500);
+}
+
+.lari-media__notice-text {
+  min-width: 0;
+  flex: 1 1 160px;
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+
+.lari-media__file {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.lari-media__file-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  color: var(--brand-600);
+  background: var(--brand-100);
+  border-radius: 8px;
+  place-items: center;
+}
+
+.lari-media__file-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-media__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lari-space-2);
+}
+
+.lari-media__caption {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 160px;
+  flex-direction: column;
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+
+.lari-media__name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-media__meta,
+.lari-media__expiry {
+  color: var(--ink-500);
+}
+
+.lari-media__download-error {
+  color: var(--ant-color-error);
+  font-size: var(--font-size-caption);
+}
+
+.lari-media-lightbox__toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  margin-bottom: var(--lari-space-3);
+}
+
+.lari-media-lightbox__zoom {
+  margin-left: var(--lari-space-2);
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+}
+
+.lari-media-lightbox__scroll {
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--ink-100);
+  border-radius: 8px;
+}
+
+.lari-media-lightbox__scroll:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.lari-media-lightbox__image {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+}
+
+.lari-media-lightbox__scroll[data-zoom="2"] .lari-media-lightbox__image {
+  width: 200%;
+}
+
+.lari-media-lightbox__scroll[data-zoom="3"] .lari-media-lightbox__image {
+  width: 300%;
+}
+
+@media (max-width: 576px) {
+  .lari-media {
+    width: 100%;
+  }
+
+  .lari-media__download,
+  .lari-media__notice .ant-btn,
+  .lari-media-lightbox__toolbar .ant-btn {
+    min-width: var(--lari-touch-target);
+    min-height: var(--lari-touch-target);
+  }
+}

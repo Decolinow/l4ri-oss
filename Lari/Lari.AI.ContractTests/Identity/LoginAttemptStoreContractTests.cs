@@ -111,6 +111,49 @@ public abstract class LoginAttemptStoreContractTests : IAsyncLifetime
         Assert.Null(await store.GetAsync(key, Ct));
     }
 
+    [Fact]
+    public async Task Increment_InParallel_KeepsEveryFailure()
+    {
+        var store = RequireStore();
+        var key = NewKey();
+
+        await Task.WhenAll(Enumerable.Range(0, 50).Select(_ =>
+            Task.Run(async () => await store.IncrementAsync(key, 1000, EntryLifetime, Ct), Ct)));
+
+        Assert.Equal(50, (await store.GetAsync(key, Ct))!.FailureCount);
+    }
+
+    [Fact]
+    public async Task Increment_LocksAtTheMaximum_AndThenCountsNoMore()
+    {
+        var store = RequireStore();
+        var key = NewKey();
+
+        var first = await store.IncrementAsync(key, 2, EntryLifetime, Ct);
+        var second = await store.IncrementAsync(key, 2, EntryLifetime, Ct);
+        var third = await store.IncrementAsync(key, 2, EntryLifetime, Ct);
+
+        Assert.Equal((1, false), (first.State.FailureCount, first.AlreadyLocked));
+        Assert.Null(first.State.LockedUntil);
+        Assert.Equal((2, false), (second.State.FailureCount, second.AlreadyLocked));
+        Assert.NotNull(second.State.LockedUntil);
+        Assert.Equal((2, true), (third.State.FailureCount, third.AlreadyLocked));
+        Assert.Equal(2, (await store.GetAsync(key, Ct))!.FailureCount);
+    }
+
+    [Fact]
+    public async Task Increment_OfAnExpiredEntry_StartsAgain()
+    {
+        var store = RequireStore();
+        var key = NewKey();
+        await store.IncrementAsync(key, 5, EntryLifetime, Ct);
+        await store.IncrementAsync(key, 5, EntryLifetime, Ct);
+
+        _clock.Advance(EntryLifetime + TimeSpan.FromMinutes(1));
+
+        Assert.Equal(1, (await store.IncrementAsync(key, 5, EntryLifetime, Ct)).State.FailureCount);
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private ILoginAttemptStore RequireStore()

@@ -31,6 +31,21 @@ public sealed class HybridSearchConfigValidationTests
         => Assert.Contains("RrfK", HybridSearchConfigValidation.Validate(new HybridSearchConfig { RrfK = rrfK }));
 
     [Theory]
+    [InlineData(-0.1)]
+    [InlineData(1.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void GraphRescoreWeightMustBeBetweenZeroAndOne(double weight)
+        => Assert.Contains("GraphRescoreWeight", HybridSearchConfigValidation.Validate(new HybridSearchConfig { GraphRescoreWeight = weight }));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.25)]
+    [InlineData(1)]
+    public void GraphRescoreWeightAtTheBoundsIsAccepted(double weight)
+        => Assert.Null(HybridSearchConfigValidation.Validate(new HybridSearchConfig { GraphRescoreWeight = weight }));
+
+    [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     [InlineData(double.NegativeInfinity)]
@@ -66,7 +81,15 @@ public sealed class HybridSearchConfigValidationTests
     [Fact]
     public void ZeroWeightsAreFineForTheOtherFusionStrategies()
     {
-        Assert.Null(HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.WeightedLinear, WeightVector = 0, WeightKeyword = 0, WeightGraph = 0 }));
+        Assert.Null(HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.ReciprocalRankFusion, WeightVector = 0, WeightKeyword = 0, WeightGraph = 0 }));
         Assert.Null(HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.GraphVector, GraphEnabled = true, WeightVector = 0, WeightGraph = 1 }));
+    }
+
+    [Fact]
+    public void WeightedLinearFusionRefusesAllEnabledWeightsAtZero()
+    {
+        Assert.Contains("WeightedLinear", HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.WeightedLinear, WeightVector = 0, WeightKeyword = 0, WeightGraph = 0 }));
+        Assert.Contains("WeightedLinear", HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.WeightedLinear, WeightVector = 0, WeightKeyword = 1 }));
+        Assert.Null(HybridSearchConfigValidation.Validate(new HybridSearchConfig { FusionType = FusionStrategyKind.WeightedLinear, WeightVector = 0, WeightKeyword = 1, KeywordEnabled = true }));
     }
 }

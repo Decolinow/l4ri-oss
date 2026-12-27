@@ -106,7 +106,8 @@ function Test-TcpPort {
     $client = [System.Net.Sockets.TcpClient]::new()
     try {
         $connection = $client.ConnectAsync("127.0.0.1", $Port)
-        return $connection.Wait(500) -and $connection.IsCompletedSuccessfully
+        # Not Task.IsCompletedSuccessfully: Windows PowerShell 5.1 (.NET Framework) has no such member.
+        return $connection.Wait(500) -and $client.Connected
     }
     catch {
         return $false
@@ -150,7 +151,7 @@ try {
             $qdrantReady = $false
             while ((Get-Date) -lt $qdrantDeadline) {
                 try {
-                    $null = Invoke-WebRequest -Uri "http://127.0.0.1:$qdrantHttpPort/" -TimeoutSec 2 -ErrorAction Stop
+                    $null = Invoke-WebRequest -Uri "http://127.0.0.1:$qdrantHttpPort/" -TimeoutSec 2 -ErrorAction Stop -UseBasicParsing
                     $qdrantReady = $true
                     break
                 }
@@ -182,7 +183,7 @@ try {
             }
 
             try {
-                $response = Invoke-WebRequest -Uri "$ControlPlaneUrl/api/admin/runtime/overview/tenant-a" -TimeoutSec 3 -ErrorAction Stop
+                $response = Invoke-WebRequest -Uri "$ControlPlaneUrl/api/admin/runtime/overview/tenant-a" -TimeoutSec 3 -ErrorAction Stop -UseBasicParsing
                 if ($response.StatusCode -eq 200 -and (Test-TcpPort 15443) -and (Test-TcpPort 15444) -and (Test-TcpPort 15448)) { $up = $true; break }
             }
             catch {
