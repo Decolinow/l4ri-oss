@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Tooltip } from 'antd';
 import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
+import { t } from '../../i18n';
 
 export interface LariCopyChipProps {
   /** The machine value (a tool id, a run id). It is copied as is and never breaks in the middle of a token. */
@@ -33,8 +34,8 @@ export function LariCopyChip({ value, label, className, display }: LariCopyChipP
       <Button
         type="text"
         size="small"
-        icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-        aria-label={`Copy ${label}`}
+        icon={copied ? <CheckOutlined aria-hidden /> : <CopyOutlined aria-hidden />}
+        aria-label={t('Copy {label}', { label })}
         onClick={copy}
       />
     </span>

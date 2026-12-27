@@ -1,6 +1,6 @@
 # Lari.Samples.RetrievalModuleWorker
 
-A Retrieval module worker of the distributed sample: it serves remote RAG work (ingest and search) for the control plane over gRPC, with deterministic embeddings so no model provider is needed. The topology is described in the [distributed sample guide](../../docs/examples/distributed.md).
+A Retrieval module worker of the distributed sample: it serves remote RAG work (ingest and search) for the control plane over gRPC, with deterministic embeddings so no model provider is needed. It accepts only the collections the control plane lists for the tenant of the call and refuses any other name. The topology is described in the [distributed sample guide](../../docs/examples/distributed.md).
 
 ## Run
 

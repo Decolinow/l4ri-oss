@@ -24,6 +24,9 @@ namespace Lari.AI.Runtime.Integrations.Application;
 public sealed class DefaultIntegrationManagementService
     : IIntegrationManagementService
 {
+    // The server error is shown on the admin screen and stored with the definition.
+    private const int MaxLastErrorChars = 2_000;
+
     private static readonly Regex ParameterNamePattern = new(
         "^[A-Za-z][A-Za-z0-9_]*$",
         RegexOptions.CultureInvariant);
@@ -36,6 +39,7 @@ public sealed class DefaultIntegrationManagementService
     private readonly IIntegrationCatalogStore _catalog;
     private readonly IPlaceholderTextSubstitutionService? _placeholders;
     private readonly McpCommandAllowlist _mcpCommandAllowlist;
+    private readonly bool _hasCommandAllowlist;
 
     private static readonly Regex HeaderNamePattern = new(
         "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$",
@@ -64,6 +68,7 @@ public sealed class DefaultIntegrationManagementService
         _credentialMigrator = credentialMigrator;
         _catalog = catalog;
         _placeholders = placeholders;
+        _hasCommandAllowlist = mcpCommandAllowlist is not null;
         _mcpCommandAllowlist = mcpCommandAllowlist ?? McpCommandAllowlist.Empty;
     }
 
@@ -163,6 +168,17 @@ public sealed class DefaultIntegrationManagementService
             Authentication = command.Authentication is null
                 ? existing.Authentication
                 : NormalizeAuthentication(command.Authentication),
+            // No role list keeps the stored roles; an explicit empty one removes them.
+            RequiredRoles = command.RequiredRoles is null
+                ? existing.RequiredRoles
+                : NormalizeList(command.RequiredRoles),
+            // No permission list keeps the stored choice; an explicit empty one opens the tool.
+            RequiredPermissions = command.RequiredPermissions is null
+                ? existing.RequiredPermissions
+                : NormalizeList(command.RequiredPermissions),
+            NoPermissionRequired = command.RequiredPermissions is null
+                ? existing.NoPermissionRequired
+                : command.RequiredPermissions.Count == 0,
             // Likewise for the activity label: no annotation keeps the stored one, an empty or blank one clears it.
             Annotation = command.Annotation is null
                 ? ToolAnnotationRules.Validate(
@@ -174,6 +190,20 @@ public sealed class DefaultIntegrationManagementService
         };
         await _catalog.UpsertApiToolAsync(updated, cancellationToken);
         return updated;
+    }
+
+    // Refused when saved, not when first used. A command written with a placeholder is only known at run time, and is checked there.
+    private void EnsureTheHostStarts(string command)
+    {
+        if (!_hasCommandAllowlist
+            || command.Contains("{{", StringComparison.Ordinal)
+            || _mcpCommandAllowlist.IsAllowed(command.Trim()))
+        {
+            return;
+        }
+
+        throw new ArgumentException(
+            $"This host does not start the command '{command.Trim()}', so the MCP server would never run. The host operator allows commands in Integrations:Mcp:AllowedCommands.");
     }
 
     /// <inheritdoc />
@@ -196,6 +226,11 @@ public sealed class DefaultIntegrationManagementService
                 "An MCP server with this name already exists.");
         }
 
+        if (!remote)
+        {
+            EnsureTheHostStarts(command.Command);
+        }
+
         var now = DateTimeOffset.UtcNow;
         var server = new McpServerRecord(
             Guid.CreateVersion7(),
@@ -216,6 +251,7 @@ public sealed class DefaultIntegrationManagementService
             Url = remote ? command.Url!.Trim() : null,
             Authentication = remote ? NormalizeAuthentication(command.Authentication) : null,
             OAuth = remote ? NormalizeOAuth(command.OAuth) : null,
+            SendCallerIdentity = command.SendCallerIdentity ?? false,
             EnvironmentVariables = remote ? new Dictionary<string, string>() : NormalizeEnvironmentVariables(command.EnvironmentVariables),
             SecretEnvironmentVariables = remote ? new Dictionary<string, string>() : NormalizeSecretEnvironment(command.SecretEnvironmentVariables)
         };
@@ -274,6 +310,12 @@ public sealed class DefaultIntegrationManagementService
                 "An MCP server with this name already exists.");
         }
 
+        // A server whose command left the allowlist can still be disabled; it cannot be saved as one that would run.
+        if (!remote && (command.IsEnabled || !string.Equals(existing.Command, command.Command.Trim(), StringComparison.Ordinal)))
+        {
+            EnsureTheHostStarts(command.Command);
+        }
+
         var newCommand = remote ? string.Empty : command.Command.Trim();
         var newArguments = remote ? string.Empty : command.Arguments?.Trim() ?? string.Empty;
         var newWorkingDirectory = remote ? null : NormalizeOptional(command.WorkingDirectory);
@@ -283,7 +325,8 @@ public sealed class DefaultIntegrationManagementService
         var newOAuth = !remote
             ? null
             : command.OAuth is not null
-                ? NormalizeOAuth(command.OAuth)
+                // A request that does not name the connection mode keeps it: changing it deletes every token of the server.
+                ? NormalizeOAuth(command.OAuth with { ConnectionMode = command.OAuth.ConnectionMode ?? existing.OAuth?.ConnectionMode })
                 : command.Authentication is not null ? null : existing.OAuth;
         var newAuthentication = !remote || command.OAuth is not null
             ? null
@@ -319,6 +362,7 @@ public sealed class DefaultIntegrationManagementService
             Url = newUrl,
             Authentication = newAuthentication,
             OAuth = newOAuth,
+            SendCallerIdentity = command.SendCallerIdentity ?? existing.SendCallerIdentity,
             EnvironmentVariables = remote ? new Dictionary<string, string>() : NormalizeEnvironmentVariables(command.EnvironmentVariables),
             // No references in the request keeps the stored ones; an empty map clears them.
             SecretEnvironmentVariables = remote
@@ -336,10 +380,18 @@ public sealed class DefaultIntegrationManagementService
     }
 
     /// <inheritdoc />
-    public async ValueTask<McpServerRecord> DiscoverMcpToolsAsync(
+    public ValueTask<McpServerRecord> DiscoverMcpToolsAsync(
         Guid id,
         string tenantId,
         CancellationToken cancellationToken = default)
+        => DiscoverMcpToolsAsync(id, tenantId, null, cancellationToken);
+
+    /// <inheritdoc />
+    public async ValueTask<McpServerRecord> DiscoverMcpToolsAsync(
+        Guid id,
+        string tenantId,
+        string? userId,
+        CancellationToken cancellationToken)
     {
         var server = await _catalog.GetMcpServerAsync(
             id,
@@ -358,7 +410,7 @@ public sealed class DefaultIntegrationManagementService
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
             var discovered = McpTransports.IsRemote(server.Transport)
-                ? await DiscoverRemoteToolsAsync(server, tenantId, timeout.Token)
+                ? await DiscoverRemoteToolsAsync(server, tenantId, userId, timeout.Token)
                 : await DiscoverStdioToolsAsync(server, tenantId, timeout.Token);
             var previous = server.Tools.ToDictionary(
                 tool => tool.SourceName,
@@ -384,6 +436,7 @@ public sealed class DefaultIntegrationManagementService
                     current?.RequiredPermissions
                         ?? [LariPermissions.ToolsExecute])
                 {
+                    NoPermissionRequired = current?.NoPermissionRequired ?? false,
                     // An admin-set activity label survives re-discovery, like the overrides above.
                     Annotation = current?.Annotation,
                     ExecutionMode = current?.ExecutionMode ?? ToolExecutionMode.Inline
@@ -400,12 +453,13 @@ public sealed class DefaultIntegrationManagementService
             await _catalog.UpsertMcpServerAsync(ready, cancellationToken);
             return ready;
         }
-        catch (Exception exception)
+        // A caller that went away says nothing about the server: nothing is recorded.
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             var failed = server with
             {
                 Status = "Error",
-                LastError = exception.Message,
+                LastError = exception.Message.Length <= MaxLastErrorChars ? exception.Message : exception.Message[..MaxLastErrorChars],
                 UpdatedAt = DateTimeOffset.UtcNow
             };
             await _catalog.UpsertMcpServerAsync(
@@ -419,13 +473,14 @@ public sealed class DefaultIntegrationManagementService
     private async Task<IReadOnlyList<McpTool>> DiscoverRemoteToolsAsync(
         McpServerRecord server,
         string tenantId,
+        string? userId,
         CancellationToken cancellationToken)
     {
         var remote = _mcpRemote
             ?? throw new InvalidOperationException(
                 $"MCP server '{server.Name}' is a remote server, but remote MCP servers are not configured on this host.");
         remote.Policy.ValidateConfigured(server.Url);
-        using var client = remote.Create(server, tenantId);
+        using var client = remote.Create(server, tenantId, userId);
         await client.InitializeAsync(cancellationToken);
         return await client.ListToolsAsync(cancellationToken);
     }
@@ -519,9 +574,17 @@ public sealed class DefaultIntegrationManagementService
                 IsEnabled = command.IsEnabled,
                 Risk = command.Risk,
                 RequiresApproval = command.RequiresApproval,
-                RequiredRoles = NormalizeList(command.RequiredRoles),
-                RequiredPermissions = NormalizeList(
-                    command.RequiredPermissions),
+                // No role list keeps the stored roles; an explicit empty one removes them.
+                RequiredRoles = command.RequiredRoles is null
+                    ? tool.RequiredRoles
+                    : NormalizeList(command.RequiredRoles),
+                // No list keeps the stored choice; an explicit empty one opens the tool.
+                RequiredPermissions = command.RequiredPermissions is null
+                    ? tool.RequiredPermissions
+                    : NormalizeList(command.RequiredPermissions),
+                NoPermissionRequired = command.RequiredPermissions is null
+                    ? tool.NoPermissionRequired
+                    : command.RequiredPermissions.Count == 0,
                 // No annotation keeps the stored label; an empty or blank one clears it.
                 Annotation = command.Annotation is null ? tool.Annotation : annotation,
                 ExecutionMode = command.ExecutionMode ?? tool.ExecutionMode
@@ -561,7 +624,16 @@ public sealed class DefaultIntegrationManagementService
             clientId,
             clientId is null ? null : secretKey,
             scopes,
-            clientId is null ? McpOAuthRegistrationMode.Auto : McpOAuthRegistrationMode.PreRegistered);
+            clientId is null ? McpOAuthRegistrationMode.Auto : McpOAuthRegistrationMode.PreRegistered)
+        {
+            // The default is stored as null, as records saved before the member existed read.
+            ConnectionMode = settings.ConnectionMode switch
+            {
+                null or McpOAuthConnectionMode.Tenant => null,
+                McpOAuthConnectionMode.User => McpOAuthConnectionMode.User,
+                _ => throw new ArgumentException("The OAuth connection mode must be 'tenant' or 'user'.")
+            }
+        };
     }
 
     private static ApiToolAuthentication? NormalizeAuthentication(ApiToolAuthentication? authentication)
@@ -711,6 +783,7 @@ public sealed class DefaultIntegrationManagementService
             createdAt,
             updatedAt)
         {
+            NoPermissionRequired = command.RequiredPermissions is { Count: 0 },
             // Validated against the parameters in ValidateApiTool; blank means none.
             Annotation = ToolAnnotationRules.Normalize(command.Annotation),
             ExecutionMode = command.ExecutionMode ?? ToolExecutionMode.Inline

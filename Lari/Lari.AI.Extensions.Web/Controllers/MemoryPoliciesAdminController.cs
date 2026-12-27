@@ -3,6 +3,7 @@ using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Extensions.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -40,6 +41,7 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The HTTP result described above.</returns>
     [HttpGet]
+    [AgentManagersMayRead]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
         => Ok(await _policies.ListAsync(TenantId, cancellationToken));
 
@@ -51,6 +53,7 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The HTTP result described above.</returns>
     [HttpGet("{policyId:guid}")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> Get(
         Guid policyId,
         CancellationToken cancellationToken)
@@ -242,7 +245,8 @@ public sealed class MemoryPoliciesAdminController : ControllerBase
             TierWeights = MemoryConfigValidation.NormalizeTierWeights(dto.TierWeights) ?? config.TierWeights,
             RrfK = dto.RrfK ?? config.RrfK,
             RerankCandidates = dto.RerankCandidates ?? config.RerankCandidates,
-            AutoInjectUsePreviousMessage = dto.AutoInjectUsePreviousMessage ?? config.AutoInjectUsePreviousMessage
+            AutoInjectUsePreviousMessage = dto.AutoInjectUsePreviousMessage ?? config.AutoInjectUsePreviousMessage,
+            AutoInjectMinScore = dto.AutoInjectMinScore ?? config.AutoInjectMinScore
         };
         return config;
     }
@@ -276,6 +280,7 @@ public sealed record SaveMemoryPolicyRequest(
 /// <param name="RrfK">The <c>k</c> of reciprocal rank fusion, 1 to 1000. Default 60 when null.</param>
 /// <param name="RerankCandidates">How many candidates the reranker sees, 1 to 50. Default 20 when null.</param>
 /// <param name="AutoInjectUsePreviousMessage">Whether a short follow-up is searched together with the previous user message when injecting. Default true.</param>
+/// <param name="AutoInjectMinScore">Score from 0 to 1 a memory must reach to be injected automatically. Default none.</param>
 public sealed record MemoryConfigDto(
     IReadOnlyList<string>? ActiveTiers = null,
     MemoryRankingStrategyKind? Strategy = null,
@@ -291,4 +296,5 @@ public sealed record MemoryConfigDto(
     IReadOnlyDictionary<string, double>? TierWeights = null,
     int? RrfK = null,
     int? RerankCandidates = null,
-    bool? AutoInjectUsePreviousMessage = null);
+    bool? AutoInjectUsePreviousMessage = null,
+    double? AutoInjectMinScore = null);

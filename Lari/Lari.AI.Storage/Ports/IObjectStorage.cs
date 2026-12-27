@@ -1,4 +1,5 @@
 using Lari.AI.Storage.Domain;
+using Lari.AI.Storage.Infrastructure;
 
 namespace Lari.AI.Storage.Ports;
 
@@ -75,6 +76,19 @@ public interface IObjectStorage
     {
         var obj = await GetAsync(key, cancellationToken).ConfigureAwait(false);
         return obj is null ? null : new MemoryStream(obj.Content);
+    }
+
+    /// <summary>
+    /// Opens a byte range of the stored object, starting at <paramref name="offset"/> and ending after <paramref name="length"/> bytes
+    /// (or at the end of the object when <paramref name="length"/> is <c>null</c>), or returns <c>null</c> for a missing key. The
+    /// default implementation opens the whole object and discards the start; the built-in providers override it with a native range
+    /// read so an offset costs no transfer. The returned stream must be disposed by the caller.
+    /// </summary>
+    async Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+    {
+        ObjectStorageRanges.Validate(offset, length);
+        var stream = await OpenReadAsync(key, cancellationToken).ConfigureAwait(false);
+        return stream is null ? null : await ObjectStorageRanges.SliceAsync(stream, offset, length, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

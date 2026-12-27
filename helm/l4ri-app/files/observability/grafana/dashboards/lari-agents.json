@@ -201,7 +201,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum(increase(lari_agent_run_outcomes_total{status=\"completed\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])) / clamp_min(sum(increase(lari_agent_run_outcomes_total{status=~\"completed|failed|timedout|cancelled\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])), 1)",
+               "expr": "sum(increase(lari_agent_run_outcomes_total{status=\"completed\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])) / clamp_min(sum(increase(lari_agent_run_outcomes_total{status=~\"completed|failed|timedout|cancelled|capped\", environment=~\"$environment\", agent=~\"$agent\"}[$__range])), 1)",
                "instant": false,
                "legendFormat": "",
                "range": true,
@@ -601,6 +601,21 @@
                         "id": "color",
                         "value": {
                            "fixedColor": "#E69F00",
+                           "mode": "fixed"
+                        }
+                     }
+                  ]
+               },
+               {
+                  "matcher": {
+                     "id": "byName",
+                     "options": "capped"
+                  },
+                  "properties": [
+                     {
+                        "id": "color",
+                        "value": {
+                           "fixedColor": "#F0E442",
                            "mode": "fixed"
                         }
                      }
@@ -2176,7 +2191,7 @@
                         "uid": "${DS_TEMPO}"
                      },
                      "limit": 20,
-                     "query": "{ name = \"AgentRun\" && duration > 60s && span.lari.agent.name =~ \"$agent\" }",
+                     "query": "{ name =~ \"AgentRun|invoke_agent .*\" && duration > 60s && span.lari.agent.name =~ \"$agent\" }",
                      "queryType": "traceql",
                      "refId": "A",
                      "tableType": "traces"
@@ -2187,6 +2202,297 @@
             }
          ],
          "title": "Failed and slow runs",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 26
+         },
+         "id": 906,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Tool rounds of completed and capped runs, p50 and p95 per agent. Compare with the limits of the agent before changing them.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 0,
+                  "y": 27
+               },
+               "id": 226,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, histogram_quantile(0.5, sum by (le, agent) (rate(lari_run_iterations_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{agent}} p50",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, histogram_quantile(0.95, sum by (le, agent) (rate(lari_run_iterations_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{agent}} p95",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Iterations per run by agent",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Tool calls of completed and capped runs, p50 and p95 per agent. Compare with the limits of the agent before changing them.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 0,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "short"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 8,
+                  "y": 27
+               },
+               "id": 227,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, histogram_quantile(0.5, sum by (le, agent) (rate(lari_run_tool_calls_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{agent}} p50",
+                     "range": true,
+                     "refId": "A"
+                  },
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, histogram_quantile(0.95, sum by (le, agent) (rate(lari_run_tool_calls_bucket{environment=~\"$environment\", agent=~\"$agent\"}[$__rate_interval]))))",
+                     "instant": false,
+                     "legendFormat": "{{agent}} p95",
+                     "range": true,
+                     "refId": "B"
+                  }
+               ],
+               "title": "Tool calls per run by agent",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "Share of the runs of an agent that a limit or the task budget capped, by limit. An agent that is often capped needs a higher limit or a smaller task.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "bars",
+                        "fillOpacity": 60,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "normal"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 1,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "percentunit"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 8,
+                  "x": 16,
+                  "y": 27
+               },
+               "id": 228,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "topk(10, sum by (agent, limit) (increase(lari_run_capped_total{environment=~\"$environment\", agent=~\"$agent\"}[$interval])) / ignoring (limit) group_left clamp_min(sum by (agent) (increase(lari_agent_run_outcomes_total{environment=~\"$environment\", agent=~\"$agent\"}[$interval])), 1))",
+                     "instant": false,
+                     "interval": "$interval",
+                     "legendFormat": "{{agent}} {{limit}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Capped rate by agent and limit",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Run limits",
          "type": "row"
       }
    ],
@@ -2336,7 +2642,7 @@
             "multi": true,
             "name": "status",
             "options": [ ],
-            "query": "completed,failed,cancelled,timedout,waitingforapproval",
+            "query": "completed,failed,cancelled,timedout,capped,waitingforapproval",
             "skipUrlSync": false,
             "type": "custom"
          },

@@ -253,7 +253,7 @@ public static class DocumentQaApp
         }
 
         console.Table("chunking", ["Strategy", "Chunks", "With character offsets"], rows);
-        console.Line("The semantic strategy splits where neighbouring sentences differ most and keeps no Markdown block metadata; it records no pages either.");
+        console.Line("The semantic strategy splits where neighbouring sentences differ most and keeps no Markdown block metadata. Both record the character range of a chunk, which is how a chunk gets its pages.");
     }
 
     private static async Task FailureStepAsync(SampleConsole console, QaDesk desk, CancellationToken cancellationToken)
@@ -288,7 +288,7 @@ public static class DocumentQaApp
     {
         "document_malformed" => "not a valid document; the parser's message is not shown",
         "archive_rejected" => "the archive guard refused an archive that expands far beyond its size",
-        "unsupported_format" => "no parser for this extension (a standalone image is not read)",
+        "empty_document" => "no text found (a standalone image needs OCR or a vision model)",
         "file_too_large" => "above the 1 MB limit this tenant sets for an import",
         _ => string.Empty
     };

@@ -18,6 +18,13 @@ public sealed record PreparedToolCall(
     /// </summary>
     public string? Reason { get; init; }
 
+    /// <summary>
+    /// A stable error code that replaces the default of <see cref="Status"/>: set when a registered
+    /// <see cref="Lari.AI.Core.Tools.Ports.IToolPreflight"/> refused the call before approval (its own code, or <c>preflight_failed</c>);
+    /// <c>null</c> otherwise.
+    /// </summary>
+    public string? ErrorCode { get; init; }
+
     /// <summary>The reviewer of an <see cref="ToolCallStatus.ApprovalRejected"/> call.</summary>
     public string? DecidedBy { get; init; }
 }

@@ -9,7 +9,10 @@ namespace Lari.AI.Providers.ComfyUi.Configuration;
 /// Alibaba metadata address 100.100.100.200) and cloud-metadata addresses are always refused, an IPv6 literal that embeds
 /// an IPv4 address (IPv4-mapped, NAT64, 6to4, Teredo, ISATAP) is judged by the IPv4 address it carries, and the URL
 /// carries no credentials, query or fragment. A host name is checked by name only (no DNS lookup): keep
-/// the network policy in front of the server as the second barrier.
+/// the network policy in front of the server as the second barrier. A host name with dots (for example the in-cluster
+/// Service name <c>comfyui.media.svc</c>) is not private by name, so plain http to it is refused unless the host
+/// operator lists that exact name in <see cref="ComfyUiHostPolicy.PrivateHostNames"/>; the connection then checks the
+/// resolved addresses (see <c>ComfyUiHttpHandler</c>).
 /// </summary>
 public static class ComfyUiBaseUrl
 {
@@ -17,8 +20,13 @@ public static class ComfyUiBaseUrl
         ["metadata", "metadata.google.internal", "instance-data", "metadata.azure.com"];
 
     /// <summary>Parses <paramref name="value"/> or throws <see cref="ArgumentException"/>.</summary>
-    public static Uri Parse(string? value)
-        => TryParse(value, out var uri, out var error) ? uri! : throw new ArgumentException(error, nameof(value));
+    public static Uri Parse(string? value) => Parse(value, null);
+
+    /// <summary>Parses <paramref name="value"/> with the operator's private host names, or throws <see cref="ArgumentException"/>.</summary>
+    /// <param name="value">The URL text.</param>
+    /// <param name="privateHostNames">Exact host names the operator allows over plain http, or <see langword="null"/> for none.</param>
+    public static Uri Parse(string? value, IReadOnlyCollection<string>? privateHostNames)
+        => TryParse(value, out var uri, out var error, privateHostNames) ? uri! : throw new ArgumentException(error, nameof(value));
 
     /// <summary>
     /// Validates <paramref name="value"/> without throwing. The value must be an absolute http or https URL without
@@ -30,6 +38,19 @@ public static class ComfyUiBaseUrl
     /// <param name="error">On failure, the reason the URL was refused; <see cref="string.Empty"/> on success.</param>
     /// <returns><see langword="true"/> when the URL is acceptable.</returns>
     public static bool TryParse(string? value, out Uri? uri, out string error)
+        => TryParse(value, out uri, out error, null);
+
+    /// <summary>
+    /// Validates <paramref name="value"/> like <see cref="TryParse(string?, out Uri?, out string)"/>, and also accepts plain
+    /// http to a host whose exact name (case-insensitive, no wildcard, no IP literal) is in <paramref name="privateHostNames"/>.
+    /// A link-local or metadata host stays refused whatever the list says.
+    /// </summary>
+    /// <param name="value">The URL text; surrounding whitespace is ignored.</param>
+    /// <param name="uri">On success, the normalized URL. Otherwise <see langword="null"/>.</param>
+    /// <param name="error">On failure, the reason the URL was refused; <see cref="string.Empty"/> on success.</param>
+    /// <param name="privateHostNames">Exact host names the operator allows over plain http, or <see langword="null"/> for none.</param>
+    /// <returns><see langword="true"/> when the URL is acceptable.</returns>
+    public static bool TryParse(string? value, out Uri? uri, out string error, IReadOnlyCollection<string>? privateHostNames)
     {
         uri = null;
         if (string.IsNullOrWhiteSpace(value) || !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var parsed))
@@ -57,9 +78,9 @@ public static class ComfyUiBaseUrl
             return false;
         }
 
-        if (parsed.Scheme == Uri.UriSchemeHttp && !IsPrivateHost(host))
+        if (parsed.Scheme == Uri.UriSchemeHttp && !IsPrivateHost(host) && !IsListed(host, privateHostNames))
         {
-            error = "Plain http is allowed only for loopback and private network hosts; use https otherwise.";
+            error = "Plain http is allowed only for loopback and private network hosts and for host names the operator lists in PrivateHostNames; use https otherwise.";
             return false;
         }
 
@@ -98,6 +119,12 @@ public static class ComfyUiBaseUrl
             return false;
         }
 
+        return IsForbiddenAddress(address);
+    }
+
+    /// <summary>True for a link-local, carrier-grade NAT, multicast, unspecified or cloud-metadata address (after unwrapping an embedded IPv4 address).</summary>
+    internal static bool IsForbiddenAddress(IPAddress address)
+    {
         address = Unwrap(address);
         if (address.AddressFamily == AddressFamily.InterNetwork)
         {
@@ -115,6 +142,73 @@ public static class ComfyUiBaseUrl
 
         // fd00:ec2::254 is the EC2 IPv6 metadata address.
         return address.Equals(IPAddress.Parse("fd00:ec2::254"));
+    }
+
+    /// <summary>
+    /// Normalizes one <see cref="ComfyUiHostPolicy.PrivateHostNames"/> entry: a plain DNS name, lower-cased, without a
+    /// trailing dot. A wildcard, an IP literal, a port, a scheme, a path or a metadata name is refused.
+    /// </summary>
+    /// <param name="entry">The configured text.</param>
+    /// <param name="name">On success, the normalized name.</param>
+    /// <returns><see langword="true"/> when the entry is an exact host name that may be listed.</returns>
+    internal static bool TryNormalizeHostName(string? entry, out string name)
+    {
+        name = string.Empty;
+        var candidate = entry?.Trim().TrimEnd('.').ToLowerInvariant();
+        if (string.IsNullOrEmpty(candidate)
+            || candidate.Length > 253
+            || IPAddress.TryParse(candidate, out _)
+            || MetadataHosts.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        foreach (var label in candidate.Split('.'))
+        {
+            if (label.Length is 0 or > 63
+                || label[0] == '-'
+                || label[^1] == '-'
+                || !label.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'))
+            {
+                return false;
+            }
+        }
+
+        name = candidate;
+        return true;
+    }
+
+    private static bool IsListed(string host, IReadOnlyCollection<string>? privateHostNames)
+        => privateHostNames is { Count: > 0 }
+            && TryNormalizeHostName(host, out var normalized)
+            && privateHostNames.Any(entry => TryNormalizeHostName(entry, out var listed) && listed == normalized);
+
+    /// <summary>
+    /// True when <paramref name="address"/> is loopback or private (10/8, 172.16/12, 192.168/16, fc00::/7) and not a
+    /// forbidden address. An embedded IPv4 address is judged as the IPv4 address it carries.
+    /// </summary>
+    internal static bool IsPrivateAddress(IPAddress address)
+    {
+        address = Unwrap(address);
+        if (IsForbiddenAddress(address))
+        {
+            return false;
+        }
+
+        if (IPAddress.IsLoopback(address))
+        {
+            return true;
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            return b[0] == 10
+                || (b[0] == 172 && b[1] is >= 16 and <= 31)
+                || (b[0] == 192 && b[1] == 168);
+        }
+
+        return address.AddressFamily == AddressFamily.InterNetworkV6 && (address.GetAddressBytes()[0] & 0xFE) == 0xFC;
     }
 
     /// <summary>

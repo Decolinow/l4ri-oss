@@ -368,6 +368,7 @@ describe('background action events', () => {
     ['BackgroundActionFailed', 'Background action failed: send_email', 'failure'],
     ['BackgroundActionCancelled', 'Background action cancelled: send_email', 'cancelled'],
     ['BackgroundActionExpired', 'Background action expired: send_email', 'info'],
+    ['BackgroundActionProgress', 'Background action progress: send_email', 'progress'],
   ];
 
   for (const [type, title, outcome] of cases) {

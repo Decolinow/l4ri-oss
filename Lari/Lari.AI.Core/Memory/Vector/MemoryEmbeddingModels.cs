@@ -31,8 +31,8 @@ public sealed record MemoryEmbeddingPolicy(
 
 /// <summary>
 /// The embedding the vectors of a tenant's memories were made with, as recorded when the first vector was written. A generation number
-/// identifies it: the vector collection of a user is <c>lari_memory_&lt;hash&gt;</c> for generation 0 and
-/// <c>lari_memory_&lt;hash&gt;_g&lt;N&gt;</c> for a later one, so the vectors of two models never share a collection.
+/// identifies it: the vector collection of a tenant is <c>lari_memory_t_&lt;hash&gt;</c> for generation 0 and
+/// <c>lari_memory_t_&lt;hash&gt;_g&lt;N&gt;</c> for a later one, so the vectors of two models never share a collection.
 /// </summary>
 /// <param name="Module">The embedding module the vectors came from; null is the host generator.</param>
 /// <param name="Model">The model id the request carried; null is the module's configured model.</param>

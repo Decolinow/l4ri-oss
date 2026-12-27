@@ -33,6 +33,7 @@ public sealed class ModuleNotEnabledExceptionHandler : IExceptionHandler
         };
 
         httpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+        Lari.AI.Extensions.Web.Localization.PortugueseErrorCatalog.LocalizeFor(httpContext, problem);
         await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
         return true;
     }

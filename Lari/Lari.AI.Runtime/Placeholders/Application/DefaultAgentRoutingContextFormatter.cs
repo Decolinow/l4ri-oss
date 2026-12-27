@@ -26,6 +26,8 @@ public sealed class DefaultAgentRoutingContextFormatter(AgentRoutingContextOptio
             {
                 AppendAgent(builder, agent, includeKnowledgeBases: true);
             }
+
+            AppendOmittedAgents(builder, snapshot);
         }
 
         return Bound(builder.ToString());
@@ -39,6 +41,8 @@ public sealed class DefaultAgentRoutingContextFormatter(AgentRoutingContextOptio
         {
             AppendAgent(builder, agent, includeKnowledgeBases: false);
         }
+
+        AppendOmittedAgents(builder, snapshot);
 
         return Bound(builder.ToString().TrimEnd());
     }
@@ -113,16 +117,31 @@ public sealed class DefaultAgentRoutingContextFormatter(AgentRoutingContextOptio
         if (agent.Capabilities.Count > 0)
         {
             builder.Append("; capabilities: ")
-                .Append(string.Join(", ", agent.Capabilities));
+                .Append(string.Join(", ", agent.Capabilities))
+                .Append(MoreNote(agent.TotalCapabilities, agent.Capabilities.Count));
         }
 
         if (includeKnowledgeBases && agent.KnowledgeBases.Count > 0)
         {
             builder.Append("; knowledge bases: ")
-                .Append(string.Join(", ", agent.KnowledgeBases.Select(kb => kb.Name)));
+                .Append(string.Join(", ", agent.KnowledgeBases.Select(kb => kb.Name)))
+                .Append(MoreNote(agent.TotalKnowledgeBases, agent.KnowledgeBases.Count));
         }
 
         builder.AppendLine();
+    }
+
+    private static string MoreNote(int? total, int shown)
+        => total is { } all && all > shown ? $" (+{all - shown} more)" : string.Empty;
+
+    private void AppendOmittedAgents(StringBuilder builder, AgentTopologySnapshot snapshot)
+    {
+        var listed = Math.Min(snapshot.FirstLevelAgents.Count, Math.Max(0, _options.MaxAgents));
+        var total = snapshot.TotalFirstLevelAgents ?? snapshot.FirstLevelAgents.Count;
+        if (total > listed)
+        {
+            builder.AppendLine($"- {total - listed} more agents are not listed here ({total} in total).");
+        }
     }
 
     private string Bound(string value)
@@ -133,8 +152,17 @@ public sealed class DefaultAgentRoutingContextFormatter(AgentRoutingContextOptio
             return value;
         }
 
-        return value[..Math.Max(0, max - 32)].TrimEnd()
-            + "\n- remaining routing context omitted for brevity.";
+        // Cut at the end of a whole line and say how much was left out.
+        var cut = value[..Math.Max(0, max - 120)];
+        var lastBreak = cut.LastIndexOf('\n');
+        if (lastBreak > 0)
+        {
+            cut = cut[..lastBreak];
+        }
+
+        var omittedLines = value[cut.Length..].Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+        return cut.TrimEnd()
+            + $"\n- {omittedLines} more routing context lines were left out because of the size limit.";
     }
 
     private static string Trim(string? value, int maxCharacters)

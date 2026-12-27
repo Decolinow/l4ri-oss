@@ -16,7 +16,7 @@ namespace Lari.AI.Graph.Neo4j.Storage;
 public sealed partial class Neo4jStorageStatisticsSource : IStorageStatisticsSource
 {
     internal const int MaxLabels = 25;
-    internal const string SizeNote = "Store size on disk is not reported.";
+    internal const string SizeNote = "Store size on disk is not reported: Neo4j does not offer it over the database connection.";
 
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
 

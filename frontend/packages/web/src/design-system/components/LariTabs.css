@@ -6,6 +6,7 @@
  * (the outer bar already draws one), the open tab filled. The first tab of both levels starts at the content's left edge.
  */
 .lari-tabs-root {
+  position: relative;
   min-width: 0;
   max-width: 100%;
 }
@@ -94,6 +95,11 @@
     flex: 1 1 100%;
   }
 
+  /* "All sections" replaces antd's ellipsis button. */
+  .lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-nav-operations {
+    display: none;
+  }
+
   .lari-tabs-root > .ant-tabs > .ant-tabs-nav .ant-tabs-extra-content {
     margin-left: 12px;
   }
@@ -128,4 +134,43 @@
 .lari-tabs-root > .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap-ping-left.ant-tabs-nav-wrap-ping-right {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+
+/* The "All sections" menu of a phone: the tabs that do not fit are one tap away, so a cut label is never the only way to them. */
+.lari-tabs-phone-menu {
+  min-height: var(--lari-touch-target, 44px);
+}
+
+/* The cue of a bar that scrolls: a focusable chevron on the side that has more tabs, over the faded edge. */
+.lari-tabs-scroll-cue {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--lari-touch-target, 44px);
+  min-height: var(--lari-touch-target, 44px);
+  padding: 0;
+  color: var(--ant-color-text-secondary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.lari-tabs-scroll-cue:hover {
+  color: var(--ant-color-primary);
+}
+
+.lari-tabs-scroll-cue:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.lari-tabs-scroll-cue--start {
+  left: 0;
+}
+
+.lari-tabs-scroll-cue--end {
+  right: 0;
 }

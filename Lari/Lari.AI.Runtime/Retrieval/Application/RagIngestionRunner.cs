@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Billing.Domain;
@@ -54,10 +57,42 @@ internal sealed class RagIngestionRunner
     /// <summary>The <see cref="RagDocumentRecord.Warning"/> of a document that is searchable but whose entity graph is missing or partial.</summary>
     internal const string GraphIncompleteWarning = "graph_incomplete";
 
+    /// <summary>
+    /// The <see cref="RagDocumentRecord.Warning"/> of a document whose replacement failed: it is <c>Ready</c> again with the
+    /// previous content and chunks, and <see cref="RagDocumentRecord.Error"/> says why the new content was not indexed.
+    /// </summary>
+    internal const string UpdateFailedWarning = "update_failed";
+
+    /// <summary>
+    /// The <see cref="RagDocumentRecord.Warning"/> of a document that is searchable by vector but whose keyword index write failed: the
+    /// keyword backend is best effort, so its failure does not fail the ingestion. When the entity graph is incomplete as well, the graph
+    /// warning is the one kept.
+    /// </summary>
+    internal const string KeywordIncompleteWarning = "keyword_incomplete";
+
+    /// <summary>
+    /// The <see cref="RagDocumentRecord.Warning"/> of a document that is searchable but whose file yielded very little text for its
+    /// size, such as a scanned PDF read without OCR.
+    /// </summary>
+    internal const string LowTextWarning = "low_text";
+
+    private const long LowTextFileBytes = 50_000;
+    private const int LowTextCharactersPerPage = 100;
+
+    // Only PDFs: a small amount of text in a large file is normal for office formats that carry pictures.
+    internal static string? LowTextWarningFor(RagDocumentRecord document)
+        => document.FileSizeBytes >= LowTextFileBytes
+            && document.ContentType.Contains("pdf", StringComparison.OrdinalIgnoreCase)
+            && document.Content.Count(character => !char.IsWhiteSpace(character))
+                < LowTextCharactersPerPage * Math.Max(1, document.PageSpans?.Count ?? 1)
+            ? LowTextWarning
+            : null;
+
     internal const string NoIndexableContentMessage = "The document has no indexable content.";
 
     /// <summary>Concurrent model calls (entity extraction) or index writes (keyword) while one document is ingested.</summary>
     private const int IngestionParallelism = 4;
+    private const int KeywordBatchSize = 64;
 
     private readonly IRagCatalogStore _catalog;
     private readonly ITextChunker _defaultChunker;
@@ -74,6 +109,7 @@ internal sealed class RagIngestionRunner
     private readonly TimeProvider _time;
     private readonly bool _failDocumentOnExtractionError;
     private readonly IModelCallUsageRecorder? _usageRecorder;
+    private readonly int _maxChunksPerDocument;
 
     public RagIngestionRunner(
         IRagCatalogStore catalog,
@@ -90,8 +126,10 @@ internal sealed class RagIngestionRunner
         TimeSpan? claimLease = null,
         TimeProvider? timeProvider = null,
         bool failDocumentOnEntityExtractionError = false,
-        IModelCallUsageRecorder? usageRecorder = null)
+        IModelCallUsageRecorder? usageRecorder = null,
+        int maxChunksPerDocument = RagIngestionOptions.DefaultMaxChunksPerDocument)
     {
+        _maxChunksPerDocument = maxChunksPerDocument;
         _usageRecorder = usageRecorder;
         _failDocumentOnExtractionError = failDocumentOnEntityExtractionError;
         _catalog = catalog;
@@ -128,15 +166,23 @@ internal sealed class RagIngestionRunner
     /// remove and passes false.
     /// </param>
     /// <param name="retry">Retry behavior of a recovery worker attempt; null for the synchronous add and update.</param>
+    /// <param name="replaces">
+    /// The <c>Ready</c> record that <paramref name="document"/> replaces in an update. Its chunks stay searchable while the new ones
+    /// are written (the caller does not delete them first): on success they are removed by id, and on failure only the new chunks are
+    /// removed and this record is written back with <see cref="UpdateFailedWarning"/>, so a failed replacement loses nothing.
+    /// </param>
     public async ValueTask<RagDocumentRecord> RunAsync(
         RagCollectionRecord collection,
         RagDocumentRecord document,
         IProgress<IngestionProgress>? progress,
         CancellationToken cancellationToken,
         bool cleanBeforeAttempt = true,
-        IngestionRetryPolicy? retry = null)
+        IngestionRetryPolicy? retry = null,
+        RagDocumentRecord? replaces = null)
     {
         var tenantId = document.TenantId;
+        // A recovery worker has only the record: the version an unfinished update replaces is on it.
+        replaces ??= document.PreviousVersion;
         var ingestStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         // Chunking, embedding and graph extraction below are billed to the user whose request started this ingestion, also
         // when a background worker runs it long after that request ended (the record keeps the user).
@@ -149,42 +195,96 @@ internal sealed class RagIngestionRunner
         string[]? chunkIds = null;
         try
         {
-            var (chunker, maxTokensPerChunk, overlapTokens) = ResolveChunking(document.IndexingOptions, tenantId);
-            if (cleanBeforeAttempt)
+            // An attempt that recorded the ids it was about to write is resumed: what it wrote and is still planned is kept.
+            var resume = replaces is null && cleanBeforeAttempt && document.PendingChunkIds is { Count: > 0 };
+            if (replaces is null && cleanBeforeAttempt && !resume)
             {
                 await _deleteChunks(collection, document, token);
             }
 
-            var chunks = (await chunker.ChunkAsync(
-                    document.Content,
-                    maxTokensPerChunk,
-                    overlapTokens: overlapTokens,
-                    token))
-                .Where(chunk => !string.IsNullOrWhiteSpace(chunk.Content))
-                .ToArray();
+            // Resolved before chunking: the semantic chunker embeds with the model that will embed its chunks.
+            var (store, rag) = await _resolveStore(tenantId, collection.EmbeddingModuleName, collection, token);
+            var (chunker, maxTokensPerChunk, overlapTokens) =
+                ResolveChunking(document.IndexingOptions, tenantId, rag as DefaultRagService);
+
+            TextChunk[] chunks;
+            try
+            {
+                chunks = (await chunker.ChunkAsync(
+                        document.Content,
+                        maxTokensPerChunk,
+                        overlapTokens: overlapTokens,
+                        token))
+                    .Where(chunk => !string.IsNullOrWhiteSpace(chunk.Content))
+                    .ToArray();
+            }
+            catch (SupportingCallBlockedException blocked)
+            {
+                // The semantic chunker embeds sentences and is held against the budgets like the chunk embedding below.
+                throw new LariException(LariErrorCategory.BudgetExceeded, blocked.Reason);
+            }
+
             if (chunks.Length == 0)
             {
                 throw new InvalidOperationException(NoIndexableContentMessage);
             }
 
-            chunkIds = chunks
-                .Select(_ => Guid.CreateVersion7().ToString())
-                .ToArray();
-            var ragDocuments = chunks.Select((chunk, index) =>
-                new RagDocument(
-                    chunkIds[index],
-                    chunk.Content,
-                    CreateMetadata(document, chunk, index)));
-            var (_, rag) = await _resolveStore(tenantId, collection.EmbeddingModuleName, collection, token);
+            if (chunks.Length > _maxChunksPerDocument)
+            {
+                throw new RagDocumentTooLargeException("chunks", chunks.Length, _maxChunksPerDocument);
+            }
 
-            // With a claim the total is persisted once, so that a status poll can show done / total.
+            // The model that embeds the chunks is stored with each of them, so a mixed collection can be told apart afterwards.
+            var embedder = rag as DefaultRagService;
+            var embeddingModel = embedder?.EmbedderModel;
+            var ragDocuments = chunks.Select((chunk, index) =>
+            {
+                var metadata = WithEmbeddingModel(CreateMetadata(document, chunk, index), embeddingModel);
+                return new RagDocument(
+                    ChunkId(document.Id, index, embedder?.EmbedderModule, chunk.Content, metadata),
+                    chunk.Content,
+                    metadata);
+            }).ToArray();
+            chunkIds = ragDocuments.Select(item => item.Id).ToArray();
+
+            // Ids an earlier attempt recorded and this one does not plan: other text, settings or embedding model.
+            if (document.PendingChunkIds is { Count: > 0 } abandoned)
+            {
+                var stale = abandoned.Except(chunkIds).Except(replaces?.ChunkIds ?? []).ToArray();
+                if (stale.Length > 0)
+                {
+                    await CompensateWrittenChunksAsync(collection, document, stale);
+                }
+            }
+
+            // With a claim the total is persisted once, so that a status poll can show done / total. An update that keeps the previous
+            // version also records the ids it is about to write, before any of them reaches a store.
+            document = document with
+            {
+                PendingChunkIds = document.PreviousVersion is null && document.ClaimedBy is null ? null : chunkIds
+            };
             document = await RecordChunksTotalAsync(document, chunks.Length, token);
 
             // The service embeds and upserts in batches of 64 itself; slicing here keeps the same batching and lets the
             // attempt report progress and renew its claim after every batch.
-            var written = 0;
+            // A chunk id is made of everything its stored point is made of, so a point that exists needs no second write.
+            var stored = await ReadStoredIdsAsync(store, collection, document, chunkIds, token);
+            var missing = ragDocuments.Where(item => !stored.Contains(item.Id)).ToArray();
+            if (replaces is not null && embedder is not null)
+            {
+                var copied = await CopyUnchangedVectorsAsync(store, collection, replaces, embeddingModel, missing, token);
+                missing = missing.Where(item => !copied.Contains(item.Id)).ToArray();
+            }
+
+            var written = chunks.Length - missing.Length;
+            if (written > 0)
+            {
+                keepAlive?.Report(written);
+                await RenewClaimAsync(document, written, token);
+            }
+
             progress?.Report(new IngestionProgress(chunks.Length, written));
-            foreach (var batch in ragDocuments.Chunk(EmbeddingBatchSize))
+            foreach (var batch in missing.Chunk(EmbeddingBatchSize))
             {
                 token.ThrowIfCancellationRequested();
                 // The embedding call passes the budget check before it is made. A used-up budget is the user-visible stop
@@ -214,21 +314,15 @@ internal sealed class RagIngestionRunner
                 await RenewClaimAsync(document, written, token);
             }
 
-            // Index into keyword backend for hybrid search
-            if (_keywordBackend is not null)
-            {
-                await Parallel.ForEachAsync(
-                    Enumerable.Range(0, chunks.Length),
-                    new ParallelOptions { MaxDegreeOfParallelism = IngestionParallelism, CancellationToken = token },
-                    async (index, innerToken) => await _keywordBackend.IndexAsync(
-                        collection.VectorStoreName,
-                        chunkIds[index],
-                        chunks[index].Content,
-                        CreateMetadata(document, chunks[index], index),
-                        innerToken));
-            }
+            // A store that accepted the writes but does not hold them (in-memory data lost, a collection recreated) would leave a
+            // Ready document that never answers: read a sample back before the catalog says Ready.
+            await VerifyChunksPersistedAsync(collection, document, chunkIds, token);
 
-            var graphWarning = await IndexGraphDocumentAsync(document, chunks, token);
+            // Index into keyword backend for hybrid search. The vectors are written and usable: a keyword backend that fails
+            // keeps the document Ready with a warning instead of failing it (budget and cancellation still stop the ingestion).
+            var keywordWarning = await IndexKeywordEntriesAsync(collection, document, chunks, chunkIds, token);
+
+            var graphWarning = await IndexGraphDocumentAsync(document, chunks, token, replacing: replaces is not null || resume);
 
             // The renewal is a compare-and-set on "still Processing and still my claim": a document that was deleted or
             // updated while the attempt ran is never moved back to Ready. The catalog has no conditional upsert, so a
@@ -239,8 +333,10 @@ internal sealed class RagIngestionRunner
                 Status = RagDocumentStatus.Ready,
                 ChunkIds = chunkIds,
                 Error = null,
-                Warning = graphWarning,
+                Warning = graphWarning ?? keywordWarning ?? LowTextWarningFor(document),
                 GraphRebuildUntil = null,
+                PreviousVersion = null,
+                PendingChunkIds = null,
                 ClaimedBy = null,
                 ClaimExpiresAt = null,
                 ChunksTotal = document.ClaimedBy is null ? document.ChunksTotal : chunks.Length,
@@ -249,6 +345,11 @@ internal sealed class RagIngestionRunner
                 UpdatedAt = _time.GetUtcNow()
             };
             await _catalog.UpsertDocumentAsync(ready, token);
+            if (replaces is not null)
+            {
+                await RemoveReplacedChunksAsync(collection, replaces, chunkIds);
+            }
+
             LariDiagnostics.RagIngestDocumentsCounter.Add(
                 1,
                 new KeyValuePair<string, object?>(
@@ -263,22 +364,42 @@ internal sealed class RagIngestionRunner
             var claimLost = exception is IngestionClaimLostException
                 || (keepAlive?.ClaimLost == true && exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
+            var shutdown = document.ClaimedBy is not null
+                && exception is OperationCanceledException
+                && cancellationToken.IsCancellationRequested;
+            var triesLeft = retry is not null && document.Attempt + 1 < retry.MaxAttempts && IsRetryable(exception);
+            // A first indexing that will run again keeps what it wrote, so that the next attempt does not pay for it twice. An
+            // update does not: its new chunks would answer next to the previous version until the retry.
+            var resumable = !claimLost && replaces is null && document.PendingChunkIds is not null && (shutdown || triesLeft);
+
             // if ingestion fails partway (e.g. the
             // keyword backend or graph indexing throws after the vector store
             // already has the chunks), the vector-store chunks are now orphaned
             // — present in the vector store but the catalog document is marked
             // Failed, with no ChunkIds recorded to ever clean them up later.
             // Compensate best-effort before recording the failure.
-            if (chunkIds is { Length: > 0 })
+            if (claimLost)
             {
-                if (claimLost)
+                if (chunkIds is { Length: > 0 })
                 {
-                    // Someone else owns the document now: remove only the chunks this attempt wrote, by id.
-                    await CompensateWrittenChunksAsync(collection, document, chunkIds);
+                    await CompensateAfterLostClaimAsync(collection, document, chunkIds);
                 }
-                else
+            }
+            else if (!resumable)
+            {
+                // Also what an earlier attempt recorded, when this one stopped before it planned its own chunks.
+                string[] written = [.. (chunkIds ?? []).Union(document.PendingChunkIds ?? [])];
+                if (written.Length > 0)
                 {
-                    await CompensateAsync(collection, document, tenantId, chunkIds);
+                    if (replaces is not null)
+                    {
+                        // The previous version is still being served: its chunks, some of which the new plan may share, stay.
+                        await CompensateWrittenChunksAsync(collection, document, [.. written.Except(replaces.ChunkIds)]);
+                    }
+                    else
+                    {
+                        await CompensateAsync(collection, document, tenantId, written);
+                    }
                 }
             }
 
@@ -293,9 +414,7 @@ internal sealed class RagIngestionRunner
                 throw new IngestionClaimLostException(document.Id);
             }
 
-            if (document.ClaimedBy is not null
-                && exception is OperationCanceledException
-                && cancellationToken.IsCancellationRequested)
+            if (shutdown)
             {
                 // Shutdown or an aborted request, not a failure: release the claim so that the worker can run the
                 // document right away on the next pass. The attempt is not counted.
@@ -304,6 +423,7 @@ internal sealed class RagIngestionRunner
                     document with
                     {
                         Status = RagDocumentStatus.Processing,
+                        PendingChunkIds = resumable ? document.PendingChunkIds : null,
                         ClaimedBy = null,
                         ClaimExpiresAt = null,
                         ChunksDone = 0,
@@ -312,9 +432,73 @@ internal sealed class RagIngestionRunner
                 throw;
             }
 
+            // A recovery attempt with tries left keeps the update pending; the previous version answers meanwhile.
+            if (replaces is not null && !triesLeft)
+            {
+                await RestorePreviousAsync(document, replaces, exception);
+                throw;
+            }
+
             await RecordFailureAsync(document, exception, retry);
             throw;
         }
+    }
+
+    /// <summary>
+    /// A replacement that failed leaves the previous version in place: its record goes back as <c>Ready</c>, with the reason in
+    /// <see cref="RagDocumentRecord.Error"/> and the <see cref="UpdateFailedWarning"/> warning, and its chunks were never touched.
+    /// </summary>
+    private async Task RestorePreviousAsync(RagDocumentRecord attempt, RagDocumentRecord previous, Exception exception)
+    {
+        var restored = previous with
+        {
+            Status = RagDocumentStatus.Ready,
+            Error = exception.Message,
+            Warning = UpdateFailedWarning,
+            ClaimedBy = null,
+            ClaimExpiresAt = null,
+            Attempt = 0,
+            NextAttemptAt = null,
+            UpdatedAt = _time.GetUtcNow()
+        };
+        if (await RecordOutcomeAsync(attempt, restored))
+        {
+            LariDiagnostics.RagIngestDocumentsCounter.Add(1, new KeyValuePair<string, object?>("outcome", LariDiagnostics.RagOutcomeFailed));
+            _logger.LogWarning(
+                exception,
+                "Replacing document {DocumentId} in tenant {TenantId} failed; the previous version stays indexed.",
+                previous.Id,
+                previous.TenantId);
+        }
+    }
+
+    /// <summary>Removes the chunks of the version that a successful replacement made obsolete, by id (the new chunks share the document id).</summary>
+    private async Task RemoveReplacedChunksAsync(RagCollectionRecord collection, RagDocumentRecord previous, string[] kept)
+    {
+        // A chunk that did not change at all has the same id in both versions.
+        string[] replaced = [.. previous.ChunkIds.Except(kept)];
+        if (replaced.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var vectorStore = await _resolveVectorStore(previous.TenantId, CancellationToken.None);
+            foreach (var chunkId in replaced)
+            {
+                await vectorStore.DeleteAsync(collection.VectorStoreName, chunkId, CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to remove the previous chunks of document {DocumentId} after it was replaced; the old and the new text are both searchable until they are removed.",
+                previous.Id);
+        }
+
+        await DeleteKeywordEntriesAsync(collection, previous, replaced);
     }
 
     /// <summary>Whether another attempt can succeed: false for errors that repeat deterministically.</summary>
@@ -329,6 +513,20 @@ internal sealed class RagIngestionRunner
             SupportingCallBlockedException => false,
             // A spent budget repeats until the budget changes, and every attempt would spend provider tokens again.
             LariException { Category: LariErrorCategory.BudgetExceeded } => false,
+            // The same input meets the same wall again: a vector of another length than the collection, an operation the
+            // provider does not offer, and a request the provider refused as malformed or not allowed. Each attempt would
+            // pay for the first batches and then wait before failing the same way.
+            EmbeddingDimensionMismatchException => false,
+            NotSupportedException => false,
+            RagEmbeddingChangeRefusedException => false,
+            LariException
+            {
+                Category: LariErrorCategory.InvalidRequest or LariErrorCategory.Unauthorized or LariErrorCategory.PolicyDenied
+                    or LariErrorCategory.ContentFiltered or LariErrorCategory.ProviderQuotaExceeded
+            } => false,
+            HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized
+                or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                or System.Net.HttpStatusCode.UnprocessableEntity } => false,
             EntityExtractionFailedException { InnerException: { } inner } => IsRetryable(inner),
             _ => true
         };
@@ -358,6 +556,7 @@ internal sealed class RagIngestionRunner
                 Error = exception.Message,
                 Attempt = attempt,
                 NextAttemptAt = null,
+                PendingChunkIds = null,
                 ClaimedBy = null,
                 ClaimExpiresAt = null,
                 UpdatedAt = now
@@ -458,7 +657,8 @@ internal sealed class RagIngestionRunner
 
     private (ITextChunker Chunker, int MaxTokensPerChunk, int OverlapTokens) ResolveChunking(
         ChunkingOptions? options,
-        string tenantId)
+        string tenantId,
+        DefaultRagService? embedder)
     {
         if (options is null)
         {
@@ -471,7 +671,7 @@ internal sealed class RagIngestionRunner
         }
 
         options.Validate();
-        var chunker = _chunkerFactory?.Create(options, tenantId)
+        var chunker = _chunkerFactory?.Create(options, tenantId, embedder?.Embedder, embedder?.EmbeddingModuleName)
             ?? throw new InvalidOperationException(
                 "Chunking options require an IChunkerFactory to be configured.");
         return (chunker, options.MaxTokensPerChunk, options.OverlapTokens);
@@ -508,6 +708,11 @@ internal sealed class RagIngestionRunner
     {
         if (document.ClaimedBy is null)
         {
+            if (document.PendingChunkIds is not null)
+            {
+                await _catalog.UpsertDocumentAsync(document, cancellationToken);
+            }
+
             return document;
         }
 
@@ -548,7 +753,7 @@ internal sealed class RagIngestionRunner
                 document.Id);
         }
 
-        await DeleteKeywordEntriesAsync(collection, document, chunkIds);
+        await DeleteKeywordEntriesAsync(collection, document, chunkIds, byDocument: true);
     }
 
     /// <summary>
@@ -580,14 +785,241 @@ internal sealed class RagIngestionRunner
         await DeleteKeywordEntriesAsync(collection, document, chunkIds);
     }
 
-    private async Task DeleteKeywordEntriesAsync(
+    /// <summary>
+    /// Chunk ids are derived from what is stored, so whoever took the document over may be writing the very same ids. Nothing
+    /// is removed while the new owner indexes the same version; otherwise only the ids its record does not name.
+    /// </summary>
+    private async Task CompensateAfterLostClaimAsync(
         RagCollectionRecord collection,
         RagDocumentRecord document,
         string[] chunkIds)
     {
+        RagDocumentRecord? current;
+        try
+        {
+            current = await _catalog.GetDocumentAsync(document.Id, document.TenantId, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to read document {DocumentId} after its ingestion claim was lost; the chunks of this attempt are left to the next one.",
+                document.Id);
+            return;
+        }
+
+        if (current is not null && current.Status != RagDocumentStatus.Deleting)
+        {
+            if (current.Status == RagDocumentStatus.Processing && HasSameChunkPlan(current, document))
+            {
+                return;
+            }
+
+            chunkIds = [.. chunkIds
+                .Except(current.ChunkIds)
+                .Except(current.PendingChunkIds ?? [])
+                .Except(current.PreviousVersion?.ChunkIds ?? [])];
+        }
+
+        if (chunkIds.Length > 0)
+        {
+            await CompensateWrittenChunksAsync(collection, document, chunkIds);
+        }
+    }
+
+    private static bool HasSameChunkPlan(RagDocumentRecord left, RagDocumentRecord right)
+        => left.Content == right.Content
+            && left.Title == right.Title
+            && left.Description == right.Description
+            && left.Importance == right.Importance
+            && left.FileName == right.FileName
+            && left.Tags.SequenceEqual(right.Tags, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The id of a chunk: a UUID made from everything its stored point holds (document, position, text, metadata and the module
+    /// that embeds it), so that writing the same chunk again finds the same point.
+    /// </summary>
+    private static string ChunkId(
+        Guid documentId,
+        int index,
+        string? embeddingModule,
+        string content,
+        IDictionary<string, object> metadata)
+    {
+        var parts = new List<string?> { documentId.ToString(), index.ToString(CultureInfo.InvariantCulture), embeddingModule, content };
+        foreach (var (key, value) in metadata.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            parts.Add(key);
+            parts.Add(Convert.ToString(value, CultureInfo.InvariantCulture));
+        }
+
+        var bytes = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)).AsSpan(0, 16);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes, bigEndian: true).ToString();
+    }
+
+    /// <summary>The planned chunks the store already holds. A store that cannot be read holds none as far as this attempt knows.</summary>
+    private async ValueTask<HashSet<string>> ReadStoredIdsAsync(
+        IVectorStore store,
+        RagCollectionRecord collection,
+        RagDocumentRecord document,
+        string[] chunkIds,
+        CancellationToken cancellationToken)
+    {
+        var stored = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var batch in chunkIds.Chunk(ChunkReadBatchSize))
+            {
+                var points = await store.GetPointsAsync(collection.VectorStoreName, batch, includeVectors: false, cancellationToken);
+                stored.UnionWith(points.Select(point => point.Id));
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to read the stored chunks of document {DocumentId}; all of them are embedded.",
+                document.Id);
+            stored.Clear();
+        }
+
+        return stored;
+    }
+
+    /// <summary>
+    /// Writes the chunks of an update whose embedded text the previous version already has, with its vectors and the new
+    /// metadata, so that only changed text is embedded. Returns the ids written.
+    /// </summary>
+    private async ValueTask<HashSet<string>> CopyUnchangedVectorsAsync(
+        IVectorStore store,
+        RagCollectionRecord collection,
+        RagDocumentRecord previous,
+        string? embeddingModel,
+        IReadOnlyList<RagDocument> planned,
+        CancellationToken cancellationToken)
+    {
+        var copied = new HashSet<string>(StringComparer.Ordinal);
+        // Without a model name two vectors cannot be known to be comparable.
+        if (string.IsNullOrWhiteSpace(embeddingModel) || planned.Count == 0)
+        {
+            return copied;
+        }
+
+        try
+        {
+            var vectors = new Dictionary<string, ReadOnlyMemory<float>>(StringComparer.Ordinal);
+            foreach (var batch in previous.ChunkIds.Chunk(ChunkReadBatchSize))
+            {
+                var points = await store.GetPointsAsync(collection.VectorStoreName, batch, includeVectors: true, cancellationToken);
+                foreach (var point in points)
+                {
+                    if (point.Vector is { Length: > 0 } vector
+                        && point.Metadata.TryGetValue(RagMetadataKeys.EmbeddingModel, out var model)
+                        && model?.ToString() == embeddingModel
+                        && point.Metadata.TryGetValue(RagMetadataKeys.Content, out var content))
+                    {
+                        vectors[DefaultRagService.BuildEmbeddingInput(content?.ToString() ?? string.Empty, point.Metadata)] = vector;
+                    }
+                }
+            }
+
+            var records = new List<VectorRecord>();
+            foreach (var chunk in planned)
+            {
+                if (vectors.TryGetValue(DefaultRagService.BuildEmbeddingInput(chunk.Content, chunk.Metadata), out var vector))
+                {
+                    records.Add(DefaultRagService.ToRecord(chunk, vector));
+                }
+            }
+
+            foreach (var batch in records.Chunk(EmbeddingBatchSize))
+            {
+                await store.UpsertAsync(collection.VectorStoreName, batch, cancellationToken);
+                copied.UnionWith(batch.Select(record => record.Id));
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                exception,
+                "Failed to reuse the vectors of the previous version of document {DocumentId}; the rest is embedded.",
+                previous.Id);
+        }
+
+        return copied;
+    }
+
+    private async ValueTask<string?> IndexKeywordEntriesAsync(
+        RagCollectionRecord collection,
+        RagDocumentRecord document,
+        TextChunk[] chunks,
+        string[] chunkIds,
+        CancellationToken token)
+    {
+        if (_keywordBackend is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (var batch in Enumerable.Range(0, chunks.Length).Chunk(KeywordBatchSize))
+            {
+                await _keywordBackend.IndexBatchAsync(
+                    collection.VectorStoreName,
+                    [.. batch.Select(index => new KeywordIndexEntry(
+                        chunkIds[index], chunks[index].Content, CreateMetadata(document, chunks[index], index)))],
+                    token);
+            }
+
+            return null;
+        }
+        catch (Exception exception) when (!IsStoppingFailure(exception) && !token.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                exception,
+                "The keyword index of document {DocumentId} could not be written; the document stays searchable by vector with the {Warning} warning.",
+                document.Id,
+                KeywordIncompleteWarning);
+            // No half-written keyword index: the document is reported as incomplete, so its entries are removed (best effort).
+            await DeleteKeywordEntriesAsync(collection, document, chunkIds, byDocument: true);
+            return KeywordIncompleteWarning;
+        }
+    }
+
+    private async Task DeleteKeywordEntriesAsync(
+        RagCollectionRecord collection,
+        RagDocumentRecord document,
+        string[] chunkIds,
+        bool byDocument = false)
+    {
         if (_keywordBackend is null)
         {
             return;
+        }
+
+        // Only a compensation that owns the document removes every entry of it: an attempt that lost its claim removes its own chunk
+        // ids and leaves the entries of the attempt that holds the document now.
+        if (byDocument)
+        {
+            try
+            {
+                await _keywordBackend.DeleteByDocumentAsync(collection.VectorStoreName, document.Id.ToString(), CancellationToken.None);
+            }
+            catch (NotSupportedException)
+            {
+                // A backend written before the delete by document existed: the chunk ids of the attempt are all that can be removed.
+            }
+            catch (Exception compensationException)
+            {
+                _logger.LogWarning(
+                    compensationException,
+                    "Failed to remove the keyword entries of document {DocumentId} after an indexing failure; " +
+                    "they may be orphaned in the keyword backend.",
+                    document.Id);
+            }
         }
 
         foreach (var chunkId in chunkIds)
@@ -618,7 +1050,8 @@ internal sealed class RagIngestionRunner
     private async ValueTask<string?> IndexGraphDocumentAsync(
         RagDocumentRecord document,
         IReadOnlyList<TextChunk> chunks,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool replacing = false)
     {
         // The usage scope of RunAsync (tenant, requesting user, module "rag", collection name) is inherited by the extraction
         // calls, so embedding and entity-extraction rows of one document carry the same collection label.
@@ -644,6 +1077,12 @@ internal sealed class RagIngestionRunner
         var (graphChunks, warning) = await ExtractGraphChunksAsync(document, chunks, cancellationToken);
         try
         {
+            if (replacing)
+            {
+                // The graph of the previous text goes only now, once the new chunks and entities exist.
+                await graphStore.DeleteDocumentAsync(document.TenantId, document.Id, cancellationToken);
+            }
+
             await graphStore.IndexDocumentAsync(
                 new GraphDocument(
                     document.Id,
@@ -778,6 +1217,43 @@ internal sealed class RagIngestionRunner
         }
 
         return new GraphRebuildOutcome(GraphRebuildStatus.Rebuilt);
+    }
+
+    /// <summary>Chunks read back from the vector store after an ingestion: all of a small document, an even sample of a large one.</summary>
+    internal const int PersistenceSampleSize = 16;
+
+    /// <summary>Message start of the failure raised when the vector store does not hold the chunks that were just written.</summary>
+    internal const string VectorsNotPersistedMessage = "The vector store did not keep the chunks that were just written";
+
+    /// <summary>
+    /// Reads a sample of the chunks of <paramref name="document"/> back from the vector store and throws a
+    /// <see cref="LariErrorCategory.PersistenceFailed"/> failure that names the missing count when any is absent, so the attempt
+    /// ends in the normal retry or Failed path instead of recording a Ready document without vectors.
+    /// </summary>
+    private async Task VerifyChunksPersistedAsync(
+        RagCollectionRecord collection,
+        RagDocumentRecord document,
+        IReadOnlyList<string> chunkIds,
+        CancellationToken cancellationToken)
+    {
+        var sample = chunkIds.Count <= PersistenceSampleSize
+            ? chunkIds
+            : Enumerable.Range(0, PersistenceSampleSize)
+                .Select(step => chunkIds[(int)((long)step * (chunkIds.Count - 1) / (PersistenceSampleSize - 1))])
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+        var vectorStore = await _resolveVectorStore(document.TenantId, cancellationToken);
+        var found = (await vectorStore.GetPointsAsync(collection.VectorStoreName, sample, includeVectors: false, cancellationToken))
+            .Select(point => point.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var missing = sample.Count(chunkId => !found.Contains(chunkId));
+        if (missing > 0)
+        {
+            throw new LariException(
+                LariErrorCategory.PersistenceFailed,
+                $"{VectorsNotPersistedMessage}: {missing} of {sample.Count} chunks read back from collection '{collection.VectorStoreName}' are missing. " +
+                "Check that the vector store persists its data (an in-memory store loses it on restart).");
+        }
     }
 
     /// <summary>
@@ -920,6 +1396,16 @@ internal sealed class RagIngestionRunner
         => exception is LariException { Category: LariErrorCategory.BudgetExceeded }
             or ModuleNotEnabledException
             or ModuleNotConfiguredException;
+
+    private static Dictionary<string, object> WithEmbeddingModel(Dictionary<string, object> metadata, string? embeddingModel)
+    {
+        if (!string.IsNullOrWhiteSpace(embeddingModel))
+        {
+            metadata[RagMetadataKeys.EmbeddingModel] = embeddingModel;
+        }
+
+        return metadata;
+    }
 
     private static Dictionary<string, object> CreateMetadata(
         RagDocumentRecord document,

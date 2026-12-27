@@ -1,0 +1,84 @@
+/* The chat keeps the main navigation: a rail of icons beside it, and the bar at the bottom on a phone. */
+@media (min-width: 769px) {
+  .frontend-app-shell--chat-nav .frontend-app-shell__body {
+    padding-left: 56px;
+  }
+
+  .frontend-app-shell--chat-nav .frontend-app-shell__bar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: flex;
+    width: 56px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px 4px;
+    background: var(--surface-card);
+    border-right: 1px solid var(--ink-100);
+  }
+
+  .frontend-app-shell--chat-nav .frontend-app-shell__bar-entry {
+    position: relative;
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-700);
+    font-size: 18px;
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+
+  .frontend-app-shell--chat-nav .frontend-app-shell__bar-entry[aria-current='page'] {
+    color: var(--ant-color-primary, #4f46e5);
+    background: var(--ant-color-primary-bg, #eae7ff);
+  }
+
+  /* The name stays for screen readers and in the tooltip. */
+  .frontend-app-shell--chat-nav .frontend-app-shell__bar-entry > span:not(.lari-nav-badge, .anticon) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .frontend-app-shell--chat-nav .frontend-app-shell__bar-entry .lari-nav-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+  }
+}
+
+/* The list of conversations, when it slides over a narrow screen, covers the navigation. */
+@media (max-width: 920px) {
+  .frontend-app-shell--chat-nav .sidebar-scrim {
+    z-index: 35;
+  }
+}
+
+@media (max-width: 768px) {
+  .frontend-app-shell--chat-nav .frontend-app-shell__body {
+    box-sizing: border-box;
+    height: 100dvh;
+  }
+
+  .frontend-app-shell--chat-nav .lari-app {
+    min-height: 0;
+  }
+
+  /* While the keyboard is open the room belongs to the message. */
+  .frontend-app-shell--chat-nav:has(textarea:focus) .frontend-app-shell__bar {
+    display: none;
+  }
+
+  .frontend-app-shell--chat-nav:has(textarea:focus) .frontend-app-shell__body {
+    padding-bottom: 0;
+  }
+}

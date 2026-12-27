@@ -7,6 +7,7 @@ using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Conversations.Ports;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Modules.Domain;
+using Lari.AI.Runtime.Billing.Generation;
 using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Runtime.Billing.Infrastructure.InMemory;
 using Microsoft.Extensions.Configuration;
@@ -32,7 +33,10 @@ public static class CoreBillingServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.TryAddSingleton(BillingOptions.FromConfiguration(configuration));
+        var billingOptions = BillingOptions.FromConfiguration(configuration);
+        Lari.AI.Core.Billing.Domain.TokenBudgetWeights.Configure(billingOptions.CacheReadTokenWeight);
+        services.TryAddSingleton(billingOptions);
+        services.TryAddSingleton(LocalGpuCostOptions.FromConfiguration(configuration));
         services.AddLariCorePricingServices();
         services.TryAddSingleton<IEmbeddingPricingOverrideStore>(_ =>
             new InMemoryEmbeddingPricingOverrideStore(
@@ -42,6 +46,7 @@ public static class CoreBillingServiceExtensions
                 new DefaultEmbeddingPricingService(livePricing: provider.GetService<IPricingService>()),
                 provider.GetRequiredService<IEmbeddingPricingOverrideStore>(),
                 provider.GetService<IPricingCatalog>()));
+        services.TryAddSingleton(GenerationJobOptions.FromConfiguration(configuration));
         services.AddGenerationCostTracking();
         // The holds of calls in flight: one process by default; a host with a durable provider selects the shared store (AddLariApiBudgetHolds).
         services.TryAddSingleton(BudgetHoldOptions.FromConfiguration(configuration));
@@ -74,7 +79,9 @@ public static class CoreBillingServiceExtensions
                 provider.GetRequiredService<UsageLedgerOptions>(),
                 provider.GetService<UsageLedgerOutbox>(),
                 provider.GetService<ILogger<UsageLedgerWriter>>(),
-                provider.GetService<Lari.AI.Core.Agents.Ports.IAgentRegistry>()));
+                provider.GetService<Lari.AI.Core.Agents.Ports.IAgentRegistry>(),
+                provider.GetService<IUsageRollupStore>(),
+                provider.GetService<TimeProvider>()));
         services.TryAddSingleton<IEmbeddingUsageTracker>(provider =>
             new DefaultEmbeddingUsageTracker(
                 provider.GetService<IUsageLedgerWriter>(),
@@ -88,7 +95,8 @@ public static class CoreBillingServiceExtensions
                 provider.GetService<ICostCalculator>(),
                 provider.GetService<ILogger<DefaultModelCallUsageRecorder>>(),
                 provider.GetService<Lari.AI.Runtime.Observability.Application.ModelCallTelemetry>(),
-                provider.GetService<IBudgetService>()));
+                provider.GetService<IBudgetService>(),
+                provider.GetService<BillingOptions>()));
         services.TryAddSingleton(UsageAnalyticsOptions.FromConfiguration(configuration));
         services.TryAddSingleton<IUsageAnalyticsService>(provider =>
             new UsageAnalyticsService(
@@ -118,7 +126,9 @@ public static class CoreBillingServiceExtensions
             provider.GetService<IUsageRollupStore>(),
             provider.GetService<ISecurityAuditStore>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<IUsageExportStateStore>()));
+            provider.GetService<IUsageExportStateStore>(),
+            provider.GetService<IGenerationUsageStore>(),
+            provider.GetService<IMediaCostService>()));
         services.TryAddSingleton(provider => new UsageRetentionService(
             provider.GetService<IUsageRollupStore>(),
             provider.GetService<IEmbeddingUsageStore>(),
@@ -164,9 +174,14 @@ public static class CoreBillingServiceExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Bundled public list prices: the default source when no override or live provider price exists.
-        services.TryAddSingleton<IPricingCatalog>(_ => PricingCatalog.Embedded);
+        // Bundled public list prices: the default source when no override or live provider price exists. An operator's price files
+        // (Lari:Billing:CatalogPath, read from the BillingOptions when a host registered them) win per provider when they are newer.
+        services.TryAddSingleton<IPricingCatalog>(provider => PricingCatalogFiles.Overlay(
+            PricingCatalog.Embedded,
+            provider.GetService<BillingOptions>()?.CatalogPath,
+            provider.GetService<ILoggerFactory>()?.CreateLogger("Lari.AI.Runtime.Billing.PricingCatalog")));
         services.TryAddSingleton<IPricingService, PricingService>();
+        services.TryAddSingleton<IPricingOverrideCache>(provider => provider.GetRequiredService<IPricingService>() as IPricingOverrideCache ?? NoPricingOverrideCache.Instance);
         services.TryAddSingleton<ICostCalculator, DefaultCostCalculator>();
         return services;
     }

@@ -8,6 +8,13 @@ public interface IHookExecutor
 {
     /// <summary>Runs <paramref name="action"/> for <paramref name="event"/> in the context of the run.</summary>
     Task ExecuteAsync(HookAction action, AgentExecutionContext context, AgentRunEvent @event, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The same, for a hook that has a time limit of its own. The caller enforces <paramref name="timeLimit"/> through
+    /// <paramref name="cancellationToken"/>; an executor with a shorter default of its own must not cut the hook before it.
+    /// </summary>
+    Task ExecuteAsync(HookAction action, AgentExecutionContext context, AgentRunEvent @event, TimeSpan timeLimit, CancellationToken cancellationToken = default)
+        => ExecuteAsync(action, context, @event, cancellationToken);
 }
 
 /// <summary>

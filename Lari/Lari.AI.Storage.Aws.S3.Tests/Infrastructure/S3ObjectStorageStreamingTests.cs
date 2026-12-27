@@ -38,6 +38,36 @@ public sealed class S3ObjectStorageStreamingTests
     }
 
     [Fact]
+    public async Task OpenReadAsync_WithARange_AsksTheServerForThatByteRange()
+    {
+        var client = new RecordingS3Client { GetBody = new TrackingStream(RandomBytes(64, seed: 3)) };
+        using var storage = new S3ObjectStorage(client, Bucket);
+
+        await using var bounded = await storage.OpenReadAsync("docs/a.bin", 10, 20, TestContext.Current.CancellationToken);
+        Assert.NotNull(bounded);
+        Assert.Equal("bytes=10-29", client.LastGetRequest!.ByteRange.FormattedByteRange);
+
+        await using var open = await storage.OpenReadAsync("docs/a.bin", 5, null, TestContext.Current.CancellationToken);
+        Assert.NotNull(open);
+        Assert.Equal("bytes=5-", client.LastGetRequest!.ByteRange.FormattedByteRange);
+
+        await using var whole = await storage.OpenReadAsync("docs/a.bin", 0, null, TestContext.Current.CancellationToken);
+        Assert.NotNull(whole);
+        Assert.Null(client.LastGetRequest!.ByteRange);
+    }
+
+    [Fact]
+    public async Task OpenReadAsync_RefusesANegativeOffsetAndAnEmptyLength()
+    {
+        var body = RandomBytes(4 * 1024 * 1024, seed: 11);
+        var client = new RecordingS3Client { GetBody = new TrackingStream(body) };
+        using var storage = new S3ObjectStorage(client, Bucket);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => storage.OpenReadAsync("docs/a.bin", -1, null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => storage.OpenReadAsync("docs/a.bin", 0, 0, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task OpenReadAsync_DoesNotReadTheWholeBodyUpFront()
     {
         var body = RandomBytes(4 * 1024 * 1024, seed: 11);
@@ -196,8 +226,11 @@ public sealed class S3ObjectStorageStreamingTests
             return new PutObjectResponse();
         }
 
+        public GetObjectRequest? LastGetRequest { get; private set; }
+
         public override Task<GetObjectResponse> GetObjectAsync(GetObjectRequest request, CancellationToken cancellationToken = default)
         {
+            LastGetRequest = request;
             var body = GetBody;
             return Task.FromResult(new GetObjectResponse
             {

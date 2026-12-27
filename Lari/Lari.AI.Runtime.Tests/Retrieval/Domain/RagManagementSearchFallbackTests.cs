@@ -145,6 +145,49 @@ public sealed class RagManagementSearchFallbackTests
         Assert.Equal(1, vectors.SearchCount);
     }
 
+    private sealed class GateRecorder(bool blocked) : Lari.AI.Core.Billing.Ports.IModelCallUsageRecorder
+    {
+        public List<Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose> Asked { get; } = [];
+
+        public ValueTask<IAsyncDisposable> BeginCallAsync(
+            Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose purpose, long estimatedTokens, CancellationToken cancellationToken = default)
+        {
+            Asked.Add(purpose);
+            return blocked
+                ? throw new Lari.AI.Core.Billing.Domain.SupportingCallBlockedException(purpose, "budget used up")
+                : ValueTask.FromResult<IAsyncDisposable>(Lari.AI.Core.Billing.Ports.IModelCallUsageRecorder.NoHold.Instance);
+        }
+
+        public ValueTask RecordAsync(
+            Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose purpose, string? provider, string? model,
+            Microsoft.Extensions.AI.UsageDetails? usage, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Search_WithAUsedUpBudget_SkipsTheQueryEmbeddingAndNeverQueriesTheVectorStore()
+    {
+        var gate = new GateRecorder(blocked: true);
+        var fixture = await Fixture.CreateAsync("tenant-a", new HybridSearchConfig(), usageRecorder: gate);
+
+        var results = await fixture.Service.SearchAsync(fixture.Collection.Id, "tenant-a", "access review", cancellationToken: Ct);
+
+        Assert.Empty(results);
+        Assert.Equal(0, fixture.Vectors.SearchCount);
+        Assert.Equal([Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose.RagSearch], gate.Asked);
+    }
+
+    [Fact]
+    public async Task Search_WithRoomInTheBudget_HoldsTheQueryEmbeddingAndSearches()
+    {
+        var gate = new GateRecorder(blocked: false);
+        var fixture = await Fixture.CreateAsync("tenant-a", new HybridSearchConfig(), usageRecorder: gate);
+
+        var results = await fixture.Service.SearchAsync(fixture.Collection.Id, "tenant-a", "access review", cancellationToken: Ct);
+
+        Assert.NotEmpty(results);
+        Assert.Equal([Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose.RagSearch], gate.Asked);
+    }
+
     // --- lari.rag.query.duration and lari.rag.query.results, labelled by the retrieval mode that ran ---
 
     private static readonly string[] RagInstruments = ["lari.rag.query.duration", "lari.rag.query.results"];
@@ -274,7 +317,8 @@ public sealed class RagManagementSearchFallbackTests
             IKeywordRetrievalBackend? keyword,
             IHybridRetrievalComponentFactory? factory,
             IQueryExpander? expander,
-            ILogger<DefaultRagManagementService>? logger)
+            ILogger<DefaultRagManagementService>? logger,
+            Lari.AI.Core.Billing.Ports.IModelCallUsageRecorder? usageRecorder = null)
             => new(
                 catalog,
                 vectors,
@@ -286,7 +330,8 @@ public sealed class RagManagementSearchFallbackTests
                 graphDocumentStore: new FakeGraphDocumentStore(),
                 keywordBackend: keyword,
                 hybridComponentFactory: factory,
-                queryExpander: expander);
+                queryExpander: expander,
+                usageRecorder: usageRecorder);
 
         public static async Task<Fixture> CreateAsync(
             string tenantId,
@@ -296,7 +341,8 @@ public sealed class RagManagementSearchFallbackTests
             IQueryExpander? expander = null,
             ILogger<DefaultRagManagementService>? logger = null,
             InMemoryRagCatalogStore? catalog = null,
-            TestVectorStore? vectors = null)
+            TestVectorStore? vectors = null,
+            Lari.AI.Core.Billing.Ports.IModelCallUsageRecorder? usageRecorder = null)
         {
             catalog ??= new InMemoryRagCatalogStore();
             var now = DateTimeOffset.UtcNow;
@@ -334,7 +380,7 @@ public sealed class RagManagementSearchFallbackTests
             vectors ??= new TestVectorStore { SearchResults = [VectorResult(document.Id)] };
             return new Fixture
             {
-                Service = NewService(catalog, vectors, keyword, factory, expander, logger),
+                Service = NewService(catalog, vectors, keyword, factory, expander, logger, usageRecorder),
                 Vectors = vectors,
                 Collection = collection
             };

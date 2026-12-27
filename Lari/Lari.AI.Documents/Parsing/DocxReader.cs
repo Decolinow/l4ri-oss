@@ -25,6 +25,13 @@ internal sealed partial class DocxReader
     private readonly Dictionary<int, int> _orderedCount = [];
     private int _listNumId;
 
+    // A run of consecutive paragraphs or list items grows one block. Its content is collected here and not copied into a
+    // new block for each element, which would cost the square of the length of the run.
+    private readonly StringBuilder _run = new();
+    private int _runIndex = -1;
+    private List<string> _items = [];
+    private List<int> _levels = [];
+
     public DocxReader(MainDocumentPart main, DocxParseOptions options, CancellationToken cancellationToken)
     {
         _main = main;
@@ -34,12 +41,17 @@ internal sealed partial class DocxReader
         _numbering = DocxNumbering.Load(main);
     }
 
+    /// <summary>Called after each body element; lets a test act in the middle of the read.</summary>
+    internal Action? ElementRead { get; init; }
+
     public IReadOnlyList<Block> Read()
     {
         if (_main.Document?.Body is { } body)
         {
             ReadBlocks(body, _main);
         }
+
+        CloseParagraphRun();
 
         // Text that lives outside the body stream goes after it, each kind under its own heading, so that it is
         // searchable but never reads as part of the paragraph next to the reference.
@@ -86,6 +98,8 @@ internal sealed partial class DocxReader
                     ReadBlocks(custom, part);
                     break;
             }
+
+            ElementRead?.Invoke();
         }
     }
 
@@ -105,7 +119,14 @@ internal sealed partial class DocxReader
             }
             else if (_blocks.Count > 0 && _blocks[^1] is ParagraphBlock lastParagraph)
             {
-                _blocks[^1] = new ParagraphBlock(lastParagraph.Text + "\n" + text);
+                if (_runIndex != _blocks.Count - 1)
+                {
+                    CloseParagraphRun();
+                    _runIndex = _blocks.Count - 1;
+                    _run.Append(lastParagraph.Text);
+                }
+
+                _run.Append('\n').Append(text);
             }
             else
             {
@@ -118,6 +139,16 @@ internal sealed partial class DocxReader
         foreach (var box in textBoxes)
         {
             _blocks.Add(new ParagraphBlock($"[Text box] {box}"));
+        }
+    }
+
+    private void CloseParagraphRun()
+    {
+        if (_runIndex >= 0)
+        {
+            _blocks[_runIndex] = new ParagraphBlock(_run.ToString());
+            _run.Clear();
+            _runIndex = -1;
         }
     }
 
@@ -143,17 +174,17 @@ internal sealed partial class DocxReader
         var ordered = _numbering.IsOrdered(numId, level);
         if (_blocks.Count > 0 && _blocks[^1] is ListBlock last && ContinuesList(last, numId, level, ordered))
         {
-            _blocks[^1] = last with
-            {
-                Items = [.. last.Items, text],
-                Levels = [.. last.Levels ?? Enumerable.Repeat(0, last.Items.Count), level]
-            };
+            // The last list block of the body holds these two lists, so it grows with them.
+            _items.Add(text);
+            _levels.Add(level);
         }
         else
         {
             // A numbered list that continues after a paragraph keeps counting (same numbering instance, same counter).
             var start = ordered && level == 0 ? _numbering.StartOf(numId, 0) + _orderedCount.GetValueOrDefault(numId) : 1;
-            _blocks.Add(new ListBlock(ordered, [text]) { Levels = [level], StartAt = start });
+            _items = [text];
+            _levels = [level];
+            _blocks.Add(new ListBlock(ordered, _items) { Levels = _levels, StartAt = start });
             _listNumId = numId;
         }
 
@@ -170,6 +201,10 @@ internal sealed partial class DocxReader
 
     // ---- tables -------------------------------------------------------------------------------------------------
 
+    // Word itself stops at 63 columns. The span of a cell and the count of skipped grid columns come from the file, so a table is
+    // never padded past this width, whatever the markup claims.
+    private const int MaxTableColumns = 256;
+
     private TableBlock ReadTable(W.Table table, OpenXmlPart part)
     {
         var grid = new List<List<string>>();
@@ -179,9 +214,10 @@ internal sealed partial class DocxReader
 
         foreach (var row in table.Elements<W.TableRow>())
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             var cells = new List<string>();
             var column = 0;
-            for (var skipped = row.TableRowProperties?.GetFirstChild<W.GridBefore>()?.Val?.Value ?? 0; skipped > 0; skipped--)
+            for (var skipped = Math.Min(row.TableRowProperties?.GetFirstChild<W.GridBefore>()?.Val?.Value ?? 0, MaxTableColumns); skipped > 0; skipped--)
             {
                 cells.Add("");
                 column++;
@@ -189,8 +225,13 @@ internal sealed partial class DocxReader
 
             foreach (var cell in row.Elements<W.TableCell>())
             {
+                if (column >= MaxTableColumns)
+                {
+                    break;
+                }
+
                 var properties = cell.TableCellProperties;
-                var span = Math.Max(1, properties?.GridSpan?.Val?.Value ?? 1);
+                var span = Math.Clamp(properties?.GridSpan?.Val?.Value ?? 1, 1, Math.Max(1, MaxTableColumns - column));
                 var verticalMerge = properties?.VerticalMerge;
 
                 string text;

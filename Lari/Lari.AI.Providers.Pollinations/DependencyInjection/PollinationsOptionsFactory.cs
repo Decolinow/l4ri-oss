@@ -21,7 +21,9 @@ internal static class PollinationsOptionsFactory
             VideoTimeoutSeconds = Positive(config, "VideoTimeoutSeconds", 1200),
             AudioTimeoutSeconds = Positive(config, "AudioTimeoutSeconds", 300),
             MaxRetries = Positive(config, "MaxRetries", 3),
-            RetryBaseDelaySeconds = Positive(config, "RetryBaseDelaySeconds", 2)
+            RetryBaseDelaySeconds = Positive(config, "RetryBaseDelaySeconds", 2),
+            // The host operator owns the list; a tenant has no value for it.
+            DownloadHostAllowlist = policy?.DownloadHostAllowlist ?? PollinationsOptions.DefaultDownloadHostAllowlist
         };
 
         // The optional key is sent as a bearer token to this endpoint, so it must be on the operator list.

@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Http;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -32,7 +33,7 @@ internal sealed class FalQueueClient(FalOptions options, HttpClient httpClient)
             },
             async (response, token) =>
             {
-                var body = await response.Content.ReadFromJsonAsync<SubmitResponse>(token).ConfigureAwait(false);
+                var body = await ReadJsonAsync<SubmitResponse>(response.Content, token).ConfigureAwait(false);
                 if (body is null || string.IsNullOrWhiteSpace(body.RequestId))
                 {
                     throw new InvalidDataException("fal did not return a request id.");
@@ -53,7 +54,7 @@ internal sealed class FalQueueClient(FalOptions options, HttpClient httpClient)
             () => Authorized(HttpMethod.Get, url),
             async (response, token) =>
             {
-                var body = await response.Content.ReadFromJsonAsync<StatusResponse>(token).ConfigureAwait(false)
+                var body = await ReadJsonAsync<StatusResponse>(response.Content, token).ConfigureAwait(false)
                     ?? throw new InvalidDataException("fal returned an invalid status.");
                 if (string.Equals(body.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
                 {
@@ -80,7 +81,7 @@ internal sealed class FalQueueClient(FalOptions options, HttpClient httpClient)
             () => Authorized(HttpMethod.Get, url),
             async (response, token) =>
             {
-                var body = await response.Content.ReadFromJsonAsync<ResultResponse>(token).ConfigureAwait(false);
+                var body = await ReadJsonAsync<ResultResponse>(response.Content, token).ConfigureAwait(false);
                 if (body?.Video is null
                     || !Uri.TryCreate(body.Video.Url, UriKind.Absolute, out var videoUrl))
                 {
@@ -145,4 +146,12 @@ internal sealed class FalQueueClient(FalOptions options, HttpClient httpClient)
     private sealed record ResultVideo(
         [property: JsonPropertyName("url")] string? Url,
         [property: JsonPropertyName("content_type")] string? ContentType);
+
+    // The answers of these calls are small JSON documents: a larger body is not one of them.
+    private static async Task<T?> ReadJsonAsync<T>(HttpContent content, CancellationToken cancellationToken)
+    {
+        var bytes = await BoundedBodyReader.TryReadAsync(content, 1024 * 1024, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("fal returned an answer larger than 1 MiB.");
+        return JsonSerializer.Deserialize<T>(bytes, JsonSerializerOptions.Web);
+    }
 }

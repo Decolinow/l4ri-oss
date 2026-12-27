@@ -10,6 +10,8 @@ namespace Lari.AI.Core.Placeholders.Domain;
 /// </summary>
 public sealed class PlaceholderResolutionContext
 {
+    /// <summary>The permission ceiling of the run, applied to tools called to resolve placeholders; null when none.</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
     /// <summary>The run the text belongs to.</summary>
     public required AgentRunId RunId { get; init; }
     /// <summary>The agent that runs.</summary>
@@ -22,6 +24,8 @@ public sealed class PlaceholderResolutionContext
     public string UserId { get; init; } = string.Empty;
     /// <summary>The chat session of the run. Empty when none.</summary>
     public string SessionId { get; init; } = string.Empty;
+    /// <summary>The scope the host pinned the run to (<c>AgentRunRequest.BrandId</c>); <c>null</c> when none.</summary>
+    public string? KnowledgeScope { get; init; }
     /// <summary>Whether the current tool call was approved by a person.</summary>
     public bool ApprovalGranted { get; init; }
 
@@ -51,6 +55,7 @@ public sealed class PlaceholderResolutionContext
         TenantId = TenantId,
         UserId = UserId,
         SessionId = SessionId,
+        KnowledgeScope = KnowledgeScope,
         ApprovalGranted = ApprovalGranted,
         SecretStore = SecretStore,
         Trust = trust

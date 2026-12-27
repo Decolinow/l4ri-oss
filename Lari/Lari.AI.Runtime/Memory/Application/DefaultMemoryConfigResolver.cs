@@ -71,8 +71,14 @@ public sealed class DefaultMemoryConfigResolver : IMemoryConfigResolver
             tenantId,
             agentId,
             cancellationToken);
-        return moduleConfig.WithRanking(rankingPolicy);
+        // A policy nobody saved comes back as the stored default: it must not undo the strategy derived from the tiers.
+        var applied = moduleConfig.WithRanking(rankingPolicy);
+        return IsUnsetDefault(rankingPolicy) ? applied with { Strategy = moduleConfig.Strategy } : applied;
     }
+
+    private static bool IsUnsetDefault(MemoryRankingPolicy policy)
+        => policy.Strategy == MemoryRankingStrategyKind.ScoreMerge
+            && string.Equals(policy.UpdatedBy, "system", StringComparison.Ordinal);
 
     private async ValueTask<MemoryPolicy?> TryResolveAgentPolicyAsync(
         AgentId agentId,
@@ -128,7 +134,13 @@ public sealed class DefaultMemoryConfigResolver : IMemoryConfigResolver
             }
         }
 
-        return config with { ActiveTiers = tiers };
+        // Raw scores of a text tier and a vector tier are not on one scale (the text tier gives 1.0 to any match), so with
+        // more than one tier the default merges by position. A policy somebody saved still wins.
+        return config with
+        {
+            ActiveTiers = tiers,
+            Strategy = tiers.Count > 1 ? MemoryRankingStrategyKind.ReciprocalRankFusion : config.Strategy
+        };
     }
 
     private static bool TryGetTier(

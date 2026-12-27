@@ -1,6 +1,7 @@
 using Lari.AI.Api.Security;
 using System.Security.Claims;
 using Lari.AI.Core.Identity.Domain;
+using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Extensions.Web.Status;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -20,7 +21,8 @@ namespace Lari.AI.Api.Controllers;
 [Authorize(Policy = LariPermissions.StatusView)]
 [RequireTenantClaim]
 [Route("api/admin/system")]
-public sealed class SystemStatusController(SystemStatusService status, StorageStatusService storage) : ControllerBase
+public sealed class SystemStatusController(
+    SystemStatusService status, StorageStatusService storage, IEnumerable<IApprovalAccessCheck>? accessChecks = null) : ControllerBase
 {
     /// <summary>
     /// <c>GET api/admin/system/status</c>. Requires the <c>lari.status.view</c> permission policy and a tenant claim. Answers <c>200</c> with the
@@ -36,7 +38,7 @@ public sealed class SystemStatusController(SystemStatusService status, StorageSt
         var tenantId = User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
         // Host-level figures need the platform permission (given to the bootstrap administrator): a tenant administrator sees only the tenant.
         var includeHost = User.HasClaim(LariClaimTypes.Permission, LariPermissions.PlatformView);
-        return Ok(await status.GetAsync(tenantId, includeHost, cancellationToken));
+        return Ok(await ReportAsync(tenantId, includeHost, cancellationToken));
     }
 
     /// <summary>
@@ -48,9 +50,20 @@ public sealed class SystemStatusController(SystemStatusService status, StorageSt
     {
         var tenantId = User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
         var includeHost = User.HasClaim(LariClaimTypes.Permission, LariPermissions.PlatformView);
-        var report = await status.GetAsync(tenantId, includeHost, cancellationToken);
+        var report = await ReportAsync(tenantId, includeHost, cancellationToken);
         return Content(SupportReportBuilder.Build(report), "text/markdown; charset=utf-8");
     }
+    // The approval counts are totals of the tenant and cannot be narrowed: who does not reach everything is given none. The cached
+    // report is shared, so they are left out of a copy.
+    private async Task<SystemStatusReport> ReportAsync(string tenantId, bool includeHost, CancellationToken cancellationToken)
+    {
+        var report = await status.GetAsync(tenantId, includeHost, cancellationToken);
+        return await ApprovalAccess.MayReadUnknownWorkAsync(accessChecks, tenantId, User.FindFirstValue(ClaimTypes.NameIdentifier),
+            owner: null, brandId: null, PermissionCeilings.FromPrincipal(User), cancellationToken)
+            ? report
+            : report with { Approvals = null };
+    }
+
     /// <summary>
     /// The storage figures of the install, from the cache (ten minutes): <c>tenant</c> for every administrator, <c>host</c> only for a
     /// caller that holds <c>lari.platform.view</c> (<c>hostWithheld</c> says it was left out).
@@ -65,8 +78,9 @@ public sealed class SystemStatusController(SystemStatusService status, StorageSt
 
     /// <summary>
     /// Recomputes the storage figures now and returns them. Accepted once a minute per part and per tenant: another call inside the minute
-    /// answers 429 with <c>Retry-After</c> (seconds).
+    /// answers 429 with <c>Retry-After</c> (seconds). It makes the host work, so it also needs <c>lari.system.configure</c>.
     /// </summary>
+    [Authorize(Policy = LariPermissions.SystemConfigure)]
     [HttpPost("storage/refresh")]
     public async Task<IActionResult> RefreshStorage(CancellationToken cancellationToken)
     {

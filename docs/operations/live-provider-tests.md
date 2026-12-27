@@ -27,7 +27,7 @@ Set them in the same terminal session you run the suite from. Variables set with
 | `LARI_TEST_LIVE_ANTHROPIC_MAX_COST_USD` | `0.25` (default) | Hard cost cap per run, enforced by the suite (see "Cost" below). Lower it to be stricter; raising it is a deliberate act. |
 | `LARI_TEST_LIVE_ANTHROPIC_MAX_SECONDS` | `60` (default) | Time limit per scenario. The thinking scenario gets twice this value (120 seconds by default). |
 | `LARI_TEST_LIVE_ANTHROPIC_STEPS` | empty, a list, `all` or `readonly` | Base steps (models, completion, streaming, tools) always run. Extras are opt-in, comma separated: `cache`, `cache1h`, `thinking`, `errors`, `modelb`. `all` selects every extra. `readonly` selects only the two free steps (`models`, `errors`) and nothing that costs tokens. A misspelled name stops the run with an error. |
-| `LARI_TEST_LIVE_ANTHROPIC_MODEL_B` | for example `claude-sonnet-5-5` | Only for the `modelb` step: checks that forced tool choice is rejected locally on a restricted model. |
+| `LARI_TEST_LIVE_ANTHROPIC_MODEL_B` | for example `claude-sonnet-5-6` | Only for the `modelb` step: checks that forced tool choice is rejected locally on a restricted model. |
 | `LARI_TEST_LIVE_ANTHROPIC_BASE_URL` | unset | Unset means `https://api.anthropic.com`. The suite refuses a value that is not https. |
 | `LARI_TEST_LIVE_ANTHROPIC_WORKSPACE_ID` | unset | Only if your key is not scoped to one workspace. |
 | `LARI_TEST_LIVE_ANTHROPIC_MAX_RETRIES` | `0` (default) | `0` shows the raw behavior; a 429 or 529 then fails the scenario instead of being retried. |
@@ -72,7 +72,7 @@ export LARI_TEST_LIVE_ANTHROPIC_STEPS='cache,cache1h,thinking,errors'
 dotnet run --project Lari/Lari.AI.Providers.Anthropic.Tests -- --filter-class "*AnthropicLiveContractTests"
 ```
 
-To include the second-model check as well, set `LARI_TEST_LIVE_ANTHROPIC_MODEL_B = 'claude-sonnet-5-5'` and add `modelb` to the list (or use `all`). Run the suite once; if a scenario fails with a 429, wait the number of seconds in its `retry-after`, run it again once and do not loop.
+To include the second-model check as well, set `LARI_TEST_LIVE_ANTHROPIC_MODEL_B = 'claude-sonnet-5-6'` and add `modelb` to the list (or use `all`). Run the suite once; if a scenario fails with a 429, wait the number of seconds in its `retry-after`, run it again once and do not loop.
 
 Each scenario prints one line starting with `[live-anthropic]`: `PASSED`, `FAILED` or `STOPPED`, the facts it observed (token counts, cache write and read, thinking tokens, finish reasons, request ids, `service_tier`, `inference_geo`, the model list findings) and the running spend. A `STOPPED` scenario is reported as skipped by the test runner. The runner's own summary line lists passed, failed and skipped tests; the skipped ones include `CountsTokens`.
 

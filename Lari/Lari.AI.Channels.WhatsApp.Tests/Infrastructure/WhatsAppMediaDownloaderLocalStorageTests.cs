@@ -71,7 +71,7 @@ public sealed class WhatsAppMediaDownloaderLocalStorageTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/media/media-9", StringComparison.Ordinal))
+            if (path.EndsWith("/media-9", StringComparison.Ordinal))
             {
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {

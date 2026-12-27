@@ -85,6 +85,22 @@ public abstract class GraphDocumentStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Index_SameDocumentTwice_DropsTheEntitiesTheNewTextNoLongerMentions()
+    {
+        var store = RequireStore();
+        var tenant = NewTenant();
+        var id = Guid.NewGuid();
+        var acme = new GraphEntity("entity-acme", "Acme", "organization", "acme");
+        var globex = new GraphEntity("entity-globex", "Globex", "organization", "globex");
+        var first = new GraphDocument(id, tenant, "Title", "file.txt", [Chunk(id, 0, "zephyr alpha", [acme])]);
+        await store.IndexDocumentAsync(first, Ct);
+
+        await store.IndexDocumentAsync(first with { Chunks = [Chunk(id, 0, "quartz gamma", [globex])] }, Ct);
+
+        Assert.Equal(["Globex"], (await store.GetChunkEntitiesAsync(tenant, $"{id}-0", Ct)).Select(entity => entity.Name));
+    }
+
+    [Fact]
     public async Task Index_SameDocumentIdForAnotherTenant_DoesNotTakeOverTheChunks()
     {
         var store = RequireStore();

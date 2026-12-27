@@ -49,7 +49,7 @@ internal sealed record OpenRouterRequestReasoning(
 
 internal sealed record OpenRouterMessageBody(
     [property: JsonPropertyName("role")] string Role,
-    [property: JsonPropertyName("content")] string? Content = null,
+    [property: JsonPropertyName("content")] object? Content = null,
     [property: JsonPropertyName("tool_calls")] IReadOnlyList<OpenRouterToolCall>? ToolCalls = null,
     [property: JsonPropertyName("tool_call_id")] string? ToolCallId = null,
     [property: JsonPropertyName("name")] string? Name = null,
@@ -135,10 +135,14 @@ internal sealed record OpenRouterUsage(
     [property: JsonPropertyName("completion_tokens")] int CompletionTokens,
     [property: JsonPropertyName("total_tokens")] int TotalTokens,
     [property: JsonPropertyName("prompt_tokens_details")] OpenRouterUsageDetails? PromptDetails = null,
-    [property: JsonPropertyName("completion_tokens_details")] OpenRouterUsageDetails? CompletionDetails = null);
+    [property: JsonPropertyName("completion_tokens_details")] OpenRouterUsageDetails? CompletionDetails = null,
+    // What OpenRouter charged for the call, in credits (one credit is one US dollar).
+    [property: JsonPropertyName("cost")] decimal? Cost = null);
 
 internal sealed record OpenRouterUsageDetails(
-    [property: JsonPropertyName("cached_tokens")] int? CachedTokens = null);
+    [property: JsonPropertyName("cached_tokens")] int? CachedTokens = null,
+    [property: JsonPropertyName("cache_write_tokens")] int? CacheWriteTokens = null,
+    [property: JsonPropertyName("reasoning_tokens")] int? ReasoningTokens = null);
 
 // --- Error ---
 
@@ -148,7 +152,9 @@ internal sealed record OpenRouterErrorResponse(
 internal sealed record OpenRouterErrorDetail(
     [property: JsonPropertyName("message")] string Message,
     [property: JsonPropertyName("code")] JsonElement? Code,
-    [property: JsonPropertyName("type")] string? Type);
+    [property: JsonPropertyName("type")] string? Type,
+    // "error_type" is OpenRouter's own code; "raw" is the body of the upstream provider.
+    [property: JsonPropertyName("metadata")] JsonElement? Metadata = null);
 
 // --- Models ---
 
@@ -161,7 +167,11 @@ internal sealed record OpenRouterModelData(
     [property: JsonPropertyName("description")] string? Description,
     [property: JsonPropertyName("context_length")] long? ContextLength,
     [property: JsonPropertyName("pricing")] OpenRouterModelPricing? Pricing,
-    [property: JsonPropertyName("supported_parameters")] IReadOnlyList<string>? SupportedParameters);
+    [property: JsonPropertyName("supported_parameters")] IReadOnlyList<string>? SupportedParameters,
+    [property: JsonPropertyName("architecture")] OpenRouterModelArchitecture? Architecture = null);
+
+internal sealed record OpenRouterModelArchitecture(
+    [property: JsonPropertyName("input_modalities")] IReadOnlyList<string>? InputModalities);
 
 internal sealed record OpenRouterModelPricing(
     [property: JsonPropertyName("prompt")] string? Prompt,

@@ -47,6 +47,29 @@ public sealed class AgentProviderOptionsRuntimeTests
         Assert.Equal("true", provider.Options!["PromptCaching"]);
     }
 
+    [Fact]
+    public async Task ModelScopedOptionsApplyOnlyToTheirModelAndOverrideTheProviderWideOnes()
+    {
+        var scoped = new Dictionary<string, string>
+        {
+            ["PromptCaching"] = "false",
+            ["CacheTtl"] = "5m",
+            [AgentProviderOptions.ScopedKey("PromptCaching", "m1")] = "true",
+            [AgentProviderOptions.ScopedKey("CacheTtl", "other-model")] = "1h"
+        };
+
+        var onStoredModel = await RunAsync("demo", scoped);
+        var onOtherModel = await RunAsync("demo", scoped, modelOverride: "other-model");
+        var onUnlistedModel = await RunAsync("demo", scoped, modelOverride: "third");
+
+        Assert.Equal("true", onStoredModel.Options!["PromptCaching"]);
+        Assert.Equal("5m", onStoredModel.Options["CacheTtl"]);
+        Assert.Equal("false", onOtherModel.Options!["PromptCaching"]);
+        Assert.Equal("1h", onOtherModel.Options["CacheTtl"]);
+        Assert.Equal("false", onUnlistedModel.Options!["PromptCaching"]);
+        Assert.DoesNotContain(onStoredModel.Options.Keys, key => key.Contains(AgentProviderOptions.ModelScopeSeparator));
+    }
+
     private static async Task<RecordingProvider> RunAsync(
         string chatClientName,
         IReadOnlyDictionary<string, string>? options,

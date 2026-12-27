@@ -1,6 +1,7 @@
 using Lari.AI.Core.Identity.Caching;
 using Lari.AI.Distribution.Redis.DependencyInjection;
 using Lari.AI.Runtime.Identity.Caching;
+using Lari.AI.Runtime.Secrets.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -38,7 +39,7 @@ public static class ApiAccessCacheExtensions
             services.AddLariRedisAccessCacheBackend(redis!, options);
         }
 
-        services.AddLariAccessCache(options, mode, configuration[AccessCacheServiceExtensions.SecretConfigurationKey]);
+        services.AddLariAccessCache(options, mode, configuration[AccessCacheServiceExtensions.SecretConfigurationKey], AesEncryptionService.ReadPreviousKeys(configuration));
         if (mode == AccessCacheMode.Process && options.L1Ttl > TimeSpan.Zero)
         {
             var declaredReplicated = ReplicatedModeOptions.FromConfiguration(configuration).MultiReplica;

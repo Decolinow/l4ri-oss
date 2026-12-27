@@ -1,3 +1,4 @@
+using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Documents.Ports;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
@@ -28,6 +29,8 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
     private readonly RagDocumentPreviewSettings _previewSettings;
     private readonly RagMetadataSuggestionSettings _suggestionSettings;
     private readonly ILogger<DefaultRagDocumentPreviewService> _logger;
+    private readonly IRagServiceFactory? _ragServiceFactory;
+    private readonly IVectorStore? _vectorStore;
 
     /// <summary>Creates the service.</summary>
     public DefaultRagDocumentPreviewService(
@@ -39,8 +42,12 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
         IRagDocumentPreviewCache cache,
         RagDocumentPreviewSettings? previewSettings = null,
         RagMetadataSuggestionSettings? suggestionSettings = null,
-        ILogger<DefaultRagDocumentPreviewService>? logger = null)
+        ILogger<DefaultRagDocumentPreviewService>? logger = null,
+        IRagServiceFactory? ragServiceFactory = null,
+        IVectorStore? vectorStore = null)
     {
+        _ragServiceFactory = ragServiceFactory;
+        _vectorStore = vectorStore;
         _catalog = catalog;
         _contentExtractor = contentExtractor;
         _chunkerFactory = chunkerFactory;
@@ -131,7 +138,8 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
         var extracted = await _contentExtractor.ExtractAsync(tenantId, extractionStream, fileName, contentType, cancellationToken);
         var warnings = new List<string>();
 
-        var text = extracted.Text ?? string.Empty;
+        var fullText = extracted.Text ?? string.Empty;
+        var text = fullText;
         var truncated = false;
         if (text.Length > _previewSettings.MaxResponseBytes)
         {
@@ -145,7 +153,20 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
             throw new ArgumentException("The document has no extractable content.", nameof(content));
         }
 
-        var chunker = _chunkerFactory.Create(chunkingOptions, tenantId);
+        // The semantic chunker embeds with the collection's model, so the preview shows the chunks the save will write.
+        DefaultRagService? embedder = null;
+        if (chunkingOptions.Strategy == ChunkingStrategyKind.SemanticSimilarity && _ragServiceFactory is not null && _vectorStore is not null)
+        {
+            embedder = await _ragServiceFactory.CreateAsync(
+                _vectorStore,
+                tenantId,
+                collection.EmbeddingModuleName,
+                EmbeddingUsagePurposes.Rag,
+                collection.EmbeddingModel,
+                cancellationToken) as DefaultRagService;
+        }
+
+        var chunker = _chunkerFactory.Create(chunkingOptions, tenantId, embedder?.Embedder, embedder?.EmbeddingModuleName);
         var rawChunks = (await chunker.ChunkAsync(
                 text,
                 chunkingOptions.MaxTokensPerChunk,
@@ -212,7 +233,7 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
             now.AddMinutes(_previewSettings.TtlMinutes));
 
         await _cache.SetAsync(
-            new RagDocumentPreviewCacheEntry(preview, text, collectionId, fingerprint),
+            new RagDocumentPreviewCacheEntry(preview, fullText, collectionId, fingerprint, extracted.PageSpans),
             cancellationToken);
         return preview;
     }
@@ -288,7 +309,8 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
                 }
             };
             await _cache.SetAsync(
-                new RagDocumentPreviewCacheEntry(updatedPreview, entry.ExtractedText, entry.CollectionId, entry.Fingerprint),
+                new RagDocumentPreviewCacheEntry(
+                    updatedPreview, entry.ExtractedText, entry.CollectionId, entry.Fingerprint, entry.PageSpans),
                 cancellationToken);
 
             LariDiagnostics.RagDescriptionGeneratedCounter.Add(
@@ -327,7 +349,7 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
     }
 
     /// <inheritdoc />
-    public async ValueTask<string> ConsumePreviewAsync(
+    public async ValueTask<RagPreviewContent> ConsumePreviewAsync(
         string tenantId,
         Guid collectionId,
         Guid previewId,
@@ -354,7 +376,7 @@ public sealed class DefaultRagDocumentPreviewService : IRagDocumentPreviewServic
             throw new RagPreviewMismatchException(previewId);
         }
 
-        return entry.ExtractedText;
+        return new RagPreviewContent(entry.ExtractedText, entry.PageSpans);
     }
 
     private static string ComputeFingerprint(byte[] fileBytes, ChunkingOptions options)

@@ -28,11 +28,11 @@ import {
   LariEmptyState as EmptyState,
   LariFormCheckbox as FormCheckbox,
   LariFormSection,
-  LariLoading as LoadingState,
   LariModal as Modal,
   LariSettingToggle,
   lariIcons,
 } from '../../design-system/components';
+import { useTestRows } from '../admin/useTestRows';
 import {
   MemoryConfig,
   MemoryPolicy,
@@ -43,17 +43,32 @@ import { Button, Input } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { humanize } from '../../utils/labels';
 import { LoadingOutlined as Loader2, SaveOutlined as Save } from '@ant-design/icons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { msg, t } from '../../i18n';
 
 const PolicyIcon = lariIcons.policy;
 
 const MEMORY_TIERS: MemoryTierKind[] = ['FullText', 'Vector', 'Graph'];
 
 const STRATEGY_LABELS: Record<string, string> = {
-  ScoreMerge: 'Score merge',
-  RecencyImportance: 'Recency + importance',
-  WeightedFusion: 'Weighted fusion',
-  ReciprocalRankFusion: 'Reciprocal rank fusion',
-  GraphBoosted: 'Graph boosted',
+  ScoreMerge: msg('Score merge'),
+  RecencyImportance: msg('Recency + importance'),
+  WeightedFusion: msg('Weighted fusion'),
+  ReciprocalRankFusion: msg('Reciprocal rank fusion'),
+  GraphBoosted: msg('Graph boosted'),
+};
+
+const TIER_NAMES: Record<MemoryTierKind, string> = {
+  FullText: msg('Full text'),
+  Vector: msg('Vector'),
+  Graph: msg('Graph'),
+};
+
+/** The tier as its checkbox names it (the stored value in English). */
+const TIER_VALUES: Record<MemoryTierKind, string> = {
+  FullText: msg('FullText'),
+  Vector: msg('Vector'),
+  Graph: msg('Graph'),
 };
 
 const emptyConfig: MemoryConfig = {
@@ -103,7 +118,10 @@ export default function MemoryPoliciesPanel({
   modules,
   onNotice,
   onError,
+  readOnly = false,
 }: {
+  /** Lists only: no create, edit or delete. */
+  readOnly?: boolean;
   /** Used to offer the enabled model providers where a chat client is chosen. */
   modules?: ModuleStatus[];
   onNotice: (message: string) => void;
@@ -120,6 +138,7 @@ export default function MemoryPoliciesPanel({
   const [showEditor, setShowEditor] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const policyRows = useTestRows(policies, (policy) => [policy.name]);
   const [graphRecallEnabled, setGraphRecallEnabled] = useState<boolean | null>(null);
 
   const loadPolicies = useCallback(async () => {
@@ -151,7 +170,7 @@ export default function MemoryPoliciesPanel({
   const retrievalErrors = draft.customize
     ? validateRetrieval(draft.retrieval, { activeTiers: draft.config.activeTiers, requireTiers: true })
     : {};
-  const blockedReason = describeMissingFields([!draft.name.trim() && 'Name'])
+  const blockedReason = describeMissingFields([!draft.name.trim() && t('Name')])
     ?? (hasErrors(retrievalErrors) ? Object.values(retrievalErrors)[0] : undefined);
 
   const savePolicy = async () => {
@@ -174,81 +193,82 @@ export default function MemoryPoliciesPanel({
       ) as MemoryPolicy;
       await loadPolicies();
       setShowEditor(false);
-      onNotice(`Policy ${saved.name} saved.`);
+      onNotice(t('Policy {name} saved.', { name: saved.name }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save policy.');
+      onError(error instanceof Error ? error.message : t('Failed to save policy.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const deletePolicy = async (policy: MemoryPolicy) => {
-    if (!(await confirm(`Delete the policy ${policy.name}?`))) return;
+    if (!(await confirm(t('Delete the policy {name}?', { name: policy.name })))) return;
     setIsSaving(true);
     onError(null);
     try {
       const response = await apiFetch(`/api/admin/memory/policies/${policy.id}`, {
         method: 'DELETE',
       });
-      if (!response.ok) throw new Error('Could not delete the policy.');
+      if (!response.ok) throw new Error(t('Could not delete the policy.'));
       await loadPolicies();
-      onNotice('Policy deleted.');
+      onNotice(t('Policy deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete policy.');
+      onError(error instanceof Error ? error.message : t('Failed to delete policy.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   if (isLoading) {
-    return <LoadingState className="admin-loading-inline" label="Loading memory policies" />;
+    return <LariPageSkeleton label={t('Loading memory policies')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Memory" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Memory')} onRetry={loadFailure.retry} />;
   }
 
   return (
     <>
       <div className="admin-stack">
+        {policyRows.testSwitch}
         <EntityTable
-          newLabel="New policy"
+          newLabel={readOnly ? undefined : t('New policy')}
           onNew={() => beginPolicy()}
-          items={policies}
+          items={policyRows.visible}
           getKey={(policy) => policy.id}
-          onEdit={(policy) => beginPolicy(policy)}
-          onDelete={(policy) => deletePolicy(policy)}
+          onEdit={readOnly ? undefined : (policy) => beginPolicy(policy)}
+          onDelete={readOnly ? undefined : (policy) => deletePolicy(policy)}
           getRowLabel={(policy) => policy.name}
-          searchPlaceholder="Search policies…"
+          searchPlaceholder={t('Search policies…')}
           getSearchText={(policy) => `${policy.name} ${policy.description}`}
           emptyState={
-            <EmptyState>Create your first memory policy to reuse tier and ranking settings.</EmptyState>
+            <EmptyState>{readOnly ? t('No memory policies yet.') : t('Create your first memory policy to reuse tier and ranking settings.')}</EmptyState>
           }
           columns={[
             {
-              header: 'Policy',
+              header: t('Policy'),
               render: (policy) => (
                 <div className="entity-table__title">
-                  <span className="entity-card__icon"><PolicyIcon /></span>
+                  <span className="entity-card__icon"><PolicyIcon aria-hidden /></span>
                   <div>
                     <strong>{policy.name}</strong>
-                    <small>{policy.description || 'No description'}</small>
+                    <small>{policy.description || t('No description')}</small>
                   </div>
                 </div>
               ),
             },
             {
-              header: 'Active tiers',
-              render: (policy) => policy.config.activeTiers.map(humanize).join(' + '),
+              header: t('Active tiers'),
+              render: (policy) => policy.config.activeTiers.map((tier) => (TIER_NAMES[tier] ? t(TIER_NAMES[tier]) : humanize(tier))).join(' + '),
             },
             {
-              header: 'Ranking',
-              render: (policy) => `${STRATEGY_LABELS[policy.config.strategy] ?? humanize(policy.config.strategy)} · top ${policy.config.finalTopK}`,
+              header: t('Ranking'),
+              render: (policy) => `${STRATEGY_LABELS[policy.config.strategy] ? t(STRATEGY_LABELS[policy.config.strategy]) : humanize(policy.config.strategy)} · ${t('top {count}', { count: policy.config.finalTopK })}`,
             },
             {
-              header: 'Auto-inject',
+              header: t('Auto-inject'),
               render: (policy) => (
-                <LariStatusTag status={policy.config.autoInjectIntoContext ? 'On' : 'Off'} tone={policy.config.autoInjectIntoContext ? 'success' : 'neutral'} />
+                <LariStatusTag status={policy.config.autoInjectIntoContext ? t('On') : t('Off')} tone={policy.config.autoInjectIntoContext ? 'success' : 'neutral'} />
               ),
             },
           ]}
@@ -257,9 +277,9 @@ export default function MemoryPoliciesPanel({
 
       {showEditor && (
         <Modal
-          title={editingPolicy ? 'Edit memory policy' : 'New memory policy'}
-          subtitle={editingPolicy?.name || 'Reusable memory configuration template'}
-          icon={<PolicyIcon />}
+          title={editingPolicy ? t('Edit memory policy') : t('New memory policy')}
+          subtitle={editingPolicy?.name || t('Reusable memory configuration template')}
+          icon={<PolicyIcon aria-hidden />}
           onClose={() => setShowEditor(false)}
           wide
           footer={(
@@ -268,25 +288,25 @@ export default function MemoryPoliciesPanel({
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2  className="spin lari-u-font-size-15px" /> : <Save className="lari-u-font-size-15px" />}
+                icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-15px" /> : <Save aria-hidden className="lari-u-font-size-15px" />}
                 disabled={isSaving || Boolean(blockedReason)}
                 onClick={savePolicy}
               >
-                Save memory policy
+                {t('Save memory policy')}
               </Button>
             </FormFooter>
           )}
         >
           <div className="memory-policy__stack">
             <FormGrid columns={2}>
-              <FormField label="Name" required>
+              <FormField label={t('Name')} required>
                 <Input
                   autoFocus
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                 />
               </FormField>
-              <FormField label="Description">
+              <FormField label={t('Description')}>
                 <Input
                   value={draft.description}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
@@ -294,8 +314,8 @@ export default function MemoryPoliciesPanel({
               </FormField>
             </FormGrid>
             <LariSettingToggle
-              title="Customize memory configuration"
-              description="Off: the policy only has a name. On: choose the tiers, ranking and context settings below."
+              title={t('Customize memory configuration')}
+              description={t('Off: the policy only has a name. On: choose the tiers, ranking and context settings below.')}
               checked={draft.customize}
               onChange={(customize) => setDraft({ ...draft, customize })}
             />
@@ -303,9 +323,9 @@ export default function MemoryPoliciesPanel({
 
           {draft.customize && (
             <>
-              <LariFormSection title="Active tiers">
+              <LariFormSection title={t('Active tiers')}>
                 <fieldset className="choice-group">
-                  <legend>Search backends</legend>
+                  <legend>{t('Search backends')}</legend>
                   <div className="lari-u-display-flex lari-u-flex-wrap-wrap lari-u-gap-16px">
                     {MEMORY_TIERS.map((tier) => (
                       <FormCheckbox
@@ -322,7 +342,7 @@ export default function MemoryPoliciesPanel({
                               ) as MemoryTierKind[],
                             },
                           })}
-                        >{tier}</FormCheckbox>
+                        >{TIER_VALUES[tier] ? t(TIER_VALUES[tier]) : tier}</FormCheckbox>
                     ))}
                   </div>
                 </fieldset>
@@ -336,8 +356,8 @@ export default function MemoryPoliciesPanel({
                 activeTiers={draft.config.activeTiers.map(tierKeyOf)}
                 chatClients={chatClients}
                 graphRecallEnabled={graphRecallEnabled}
-                rankingTitle="Ranking"
-                rankingDescription="How the results of the active tiers are ranked and fused."
+                rankingTitle={t('Ranking')}
+                rankingDescription={t('How the results of the active tiers are ranked and fused.')}
               />
             </>
           )}

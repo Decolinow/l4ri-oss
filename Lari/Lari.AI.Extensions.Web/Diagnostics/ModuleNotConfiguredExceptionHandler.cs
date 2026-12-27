@@ -42,6 +42,7 @@ public sealed class ModuleNotConfiguredExceptionHandler : IExceptionHandler
         };
 
         httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+        Lari.AI.Extensions.Web.Localization.PortugueseErrorCatalog.LocalizeFor(httpContext, problem);
         await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
         return true;
     }

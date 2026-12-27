@@ -332,7 +332,8 @@ TEXT
 Scenario 10: a rolling restart of both replicas under load
   node scripts/load-local-echo-runs.mjs --url http://localhost:8080 --clients 5 --seconds 300 &
   ${K} rollout restart deployment/${REL}-api
-  read wouldBlockNextCall and estimatedNextCallTokens of a budget near its limit before and after, from each replica
+  read wouldBlockNextCall and estimatedNextCallTokens of a budget near its limit before and after, from each replica:
+  node scripts/compare-budget-progress.mjs --url http://localhost:8081 --url http://localhost:8082 --save before.json, then --compare before.json
   passes when: markers survive, no failed request lasts longer than the readiness gap, and wouldBlockNextCall is unchanged
 TEXT
     ;;

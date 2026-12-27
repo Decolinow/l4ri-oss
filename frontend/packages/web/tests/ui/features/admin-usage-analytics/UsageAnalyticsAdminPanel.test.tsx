@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import dayjs from 'dayjs';
 import userEvent from '@testing-library/user-event';
 import { describe, it, afterEach, expect, vi } from 'vitest';
@@ -66,6 +66,24 @@ describe('UsageAnalyticsAdminPanel', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the share of each agent prompt that was read from the cache', async () => {
+    mockReport({
+      ...defaultReport,
+      byAgent: [
+        { agentId: 'agent-1', agentName: 'Support Bot', deleted: false, sessionCount: 8, totalTokens: 20000, totalCost: 3.0, cacheReadTokens: 300, promptTokens: 500 },
+      ],
+    });
+    render(
+      <AuthProvider>
+        <UsageAnalyticsAdminPanel onError={() => undefined} />
+      </AuthProvider>
+    );
+
+    const byAgentCard = (await screen.findByText('By agent')).closest('.ant-card') as HTMLElement;
+    expect(within(byAgentCard).getByText('Prompt from cache')).toBeTruthy();
+    expect(within(byAgentCard).getByText('60%')).toBeTruthy();
+  });
+
   it('names every agent: the current name, a deleted agent muted with its snapshot name, an unknown one by its short id, never a raw guid', async () => {
     const ghost = '3f2a9c1d-5b7e-4f10-8a2c-9d4e6b1a7c30';
     const gone = '8c4e1b7a-2d9f-4a63-b5e0-1f7a3c9d2e48';
@@ -73,7 +91,7 @@ describe('UsageAnalyticsAdminPanel', () => {
       ...defaultReport,
       byAgent: [
         { agentId: 'agent-1', agentName: 'Support Bot', deleted: false, sessionCount: 8, totalTokens: 20000, totalCost: 3.0 },
-        { agentId: gone, agentName: 'lari-demo-tmp-hooks', deleted: true, sessionCount: 0, totalTokens: 500, totalCost: 0.1 },
+        { agentId: gone, agentName: 'lari-sample-hooks', deleted: true, sessionCount: 0, totalTokens: 500, totalCost: 0.1 },
         { agentId: ghost, agentName: null, deleted: true, sessionCount: 0, totalTokens: 90, totalCost: 0.01 },
         { agentId: null, agentName: null, deleted: false, sessionCount: 0, totalTokens: 10, totalCost: 0 },
       ],
@@ -84,15 +102,16 @@ describe('UsageAnalyticsAdminPanel', () => {
       </AuthProvider>
     );
 
-    const live = await screen.findByText('Support Bot');
+    const byAgentCard = (await screen.findByText('By agent')).closest('.ant-card') as HTMLElement;
+    const live = within(byAgentCard).getByText('Support Bot');
     expect(live.getAttribute('data-deleted')).toBeNull();
     expect(live.textContent).not.toContain('(deleted)');
-    const deleted = screen.getByText(/lari-demo-tmp-hooks/);
-    expect(deleted.textContent).toBe('lari-demo-tmp-hooks (deleted)');
+    const deleted = within(byAgentCard).getByText(/lari-sample-hooks/);
+    expect(deleted.textContent).toBe('lari-sample-hooks (deleted)');
     expect(deleted.getAttribute('data-deleted')).toBe('true');
     expect(deleted.className).toContain('usage-agent--deleted');
     expect(screen.getByText(/unknown agent 3f2a9c1d/).textContent).toBe('unknown agent 3f2a9c1d (deleted)');
-    expect(screen.getByText('Unattributed (no agent)')).toBeInTheDocument();
+    expect(screen.getByText('Work outside any agent')).toBeInTheDocument();
     // No raw guid is ever the visible label.
     expect(document.body.textContent).not.toContain(ghost);
     expect(document.body.textContent).not.toContain(gone);
@@ -115,7 +134,8 @@ describe('UsageAnalyticsAdminPanel', () => {
         <UsageAnalyticsAdminPanel onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Order Desk');
+    await screen.findByText('By agent');
+    expect(screen.getAllByText('Order Desk').length).toBeGreaterThan(0);
     expect(screen.getByText('Contract Extractor')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('(deleted)');
     expect(document.querySelector('.usage-agent--deleted')).toBeNull();
@@ -127,7 +147,7 @@ describe('UsageAnalyticsAdminPanel', () => {
         <UsageAnalyticsAdminPanel onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText(/Usage analytics|By agent|No usage/i);
+    await screen.findAllByText(/Usage analytics|By agent|No usage/i);
     expect(document.body.textContent).not.toContain('(deleted)');
   });
 
@@ -135,7 +155,7 @@ describe('UsageAnalyticsAdminPanel', () => {
     mockReport({
       ...defaultReport,
       byExecution: [
-        { executor: 'lari', provider: 'openrouter', model: 'gpt-4o', agentId: '8c4e1b7a-2d9f-4a63-b5e0-1f7a3c9d2e48', agentName: 'lari-demo-tmp-skills', deleted: true, records: 2, tokens: 90, cost: 0.2, unpricedRecords: 0 },
+        { executor: 'lari', provider: 'openrouter', model: 'gpt-4o', agentId: '8c4e1b7a-2d9f-4a63-b5e0-1f7a3c9d2e48', agentName: 'lari-sample-skills', deleted: true, records: 2, tokens: 90, cost: 0.2, unpricedRecords: 0 },
       ],
     });
     render(
@@ -148,7 +168,7 @@ describe('UsageAnalyticsAdminPanel', () => {
     // At a narrow container the Agent column sits in the row detail; at the 1280 px default it is a column. Open any detail either way.
     await screen.findByText('Executions');
     screen.queryAllByRole('button', { name: /show details/i }).forEach((button) => fireEvent.click(button));
-    const cell = await screen.findByText('lari-demo-tmp-skills (deleted)');
+    const cell = await screen.findByText('lari-sample-skills (deleted)');
     expect(cell.getAttribute('data-deleted')).toBe('true');
     expect(row).toBeTruthy();
   });
@@ -188,8 +208,6 @@ describe('UsageAnalyticsAdminPanel', () => {
       </AuthProvider>
     );
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Costs/i }));
-
     expect(await screen.findByText('Generation by model')).toBeInTheDocument();
     expect(screen.getByText('bria_fibo_1_5')).toBeInTheDocument();
     expect(screen.getByText('4 images')).toBeInTheDocument();
@@ -215,7 +233,6 @@ describe('UsageAnalyticsAdminPanel', () => {
       </AuthProvider>
     );
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Costs/i }));
     await screen.findByText('Generation by model');
     expect(screen.getByText('500 tokens')).toBeInTheDocument();
     expect(screen.getByText(/2\.5 × 1M tokens/)).toBeInTheDocument();
@@ -250,7 +267,7 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(summary).toHaveTextContent('3,000,000 tokens');
     expect(summary).toHaveTextContent('5 embedding and supporting calls');
     expect(summary).toHaveTextContent('2 with estimated tokens');
-    expect(summary).toHaveTextContent('1 have no price');
+    expect(screen.getByText('1 model call in this period has no known cost, so the real total is a little higher.')).toBeInTheDocument();
 
     // Usage tab: the user that uploaded a document has tokens although they have no session; usage without a user stays visible.
     const uploaderRow = screen.getByText('uploader-1').closest('tr') as HTMLElement;
@@ -259,15 +276,13 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(unattributedRow).toHaveTextContent('1,000,000');
     expect(screen.getByText('user-1').closest('tr')).toHaveTextContent('—');
     // The same table shows the supporting cost and flags the calls with no price.
-    expect(unattributedRow).toHaveTextContent('$10.00 (+ 1 unpriced)');
-
-    fireEvent.click(screen.getByRole('tab', { name: /Costs/i }));
+    expect(unattributedRow).toHaveTextContent('US$ 10.00 (+ 1 unpriced)');
 
     // Costs tab: by model has the embedding model.
     const embeddingRow = screen.getByText('text-embedding-3-small').closest('tr') as HTMLElement;
     expect(embeddingRow).toHaveTextContent('openai');
     expect(embeddingRow).toHaveTextContent('3,000,000 (2 estimated)');
-    expect(embeddingRow).toHaveTextContent('$30.00');
+    expect(embeddingRow).toHaveTextContent('US$ 30.00');
     // A chat-only model row shows nothing for the supporting columns.
     expect(screen.getByText('gpt-4o').closest('tr')).toHaveTextContent('—');
   });
@@ -295,11 +310,11 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(cli).toHaveTextContent('anthropic');
     expect(cli).toHaveTextContent('claude-x');
     expect(cli).toHaveTextContent('7');
-    expect(cli).toHaveTextContent('$1.25');
+    expect(cli).toHaveTextContent('US$ 1.25');
     expect(screen.getByText('lari').closest('tr')).toBeInTheDocument();
-    expect(screen.getByText('Unattributed (no agent)')).toBeInTheDocument();
+    expect(screen.getByText('Work outside any agent')).toBeInTheDocument();
     expect(screen.getByTestId('usage-source')).toHaveTextContent('28 days from daily rollups, 3 from the raw rows');
-    expect(screen.getByTestId('unavailable-summary')).toHaveTextContent('2 calls reported no usage');
+    expect(screen.getByTestId('unavailable-summary')).toHaveTextContent('2 model calls in this period reported no usage');
   });
 
   it('hides the executions table and the source line for a server that sends neither', async () => {
@@ -335,8 +350,6 @@ describe('UsageAnalyticsAdminPanel', () => {
         <UsageAnalyticsAdminPanel onError={() => undefined} />
       </AuthProvider>
     );
-
-    fireEvent.click(await screen.findByRole('tab', { name: /Costs/i }));
 
     expect(await screen.findByText('Embeddings by purpose')).toBeInTheDocument();
     expect(screen.queryByText('Generation by model')).toBeNull();
@@ -382,18 +395,15 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(await screen.findByText('Aggregated usage and cost')).toBeInTheDocument();
     expect(await screen.findByText('12')).toBeInTheDocument();
     expect(screen.getByText('34,567')).toBeInTheDocument();
-    // The summary tiles are shared metric cards (antd Statistic), not bespoke markup.
-    const tiles = Array.from(document.querySelectorAll('.usage-metrics .ant-statistic'));
+    // The summary strip: spend, sessions, tokens and the top agent, each a metric card (antd Statistic).
+    const tiles = Array.from(document.querySelectorAll('.usage-kpis .ant-statistic'));
     expect(tiles.map((tile) => tile.querySelector('.ant-statistic-title')?.textContent))
-      .toEqual(['Sessions', 'Total tokens', 'Estimated cost']);
-    expect(tiles.map((tile) => tile.querySelector('.ant-statistic-content')?.textContent))
-      .toEqual(['12', '34,567', expect.stringContaining('4.50')]);
-    expect(screen.getByText('Support Bot')).toBeInTheDocument();
+      .toEqual(['Spend', 'Sessions', 'Tokens', 'Top agent']);
+    expect(tiles[0].querySelector('.ant-statistic-content')?.textContent).toContain('4.50');
+    expect(tiles[1].querySelector('.ant-statistic-content')?.textContent).toBe('12');
+    expect(tiles[2].querySelector('.ant-statistic-content')?.textContent).toBe('34,567');
+    expect(screen.getAllByText('Support Bot').length).toBeGreaterThan(0);
     expect(screen.getByText('user-1')).toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('tab', { name: /Costs/i }));
-    });
 
     const bars = document.querySelectorAll<SVGRectElement>('.usage-chart__bar');
     expect(bars).toHaveLength(2);
@@ -408,9 +418,8 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(screen.getByText('RagIngest')).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
 
-    // First call has no query string — the panel lets the backend apply its
-    // own default window (last 30 days).
-    expect(calls[0]).not.toMatch(/[?&]since=/);
+    // The screen opens on this month.
+    expect(decodeURIComponent(calls[0])).toMatch(/[?&]since=\d{4}-\d{2}-01T00:00:00Z/);
 
     // The report's own window is shown in the range picker, not in native date inputs.
     expect(document.querySelector('input[type="date"]')).toBeNull();
@@ -418,13 +427,14 @@ describe('UsageAnalyticsAdminPanel', () => {
     expect(startInput.value).toBe('2026-06-01');
 
     // Picking a preset applies the range immediately, with no separate apply button.
-    await userEvent.click(startInput);
-    await userEvent.click(await screen.findByText('Last 7 days'));
+    expect(startInput).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'Last 7 days' }));
 
-    await waitFor(() => expect(calls).toHaveLength(2));
     const today = dayjs();
-    expect(decodeURIComponent(calls[1])).toContain(`since=${today.subtract(6, 'day').format('YYYY-MM-DD')}T00:00:00Z`);
-    expect(decodeURIComponent(calls[1])).toContain(`until=${today.format('YYYY-MM-DD')}T23:59:59Z`);
+    const wanted = `since=${today.subtract(6, 'day').format('YYYY-MM-DD')}T00:00:00Z`;
+    await waitFor(() => expect(calls.map((call) => decodeURIComponent(call))).toEqual(expect.arrayContaining([expect.stringContaining(wanted)])));
+    const requested = calls.find((call) => decodeURIComponent(call).includes(wanted)) as string;
+    expect(decodeURIComponent(requested)).toContain(`until=${today.format('YYYY-MM-DD')}T23:59:59Z`);
     expect(screen.queryByRole('button', { name: /Apply range/i })).toBeNull();
   });
 });

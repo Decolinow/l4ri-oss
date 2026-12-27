@@ -24,6 +24,7 @@ public sealed class FacebookMetadataValidatorTests
     [InlineData("photo")]
     [InlineData("reel")]
     [InlineData("REEL")]
+    [InlineData("video")]
     [InlineData(" Photo ")]
     public void Facebook_WithAKnownFormat_IsValid(string format)
     {
@@ -35,7 +36,7 @@ public sealed class FacebookMetadataValidatorTests
 
     [Theory]
     [InlineData("story")]
-    [InlineData("video")]
+    [InlineData("clip")]
     [InlineData("")]
     [InlineData("   ")]
     public void Facebook_WithAnUnknownOrBlankFormat_ReportsInvalidFormat(string format)

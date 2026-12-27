@@ -45,6 +45,39 @@ public abstract class MemoryAuditStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListPageAsync_WalksEveryEntryOnce_EvenWhenTimestampsTie()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var tied = Now();
+        var entries = Enumerable.Range(0, 5)
+            .Select(i => Entry(tenantId, "user-a", MemoryAuditAction.Search, i < 3 ? tied : tied.AddMinutes(-1)))
+            .ToList();
+        foreach (var entry in entries)
+        {
+            await store.RecordAsync(entry, TestContext.Current.CancellationToken);
+        }
+
+        await store.RecordAsync(Entry(tenantId, "user-b", MemoryAuditAction.Search, tied), TestContext.Current.CancellationToken);
+        await store.RecordAsync(Entry(NewTenantId(), "user-a", MemoryAuditAction.Search, tied), TestContext.Current.CancellationToken);
+
+        var seen = new List<Guid>();
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? cursor = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var page = await store.ListPageAsync(tenantId, "user-a", cursor, 2, TestContext.Current.CancellationToken);
+            if (page.Count == 0) break;
+            seen.AddRange(page.Select(entry => entry.Id));
+            cursor = new(page[^1].Timestamp, page[^1].Id);
+        }
+
+        Assert.Equal(entries.Count, seen.Distinct().Count());
+        Assert.Equal(entries.Select(entry => entry.Id).Order(), seen.Order());
+        var timestamps = entries.ToDictionary(entry => entry.Id, entry => entry.Timestamp);
+        Assert.Equal(seen.Select(id => timestamps[id]).OrderByDescending(value => value), seen.Select(id => timestamps[id]));
+    }
+
+    [Fact]
     public async Task ListAsync_RespectsLimit()
     {
         var store = RequireStore();
@@ -91,6 +124,40 @@ public abstract class MemoryAuditStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListExpiredWritesPageAsync_WalksEveryExpiredWriteOnceInKeysetOrder()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var now = Now();
+        var expected = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            var entry = Entry(tenantId, "user-a", MemoryAuditAction.Write, now.AddDays(-5).AddMinutes(i / 2), memoryId: $"memory-{i}");
+            await store.RecordAsync(entry, TestContext.Current.CancellationToken);
+            expected.Add(entry.Id);
+        }
+
+        await store.RecordAsync(Entry(tenantId, "user-a", MemoryAuditAction.Write, now, memoryId: "fresh"), TestContext.Current.CancellationToken);
+        await store.RecordAsync(Entry(tenantId, "user-a", MemoryAuditAction.Search, now.AddDays(-6)), TestContext.Current.CancellationToken);
+
+        var seen = new List<Guid>();
+        DateTimeOffset? afterTimestamp = null;
+        Guid? afterId = null;
+        while (true)
+        {
+            var page = await store.ListExpiredWritesPageAsync(tenantId, now.AddDays(-1), 2, afterTimestamp, afterId, TestContext.Current.CancellationToken);
+            Assert.True(page.Count <= 2);
+            seen.AddRange(page.Select(entry => entry.Id));
+            if (page.Count < 2) break;
+            afterTimestamp = page[^1].Timestamp;
+            afterId = page[^1].Id;
+        }
+
+        Assert.Equal(5, seen.Count);
+        Assert.Equal(expected.Order(), seen.Order());
+    }
+
+    [Fact]
     public async Task MarkDeletedAsync_RedactsTheWriteDetail()
     {
         var store = RequireStore();
@@ -106,6 +173,29 @@ public abstract class MemoryAuditStoreContractTests : IAsyncLifetime
         var entry = Assert.Single(listed, e => e.Id == write.Id);
         Assert.Equal(deletedAt, entry.DeletedAt);
         Assert.Equal("[deleted]", entry.Detail);
+    }
+
+    [Fact]
+    public async Task MarkTierWrittenAsync_AddsTheTierOnceToTheWriteOfThatMemory()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var ct = TestContext.Current.CancellationToken;
+        await store.RecordAsync(
+            new MemoryAuditEntry(Guid.CreateVersion7(), tenantId, "user-1", MemoryAuditAction.Write, "likes tea", Now())
+            {
+                MemoryId = "memory-late",
+                Tiers = [MemoryTierKind.FullText]
+            },
+            ct);
+
+        await store.MarkTierWrittenAsync(tenantId, "memory-late", MemoryTierKind.Vector, ct);
+        await store.MarkTierWrittenAsync(tenantId, "memory-late", MemoryTierKind.Vector, ct);
+        await store.MarkTierWrittenAsync(NewTenantId(), "memory-late", MemoryTierKind.Graph, ct);
+
+        var entry = await store.GetWriteEntryAsync(tenantId, "memory-late", ct);
+        Assert.Equal([MemoryTierKind.FullText, MemoryTierKind.Vector], entry!.Tiers);
+        Assert.Equal("likes tea", entry.Detail);
     }
 
     [Fact]
@@ -164,6 +254,41 @@ public abstract class MemoryAuditStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RecordAsync_RoundTripsTheScopeOfAPrivateMemory()
+    {
+        var store = RequireStore();
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = NewTenantId();
+        var entry = Entry(tenant, "user-1", MemoryAuditAction.Write, DateTimeOffset.UtcNow, "m-private") with { AgentScope = "agent-a" };
+
+        await store.RecordAsync(entry, ct);
+        await store.RecordAsync(Entry(tenant, "user-1", MemoryAuditAction.Write, DateTimeOffset.UtcNow, "m-shared"), ct);
+
+        Assert.Equal("agent-a", (await store.GetWriteEntryAsync(tenant, "m-private", ct))!.AgentScope);
+        Assert.Null((await store.GetWriteEntryAsync(tenant, "m-shared", ct))!.AgentScope);
+    }
+
+    [Fact]
+    public async Task GetDeletedMemoryIdsAsync_NamesOnlyTheDeletedMemoriesOfTheTenant()
+    {
+        var store = RequireStore();
+        var tenant = NewTenantId();
+        var other = NewTenantId();
+        var now = Now();
+        var ct = TestContext.Current.CancellationToken;
+        await store.RecordAsync(Entry(tenant, "user-a", MemoryAuditAction.Write, now, memoryId: "gone"), ct);
+        await store.RecordAsync(Entry(tenant, "user-a", MemoryAuditAction.Write, now, memoryId: "kept"), ct);
+        await store.RecordAsync(Entry(other, "user-a", MemoryAuditAction.Write, now, memoryId: "kept"), ct);
+        await store.MarkDeletedAsync(tenant, "gone", now.AddMinutes(1), ct);
+        await store.MarkDeletedAsync(other, "kept", now.AddMinutes(1), ct);
+
+        var deleted = await store.GetDeletedMemoryIdsAsync(tenant, ["gone", "kept", "never-seen"], ct);
+
+        Assert.Equal(["gone"], deleted);
+        Assert.Empty(await store.GetDeletedMemoryIdsAsync(tenant, [], ct));
+    }
+
+    [Fact]
     public async Task GetWriteEntryAsync_ReturnsTheWriteEntryOfTheMemoryWithinTheTenantOnly()
     {
         var store = RequireStore();
@@ -216,6 +341,29 @@ public abstract class MemoryAuditStoreContractTests : IAsyncLifetime
         var writePersisted = await FindAsync(store, write);
         Assert.Equal("memory excerpt", writePersisted.Detail);
         Assert.Null(writePersisted.DeletedAt);
+    }
+
+    [Fact]
+    public async Task PurgeSearchEntriesAsync_DeletesOnlyOldSearchEntries()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var now = Now();
+        var oldSearch = Entry(tenantId, "user-a", MemoryAuditAction.Search, now.AddDays(-3000)) with { Detail = "sha256:0;length:1" };
+        var oldWrite = Entry(tenantId, "user-a", MemoryAuditAction.Write, now.AddDays(-3000), memoryId: "m-old") with { Detail = "memory excerpt" };
+        var freshSearch = Entry(tenantId, "user-a", MemoryAuditAction.Search, now.AddDays(-1)) with { Detail = "sha256:1;length:2" };
+        foreach (var entry in new[] { oldSearch, oldWrite, freshSearch })
+        {
+            await store.RecordAsync(entry, TestContext.Current.CancellationToken);
+        }
+
+        var purged = await store.PurgeSearchEntriesAsync(now.AddDays(-2000), TestContext.Current.CancellationToken);
+
+        Assert.True(purged >= 1);
+        var left = await store.ListAsync(tenantId, "user-a", 50, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(left, entry => entry.Id == oldSearch.Id);
+        Assert.Contains(left, entry => entry.Id == oldWrite.Id);
+        Assert.Contains(left, entry => entry.Id == freshSearch.Id);
     }
 
     [Fact]

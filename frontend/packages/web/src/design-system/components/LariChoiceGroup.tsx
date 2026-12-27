@@ -1,6 +1,7 @@
 import { Checkbox, Flex, Typography } from 'antd';
 import { LariDensity } from '../theme/LariDensity';
 import { LariMultiSelect } from './LariMultiSelect';
+import { t } from '../../i18n';
 
 export interface LariChoiceGroupProps {
   label: string;
@@ -42,8 +43,8 @@ export function LariChoiceGroup({
         <LariMultiSelect
           disabled={disabled}
           aria-label={label}
-          placeholder={`Select ${label.toLowerCase()}`}
-          searchPlaceholder={`Search ${label.toLowerCase()}`}
+          placeholder={t('Select {label}', { label: label.toLowerCase() })}
+          searchPlaceholder={t('Search {label}', { label: label.toLowerCase() })}
           options={values.map((value) => ({
             value,
             label: (labels?.[value] || value).replace('lari.', ''),

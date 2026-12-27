@@ -60,6 +60,21 @@ public sealed class MongoLedgerIndexTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheRunEventStoreHasNoIndexOnTheRunIdAlone()
+    {
+        if (_database is null) Assert.Skip("MongoDB is not reachable.");
+        var events = _database.GetCollection<BsonDocument>("agent_run_events");
+        await events.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("RunId")), cancellationToken: Ct);
+
+        await new Lari.AI.Persistence.MongoDB.Runs.MongoAgentRunEventStore(_database).MigrateAsync(Ct);
+        await new Lari.AI.Persistence.MongoDB.Runs.MongoAgentRunEventStore(_database).MigrateAsync(Ct);
+
+        var names = await IndexNamesAsync("agent_run_events");
+        Assert.DoesNotContain("RunId_1", names);
+        Assert.Contains("RunId_1_Sequence_-1", names);
+    }
+
+    [Fact]
     public async Task MigrationIsIdempotent()
     {
         if (_database is null) Assert.Skip("MongoDB is not reachable.");
@@ -94,16 +109,16 @@ public sealed class PostgresLedgerIndexTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheLedgerKeepsItsIndexSetAndTheGenerationStoreGetsTheKeysetIndex()
+    public async Task TheUsageTablesHaveTheKeysetIndex()
     {
         if (_dataSource is null) Assert.Skip("PostgreSQL is not reachable.");
         // Reading through each store creates its table and indexes on first use.
         await new PostgresEmbeddingUsageStore(_dataSource).ListPageAsync("none", null, null, null, 1, Ct);
         await new PostgresGenerationUsageStore(_dataSource).ListPageAsync("none", null, null, null, 1, Ct);
 
-        // The primary key plus the two existing indexes: nothing was added to the hot write path.
+        // The primary key and the keyset index, which also serves the tenant and time-range reads.
         Assert.Equal(
-            ["ix_lari_embedding_usage_page", "ix_lari_embedding_usage_tenant", "lari_embedding_usage_pkey"],
+            ["ix_lari_embedding_usage_page", "lari_embedding_usage_pkey"],
             await IndexNamesAsync("lari_embedding_usage"));
         Assert.Contains("ix_lari_generation_usage_page", await IndexNamesAsync("lari_generation_usage"));
     }

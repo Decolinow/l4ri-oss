@@ -10,6 +10,37 @@ namespace Lari.AI.Persistence.MongoDB.Tests.Serialization;
 public sealed class MongoChatSerializationTests
 {
     [Fact]
+    public void ChatMessageRecord_IsStoredUnderItsIdAsTheDocumentKey_SoAnInsertWithTheSameIdCannotDuplicate()
+    {
+        // MongoChatStore.AddIfAbsentAsync relies on this: a published message has an id derived from (session, correlation id), and the
+        // unique _id turns a second insert into a duplicate-key error that the store reads as "already there".
+        LariMongoSerialization.Configure();
+        var id = Guid.CreateVersion7();
+        var message = new ChatMessageRecord(id, Guid.CreateVersion7(), ChatRole.Assistant, DateTimeOffset.UtcNow)
+        {
+            TenantId = "tenant-a",
+            Content = "Your video is ready.",
+            Metadata = new()
+            {
+                [ChatMessageKinds.MetadataKey] = ChatMessageKinds.Published,
+                [ChatMessageKinds.CorrelationIdKey] = "job-1",
+                [ChatMessageKinds.MediaPartsKey] = "[{\"mediaId\":\"m1\"}]"
+            },
+            Sequence = 7
+        };
+
+        var document = message.ToBsonDocument();
+        var roundTripped = BsonSerializer.Deserialize<ChatMessageRecord>(document);
+
+        Assert.True(document.Contains("_id"));
+        Assert.False(document.Contains("Id"));
+        Assert.Equal(id, document["_id"].AsGuid);
+        Assert.Equal("job-1", roundTripped.Metadata[ChatMessageKinds.CorrelationIdKey]);
+        Assert.Equal("[{\"mediaId\":\"m1\"}]", roundTripped.Metadata[ChatMessageKinds.MediaPartsKey]);
+        Assert.Equal(7, roundTripped.Sequence);
+    }
+
+    [Fact]
     public void ChatMessageRecord_WithToolContent_RoundTripsThroughBson()
     {
         LariMongoSerialization.Configure();
@@ -24,7 +55,8 @@ public sealed class MongoChatSerializationTests
                 new TextContent("Checking the current time."),
                 new TextReasoningContent("I should use the time tool.")
                 {
-                    ProtectedData = "provider-private-reasoning-data"
+                    ProtectedData = "provider-private-reasoning-data",
+                    AdditionalProperties = new() { ["lari.reasoning.signed_prefix"] = "abc" }
                 },
                 new FunctionCallContent(
                     "call-1",
@@ -46,6 +78,7 @@ public sealed class MongoChatSerializationTests
         var reasoning = Assert.IsType<TextReasoningContent>(roundTripped.AIContents[1]);
         Assert.Equal("I should use the time tool.", reasoning.Text);
         Assert.Equal("provider-private-reasoning-data", reasoning.ProtectedData);
+        Assert.Equal("abc", reasoning.AdditionalProperties?["lari.reasoning.signed_prefix"]?.ToString());
         var toolCall = Assert.IsType<FunctionCallContent>(roundTripped.AIContents[2]);
         Assert.Equal("call-1", toolCall.CallId);
         Assert.Equal("get_current_datetime", toolCall.Name);

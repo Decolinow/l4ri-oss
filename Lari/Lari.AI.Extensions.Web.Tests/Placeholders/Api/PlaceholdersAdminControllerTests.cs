@@ -59,7 +59,8 @@ public sealed class PlaceholdersAdminControllerTests
         var names = Assert.IsAssignableFrom<IEnumerable<string>>(
             Assert.IsType<OkObjectResult>(result).Value).ToArray();
         Assert.Contains("approvalGranted", names);
-        Assert.Equal(10, names.Length);
+        Assert.Equal(11, names.Length);
+        Assert.Contains("timeHour", names);
         Assert.Contains("userId", names);
     }
 

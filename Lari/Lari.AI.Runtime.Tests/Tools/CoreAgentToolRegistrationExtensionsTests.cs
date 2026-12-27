@@ -42,7 +42,9 @@ public sealed class CoreAgentToolRegistrationExtensionsTests
         var expectedNames = new[]
         {
             "delete_file",
+            "delete_memory",
             "fetch_url_content",
+            "ask_user_question",
             "find_in_file",
             "get_current_datetime",
             "get_environment_variable",
@@ -59,6 +61,7 @@ public sealed class CoreAgentToolRegistrationExtensionsTests
             "save_memory",
             "search_memory",
             "search_skills",
+            "update_memory",
             "write_file"
         };
 

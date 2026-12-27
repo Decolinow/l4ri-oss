@@ -67,7 +67,19 @@ public sealed record EmbeddingUsageRecord(
     string? AgentName = null,
     // The service tier the provider served the call in (priority, flex, reserved; default for the standard tier), read from the
     // response; null when the provider reported none. The cost above is the price of this tier. Rollups do not group by it.
-    string? ServiceTier = null)
+    string? ServiceTier = null,
+    // The brand the run was pinned to by the host (AgentRunRequest.BrandId) when the row was written; null when the run had none.
+    // Lets a host sum the model spend of one brand. Rows written before this field existed read as null (no migration).
+    string? BrandId = null,
+    // The model name of the price that priced the row: the catalog entry or override that the call's model reached (an alias, a dated or
+    // regional variant). Null for an unpriced row and for rows written before the field existed. Repricing does not rewrite it.
+    string? PricedModel = null,
+    // What the provider itself says the call cost, in US dollars (OpenRouter reports it); null when it reported none. It is kept next
+    // to Cost, which stays the price of the catalog: budgets and rollups read Cost only, and repricing leaves this value alone.
+    decimal? ReportedCost = null,
+    // What the call cost outside its tokens (a code execution container), in US dollars; it is part of Cost. Repricing adds it
+    // to the new token price. Null when there was none.
+    decimal? ServerToolCost = null)
 {
     /// <summary>The longest agent name stored on a row; a longer name is cut.</summary>
     public const int AgentNameMaxLength = 200;

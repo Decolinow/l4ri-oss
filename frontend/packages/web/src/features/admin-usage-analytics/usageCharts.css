@@ -1,0 +1,315 @@
+/* ---- Usage analytics: tables and charts ------------------------------------------------------------------------------ */
+
+/* The by-agent and by-user tables: a real table at every width, scrolling inside its own region. */
+.usage-table {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  min-width: 0;
+}
+
+.usage-table__cell--share {
+  min-width: 10rem;
+}
+
+.usage-share {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  width: 100%;
+}
+
+.usage-share__bar {
+  flex: 1 1 auto;
+  min-width: 3rem;
+  height: 8px;
+}
+
+.usage-share__track {
+  fill: color-mix(in srgb, var(--ant-color-text) 10%, transparent);
+}
+
+.usage-share__value {
+  flex: 0 0 3.5rem;
+  text-align: right;
+}
+
+/* Cost over time: a fixed-height plot that takes its width from the card and never grows the page. */
+.usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+  min-width: 0;
+}
+
+.usage-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lari-space-2) var(--lari-space-4);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart__legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-chart__legend-items li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-1);
+}
+
+.usage-chart__swatch {
+  width: 12px;
+  height: 12px;
+}
+
+.usage-chart__swatch-average {
+  stroke: var(--ant-color-text-tertiary);
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}
+
+.usage-chart__total {
+  color: var(--ant-color-text);
+  font-weight: 600;
+}
+
+.usage-chart__plot {
+  position: relative;
+  width: 100%;
+  height: 300px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.usage-chart__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--lari-radius-md, 8px);
+  touch-action: pan-y;
+}
+
+.usage-chart__svg:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.usage-chart__grid {
+  stroke: var(--surface-line);
+  stroke-width: 1;
+}
+
+.usage-chart__baseline {
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+}
+
+.usage-chart__tick {
+  fill: var(--ant-color-text-secondary);
+  font-size: var(--lari-font-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart__bar {
+  opacity: 0.85;
+}
+
+.usage-chart__bar--active {
+  stroke: var(--ant-color-text);
+  stroke-width: 1.5;
+  opacity: 1;
+}
+
+.usage-chart__average {
+  stroke: var(--ant-color-text-tertiary);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.usage-chart__crosshair {
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.usage-chart__empty {
+  fill: var(--ant-color-text-secondary);
+  font-size: var(--lari-font-2);
+}
+
+.usage-chart__tooltip-box {
+  fill: var(--surface-card);
+  stroke: var(--ant-color-border);
+  stroke-width: 1;
+}
+
+.usage-chart__tooltip-title {
+  fill: var(--ant-color-text);
+  font-size: var(--lari-font-1);
+  font-weight: 600;
+}
+
+.usage-chart__tooltip-label {
+  fill: var(--ant-color-text-secondary);
+  font-size: var(--lari-font-1);
+}
+
+.usage-chart__tooltip-value {
+  fill: var(--ant-color-text);
+  font-size: var(--lari-font-1);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.usage-chart__skeleton {
+  width: 100%;
+  height: 300px;
+  border-radius: var(--lari-radius-md, 8px);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ant-color-text) 6%, transparent) 25%, color-mix(in srgb, var(--ant-color-text) 12%, transparent) 37%, color-mix(in srgb, var(--ant-color-text) 6%, transparent) 63%);
+  background-size: 400% 100%;
+  animation: usage-chart-shimmer 1.4s ease infinite;
+}
+
+@keyframes usage-chart-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-chart__skeleton {
+    animation: none;
+  }
+}
+
+@media (max-width: 575px) {
+  .usage-chart__plot,
+  .usage-chart__skeleton {
+    height: 240px;
+  }
+}
+
+/* Where the cost goes: at most seven rows, so the card has the same height for 5 or 500 agents. */
+.usage-ranked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-label);
+}
+
+.usage-ranked__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 11rem) minmax(4rem, 1fr) auto;
+  align-items: center;
+  gap: var(--lari-space-3);
+  min-height: 28px;
+}
+
+.usage-ranked__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-ranked__bar {
+  width: 100%;
+  height: 10px;
+}
+
+.usage-ranked__track {
+  fill: color-mix(in srgb, var(--ant-color-text) 8%, transparent);
+}
+
+.usage-ranked__fill--other {
+  fill: var(--ant-color-text-quaternary, var(--ant-color-text-tertiary));
+}
+
+.usage-ranked__value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--lari-space-2);
+  min-width: 8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.usage-ranked__share {
+  min-width: 3rem;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+@media (max-width: 575px) {
+  .usage-ranked__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .usage-ranked__bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .usage-ranked__value {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 575px) {
+  .usage-table__cell--first {
+    min-width: 7rem;
+    max-width: 8.5rem;
+  }
+
+  .usage-table__td,
+  .usage-table__sort {
+    padding: var(--lari-space-2);
+  }
+}
+
+.lari-chart-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 240px;
+}
+
+.session-item__rename,
+.session-item__delete {
+  position: absolute;
+  top: 50%;
+  margin: 0;
+  transform: translateY(-50%);
+}
+
+.session-item__delete {
+  right: 6px;
+}
+
+.session-item__rename {
+  right: 40px;
+}
+
+.session-item__rename:active:not(:disabled),
+.session-item__delete:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.94);
+}
+

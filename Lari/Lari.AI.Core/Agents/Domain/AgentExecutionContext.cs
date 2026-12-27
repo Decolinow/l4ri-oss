@@ -19,6 +19,9 @@ public sealed record AgentExecutionContext(
     /// <summary>Authorized conversation history available to an external backend.</summary>
     public IReadOnlyList<ChatMessageRecord> History { get; init; } = Array.Empty<ChatMessageRecord>();
 
+    /// <summary>True when the conversation has messages older than <see cref="History"/> that were not loaded.</summary>
+    public bool HistoryHasOlderMessages { get; init; }
+
     /// <summary>
     /// Receives the token usage an external backend observes during the attempt, including usage of
     /// attempts that later fail. The runtime reads it to settle budget and the usage ledger.
@@ -53,6 +56,7 @@ public sealed class AgentExecutionUsage
     private readonly object _gate = new();
     private Lari.AI.Core.Billing.Domain.TokenUsage? _total;
     private (string Provider, string Model)? _route;
+    private string? _finishReason;
 
     private int? _limit;
 
@@ -325,6 +329,21 @@ public sealed class AgentExecutionUsage
     public IReadOnlyList<SkippedAttemptFile> SkippedArtifacts
     {
         get { lock (_gate) return _skippedArtifacts.ToArray(); }
+    }
+
+    /// <summary>
+    /// Why the model stopped its answer, in the chat vocabulary: <c>length</c> when the answer was cut at the output or context
+    /// limit; <c>null</c> when the backend does not know. Set by the backend once the attempt has ended.
+    /// </summary>
+    public string? FinishReason
+    {
+        get { lock (_gate) return _finishReason; }
+    }
+
+    /// <summary>Records why the model stopped its answer.</summary>
+    public void SetFinishReason(string? finishReason)
+    {
+        lock (_gate) _finishReason = finishReason;
     }
 
     /// <summary>

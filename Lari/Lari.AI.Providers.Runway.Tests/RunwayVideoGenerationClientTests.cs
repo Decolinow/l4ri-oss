@@ -48,6 +48,8 @@ public sealed class RunwayVideoGenerationClientTests
 
         Assert.Equal("runway", result.ProviderName);
         Assert.Equal(Mp4(), result.Video.Content);
+        Assert.Equal(5, result.Video.DurationSeconds);
+        Assert.True(result.Video.DurationIsEstimated);
         Assert.Equal(3, calls);
         Assert.Contains("720:1280", handler.Requests[0].Body);
         Assert.Equal("Bearer", handler.Requests[0].Header("Authorization")?.Split(' ')[0]);
@@ -221,9 +223,226 @@ public sealed class RunwayVideoGenerationClientTests
         options.TimeoutSeconds = 1;
         var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GenerateAsync(
+        var exception = await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GenerateAsync(
             new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"),
             TestContext.Current.CancellationToken));
+
+        // The create answer arrived late but arrived: the task exists and the handle names it.
+        Assert.Equal("task-1", exception.Handle!.ProviderRequestId);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenTheDeadlineElapsesWhilePolling_ThrowsATimeoutWithTheHandleOfThePaidTask()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            if (calls++ == 0)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-9"}""");
+            }
+
+            Thread.Sleep(1500);
+            return HttpResponses.Json(HttpStatusCode.OK, """{"status":"RUNNING"}""");
+        });
+        var options = Options(allowlist: ["cdn.test"]);
+        options.TimeoutSeconds = 1;
+        options.MaxPollAttempts = 100;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("task-9", exception.Handle!.ProviderRequestId);
+        Assert.Equal("runway", exception.Handle.ProviderName);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenOnlyTheDownloadRunsOutOfTime_ThrowsATimeoutWithTheHandleAndTheCallDeadlineIsNotUsed()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-5"}""");
+            }
+
+            if (calls == 2)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"status":"SUCCEEDED","output":["https://cdn.test/video.mp4"]}""");
+            }
+
+            Thread.Sleep(2500);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Mp4()) };
+        });
+        var options = Options(allowlist: ["cdn.test"]);
+        options.TimeoutSeconds = 900;
+        options.DownloadTimeoutSeconds = 1;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("task-5", exception.Handle!.ProviderRequestId);
+        Assert.Contains("download", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WhenOnlyTheDownloadRunsOutOfTime_ThrowsATimeoutWithTheHandle()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            if (calls++ == 0)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"status":"SUCCEEDED","output":["https://cdn.test/video.mp4"]}""");
+            }
+
+            Thread.Sleep(2500);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Mp4()) };
+        });
+        var options = Options(allowlist: ["cdn.test"]);
+        options.DownloadTimeoutSeconds = 1;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+        var handle = new GenerationJobHandle("task-6", "runway", options.Model);
+
+        var exception = await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GetResultAsync(handle, TestContext.Current.CancellationToken));
+
+        Assert.Equal("task-6", exception.Handle!.ProviderRequestId);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenTheCallerCancels_StillThrowsACancellation()
+    {
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        await cancelled.CancelAsync();
+        var client = new RunwayVideoGenerationClient(
+            Options(allowlist: ["cdn.test"]), new HttpClient(new FakeHttpMessageHandler(_ => HttpResponses.Json(HttpStatusCode.OK, """{"id":"t"}"""))));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), cancelled.Token));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenTheCallerCancelsAfterTheTaskExists_CancelsTheTaskAtRunway()
+    {
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            if (request.Method == HttpMethod.Delete)
+            {
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            if (request.Method == HttpMethod.Post)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-5"}""");
+            }
+
+            cancelled.Cancel();
+            return HttpResponses.Json(HttpStatusCode.OK, """{"status":"RUNNING"}""");
+        });
+        var client = new RunwayVideoGenerationClient(Options(allowlist: ["cdn.test"]), new HttpClient(handler));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), cancelled.Token));
+
+        var delete = Assert.Single(handler.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.EndsWith("/v1/tasks/task-5", delete.Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_WhenTheDeadlinePassesNotTheCaller_DoesNotCancelTheTask()
+    {
+        var handler = new FakeHttpMessageHandler(request => request.Method == HttpMethod.Post
+            ? HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-6"}""")
+            : HttpResponses.Json(HttpStatusCode.OK, """{"status":"RUNNING"}"""));
+        var options = Options(allowlist: ["cdn.test"]);
+        options.MaxPollAttempts = 1;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+
+        await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task CancelAsync_DeletesTheTask_AndAMissingTaskIsNotAnError()
+    {
+        var status = HttpStatusCode.NoContent;
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(status));
+        ICancelableGenerationClient client = new RunwayVideoGenerationClient(Options(), new HttpClient(handler));
+        var handle = new GenerationJobHandle("task-1", "runway", "gen4_turbo", null);
+
+        await client.CancelAsync(handle, TestContext.Current.CancellationToken);
+        status = HttpStatusCode.NotFound;
+        await client.CancelAsync(handle, TestContext.Current.CancellationToken);
+        status = HttpStatusCode.InternalServerError;
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.CancelAsync(handle, TestContext.Current.CancellationToken));
+
+        Assert.All(handler.Requests, r => Assert.Equal(HttpMethod.Delete, r.Method));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_SurvivesATransientErrorBetweenStatusChecks()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            calls++;
+            return request.RequestUri!.Host == "cdn.test"
+                ? HttpResponses.Bytes(Mp4(), "video/mp4")
+                : calls switch
+                {
+                    1 => HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-1"}"""),
+                    2 => HttpResponses.Json(HttpStatusCode.OK, """{"status":"RUNNING"}"""),
+                    3 => HttpResponses.Status(HttpStatusCode.ServiceUnavailable),
+                    _ => HttpResponses.Json(HttpStatusCode.OK, """{"status":"SUCCEEDED","output":["https://cdn.test/video.mp4"]}""")
+                };
+        });
+        var options = Options(allowlist: ["cdn.test"]);
+        options.MaxPollAttempts = 6;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+
+        var result = await client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(Mp4(), result.Video.Content);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_AfterRepeatedTransientErrors_ThrowsATimeoutWithTheHandle()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ => calls++ == 0
+            ? HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-2"}""")
+            : HttpResponses.Status(HttpStatusCode.BadGateway));
+        var options = Options(allowlist: ["cdn.test"]);
+        options.MaxPollAttempts = 20;
+        var client = new RunwayVideoGenerationClient(options, new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<RunwayTimeoutException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("task-2", exception.Handle!.ProviderRequestId);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_AFailedTaskCarriesTheProviderFailureMessage()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ => calls++ == 0
+            ? HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-3"}""")
+            : HttpResponses.Json(HttpStatusCode.OK, """{"status":"FAILED","failure":"content moderation"}"""));
+        var client = new RunwayVideoGenerationClient(Options(allowlist: ["cdn.test"]), new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle moving", [], 5, "9:16"), TestContext.Current.CancellationToken));
+
+        Assert.Contains("content moderation", exception.Message);
     }
 
     [Fact]
@@ -394,6 +613,40 @@ public sealed class RunwayVideoGenerationClientTests
     }
 
     /// <summary>The smallest content that passes the MP4 signature check of the shared downloader.</summary>
+    [Fact]
+    public async Task GenerateAsync_ReadsTheRealLengthFromTheFile()
+    {
+        // A movie header of 7 seconds (timescale 1000) while 5 seconds were asked for.
+        var mvhd = new byte[8 + 100];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(mvhd, (uint)mvhd.Length);
+        "mvhd"u8.CopyTo(mvhd.AsSpan(4));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(8 + 12), 1000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(mvhd.AsSpan(8 + 16), 7000);
+        var moov = new byte[8 + mvhd.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(moov, (uint)moov.Length);
+        "moov"u8.CopyTo(moov.AsSpan(4));
+        mvhd.CopyTo(moov, 8);
+        byte[] ftyp = [0, 0, 0, 16, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 1, 2, 3, 4, 5, 6, 7, 8];
+        var file = ftyp.Concat(moov).ToArray();
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            calls++;
+            return calls switch
+            {
+                1 => HttpResponses.Json(HttpStatusCode.OK, """{"id":"task-1"}"""),
+                2 => HttpResponses.Json(HttpStatusCode.OK, """{"status":"SUCCEEDED","output":["https://cdn.test/video.mp4"]}"""),
+                _ => HttpResponses.Bytes(file, "video/mp4")
+            };
+        });
+        var client = new RunwayVideoGenerationClient(Options(allowlist: ["cdn.test"]), new HttpClient(handler));
+
+        var result = await client.GenerateAsync(new VideoGenerationRequest("a bicycle", [], 5, "9:16"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, result.Video.DurationSeconds);
+        Assert.False(result.Video.DurationIsEstimated);
+    }
+
     private static byte[] Mp4() => [0, 0, 0, 24, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 1, 2, 3, 4, 5, 6];
 
     private static RunwayOptions Options(IReadOnlyList<string>? allowlist = null, long? maxDownloadBytes = null)

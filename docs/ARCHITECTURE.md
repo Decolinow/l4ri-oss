@@ -8,7 +8,7 @@ This repository owns reusable .NET framework packages and reference samples. An 
 
 | In this repository (open source, AGPL-3.0-or-later) | Outside this repository |
 | --- | --- |
-| The 59 framework library projects listed in the [package inventory](packages/index.md): Core, Runtime, providers (including the MuseTalk adapter), persistence, vector and graph, object storage, channels, distribution, streaming, documents and OCR, observability. | Product APIs, product workflows and product-specific screens. They belong to consuming applications. |
+| The 63 framework library projects listed in the [package inventory](packages/index.md): Core, Runtime, providers (including the MuseTalk adapter), persistence, vector and graph, object storage, channels, distribution, streaming, documents and OCR, observability. | Product APIs, product workflows and product-specific screens. They belong to consuming applications. |
 | `Lari.AI.Extensions.Web`: opt-in generic ASP.NET Core controllers, SignalR run hub and health probes. | Authentication policy, role and tenant mapping, OAuth credentials, secret encryption keys and rate-limit values. The host supplies them. |
 | `Lari.AI.Api`: the community reference API host, and the community reference web host with the shared `@lari/web` frontend package ([Frontend](frontend/index.md)). | Commercial add-on products and any module that is not published here. They are separate offerings with their own documentation. |
 | The example projects (`Lari.Samples.*`: offline-runnable examples built on the shared `Lari.Samples.Common` project, plus the distributed control-plane samples; see [Examples](examples/index.md)), container files (the API and web images run as a non-root user) and the Helm chart for the community hosts. | Production infrastructure: databases, collectors, dashboards, alert rules, secrets and retention. |
@@ -22,7 +22,7 @@ flowchart BT
     CORE["Lari.AI.Core<br/>domain contracts and stable ports"]
     RUNTIME["Lari.AI.Runtime<br/>orchestration and in-process services"]
     WEB["Lari.AI.Extensions.Web<br/>ASP.NET Core composition"]
-    ADAPTERS["Provider, persistence, storage,<br/>channel and observability adapters"]
+    ADAPTERS["Provider, persistence, storage,<br/>channel and social adapters"]
     DIST["Lari.AI.Distribution<br/>control-plane and worker contracts"]
     GRPC["Distribution gRPC transport"]
     SAMPLES["Samples and consumers"]
@@ -40,6 +40,8 @@ flowchart BT
     SAMPLES --> DIST
 ```
 
+The observability packages are not in the diagram: they reference no Lari.AI project outside their own family.
+
 ## Dependency rules
 
 1. Core defines contracts and policies without references to other Lari.AI projects, infrastructure SDKs, or ASP.NET Core.
@@ -55,14 +57,16 @@ flowchart BT
 | Group | Projects |
 | --- | --- |
 | Core and runtime | `Lari.AI.Core`, `Lari.AI.Runtime` |
-| Hosting helpers | `Lari.AI.Extensions.Web` |
-| Channels | `Lari.AI.Channels` and Email, gRPC and WhatsApp adapters |
-| Social | `Lari.AI.Social` and LinkedIn, Meta, TikTok, X and YouTube adapters |
+| Hosting helpers | `Lari.AI.Extensions.Web`, `Lari.AI.Hosting`, `Lari.AI.Hosting.Status` |
+| Channels | `Lari.AI.Channels` and Alexa, Email, gRPC, Telegram and WhatsApp adapters |
+| Smart home | `Lari.AI.Integrations.HomeAssistant` |
+| Social | `Lari.AI.Social` and LinkedIn, Meta, Threads, TikTok, X and YouTube adapters |
 | Distribution | `Lari.AI.Distribution`, `.Grpc`, `.Memory` and `.Retrieval` |
-| Providers | Amazon, Anthropic, ComfyUI, ElevenLabs, fal, Google (Vertex AI), Google Gemini (Gemini API key: chat, embeddings, image, video), HeyGen, MuseTalk, OpenAI, OpenRouter, Pollinations, Runway, VoiceStudio and ZAI |
-| Persistence | MongoDB, MongoDB.Rag, MongoDB.Integrations, PostgreSQL (full Core set) and Redis |
+| Providers | Amazon, Anthropic, ComfyUI, ElevenLabs, fal, Google (Vertex AI), Google Gemini (Gemini API key: chat, embeddings, image, video), HeyGen, LocalEcho (offline), MuseTalk, OpenAI, OpenRouter, Pollinations, Runway, VoiceStudio and ZAI; LocalSpeech (speech on your own voice service); guardrail models TypeSafe (Jev) and LocalGuard (local classifier) |
+| Persistence | MongoDB, MongoDB.Rag, MongoDB.Integrations, PostgreSQL (full Core set); Redis coordination (`Lari.AI.Distribution.Redis`) |
 | Storage and search | `Lari.AI.Storage` and the Local, S3, Azure Blob and GCS adapters; VectorStorage InMemory/Qdrant; Graph Neo4j |
-| Documents | `Lari.AI.Documents` and `Lari.AI.Ocr.Tesseract` |
+| Documents and images | `Lari.AI.Documents`, `Lari.AI.Ocr.Tesseract` and `Lari.AI.Imaging.Magick` |
+| Analytics export | `Lari.AI.Analytics.Parquet` |
 | Streaming and observability | Streaming/Kafka, logging (Loki and OTLP sinks, optional Elasticsearch), `Observability.Hosting` defaults and OpenTelemetry |
 | Samples | `Lari.Samples.Common` and the example projects listed in [Examples](examples/index.md) (console agent, control-plane host, distributed client, memory and retrieval workers, and the offline examples for cost governance, governed tools, agent team, social publisher, WhatsApp bot, event streaming, CLI workspace, resilient runs, observability and others) |
 
@@ -74,11 +78,11 @@ flowchart BT
 
 ## Channel boundary
 
-`Lari.AI.Channels` defines provider-neutral message, conversation, pricing and handoff contracts. A channel adapter (`Lari.AI.Channels.Email`, `.Grpc`, `.WhatsApp`) references only `Lari.AI.Core`, `Lari.AI.Channels` and `Lari.AI.Storage`. Each external integration is independently registered. The channel packages do not own the application API or the screen that configures them. See [Channels](channels/index.md) for behavior and options.
+`Lari.AI.Channels` defines provider-neutral message, conversation, pricing and handoff contracts. A channel adapter (`Lari.AI.Channels.Alexa`, `.Email`, `.Grpc`, `.Telegram`, `.WhatsApp`) references only `Lari.AI.Core`, `Lari.AI.Channels` and `Lari.AI.Storage`. Each external integration is independently registered. The channel packages do not own the application API or the screen that configures them. See [Channels](channels/index.md) for behavior and options.
 
 ## Social boundary
 
-`Lari.AI.Social` defines the publishing contracts (publishable content, publishing adapters, status, account resolution, platform metadata and validators); it references only `Lari.AI.Core`. A social adapter (`Lari.AI.Social.Meta`, `.TikTok`, `.YouTube`, `.LinkedIn`, `.X`) references only `Lari.AI.Core`, `Lari.AI.Social` and `Lari.AI.Storage`. No Social project references a Channels project, and no Channels project references a Social project, as a project reference, a package reference or a `using`; `Lari.AI.Runtime` references neither family. The helpers both families need (the bounded outbound HTTP helper `OutboundHttp` and `StableIdempotencyKey`) are owned by `Lari.AI.Core` (`Lari.AI.Core.Shared`). A host may reference both families; that is composition, not a dependency between them. The `ChannelSocialBoundaryTests` and `ProjectDependencyTests` in `Lari/Lari.AI.Architecture.Tests` enforce these rules, including that no public Social type has `Channel` in its name and that the Social account key is read only through `PlatformMetadataReader`. See [Social](social/index.md) and [Channels versus Social](social/channels-versus-social.md).
+`Lari.AI.Social` defines the publishing contracts (publishable content, publishing adapters, status, account resolution, platform metadata and validators); it references only `Lari.AI.Core`. A social adapter (`Lari.AI.Social.Meta`, `.Threads`, `.TikTok`, `.YouTube`, `.LinkedIn`, `.X`) references only `Lari.AI.Core`, `Lari.AI.Social` and `Lari.AI.Storage`. No Social project references a Channels project, and no Channels project references a Social project, as a project reference, a package reference or a `using`; `Lari.AI.Runtime` references neither family. The helpers both families need (the bounded outbound HTTP helper `OutboundHttp` and `StableIdempotencyKey`) are owned by `Lari.AI.Core` (`Lari.AI.Core.Shared`). A host may reference both families; that is composition, not a dependency between them. The `ChannelSocialBoundaryTests` and `ProjectDependencyTests` in `Lari/Lari.AI.Architecture.Tests` enforce these rules, including that no public Social type has `Channel` in its name and that the Social account key is read only through `PlatformMetadataReader`. See [Social](social/index.md) and [Channels versus Social](social/channels-versus-social.md).
 
 WhatsApp is the most stateful adapter: its webhook surface validates the request signature and payload size, records an idempotent inbox event, and acknowledges receipt before a background worker performs normalization or agent execution. An outbox handles retries for outbound messages. Hosts choose the durable stores and secret source.
 

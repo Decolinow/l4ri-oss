@@ -82,12 +82,12 @@ public sealed class TenantAwareImageGenerationClientProvider(
             [ReservedTenantIdKey] = tenantId
         };
 
-        return _cache.GetOrCreate(tenantId, moduleName, factoryConfig, () => WrapForCost(Lari.AI.Runtime.Modules.Application.ModuleConfigurationGuard.Create(descriptor, moduleName, config, () => factory.CreateClient(moduleName, factoryConfig)), tenantId));
+        return _cache.GetOrCreate(tenantId, moduleName, factoryConfig, () => WrapForCost(Lari.AI.Runtime.Modules.Application.ModuleConfigurationGuard.Create(descriptor, moduleName, config, () => factory.CreateClient(moduleName, factoryConfig)), tenantId, moduleName, factoryConfig));
     }
 
     /// <summary>Wraps the client so its successful calls are costed and recorded; the raw client when recording is off.</summary>
-    private IImageGenerationClient WrapForCost(IImageGenerationClient client, string tenantId)
-        => usageCapture is null ? client : GenerationCostRecording.Wrap(client, usageCapture, tenantId, logger);
+    private IImageGenerationClient WrapForCost(IImageGenerationClient client, string tenantId, string moduleName, IReadOnlyDictionary<string, string> config)
+        => usageCapture is null ? client : GenerationCostRecording.Wrap(client, usageCapture, tenantId, logger, moduleName, GenerationCostRecording.ConfiguredModel(config, "image"));
 
     /// <summary>Disposes every client this provider built (host shutdown), after the clients replaced earlier were disposed on their grace period.</summary>
     public ValueTask DisposeAsync() => _cache.DisposeAsync();

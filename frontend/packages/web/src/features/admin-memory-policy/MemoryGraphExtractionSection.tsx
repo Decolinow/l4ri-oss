@@ -17,19 +17,22 @@ import {
   modelOptions,
   type GraphExtractionDraft,
 } from './memoryGraphPolicy';
+import { msg, t } from '../../i18n';
 
-const HOST_DEFAULT = 'Host default';
+const HOST_DEFAULT = msg('Server default');
 
 /** One provider and model pair: the provider list and the model list of that provider, with the free text fallback when a catalog is not known. */
 function ProviderModelFields({
-  label,
+  providerLabel,
+  modelLabel,
   emptyProviderLabel,
   providers,
   provider,
   model,
   onChange,
 }: {
-  label: string;
+  providerLabel: string;
+  modelLabel: string;
   emptyProviderLabel: string;
   /** `null` while the catalog of providers is not available (for example without the permission to read it): names are typed. */
   providers: AgentProvider[] | null;
@@ -41,19 +44,19 @@ function ProviderModelFields({
   const unknownStored = Boolean(provider.trim()) && providers !== null && !known;
   return (
     <>
-      <FormField label={`${label} provider`}>
+      <FormField label={t(providerLabel)}>
         {providers === null ? (
           <LariComboSelect
-            aria-label={`${label} provider`}
+            aria-label={t(providerLabel)}
             value={provider}
             options={[]}
             placeholder={emptyProviderLabel}
-            emptyHint="The list of providers is not available to you: type the name of a provider module enabled for this tenant."
+            emptyHint={t('The list of providers is not available to you: type the name of a provider module enabled for this organization.')}
             onChange={(value) => onChange(value, model)}
           />
         ) : (
           <FormSelect
-            aria-label={`${label} provider`}
+            aria-label={t(providerLabel)}
             allowClear={false}
             value={known ? known.name : provider}
             onChange={(event) => {
@@ -64,23 +67,23 @@ function ProviderModelFields({
           >
             <option value="">{emptyProviderLabel}</option>
             {providers.map((candidate) => <option key={candidate.name} value={candidate.name}>{candidate.name}</option>)}
-            {unknownStored ? <option value={provider}>{provider} (not available)</option> : null}
+            {unknownStored ? <option value={provider}>{t('{provider} (not available)', { provider })}</option> : null}
           </FormSelect>
         )}
       </FormField>
       <FormField
-        label={`${label} model`}
-        hint={provider.trim() ? 'Leave empty for the default model of the provider.' : 'Choose a provider first: a model belongs to its provider.'}
+        label={t(modelLabel)}
+        hint={provider.trim() ? t('Leave empty for the default model of the provider.') : t('Choose a provider first: a model belongs to its provider.')}
       >
         <LariComboSelect
-          aria-label={`${label} model`}
+          aria-label={t(modelLabel)}
           value={model}
           options={modelOptions(known)}
           disabled={!provider.trim()}
           allowClear
-          customLabel="Custom model id…"
-          customPlaceholder="Enter the model id"
-          placeholder={provider.trim() ? 'Provider default' : 'Choose a provider first'}
+          customLabel={t('Custom model id…')}
+          customPlaceholder={t('Enter the model id')}
+          placeholder={provider.trim() ? t('Provider default') : t('Choose a provider first')}
           onChange={(value) => onChange(provider, value)}
         />
       </FormField>
@@ -107,77 +110,84 @@ export function MemoryGraphExtractionSection({
   const hostOff = status?.hostEnabled === false;
   return (
     <LariFormSection
-      title="Memory graph extraction"
-      description="Which provider and model extract entities and relations from the memories of this tenant, and which one checks the relations. An empty field follows the host default, then the default chat provider of the tenant."
+      title={t('Memory graph extraction')}
+      description={t('Which provider and model extract entities and relations from the memories of this organization, and which one checks the relations. An empty field follows the server default, then the default chat provider of the organization.')}
     >
       <div className="memory-policy__stack">
         <FormGrid columns={2}>
           <FormField
-            label="Extraction for this tenant"
+            label={t('Extraction for this organization')}
             span={2}
-            hint="The host setting Memory:Graph:Enabled is the master switch: a tenant can turn the extraction off, but cannot turn it on when the host has it off."
+            hint={t('The server setting Memory:Graph:Enabled is the master switch: an organization can turn the extraction off, but cannot turn it on when the server has it off.')}
           >
             <FormSelect
-              aria-label="Extraction for this tenant"
+              aria-label={t('Extraction for this organization')}
               allowClear={false}
               value={draft.enabled}
               onChange={(event) => onChange({ enabled: event.target.value as GraphExtractionDraft['enabled'] })}
             >
-              <option value="inherit">Follow the host setting</option>
-              <option value="on">On (when the host has it on)</option>
-              <option value="off">Off for this tenant</option>
+              <option value="inherit">{t('Follow the server setting')}</option>
+              <option value="on">{t('On (when the server has it on)')}</option>
+              <option value="off">{t('Off for this organization')}</option>
             </FormSelect>
           </FormField>
           <ProviderModelFields
-            label="Extraction"
-            emptyProviderLabel={HOST_DEFAULT}
+            providerLabel={msg('Extraction provider')}
+            modelLabel={msg('Extraction model')}
+            emptyProviderLabel={t(HOST_DEFAULT)}
             providers={providers}
             provider={draft.provider}
             model={draft.model}
             onChange={(provider, model) => onChange({ provider, model })}
           />
           <ProviderModelFields
-            label="Verification"
-            emptyProviderLabel="Same as the extraction"
+            providerLabel={msg('Verification provider')}
+            modelLabel={msg('Verification model')}
+            emptyProviderLabel={t('Same as the extraction')}
             providers={providers}
             provider={draft.verificationProvider}
             model={draft.verificationModel}
             onChange={(verificationProvider, verificationModel) => onChange({ verificationProvider, verificationModel })}
           />
-          <FormField label="Verification mode" hint="How much the second model call checks against the memory text.">
+          <FormField label={t('Verification mode')} hint={t('How much the second model call checks against the memory text.')}>
             <FormSelect
-              aria-label="Verification mode"
+              aria-label={t('Verification mode')}
               allowClear={false}
               value={draft.verificationMode}
               onChange={(event) => onChange({ verificationMode: event.target.value as GraphExtractionDraft['verificationMode'] })}
             >
-              <option value="">{HOST_DEFAULT}</option>
-              <option value="Off">Off</option>
-              <option value="Relations">Relations</option>
-              <option value="All">Relations and entities</option>
+              <option value="">{t(HOST_DEFAULT)}</option>
+              <option value="Off">{t('Off')}</option>
+              <option value="Relations">{t('Relations')}</option>
+              <option value="All">{t('Relations and entities')}</option>
             </FormSelect>
           </FormField>
-          <FormField label="Minimum confidence" hint="From 0 to 1. Facts below it are dropped.">
+          <FormField label={t('Minimum confidence')} hint={t('From 0 to 1. Facts below it are dropped.')}>
             <Input
               type="number"
               min={0}
               max={1}
               step={0.05}
-              aria-label="Minimum confidence"
+              aria-label={t('Minimum confidence')}
               value={draft.minConfidence}
-              placeholder={HOST_DEFAULT}
+              placeholder={t(HOST_DEFAULT)}
               onChange={(event) => onChange({ minConfidence: event.target.value })}
             />
           </FormField>
         </FormGrid>
         {hostOff ? (
-          <p className="admin-card__meta">The host has the memory graph off (Memory:Graph:Enabled), so nothing is extracted whatever this section says.</p>
+          <p className="admin-card__meta">{t('The server has the memory graph off (Memory:Graph:Enabled), so nothing is extracted whatever this section says.')}</p>
         ) : status?.extraction ? (
-          <p className="admin-card__meta" aria-label="Effective extraction settings">
-            In effect now: extraction by {describeTarget(status.extraction)}
-            {status.verification
-              ? `; verification ${status.verification.mode}${status.verification.mode === 'Off' ? '' : ` by ${status.verification.inheritsExtraction ? 'the extraction provider and model' : describeTarget(status.verification.target)}`}`
-              : ''}.
+          <p className="admin-card__meta" aria-label={t('Effective extraction settings')}>
+            {!status.verification
+              ? t('In effect now: extraction by {target}.', { target: describeTarget(status.extraction) })
+              : status.verification.mode === 'Off'
+                ? t('In effect now: extraction by {target}; verification {mode}.', { target: describeTarget(status.extraction), mode: t(status.verification.mode) })
+                : t('In effect now: extraction by {target}; verification {mode} by {verifier}.', {
+                  target: describeTarget(status.extraction),
+                  mode: t(status.verification.mode),
+                  verifier: status.verification.inheritsExtraction ? t('the extraction provider and model') : describeTarget(status.verification.target),
+                })}
           </p>
         ) : null}
       </div>

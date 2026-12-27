@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../../i18n';
 import { RagMetadataSuggestions as RagMetadataSuggestionsType } from '../../types';
 import {
   RagDescriptionMeta,
@@ -34,21 +35,22 @@ export function RagMetadataSuggestions({
   onDiscardDescription: () => void;
 }) {
   return (
-    <Card className="rag-metadata-suggestions" title="Suggested metadata" size="small">
+    <Card className="rag-metadata-suggestions" title={t('Suggested metadata')} size="small">
       <Space orientation="vertical" size="middle" className="lari-u-width-100-percent">
         <Card size="small" type="inner" className="rag-metadata-suggestions__row">
           <Space align="start" className="lari-u-width-100-percent lari-u-justify-content-space-between">
             <div>
-              <Typography.Text type="secondary">Title</Typography.Text>
-              <div className="rag-suggestions__text"><Typography.Text strong>{suggestions.suggestedTitle || 'No suggestion'}</Typography.Text></div>
+              <Typography.Text type="secondary">{t('Title')}</Typography.Text>
+              <div className="rag-suggestions__text"><Typography.Text strong>{suggestions.suggestedTitle || t('No suggestion')}</Typography.Text></div>
             </div>
             <Button
               type="default"
-              aria-label="Apply suggested title"
+              aria-label={t('Apply suggested title')}
+              title={t('Apply suggested title')}
               disabled={!suggestions.suggestedTitle}
               onClick={() => onApplyTitle(suggestions.suggestedTitle)}
             >
-              Apply title
+              {t('Apply title')}
             </Button>
           </Space>
         </Card>
@@ -56,20 +58,21 @@ export function RagMetadataSuggestions({
         <Card size="small" type="inner" className="rag-metadata-suggestions__row">
           <Space align="start" className="lari-u-width-100-percent lari-u-justify-content-space-between">
             <div>
-              <Typography.Text type="secondary">Keywords</Typography.Text>
-              <div aria-label="Suggested keywords" className="rag-suggestions__text">
+              <Typography.Text type="secondary">{t('Keywords')}</Typography.Text>
+              <div aria-label={t('Suggested keywords')} className="rag-suggestions__text">
                 {suggestions.suggestedKeywords.length === 0
-                  ? <Typography.Text type="secondary">No keyword suggestions.</Typography.Text>
+                  ? <Typography.Text type="secondary">{t('No keyword suggestions.')}</Typography.Text>
                   : suggestions.suggestedKeywords.map((keyword) => <Tag key={keyword}>{keyword}</Tag>)}
               </div>
             </div>
             <Button
               type="default"
-              aria-label="Apply suggested keywords"
+              aria-label={t('Apply suggested keywords')}
+              title={t('Apply suggested keywords')}
               disabled={suggestions.suggestedKeywords.length === 0}
               onClick={() => onApplyKeywords(suggestions.suggestedKeywords)}
             >
-              Apply keywords
+              {t('Apply keywords')}
             </Button>
           </Space>
         </Card>
@@ -78,22 +81,23 @@ export function RagMetadataSuggestions({
           <Card size="small" type="inner" className="rag-metadata-suggestions__description">
             <Space orientation="vertical" className="lari-u-width-100-percent">
               <Space className="lari-u-width-100-percent lari-u-justify-content-space-between">
-                <Typography.Text type="secondary">Description (LLM judge)</Typography.Text>
+                <Typography.Text type="secondary">{t('Description (LLM judge)')}</Typography.Text>
                 <Button
                   type="default"
-                  aria-label="Generate description with LLM"
+                  aria-label={t('Generate description with LLM')}
+                  title={t('Generate description with LLM')}
                   aria-busy={descriptionStatus === 'generating'}
                   disabled={descriptionStatus === 'generating'}
                   onClick={onGenerateDescription}
-                  icon={descriptionStatus === 'generating' ? <Loader2  className="spin lari-u-font-size-14px" /> : undefined}
+                  icon={descriptionStatus === 'generating' ? <Loader2 aria-hidden  className="spin lari-u-font-size-14px" /> : undefined}
                 >
-                  Generate description with LLM
+                  {t('Generate description with LLM')}
                 </Button>
               </Space>
 
               {descriptionStatus === 'error' && (
                 <Typography.Text type="danger" role="alert">
-                  {descriptionError || 'Failed to generate a description.'}
+                  {descriptionError || t('Failed to generate a description.')}
                 </Typography.Text>
               )}
 
@@ -105,22 +109,23 @@ export function RagMetadataSuggestions({
                     </Typography.Paragraph>
                     {descriptionMeta && (
                       <Typography.Text type="secondary" className="rag-suggestions__text">
-                        Confidence {Math.round(descriptionMeta.confidence * 100)}%
+                        {t('Confidence {percent}%', { percent: Math.round(descriptionMeta.confidence * 100) })}
                         {descriptionMeta.evidence.length > 0
-                          ? ` · Evidence: ${descriptionMeta.evidence.join(' · ')}`
+                          ? ` · ${t('Evidence: {evidence}', { evidence: descriptionMeta.evidence.join(' · ') })}`
                           : ''}
                       </Typography.Text>
                     )}
                     <Space>
-                      <Button aria-label="Discard suggested description" onClick={onDiscardDescription}>
-                        Discard
+                      <Button aria-label={t('Discard suggested description')} onClick={onDiscardDescription}>
+                        {t('Discard')}
                       </Button>
                       <Button
                         type="primary"
-                        aria-label="Apply suggested description"
+                        aria-label={t('Apply suggested description')}
+                        title={t('Apply suggested description')}
                         onClick={() => onApplyDescription(suggestions.suggestedDescription!)}
                       >
-                        Apply description
+                        {t('Apply description')}
                       </Button>
                     </Space>
                   </Space>
@@ -131,7 +136,7 @@ export function RagMetadataSuggestions({
         )}
 
         <LariAlert tone="note" className="rag-metadata-suggestions__disclaimer">
-          Suggestions are drafts. Review before indexing.
+          {t('Suggestions are drafts. Review before indexing.')}
         </LariAlert>
       </Space>
     </Card>

@@ -216,7 +216,7 @@ internal sealed class LiveClient(AnthropicChatClient client, CountingHandler cou
 internal sealed class LiveRun
 {
     public const string DefaultModel = "claude-haiku-5-5";
-    public const string DefaultModelB = "claude-sonnet-5-5";
+    public const string DefaultModelB = "claude-sonnet-5-6";
     public const string BadKey = "sk-ant-invalid-test";
 
     private static readonly Lazy<LiveRun> SharedRun = new(() => Create(Environment.GetEnvironmentVariable));

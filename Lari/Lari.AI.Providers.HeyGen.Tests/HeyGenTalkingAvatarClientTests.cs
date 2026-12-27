@@ -100,7 +100,7 @@ public sealed class HeyGenTalkingAvatarClientTests
         var handle = await client.SubmitAsync(request, cancellationToken: TestContext.Current.CancellationToken);
 
         var body = Body(handler);
-        Assert.Equal("avatar_iv", body.GetProperty("engine").GetString());
+        Assert.Equal("""{"type":"avatar_iv"}""", body.GetProperty("engine").GetRawText());
         Assert.Equal("high", body.GetProperty("expressiveness").GetString());
         Assert.Equal("nods slowly", body.GetProperty("motion_prompt").GetString());
         Assert.Equal("avatar_iv", handle.ModelId);
@@ -123,7 +123,7 @@ public sealed class HeyGenTalkingAvatarClientTests
 
         Assert.Equal("vid-1", handle.ProviderRequestId);
         Assert.Equal("heygen", handle.ProviderName);
-        Assert.Null(handle.ModelId);
+        Assert.Equal("heygen-video", handle.ModelId);
         Assert.Equal("Resolution capped at 720p for this plan.", handle.ProviderData!["resolutionNote"]);
     }
 
@@ -168,12 +168,61 @@ public sealed class HeyGenTalkingAvatarClientTests
         Assert.Equal("video/mp4", result.Video.ContentType);
         Assert.Equal(12, result.Video.DurationSeconds);
         Assert.Equal(12.4, result.Video.Usage?.DurationSeconds);
+        Assert.False(result.Video.DurationIsEstimated);
         Assert.Equal("vid-1", result.Video.ProviderRequestId);
         Assert.Equal(FixtureFile.ReadBytes("thumb.png"), result.Video.Thumbnail);
         Assert.Equal("image/png", result.Video.ThumbnailContentType);
         Assert.Equal(FixtureFile.ReadBytes("captions.srt"), result.Video.Subtitle);
         Assert.Equal("application/x-subrip", result.Video.SubtitleContentType);
         Assert.All(handler.Requests.Where(r => r.Uri!.Host == "files.heygen.ai"), r => Assert.Null(r.Header("x-api-key")));
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WhenTheThumbnailCannotBeFetched_StillReturnsThePaidVideoAndTheSubtitle()
+    {
+        var handler = Handler(status: _ => "get-completed-forbidden-thumbnail.json");
+
+        var result = await Client(handler).GetResultAsync(StoredHandle(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(FixtureFile.ReadBytes("output.mp4"), result.Video.Content);
+        Assert.Null(result.Video.Thumbnail);
+        Assert.Equal(FixtureFile.ReadBytes("captions.srt"), result.Video.Subtitle);
+        Assert.DoesNotContain(handler.Requests, r => r.Uri!.Host == "forbidden.example");
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WhenCompletedWithoutAVideoUrl_SaysSoInsteadOfNotCompleted()
+    {
+        var handler = Handler(status: _ => "get-completed-no-url.json");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Client(handler).GetResultAsync(StoredHandle(), TestContext.Current.CancellationToken));
+
+        Assert.Contains("no video URL", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WithoutAReportedDuration_UsesTheRequestedOneAndMarksItEstimated()
+    {
+        var handler = Handler(status: _ => "get-completed-no-duration.json");
+
+        var result = await Client(handler).GetResultAsync(StoredHandle(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(12, result.Video.DurationSeconds);
+        Assert.True(result.Video.DurationIsEstimated);
+        Assert.Null(result.Video.Usage);
+    }
+
+    [Fact]
+    public async Task GetResultAsync_WithNeitherADurationNorARequestedOne_FallsBackToFiveSecondsInsteadOfZero()
+    {
+        var handler = Handler(status: _ => "get-completed-no-duration.json");
+        var bare = new GenerationJobHandle("vid-1", "heygen", null, new Dictionary<string, string>());
+
+        var result = await Client(handler).GetResultAsync(bare, TestContext.Current.CancellationToken);
+
+        Assert.Equal(5, result.Video.DurationSeconds);
+        Assert.True(result.Video.DurationIsEstimated);
     }
 
     [Fact]

@@ -132,3 +132,52 @@ describe('BudgetsTab dialog', () => {
     expect(tokenRow.querySelector('.entity-card__icon .anticon-dollar')).toBeNull();
   });
 });
+
+describe('BudgetsTab with no budget', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('shows one warning with the monthly preset and saves US$50 a month only after the form is confirmed', async () => {
+    const posted: unknown[] = [];
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/status')) return jsonResponse(authStatus);
+      if (url.endsWith('/api/admin/budgets') && init?.method === 'POST') {
+        posted.push(JSON.parse(String(init.body)));
+        return jsonResponse({ ...moneyBudget, id: 'created', limit: 50 });
+      }
+      throw new Error(`Unexpected fetch call: ${url}`);
+    }) as unknown as typeof fetch;
+    const onBudgetsChange = vi.fn();
+    render(
+      <AuthProvider>
+        <BudgetsTab budgets={[]} onBudgetsChange={onBudgetsChange} users={[]} agents={[]} onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText(/No limit for agent runs\./)).toBeInTheDocument();
+    expect(screen.queryByText(/No limit configured/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Set a monthly limit' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /Save budget/ }));
+
+    await vi.waitFor(() => expect(onBudgetsChange).toHaveBeenCalled());
+    expect(posted[0]).toMatchObject({ limitType: 'Currency', limit: 50, period: 'Monthly', currency: 'USD', isActive: true, userId: null, agentId: null });
+  });
+
+  it('shows no warning once a budget exists', async () => {
+    global.fetch = vi.fn(async () => jsonResponse(authStatus)) as unknown as typeof fetch;
+    render(
+      <AuthProvider>
+        <BudgetsTab budgets={[moneyBudget] as never} onBudgetsChange={() => undefined} users={[]} agents={[]} onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>,
+    );
+    await screen.findByText('Monthly');
+    expect(screen.queryByText(/No limit for agent runs\./)).not.toBeInTheDocument();
+  });
+});

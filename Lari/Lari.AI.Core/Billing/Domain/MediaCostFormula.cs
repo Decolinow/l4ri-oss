@@ -15,6 +15,9 @@ namespace Lari.AI.Core.Billing.Domain;
 /// <param name="ThinkingTokens">Reasoning tokens billed on top of the output tokens.</param>
 /// <param name="Requests">Provider requests the call made (one by default).</param>
 /// <param name="Megapixels">Megapixels of the images the call produced (width x height / 1,000,000, summed); null when the size of any image is unknown.</param>
+/// <param name="Variant">The normalized pricing variant the request asked for (resolution, audio, batch; see <c>MediaVariants</c>); the catalog variant it names prices the call. Null when the request names none.</param>
+/// <param name="InputMegapixels">Megapixels of the reference or input images the call carried; null when the size of any of them is unknown.</param>
+/// <param name="ComputeSeconds">Wall-clock seconds the operator's own hardware took for the call (queue wait included); measured for local providers only.</param>
 public sealed record MediaUsageMeasure(
     int? Images = null,
     int? InputImages = null,
@@ -24,7 +27,10 @@ public sealed record MediaUsageMeasure(
     long? OutputTokens = null,
     long? ThinkingTokens = null,
     int Requests = 1,
-    decimal? Megapixels = null);
+    decimal? Megapixels = null,
+    string? Variant = null,
+    decimal? InputMegapixels = null,
+    decimal? ComputeSeconds = null);
 
 /// <summary>The cost of one media call: one line item per billed price unit, in one currency.</summary>
 /// <param name="Source">Where the prices came from (<c>override</c> or <c>catalog</c>; see <c>PricingSources</c>).</param>
@@ -52,6 +58,7 @@ public sealed record MediaCostResult(MediaCost? Cost, string? UnpricedReason)
 /// price and an administrator override, so overriding any unit of <see cref="PricingKindUnits"/> changes the cost:
 /// <list type="bullet">
 /// <item><c>per_image</c> x images; <c>per_input_image</c> x input images; <c>per_request</c> x requests.</item>
+/// <item><c>per_megapixel</c> x output megapixels; <c>per_input_megapixel</c> x input megapixels (a call with no input image adds nothing).</item>
 /// <item><c>per_1k_characters</c> x characters / 1,000.</item>
 /// <item><c>per_second</c> x seconds, <c>per_minute</c> x seconds / 60, <c>per_hour</c> x seconds / 3,600.</item>
 /// <item>Tokens, for a model billed by them: input tokens at the input rate, output tokens at the (image or audio) output
@@ -61,7 +68,7 @@ public sealed record MediaCostResult(MediaCost? Cost, string? UnpricedReason)
 /// <c>per_1m_audio_input_tokens</c> then <c>per_1m_input_tokens</c>).</item>
 /// </list>
 /// The first billing basis of the kind that the price list prices and the call has a quantity for is used; the additive
-/// units (per request, per input image) are added to it. A unit price the call cannot use, or a quantity the call does not
+/// units (per request, per input image, per input megapixel) are added to it. A unit price the call cannot use, or a quantity the call does not
 /// report, makes the whole call unpriced with a reason: a partial cost is never returned as the cost.
 /// </summary>
 public static class MediaCostFormula
@@ -105,6 +112,15 @@ public static class MediaCostFormula
         foreach (var unit in PricingKindUnits.Additive(kind).Order(StringComparer.Ordinal))
         {
             if (!prices.TryGetValue(unit, out var price)) continue;
+            if (unit == PricingUnits.PerInputMegapixel)
+            {
+                if (measure.InputImages == 0) continue;
+                if (measure.InputMegapixels is not { } processed || processed <= 0)
+                    return MediaCostResult.Unpriced($"The price has {unit} but the call did not report the pixel size of its input images.");
+                items.Add(Line(kind, providerName, unit, processed, price, processed * price, currency));
+                continue;
+            }
+
             decimal? quantity = unit == PricingUnits.PerRequest ? measure.Requests : measure.InputImages;
             if (quantity is null) return MediaCostResult.Unpriced($"The price has {unit} but the call did not report how many input images it carried.");
             items.Add(Line(kind, providerName, unit, quantity.Value, price, quantity.Value * price, currency));

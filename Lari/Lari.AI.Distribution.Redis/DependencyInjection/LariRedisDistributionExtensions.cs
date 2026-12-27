@@ -1,13 +1,17 @@
+using Lari.AI.Core.Conversations.Ports;
 using Lari.AI.Core.Identity.Caching;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Core.Shared.Concurrency;
 using Lari.AI.Core.Skills.Ports;
+using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Distribution.Redis.Claims;
+using Lari.AI.Distribution.Redis.Conversations;
 using Lari.AI.Distribution.Redis.Identity;
 using Lari.AI.Distribution.Redis.Locks;
 using Lari.AI.Distribution.Redis.Monitoring;
+using Lari.AI.Distribution.Redis.RateLimiting;
 using Lari.AI.Distribution.Redis.Runs;
 using Lari.AI.Distribution.Redis.Skills;
 using Microsoft.Extensions.Options;
@@ -28,8 +32,9 @@ namespace Lari.AI.Distribution.Redis.DependencyInjection;
 public static class LariRedisDistributionExtensions
 {
     /// <summary>
-    /// What a host always wants when Redis is configured: the distributed lock service and the run cancellation store,
-    /// without module descriptors (the host describes Redis itself).
+    /// What a host always wants when Redis is configured: the distributed lock service, the run cancellation store and the tool call
+    /// limiter (so the per-minute and concurrency limits of a tool hold across replicas), without module descriptors (the host
+    /// describes Redis itself).
     /// </summary>
     public static IServiceCollection AddLariRedisDistribution(
         this IServiceCollection services,
@@ -41,7 +46,57 @@ public static class LariRedisDistributionExtensions
         AddMemoryProbe(services);
         services.AddSingleton<IDistributedLockService, RedisDistributedLockService>();
         services.AddSingleton<IRunCancellationStore, RedisRunCancellationStore>();
+        AddToolCallLimiter(services, null);
+        AddSessionProgressStore(services);
         return services;
+    }
+
+    /// <summary>
+    /// Registers the Redis shared job progress of conversations (<see cref="ISessionProgressStore"/>): a client that reconnects to another
+    /// replica still sees the jobs the first one reported. The entries are ephemeral and expire with the progress they describe. Replaces
+    /// any earlier registration of the port.
+    /// </summary>
+    public static IServiceCollection AddLariRedisSessionProgressStore(this IServiceCollection services, string connectionString)
+    {
+        EnsureRedisConnection(services, connectionString);
+        AddSessionProgressStore(services);
+        return services;
+    }
+
+    private static void AddSessionProgressStore(IServiceCollection services)
+    {
+        services.RemoveAll<ISessionProgressStore>();
+        services.AddSingleton<ISessionProgressStore>(provider => new RedisSessionProgressStore(
+            provider.GetRequiredService<IConnectionMultiplexer>(), provider.GetService<TimeProvider>()));
+    }
+
+    /// <summary>
+    /// Registers the Redis tool call limiter (<see cref="IToolCallLimiter"/>): the per-minute and concurrency limits of a tool count across
+    /// every replica instead of per process. While Redis does not answer, calls are judged by an in-process count (the limit is then per
+    /// replica). Replaces any earlier registration of the port.
+    /// </summary>
+    public static IServiceCollection AddLariRedisToolCallLimiter(
+        this IServiceCollection services,
+        string connectionString,
+        Action<RedisToolCallLimiterOptions>? configure = null)
+    {
+        EnsureRedisConnection(services, connectionString);
+        AddToolCallLimiter(services, configure);
+        return services;
+    }
+
+    private static void AddToolCallLimiter(IServiceCollection services, Action<RedisToolCallLimiterOptions>? configure)
+    {
+        services.RemoveAll<IToolCallLimiter>();
+        services.AddSingleton<IToolCallLimiter>(provider =>
+        {
+            var options = new RedisToolCallLimiterOptions();
+            configure?.Invoke(options);
+            return new RedisToolCallLimiter(
+                provider.GetRequiredService<IConnectionMultiplexer>(),
+                options: options,
+                logger: provider.GetService<ILogger<RedisToolCallLimiter>>());
+        });
     }
 
     /// <summary>

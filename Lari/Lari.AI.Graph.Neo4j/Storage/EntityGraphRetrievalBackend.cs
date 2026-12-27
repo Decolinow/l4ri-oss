@@ -41,7 +41,7 @@ public sealed class EntityGraphRetrievalBackend : IGraphRetrievalBackend
     /// chunks that mention them are returned ordered by the number of distinct query entities they mention, then by chunk index. The score
     /// is <c>hits / queryEntities</c> plus 0.1 for each hit beyond the first, so it can exceed 1; results carry the source
     /// <c>graph_entity</c>. When there is no extractor, the extractor finds no entity, or no chunk mentions one, the verbatim search of
-    /// <see cref="IGraphDocumentStore.SearchAsync"/> answers instead (source <c>graph</c>, score 1). The graph query has a 30 second timeout.
+    /// <see cref="IGraphDocumentStore.SearchAsync"/> answers instead (source <c>graph</c>, scored by position: 1 for the first, falling to 1/n for the last). The graph query has a 30 second timeout.
     /// </remarks>
     public async Task<IReadOnlyList<RankedResult>> SearchAsync(
         string tenantId,
@@ -156,7 +156,7 @@ public sealed class EntityGraphRetrievalBackend : IGraphRetrievalBackend
     {
         var chunks = await _graphStore.SearchAsync(tenantId, query, limit, collectionId, cancellationToken);
         return chunks
-            .Select(chunk =>
+            .Select((chunk, rank) =>
             {
                 var metadata = new Dictionary<string, object>
                 {
@@ -167,7 +167,8 @@ public sealed class EntityGraphRetrievalBackend : IGraphRetrievalBackend
                 // The source of a result must be identifiable whichever way the graph found it.
                 if (chunk.DocumentId is not null) metadata[RagMetadataKeys.DocumentId] = chunk.DocumentId;
                 if (chunk.DocumentTitle is not null) metadata[RagMetadataKeys.Title] = chunk.DocumentTitle;
-                return new RankedResult(chunk.Id, chunk.Content, 1.0, "graph", metadata);
+                // The store ranks its chunks and gives no score: a constant 1.0 would make every hit the best of its list in a fusion.
+                return new RankedResult(chunk.Id, chunk.Content, 1.0 - (double)rank / chunks.Count, "graph", metadata);
             })
             .ToList();
     }

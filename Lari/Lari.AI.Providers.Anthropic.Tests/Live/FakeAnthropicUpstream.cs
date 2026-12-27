@@ -52,7 +52,7 @@ internal sealed class FakeAnthropicUpstream
         const string body = """
             {"data":[
             {"type":"model","id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5","created_at":"2026-09-01T00:00:00Z","max_input_tokens":200000,"max_tokens":64000,"lifecycle":"active","capabilities":{"thinking":{"supported":true,"types":{"adaptive":{"supported":true},"enabled":{"supported":false},"disabled":{"supported":true}}},"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true}}}},
-            {"type":"model","id":"claude-sonnet-5-5","display_name":"Claude Sonnet 5.5","created_at":"2026-09-01T00:00:00Z","max_input_tokens":1000000,"max_tokens":64000,"lifecycle":"active","capabilities":{"image_input":{"supported":true},"thinking":{"supported":true,"types":{"adaptive":{"supported":true},"enabled":{"supported":false},"disabled":{"supported":false}}},"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true}}}},
+            {"type":"model","id":"claude-sonnet-5-6","display_name":"Claude Sonnet 5.6","created_at":"2026-09-01T00:00:00Z","max_input_tokens":1000000,"max_tokens":64000,"lifecycle":"active","capabilities":{"image_input":{"supported":true},"thinking":{"supported":true,"types":{"adaptive":{"supported":true},"enabled":{"supported":false},"disabled":{"supported":false}}},"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true}}}},
             {"type":"model","id":"claude-opus-5-5","display_name":"Claude Opus 5.5","created_at":"2026-09-01T00:00:00Z","max_input_tokens":1000000,"max_tokens":64000,"lifecycle":"active"},
             {"type":"model","id":"claude-sonnet-4-5-20250929","display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z","max_input_tokens":200000,"max_tokens":64000,"lifecycle":"deprecated","deprecated_at":"2026-08-01T00:00:00Z"}
             ],"has_more":false,"first_id":"claude-haiku-5-5","last_id":"claude-sonnet-4-5-20250929"}
@@ -61,7 +61,7 @@ internal sealed class FakeAnthropicUpstream
     }
 
     private static readonly HashSet<string> KnownModels =
-        ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-4-5-20250929"];
+        ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-4-5-20250929"];
 
     private HttpResponseMessage Messages(string json)
     {

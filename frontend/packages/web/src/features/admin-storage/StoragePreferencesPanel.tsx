@@ -13,7 +13,7 @@ import {
   LariFormSection as FormSection,
   LariFormSelect as FormSelect,
   LariTechnicalDetails,
-  LariLoading as LoadingState,
+  LariLoader,
 } from '../../design-system/components';
 import { ModuleStatus } from '../../types';
 import { useLariConfirm } from '../../design-system/hooks/useLariConfirm';
@@ -21,7 +21,9 @@ import { LariAdminCard, LariUserLabel } from '../../design-system/components';
 import { useTenantUserOptions } from '../admin/useTenantUserOptions';
 import { AutoComplete, Button, Space, Typography } from 'antd';
 import { CloudOutlined as StorageIcon, LoadingOutlined as Loader2, PlusOutlined as Plus, DeleteOutlined as Trash2 } from '@ant-design/icons';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
+import { msg, t } from '../../i18n';
 
 interface StoragePreference {
   tenantId: string;
@@ -71,18 +73,23 @@ export interface StorageProviderLayout {
 export const LAYOUT_COLUMN_MIN_WIDTH = 300;
 
 const layoutStateLabels: Record<StorageProviderLayout['state'], string> = {
-  verified: 'Verified',
-  marker: 'Marker found',
-  fresh: 'Not initialised yet',
-  mismatch: 'Does not match the store',
-  unavailable: 'Could not be read',
+  verified: msg('Verified'),
+  marker: msg('Marker found'),
+  fresh: msg('Not initialised yet'),
+  mismatch: msg('Does not match the store'),
+  unavailable: msg('Could not be read'),
 };
 
 /** One line that says where the objects of a provider go. */
 function describeLayout(layout: StorageProviderLayout): string {
-  const base = layout.basePath ? `Base path ${layout.basePath}` : 'No base path';
-  const tenant = layout.tenantPrefix === null ? 'tenant folder unknown' : layout.tenantPrefix ? 'one folder per tenant' : 'no tenant folder';
-  return `${base}, ${tenant}`;
+  const path = layout.basePath;
+  if (layout.tenantPrefix === null) {
+    return path ? t('Base path {path}, organization folder unknown', { path }) : t('No base path, organization folder unknown');
+  }
+  if (layout.tenantPrefix) {
+    return path ? t('Base path {path}, one folder per organization', { path }) : t('No base path, one folder per organization');
+  }
+  return path ? t('Base path {path}, no organization folder', { path }) : t('No base path, no organization folder');
 }
 
 export default function StoragePreferencesPanel({
@@ -94,7 +101,7 @@ export default function StoragePreferencesPanel({
   onNotice: (message: string) => void;
   onError: (message: string | null) => void;
 }) {
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   const users = useTenantUserOptions();
   const [preferences, setPreferences] = useState<StoragePreference[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -154,18 +161,18 @@ export default function StoragePreferencesPanel({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ providerName }),
         });
-        onNotice(`Storage preference for '${usage}' saved.`);
+        onNotice(t("Storage preference for '{usage}' saved.", { usage }));
       } else {
         const response = await apiFetch(`/api/admin/storage/preferences/${encodeURIComponent(usage)}`, { method: 'DELETE' });
         if (!response.ok && response.status !== 404) {
-          throw new Error(`Failed to delete (status ${response.status}).`);
+          throw new Error(t('Failed to delete (status {status}).', { status: response.status }));
         }
-        onNotice(`Storage preference for '${usage}' removed.`);
+        onNotice(t("Storage preference for '{usage}' removed.", { usage }));
       }
       load();
       loadUsages();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save the storage preference.');
+      onError(error instanceof Error ? error.message : t('Failed to save the storage preference.'));
     }
   };
 
@@ -174,7 +181,7 @@ export default function StoragePreferencesPanel({
   const addPreference = async () => {
     const usage = newUsage.trim();
     if (!usage || !newProvider) {
-      onError('Usage and provider are both required.');
+      onError(t('Usage and provider are both required.'));
       return;
     }
 
@@ -188,18 +195,18 @@ export default function StoragePreferencesPanel({
       });
       setNewUsage('');
       setNewProvider('');
-      onNotice(`Storage preference for '${usage}' saved.`);
+      onNotice(t("Storage preference for '{usage}' saved.", { usage }));
       load();
       loadUsages();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save the storage preference.');
+      onError(error instanceof Error ? error.message : t('Failed to save the storage preference.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const deletePreference = async (usage: string) => {
-    if (!(await confirm(`Delete the storage preference for '${usage}'?`))) {
+    if (!(await confirm(t("Delete the storage preference for '{usage}'?", { usage })))) {
       return;
     }
     onError(null);
@@ -208,44 +215,42 @@ export default function StoragePreferencesPanel({
         method: 'DELETE',
       });
       if (!response.ok && response.status !== 404) {
-        throw new Error(`Failed to delete (status ${response.status}).`);
+        throw new Error(t('Failed to delete (status {status}).', { status: response.status }));
       }
-      onNotice(`Storage preference for '${usage}' removed.`);
+      onNotice(t("Storage preference for '{usage}' removed.", { usage }));
       load();
       loadUsages();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete the storage preference.');
+      onError(error instanceof Error ? error.message : t('Failed to delete the storage preference.'));
     }
   };
 
   if (isLoading) {
     return (
       <div className="admin-stack">
-        <LoadingState className="admin-loading-inline" label="Loading storage preferences..." />
+        <LariLoader variant="page" delayMs={0} label={t('Loading storage preferences...')} />
       </div>
     );
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Storage" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Storage')} onRetry={loadFailure.retry} />;
   }
+
+  const [overrideBefore, overrideAfter] = t('Override which wired Storage provider a usage (e.g. {example}) resolves to for this organization, instead of the server-configured binding/default. A provider must still be enabled for the organization to actually resolve — this only picks which one wins when more than one is available.').split('{example}');
 
   return (
     <div className="admin-stack storage-panel">
       <LariAdminCard
-        title={<Space><StorageIcon className="lari-u-font-size-18px" /> Per-tenant storage preferences</Space>}
+        title={<Space><StorageIcon aria-hidden className="lari-u-font-size-18px" />{` ${t('Per-organization storage preferences')}`}</Space>}
         description={(
           <>
-            Override which wired Storage provider a usage (e.g. <code>social-media</code>)
-            resolves to for this tenant, instead of the host-configured binding/default.
-            A provider must still be enabled for the tenant to actually resolve — this only
-            picks which one wins when more than one is available.
+            {overrideBefore}<code>social-media</code>{overrideAfter}
           </>
         )}
       >
         <Typography.Paragraph type="secondary">
-          Provider settings such as bucket, credentials and root path are configured by the operator in the host.
-          Here you choose which enabled provider serves each usage.
+          {t('Provider settings such as bucket, credentials and root path are configured by the operator in the server. Here you choose which enabled provider serves each usage.')}
         </Typography.Paragraph>
 
         {usages.length > 0 && (
@@ -254,42 +259,42 @@ export default function StoragePreferencesPanel({
             getKey={(candidate) => candidate.usage}
             columns={[
               {
-                header: 'Usage',
+                header: t('Usage'),
                 render: (candidate) => (
                   <div className="storage-panel__cell">
-                    <strong>{candidate.displayName ?? candidate.usage}</strong>
-                    <span><code>{candidate.usage}</code>{candidate.deprecatedAlias ? ' (deprecated alias)' : ''}</span>
+                    <strong>{t(candidate.displayName ?? candidate.usage)}</strong>
+                    <span><code>{candidate.usage}</code>{candidate.deprecatedAlias ? ` ${t('(deprecated alias)')}` : ''}</span>
                   </div>
                 ),
               },
               {
-                header: 'What it stores',
+                header: t('What it stores'),
                 render: (candidate) => (
                   <div className="storage-panel__cell">
-                    <span>{candidate.description}</span>
-                    {candidate.writtenBy ? <Typography.Text type="secondary">Written by {candidate.writtenBy}</Typography.Text> : null}
+                    <span>{t(candidate.description ?? '')}</span>
+                    {candidate.writtenBy ? <LariTechnicalDetails><Typography.Text type="secondary">{t('Written by {name}', { name: candidate.writtenBy })}</Typography.Text></LariTechnicalDetails> : null}
                   </div>
                 ),
               },
               {
-                header: 'Provider',
+                header: t('Provider'),
                 render: (candidate) => {
                   if (!isConfigurable(candidate)) {
                     return (
                       <div className="storage-panel__cell">
-                        <strong>Local, not configurable</strong>
-                        <Typography.Text type="secondary">{candidate.reason}</Typography.Text>
-                        {candidate.defaultBehavior ? <Typography.Text type="secondary">{candidate.defaultBehavior}</Typography.Text> : null}
+                        <strong>{t('Local, not configurable')}</strong>
+                        <Typography.Text type="secondary">{t(candidate.reason ?? '')}</Typography.Text>
+                        {candidate.defaultBehavior ? <Typography.Text type="secondary">{t(candidate.defaultBehavior)}</Typography.Text> : null}
                       </div>
                     );
                   }
                   return (
                     <FormSelect
-                      aria-label={`Provider for ${candidate.usage}`}
+                      aria-label={t('Provider for {usage}', { usage: candidate.usage })}
                       value={preferenceByUsage.get(candidate.usage)?.providerName ?? ''}
                       onChange={(event) => void changeUsageProvider(candidate.usage, event.target.value)}
                     >
-                      <option value="">{`Host default (${candidate.provider})`}</option>
+                      <option value="">{t('Server default ({provider})', { provider: candidate.provider })}</option>
                       {storageModules.map((module) => (
                         <option key={module.name} value={module.name}>{module.displayName}</option>
                       ))}
@@ -298,7 +303,7 @@ export default function StoragePreferencesPanel({
                 },
               },
               {
-                header: 'Layout',
+                header: t('Layout'),
                 // The line ("Base path lari/prod, one folder per tenant") needs room: the column keeps a minimum width and the text wraps inside it.
                 minWidth: LAYOUT_COLUMN_MIN_WIDTH,
                 render: (candidate) => {
@@ -317,34 +322,33 @@ export default function StoragePreferencesPanel({
 
         {layouts.length > 0 && (
           <>
-            <Typography.Title level={5} className="lari-u-margin-top-16px">Provider layout</Typography.Title>
+            <LariSectionTitle className="lari-u-margin-top-16px">{t('Provider layout')}</LariSectionTitle>
             <Typography.Paragraph type="secondary">
-              Read-only. The operator sets the base path and the tenant folder in the host, once per store: the host
-              refuses a change that would hide existing objects.
+              {t('Read-only. The operator sets the base path and the organization folder in the server, once per store: the server refuses a change that would hide existing objects.')}
             </Typography.Paragraph>
             <LariTechnicalDetails>
-              <code>Modules:storage:&#123;provider&#125;:BasePath</code> and <code>Modules:storage:TenantPrefix</code>
+              <code>Modules:storage:&#123;provider&#125;:BasePath</code> {t('and')} <code>Modules:storage:TenantPrefix</code>
             </LariTechnicalDetails>
             <LariDataTable
               items={layouts}
               getKey={(layout) => layout.provider}
               columns={[
-                { header: 'Provider', render: (layout) => <code>{layout.provider}</code> },
-                { header: 'Base path', render: (layout) => (layout.basePath ? <code>{layout.basePath}</code> : 'Provider root') },
+                { header: t('Provider'), render: (layout) => <code>{layout.provider}</code> },
+                { header: t('Base path'), render: (layout) => (layout.basePath ? <code>{layout.basePath}</code> : t('Provider root')) },
                 {
-                  header: 'Tenant folder',
+                  header: t('Organization folder'),
                   render: (layout) => (
                     <div className="storage-panel__cell">
-                      <span>{layout.tenantPrefix === null ? 'Unknown' : layout.tenantPrefix ? 'On' : 'Off'}</span>
-                      <Typography.Text type="secondary">Setting: {layout.tenantPrefixSetting}</Typography.Text>
+                      <span>{layout.tenantPrefix === null ? t('Unknown') : layout.tenantPrefix ? t('On') : t('Off')}</span>
+                      <Typography.Text type="secondary">{t('Setting: {value}', { value: layout.tenantPrefixSetting })}</Typography.Text>
                     </div>
                   ),
                 },
                 {
-                  header: 'Store check',
+                  header: t('Store check'),
                   render: (layout) => (
                     <div className="storage-panel__cell">
-                      <span>{layoutStateLabels[layout.state] ?? layout.state}</span>
+                      <span>{layoutStateLabels[layout.state] ? t(layoutStateLabels[layout.state]) : layout.state}</span>
                       {layout.message ? <Typography.Text type="danger">{layout.message}</Typography.Text> : null}
                     </div>
                   ),
@@ -354,31 +358,31 @@ export default function StoragePreferencesPanel({
           </>
         )}
 
-        <Typography.Title level={5} className="lari-u-margin-top-16px">Stored preferences</Typography.Title>
+        <LariSectionTitle className="lari-u-margin-top-16px">{t('Stored preferences')}</LariSectionTitle>
 
         <LariDataTable
           items={preferences}
           getKey={(preference) => preference.usage}
-          emptyState={<EmptyState>No storage preferences set. Every usage falls back to the host binding/default.</EmptyState>}
+          emptyState={<EmptyState>{t('No storage preferences set. Every usage falls back to the server binding/default.')}</EmptyState>}
           columns={[
-            { header: 'Usage', render: (preference) => <code>{preference.usage}</code> },
-            { header: 'Provider', render: (preference) => preference.providerName },
+            { header: t('Usage'), render: (preference) => <code>{preference.usage}</code> },
+            { header: t('Provider'), render: (preference) => preference.providerName },
             {
-              header: 'Last updated',
+              header: t('Last updated'),
               render: (preference) => (
-                <>{formatDate(preference.updatedAt)}{preference.updatedBy ? <> by <LariUserLabel userId={preference.updatedBy} users={users} /></> : null}</>
+                <>{formatDate(preference.updatedAt)}{preference.updatedBy ? <> {t('by')} <LariUserLabel userId={preference.updatedBy} users={users} /></> : null}</>
               ),
             },
             {
-              header: 'Actions',
+              header: t('Actions'),
               kind: 'actions',
               render: (preference) => (
                 <LariRowActions
                   rowLabel={preference.usage}
                   actions={[{
                     key: 'remove',
-                    label: 'Remove',
-                    icon: <Trash2 className="lari-u-font-size-14px" />,
+                    label: t('Remove'),
+                    icon: <Trash2 aria-hidden className="lari-u-font-size-14px" />,
                     danger: true,
                     onClick: () => void deletePreference(preference.usage),
                   }]}
@@ -388,23 +392,25 @@ export default function StoragePreferencesPanel({
           ]}
         />
 
+        {/* The usage table above already sets the provider of every registered usage; only a host without that list needs the form. */}
+        {usages.length === 0 && (
         <FormSection
           className="storage-panel__set"
-          title="Set a preference"
-          description="Choose the provider that serves a usage in this tenant. An existing preference for the same usage is replaced."
+          title={t('Set a preference')}
+          description={t('Choose the provider that serves a usage in this organization. An existing preference for the same usage is replaced.')}
         >
           <FormGrid columns={2}>
             <FormField
-              label="Usage"
+              label={t('Usage')}
               required
               hint={selectedUsage
-                ? `${selectedUsage.description} The host resolves it to ${selectedUsage.provider} unless a preference is set.`
+                ? `${selectedUsage.description} ${t('The server resolves it to {provider} unless a preference is set.', { provider: selectedUsage.provider })}`
                 : usages.length > 0
-                  ? 'Choose a usage the host registers, or type another name.'
-                  : 'The name of the feature that stores files, for example social-media.'}
+                  ? t('Choose a usage the server registers, or type another name.')
+                  : t('The name of the feature that stores files, for example social-media.')}
             >
               <AutoComplete
-                aria-label="Usage"
+                aria-label={t('Usage')}
                 virtual={false}
                 className="lari-u-width-100-percent"
                 value={newUsage}
@@ -412,18 +418,18 @@ export default function StoragePreferencesPanel({
                 placeholder="social-media"
                 options={usages.filter(isConfigurable).map((candidate) => ({
                   value: candidate.usage,
-                  label: candidate.hasPreference ? `${candidate.usage} (preference set)` : candidate.usage,
+                  label: candidate.hasPreference ? t('{usage} (preference set)', { usage: candidate.usage }) : candidate.usage,
                 }))}
                 filterOption={(input, option) => String(option?.value ?? '').toLowerCase().includes(input.trim().toLowerCase())}
               />
             </FormField>
-            <FormField label="Provider" required hint="Only providers enabled for this tenant are listed.">
+            <FormField label={t('Provider')} required hint={t('Only providers enabled for this organization are listed.')}>
               <FormSelect
-                aria-label="New storage provider"
+                aria-label={t('New storage provider')}
                 value={newProvider}
                 onChange={(event) => setNewProvider(event.target.value)}
               >
-                <option value="">— Select a provider —</option>
+                <option value="">{t('— Select a provider —')}</option>
                 {storageModules.map((module) => (
                   <option key={module.name} value={module.name}>{module.displayName}</option>
                 ))}
@@ -431,17 +437,18 @@ export default function StoragePreferencesPanel({
             </FormField>
           </FormGrid>
 
-          <FormFooter blockedReason={describeMissingFields([!newUsage.trim() && 'Usage', !newProvider && 'Provider'])}>
+          <FormFooter blockedReason={describeMissingFields([!newUsage.trim() && t('Usage'), !newProvider && t('Provider')])}>
             <Button
               type="primary"
-              icon={isSaving ? <Loader2  className="spin lari-u-font-size-16px" /> : <Plus className="lari-u-font-size-16px" />}
+              icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-16px" /> : <Plus aria-hidden className="lari-u-font-size-16px" />}
               onClick={addPreference}
               disabled={isSaving || !newUsage.trim() || !newProvider}
             >
-              Save preference
+              {t('Save preference')}
             </Button>
           </FormFooter>
         </FormSection>
+        )}
       </LariAdminCard>
     </div>
   );

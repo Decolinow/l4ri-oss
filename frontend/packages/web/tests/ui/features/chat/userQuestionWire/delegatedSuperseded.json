@@ -1,0 +1,851 @@
+{
+  "pendingHistory": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "role": "user",
+      "content": "delegate the video",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 1,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "role": "assistant",
+      "content": "",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 2,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    }
+  ],
+  "pendingHistoryEvents": [
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000004",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 1,
+      "data": {
+        "input": "delegate the video",
+        "inputCharacters": 18,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 2954 | Output: 14 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000006",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 2,
+      "data": {
+        "tokens": {
+          "inputTokens": 2954,
+          "outputTokens": 14,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 2968,
+          "billableInputTokens": 2954,
+          "totalProcessedTokens": 2968
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 2968
+      }
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: delegate_to_videoeditor.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000007",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 3,
+      "data": {
+        "tools": [
+          {
+            "callId": "delegate-1",
+            "name": "delegate_to_videoeditor"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "DelegationStarted",
+      "message": "Delegating to agent 'VideoEditor'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000008",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 4,
+      "data": {
+        "toolCallId": "delegate-1",
+        "targetAgentId": "00000000-0000-0000-0000-000000000009",
+        "targetAgentName": "VideoEditor",
+        "toolName": "delegate_to_VideoEditor",
+        "task": "ask me about the video",
+        "childRunId": "00000000-0000-0000-0000-000000000010",
+        "continuesRunId": null
+      }
+    },
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'VideoEditor'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000011",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 5,
+      "data": {
+        "input": "ask me about the video",
+        "inputCharacters": 22,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 6 | Output: 91 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000012",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 6,
+      "data": {
+        "tokens": {
+          "inputTokens": 6,
+          "outputTokens": 91,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 97,
+          "billableInputTokens": 6,
+          "totalProcessedTokens": 97
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 97
+      }
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: ask_user_question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000013",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 7,
+      "data": {
+        "tools": [
+          {
+            "callId": "ask-1",
+            "name": "ask_user_question"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "UserQuestionAsked",
+      "message": "The agent is asking the user a question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000014",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 8,
+      "data": {
+        "toolCallId": "ask-1",
+        "questions": [
+          {
+            "header": "Format",
+            "question": "Which format should the video use?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "9:16 (Recommended)",
+                "description": "Vertical, for Reels and Shorts.",
+                "preview": null
+              },
+              {
+                "label": "16:9",
+                "description": "Landscape.",
+                "preview": null
+              }
+            ]
+          },
+          {
+            "header": "Extras",
+            "question": "Which extras do you want?",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "Captions",
+                "description": null,
+                "preview": null
+              },
+              {
+                "label": "Music",
+                "description": null,
+                "preview": null
+              }
+            ]
+          }
+        ],
+        "expiresAt": "2999-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "type": "DelegationCompleted",
+      "message": "Delegation to agent '00000000-0000-0000-0000-000000000009' is waiting for the user's answer.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000015",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 9,
+      "data": {
+        "toolCallId": "delegate-1",
+        "targetAgentId": "00000000-0000-0000-0000-000000000009",
+        "targetAgentName": "VideoEditor",
+        "toolName": "delegate_to_VideoEditor",
+        "childRunId": "00000000-0000-0000-0000-000000000010",
+        "pendingToolCallId": "ask-1",
+        "status": "WaitingForInput",
+        "isError": true
+      }
+    }
+  ],
+  "eventsAfterQuestion": [
+    {
+      "type": "DelegationCompleted",
+      "message": "Delegation to agent '00000000-0000-0000-0000-000000000009' is waiting for the user's answer.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000015",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 9,
+      "data": {
+        "toolCallId": "delegate-1",
+        "targetAgentId": "00000000-0000-0000-0000-000000000009",
+        "targetAgentName": "VideoEditor",
+        "toolName": "delegate_to_VideoEditor",
+        "childRunId": "00000000-0000-0000-0000-000000000010",
+        "pendingToolCallId": "ask-1",
+        "status": "WaitingForInput",
+        "isError": true
+      }
+    },
+    {
+      "type": "UserQuestionAnswered",
+      "message": "Question ask-1 dismissed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000016",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 10,
+      "data": {
+        "toolCallId": "ask-1",
+        "status": "dismissed"
+      }
+    },
+    {
+      "type": "RunCancelled",
+      "message": "Run stopped: a new message replaced the pending question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000017",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 11,
+      "data": {
+        "reason": "question_superseded"
+      }
+    },
+    {
+      "type": "ToolCallCompleted",
+      "message": "Tool 'ask_user_question' (ask-1) completed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000018",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 12,
+      "data": {
+        "toolCallId": "ask-1",
+        "toolName": "ask_user_question",
+        "result": "{\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+        "isError": false
+      }
+    }
+  ],
+  "history": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "role": "user",
+      "content": "delegate the video",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 1,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "role": "assistant",
+      "content": "",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 2,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000019",
+      "role": "user",
+      "content": "never mind",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 4,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000021",
+      "role": "assistant",
+      "content": "Echo: never mind",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 5,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    }
+  ],
+  "historyEvents": [
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000004",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 1,
+      "data": {
+        "input": "delegate the video",
+        "inputCharacters": 18,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 2954 | Output: 14 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000006",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 2,
+      "data": {
+        "tokens": {
+          "inputTokens": 2954,
+          "outputTokens": 14,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 2968,
+          "billableInputTokens": 2954,
+          "totalProcessedTokens": 2968
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 2968
+      }
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: delegate_to_videoeditor.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000007",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 3,
+      "data": {
+        "tools": [
+          {
+            "callId": "delegate-1",
+            "name": "delegate_to_videoeditor"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "DelegationStarted",
+      "message": "Delegating to agent 'VideoEditor'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000008",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 4,
+      "data": {
+        "toolCallId": "delegate-1",
+        "targetAgentId": "00000000-0000-0000-0000-000000000009",
+        "targetAgentName": "VideoEditor",
+        "toolName": "delegate_to_VideoEditor",
+        "task": "ask me about the video",
+        "childRunId": "00000000-0000-0000-0000-000000000010",
+        "continuesRunId": null
+      }
+    },
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'VideoEditor'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000011",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 5,
+      "data": {
+        "input": "ask me about the video",
+        "inputCharacters": 22,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 6 | Output: 91 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000012",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 6,
+      "data": {
+        "tokens": {
+          "inputTokens": 6,
+          "outputTokens": 91,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 97,
+          "billableInputTokens": 6,
+          "totalProcessedTokens": 97
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 97
+      }
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: ask_user_question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000013",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 7,
+      "data": {
+        "tools": [
+          {
+            "callId": "ask-1",
+            "name": "ask_user_question"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "UserQuestionAsked",
+      "message": "The agent is asking the user a question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000014",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 8,
+      "data": {
+        "toolCallId": "ask-1",
+        "questions": [
+          {
+            "header": "Format",
+            "question": "Which format should the video use?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "9:16 (Recommended)",
+                "description": "Vertical, for Reels and Shorts.",
+                "preview": null
+              },
+              {
+                "label": "16:9",
+                "description": "Landscape.",
+                "preview": null
+              }
+            ]
+          },
+          {
+            "header": "Extras",
+            "question": "Which extras do you want?",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "Captions",
+                "description": null,
+                "preview": null
+              },
+              {
+                "label": "Music",
+                "description": null,
+                "preview": null
+              }
+            ]
+          }
+        ],
+        "expiresAt": "2999-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "type": "DelegationCompleted",
+      "message": "Delegation to agent '00000000-0000-0000-0000-000000000009' is waiting for the user's answer.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000015",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 9,
+      "data": {
+        "toolCallId": "delegate-1",
+        "targetAgentId": "00000000-0000-0000-0000-000000000009",
+        "targetAgentName": "VideoEditor",
+        "toolName": "delegate_to_VideoEditor",
+        "childRunId": "00000000-0000-0000-0000-000000000010",
+        "pendingToolCallId": "ask-1",
+        "status": "WaitingForInput",
+        "isError": true
+      }
+    },
+    {
+      "type": "UserQuestionAnswered",
+      "message": "Question ask-1 dismissed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000016",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 10,
+      "data": {
+        "toolCallId": "ask-1",
+        "status": "dismissed"
+      }
+    },
+    {
+      "type": "RunCancelled",
+      "message": "Run stopped: a new message replaced the pending question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000017",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 11,
+      "data": {
+        "reason": "question_superseded"
+      }
+    },
+    {
+      "type": "ToolCallCompleted",
+      "message": "Tool 'ask_user_question' (ask-1) completed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000018",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": "00000000-0000-0000-0000-000000000002",
+      "sourceRunId": "00000000-0000-0000-0000-000000000010",
+      "agentName": "VideoEditor",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 12,
+      "data": {
+        "toolCallId": "ask-1",
+        "toolName": "ask_user_question",
+        "result": "{\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+        "isError": false
+      }
+    },
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000022",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "rootRunId": "00000000-0000-0000-0000-000000000020",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 1,
+      "data": {
+        "input": "never mind",
+        "inputCharacters": 10,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "OutputDeltaProduced",
+      "message": "Echo: never mind",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000023",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "rootRunId": "00000000-0000-0000-0000-000000000020",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 2,
+      "data": "Echo: never mind"
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 2985 | Output: 4 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000024",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "rootRunId": "00000000-0000-0000-0000-000000000020",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 3,
+      "data": {
+        "tokens": {
+          "inputTokens": 2985,
+          "outputTokens": 4,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 2989,
+          "billableInputTokens": 2985,
+          "totalProcessedTokens": 2989
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 2989
+      }
+    },
+    {
+      "type": "RunCompleted",
+      "message": "Run completed for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000025",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000020",
+      "rootRunId": "00000000-0000-0000-0000-000000000020",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000005",
+      "sequence": 4,
+      "data": {
+        "output": "Echo: never mind",
+        "outputCharacters": 16,
+        "outputTruncated": false,
+        "iterations": 0,
+        "toolCalls": 0,
+        "reason": null,
+        "cappedBy": null
+      }
+    }
+  ]
+}

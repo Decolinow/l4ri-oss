@@ -66,14 +66,12 @@ public sealed class MongoAgentRunEventStore : IAgentRunEventStore, IMongoCollect
     }
 
     /// <inheritdoc/>
-    /// <remarks>Creates six non-unique indexes: (root run, sequence), run, (run, sequence descending), source run, (tenant, session, timestamp) and (session, timestamp, sequence).</remarks>
+    /// <remarks>Creates five non-unique indexes: (root run, sequence), (run, sequence descending), source run, (tenant, session, timestamp) and (session, timestamp, sequence), and drops the index on the run alone that earlier versions created.</remarks>
     public async Task MigrateAsync(CancellationToken cancellationToken)
     {
         var byRunKeys = Builders<MongoAgentRunEventEnvelope>.IndexKeys
             .Ascending(e => e.RootRunId)
             .Ascending(e => e.Sequence);
-        var byOwnRunKeys = Builders<MongoAgentRunEventEnvelope>.IndexKeys
-            .Ascending(e => e.RunId);
         // The seed of a resumed run's counter: the highest sequence of the run's own stream.
         var byOwnRunSequenceKeys = Builders<MongoAgentRunEventEnvelope>.IndexKeys
             .Ascending(e => e.RunId)
@@ -95,39 +93,78 @@ public sealed class MongoAgentRunEventStore : IAgentRunEventStore, IMongoCollect
         await _events.Indexes.CreateManyAsync(
             [
                 new CreateIndexModel<MongoAgentRunEventEnvelope>(byRunKeys),
-                new CreateIndexModel<MongoAgentRunEventEnvelope>(byOwnRunKeys),
                 new CreateIndexModel<MongoAgentRunEventEnvelope>(byOwnRunSequenceKeys),
                 new CreateIndexModel<MongoAgentRunEventEnvelope>(bySourceRunKeys),
                 new CreateIndexModel<MongoAgentRunEventEnvelope>(bySessionKeys),
                 new CreateIndexModel<MongoAgentRunEventEnvelope>(bySessionOnlyKeys)
             ],
             cancellationToken: cancellationToken);
+
+        // A prefix of (run, sequence): it served nothing that index does not, and every appended event updated it.
+        using var cursor = await _events.Indexes.ListAsync(cancellationToken);
+        var indexes = await cursor.ToListAsync(cancellationToken);
+        if (indexes.Any(index => index["name"].AsString == "RunId_1"))
+        {
+            try
+            {
+                await _events.Indexes.DropOneAsync("RunId_1", cancellationToken);
+            }
+            catch (MongoCommandException exception) when (exception.CodeName == "IndexNotFound")
+            {
+                // Another replica dropped it between the list and the drop.
+            }
+        }
     }
+
+    private static MongoAgentRunEventEnvelope ToEnvelope(AgentRunEvent runEvent) => new(
+        runEvent.EventId,
+        runEvent.RootRunId ?? runEvent.RunId,
+        runEvent.RunId,
+        runEvent.SourceRunId,
+        runEvent.SessionId,
+        runEvent.TenantId,
+        runEvent.Sequence,
+        runEvent.Timestamp,
+        JsonSerializer.Serialize(runEvent));
 
     /// <inheritdoc/>
     /// <remarks>Upserts by event id; a missing root run id is stored as the event's own run id.</remarks>
     public async ValueTask AppendAsync(AgentRunEvent runEvent, CancellationToken cancellationToken = default)
     {
-        var envelope = new MongoAgentRunEventEnvelope(
-            runEvent.EventId,
-            runEvent.RootRunId ?? runEvent.RunId,
-            runEvent.RunId,
-            runEvent.SourceRunId,
-            runEvent.SessionId,
-            runEvent.TenantId,
-            runEvent.Sequence,
-            runEvent.Timestamp,
-            JsonSerializer.Serialize(runEvent));
-
         // The global Redis feed is intentionally replayable. Upsert by the
         // immutable event id makes storage idempotent when an observer
         // restarts or when more than one application instance consumes the
         // same fan-out stream.
         await _events.ReplaceOneAsync(
             e => e.Id == runEvent.EventId,
-            envelope,
+            ToEnvelope(runEvent),
             new ReplaceOptions { IsUpsert = true },
             cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>One unordered bulk write of upserts by event id (the same replace as <see cref="AppendAsync"/>), so a batch that is delivered again overwrites what it stored the first time; an id that is repeated in the batch keeps the later event.</remarks>
+    public async ValueTask AppendBatchAsync(IReadOnlyList<AgentRunEvent> runEvents, CancellationToken cancellationToken = default)
+    {
+        if (runEvents.Count == 0)
+        {
+            return;
+        }
+
+        // Two upserts of one id in one bulk write would race each other: keep the later event of each id, in the order of the batch.
+        var lastOfEachId = new Dictionary<Guid, AgentRunEvent>(runEvents.Count);
+        foreach (var runEvent in runEvents)
+        {
+            lastOfEachId[runEvent.EventId] = runEvent;
+        }
+
+        var writes = lastOfEachId.Values
+            .Select(runEvent => new ReplaceOneModel<MongoAgentRunEventEnvelope>(
+                Builders<MongoAgentRunEventEnvelope>.Filter.Eq(e => e.Id, runEvent.EventId),
+                ToEnvelope(runEvent))
+            { IsUpsert = true })
+            .ToList();
+        await _events.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -175,12 +212,44 @@ public sealed class MongoAgentRunEventStore : IAgentRunEventStore, IMongoCollect
     }
 
     /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<AgentRunEvent>> GetByRunAsync(
+        string tenantId,
+        AgentRunId rootRunId,
+        long afterSequence,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(tenantId)) return [];
+        var effectiveRoot = rootRunId;
+        var anyMatch = await _events
+            .Find(e => e.TenantId == tenantId && (e.RootRunId == rootRunId || e.RunId == rootRunId || e.SourceRunId == rootRunId))
+            .Limit(1)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (anyMatch is not null)
+        {
+            effectiveRoot = anyMatch.RootRunId;
+        }
+
+        var documents = await _events
+            .Find(e => e.TenantId == tenantId && e.RootRunId == effectiveRoot && e.RunId == effectiveRoot && e.Sequence > afterSequence)
+            .SortBy(e => e.Sequence)
+            .ToListAsync(cancellationToken);
+
+        return Deserialize(OnlyRootScoped(documents));
+    }
+
+    /// <inheritdoc/>
     /// <remarks>Ordered by timestamp then sequence and capped at <paramref name="limit"/> documents <em>before</em> the non-root copies are filtered out, so fewer than <paramref name="limit"/> events can be returned. The query is not scoped by tenant (the port has no tenant argument).</remarks>
     public async ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionAsync(
         string sessionId,
         int limit = 5_000,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
         var documents = await _events
             .Find(e => e.SessionId == sessionId)
             .SortBy(e => e.Timestamp)
@@ -188,6 +257,71 @@ public sealed class MongoAgentRunEventStore : IAgentRunEventStore, IMongoCollect
             .Limit(limit)
             .ToListAsync(cancellationToken);
 
+        return Deserialize(OnlyRootScoped(documents));
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionNewestAsync(
+        string sessionId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        var documents = await _events
+            .Find(e => e.SessionId == sessionId)
+            .SortByDescending(e => e.Timestamp)
+            .ThenByDescending(e => e.Sequence)
+            .Limit(limit)
+            .ToListAsync(cancellationToken);
+        documents.Reverse();
+        return Deserialize(OnlyRootScoped(documents));
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionAsync(
+        string tenantId,
+        string sessionId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        var documents = await _events
+            .Find(e => e.TenantId == tenantId && e.SessionId == sessionId)
+            .SortBy(e => e.Timestamp)
+            .ThenBy(e => e.Sequence)
+            .Limit(limit)
+            .ToListAsync(cancellationToken);
+
+        return Deserialize(OnlyRootScoped(documents));
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionNewestAsync(
+        string tenantId,
+        string sessionId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return [];
+        }
+
+        var documents = await _events
+            .Find(e => e.TenantId == tenantId && e.SessionId == sessionId)
+            .SortByDescending(e => e.Timestamp)
+            .ThenByDescending(e => e.Sequence)
+            .Limit(limit)
+            .ToListAsync(cancellationToken);
+        documents.Reverse();
         return Deserialize(OnlyRootScoped(documents));
     }
 
@@ -214,4 +348,62 @@ public sealed class MongoAgentRunEventStore : IAgentRunEventStore, IMongoCollect
             .Where(evt => evt is not null)
             .Select(evt => evt!)
             .ToArray();
+
+    /// <inheritdoc/>
+    public async ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        var builder = Builders<MongoAgentRunEventEnvelope>.Filter;
+        var result = await _events.DeleteManyAsync(
+            builder.And(
+                builder.Eq(e => e.TenantId, tenantId),
+                builder.Or(builder.In(e => e.RootRunId, runIds), builder.In(e => e.RunId, runIds))),
+            cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the events filed under the session and the native events of the delegated child runs whose root run is one of the session's root runs.</remarks>
+    public async ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        var rootRunIds = await _events
+            .Find(e => e.TenantId == tenantId && e.SessionId == sessionId)
+            .Project(e => e.RootRunId)
+            .ToListAsync(cancellationToken);
+        var filter = Builders<MongoAgentRunEventEnvelope>.Filter.And(
+            Builders<MongoAgentRunEventEnvelope>.Filter.Eq(e => e.TenantId, tenantId),
+            Builders<MongoAgentRunEventEnvelope>.Filter.Or(
+                Builders<MongoAgentRunEventEnvelope>.Filter.Eq(e => e.SessionId, sessionId),
+                Builders<MongoAgentRunEventEnvelope>.Filter.In(e => e.RootRunId, rootRunIds.Distinct())));
+        var result = await _events.DeleteManyAsync(filter, cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Finds at most <paramref name="batchSize"/> event ids older than the cutoff and removes them by id.</remarks>
+    public async ValueTask<int> DeleteOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        var ids = await _events
+            .Find(e => e.Timestamp < cutoff)
+            .Limit(batchSize)
+            .Project(e => e.Id)
+            .ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var result = await _events.DeleteManyAsync(e => ids.Contains(e.Id), cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<int> DeleteOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        var ids = await _events
+            .Find(e => e.TenantId == tenantId && e.Timestamp < cutoff)
+            .Limit(batchSize)
+            .Project(e => e.Id)
+            .ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var result = await _events.DeleteManyAsync(e => ids.Contains(e.Id), cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
 }

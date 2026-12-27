@@ -37,6 +37,55 @@ public sealed class ElevenLabsSpeechSynthesisClientTests
     private static JsonElement Body(FakeHttpMessageHandler handler)
         => JsonDocument.Parse(handler.Requests[0].Body).RootElement.Clone();
 
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(true, null, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    public async Task SynthesizeAsync_SendsEnableLoggingFalseOnlyForZeroRetention(bool option, bool? requested, bool sent)
+    {
+        var handler = new FakeHttpMessageHandler(_ => Audio());
+
+        await Client(handler, Options(o => o.ZeroRetention = option)).SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello there", ZeroRetention: requested), TestContext.Current.CancellationToken);
+
+        Assert.Equal(sent, handler.Requests[0].Uri!.Query.Contains("enable_logging=false", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_SaysZeroRetentionWasRefusedWithoutRepeating()
+    {
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+
+        var exception = await Assert.ThrowsAsync<ElevenLabsException>(() => Client(handler, Options(o => o.ZeroRetention = true))
+            .SynthesizeAsync(new SpeechSynthesisRequest("Hello there"), TestContext.Current.CancellationToken));
+
+        Assert.Contains("zero-retention", exception.Message, StringComparison.Ordinal);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_ReadsTheDurationOfRawPcmFromTheRateInTheOutputFormat()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Bytes(new byte[64000], "application/octet-stream"));
+
+        var result = await Client(handler).SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello there", OutputFormat: "pcm_16000"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.DurationSeconds);
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_LeavesTheDurationEmptyForAFormatItCannotMeasure()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Bytes(new byte[64000], "audio/ogg"));
+
+        var result = await Client(handler).SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello there", OutputFormat: "opus_48000_64"), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.DurationSeconds);
+    }
+
     [Fact]
     public async Task SynthesizeAsync_ReportsCharacterCostFromTheResponseHeader()
     {
@@ -301,7 +350,19 @@ public sealed class ElevenLabsSpeechSynthesisClientTests
     }
 
     [Fact]
-    public async Task A5xxIsRetriedUpToMaxRetries()
+    public async Task A500OnTheSpeechPostMakesExactlyOneRequest()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.InternalServerError));
+        var client = Client(handler, Options(o => o.MaxRetries = 3));
+
+        await Assert.ThrowsAsync<ElevenLabsException>(() => client.SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello"), TestContext.Current.CancellationToken));
+
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task A5xxOnTheSpeechCallIsNotRepeatedBecauseItMayAlreadyBeBilled()
     {
         var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.ServiceUnavailable));
         var client = Client(handler, Options(o => o.MaxRetries = 2));
@@ -310,7 +371,34 @@ public sealed class ElevenLabsSpeechSynthesisClientTests
             new SpeechSynthesisRequest("Hello"), TestContext.Current.CancellationToken));
 
         Assert.Equal(ElevenLabsErrorCategory.Unavailable, exception.Category);
-        Assert.Equal(3, handler.Requests.Count);
+        Assert.True(exception.IsOutcomeUnknown);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheCapFailsAtOnceWithoutWaiting()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)));
+        var client = Client(handler);
+
+        var exception = await Assert.ThrowsAsync<ElevenLabsException>(() => client.SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(ElevenLabsErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheConfiguredCapFailsAtOnce()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(10)));
+        var client = Client(handler, Options(o => o.MaxRetryAfterSeconds = 5));
+
+        var exception = await Assert.ThrowsAsync<ElevenLabsException>(() => client.SynthesizeAsync(
+            new SpeechSynthesisRequest("Hello"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(ElevenLabsErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

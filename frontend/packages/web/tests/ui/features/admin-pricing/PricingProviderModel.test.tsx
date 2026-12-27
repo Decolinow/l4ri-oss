@@ -56,7 +56,7 @@ describe('Pricing: Add price for a model not listed, provider and model choices'
         });
       }
       if (method === 'GET' && url.endsWith('/api/admin/pricing/overview')) return jsonResponse(emptyOverview);
-      const catalog = /\/api\/admin\/modules\/([^/]+)\/model-options$/.exec(url);
+      const catalog = /\/api\/admin\/modules\/([^/]+)\/model-options\?kind=[a-z]+$/.exec(url);
       if (method === 'GET' && catalog) {
         record(method, url);
         return jsonResponse(catalogs[decodeURIComponent(catalog[1])] ?? { module: catalog[1], available: false, error: null, models: [] });
@@ -125,7 +125,7 @@ describe('Pricing: Add price for a model not listed, provider and model choices'
     await openNewOverride();
 
     await chooseProvider('OpenRouter');
-    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/api/admin/modules/openrouter/model-options'))).toBe(true));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/api/admin/modules/openrouter/model-options?kind=chat'))).toBe(true));
     await openModelSelect();
     fireEvent.click(await screen.findByRole('option', { name: /Embedding small/ }));
 
@@ -135,6 +135,19 @@ describe('Pricing: Add price for a model not listed, provider and model choices'
       provider: 'openrouter',
       modelName: 'openai/text-embedding-3-small',
     });
+  });
+
+  it('asks the catalog for the chosen kind again when the kind changes', async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    global.fetch = mockFetch({}, (method, url) => calls.push({ method, url })) as unknown as typeof fetch;
+    await openNewOverride();
+
+    await chooseProvider('OpenRouter');
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/openrouter/model-options?kind=chat'))).toBe(true));
+    fireEvent.mouseDown(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Kind' }));
+    fireEvent.click(await screen.findByTitle(/^image/i));
+
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/openrouter/model-options?kind=image'))).toBe(true));
   });
 
   it('takes a model that is not in the catalog through the custom entry', async () => {

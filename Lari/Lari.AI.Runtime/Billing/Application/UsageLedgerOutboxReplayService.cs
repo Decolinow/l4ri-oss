@@ -1,5 +1,6 @@
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Shared.Concurrency;
+using Lari.AI.Runtime.Shared.Concurrency;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +27,7 @@ public sealed class UsageLedgerOutboxReplayService : BackgroundService
     private readonly IDistributedLockService? _locks;
     private readonly ILogger<UsageLedgerOutboxReplayService>? _logger;
     private readonly TimeProvider _time;
+    private readonly IUsageRollupStore? _rollups;
 
     /// <summary>Creates the service.</summary>
     public UsageLedgerOutboxReplayService(
@@ -34,8 +36,10 @@ public sealed class UsageLedgerOutboxReplayService : BackgroundService
         IEmbeddingUsageStore? store = null,
         IDistributedLockService? locks = null,
         ILogger<UsageLedgerOutboxReplayService>? logger = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        IUsageRollupStore? rollups = null)
     {
+        _rollups = rollups;
         _outbox = outbox;
         _store = store;
         _options = options;
@@ -95,7 +99,25 @@ public sealed class UsageLedgerOutboxReplayService : BackgroundService
                         }
                     }
 
-                    written += await ReplayFilesAsync(orphans, cancellationToken);
+                    if (lease is null)
+                    {
+                        written += await ReplayFilesAsync(orphans, cancellationToken);
+                    }
+                    else
+                    {
+                        // The lease is renewed while the orphans are replayed, and the replay stops when it is lost.
+                        var replayed = 0;
+                        var held = await DistributedLockRenewal.RunWithRenewalAsync(
+                            lease,
+                            _time,
+                            async token => replayed = await ReplayFilesAsync(orphans, token),
+                            cancellationToken);
+                        written += replayed;
+                        if (!held)
+                        {
+                            _logger?.LogWarning("The lease of the ledger outbox orphans was lost during the replay; another instance may replay them, and this one stopped.");
+                        }
+                    }
                 }
                 finally
                 {
@@ -135,6 +157,7 @@ public sealed class UsageLedgerOutboxReplayService : BackgroundService
             try
             {
                 await _store!.RecordAsync(record, cancellationToken);
+                await LateUsageRows.MarkDayDirtyAsync(_rollups, record.TenantId, record.Timestamp, _time.GetUtcNow(), _logger, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

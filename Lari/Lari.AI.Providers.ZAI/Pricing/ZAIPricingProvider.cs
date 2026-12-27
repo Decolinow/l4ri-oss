@@ -96,6 +96,7 @@ public sealed class ZAIPricingProvider : IPricingProvider
     // Source: https://docs.z.ai/guides/overview/pricing
     private static readonly ModelPricing[] DefaultPricing =
     [
+        new("glm-5.4", 1.40m, 4.40m, 0.26m, 0m),
         new("glm-5.3", 1.40m, 4.40m, 0.26m, 0m),
         new("glm-5.3-flash", 0.15m, 0.50m, 0.03m, 0m),
         new("glm-5.3-flashx", 0.37m, 1.25m, 0.075m, 0m),

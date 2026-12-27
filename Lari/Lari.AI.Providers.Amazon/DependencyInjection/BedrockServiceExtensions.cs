@@ -48,6 +48,7 @@ public static class BedrockServiceExtensions
                 section["AllowedEndpointHosts"],
                 section.GetSection("AllowedEndpointHosts").GetChildren().Select(child => child.Value),
                 policy.AllowedEndpointHosts);
+            policy.AllowHostCredentials = bool.TryParse(section["AllowHostCredentials"], out var allowed) && allowed;
         });
 
         services.AddOptions<BedrockOptions>()
@@ -124,8 +125,10 @@ public static class BedrockServiceExtensions
             new BedrockPricingProvider(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient("lari-bedrock-pricing"),
                 sp.GetRequiredService<IOptions<BedrockOptions>>().Value.Region,
-                cancellationToken => sp.GetRequiredService<BedrockChatClient>()
-                    .ListPricingModelsAsync(cancellationToken)));
+                cancellationToken => sp.GetRequiredService<IOptions<BedrockHostPolicy>>().Value.HasIdentity(
+                        sp.GetRequiredService<IOptions<BedrockOptions>>().Value, sp.GetRequiredService<IConfiguration>())
+                    ? sp.GetRequiredService<BedrockChatClient>().ListPricingModelsAsync(cancellationToken)
+                    : Task.FromResult<IReadOnlyList<BedrockPricingModelInfo>>([])));
 
         return services;
     }
@@ -143,7 +146,7 @@ public static class BedrockServiceExtensions
                 new ModuleParameterDefinition("AccessKey", "Access Key", "AWS access key ID", IsRequired: false, IsSecret: true),
                 new ModuleParameterDefinition("SecretKey", "Secret Key", "AWS secret access key", IsRequired: false, IsSecret: true),
                 new ModuleParameterDefinition("SessionToken", "Session Token", "AWS session token", IsRequired: false, IsSecret: true),
-                new ModuleParameterDefinition("ProfileName", "Profile Name", "AWS shared profile used to resolve credentials", IsRequired: false, IsSecret: false),
+                new ModuleParameterDefinition("ProfileName", "Profile Name", "AWS shared profile of the host used to resolve credentials. Set by the operator only (Modules:amazon:ProfileName); a tenant cannot choose it.", IsRequired: false, IsSecret: false) { IsReadOnly = true },
                 new ModuleParameterDefinition("MaxRetries", "Max Retries", "Maximum AWS SDK retry attempts", IsRequired: false, IsSecret: false) { AgentOverridable = true, AgentOverrideCeiling = true, Type = ModuleParameterType.Int, Min = 0, Max = 10 },
                 new ModuleParameterDefinition("Timeout", "Timeout", "Per-request timeout (TimeSpan)", IsRequired: false, IsSecret: false) { Type = ModuleParameterType.String, ValidationPattern = @"^(\d+\.)?\d{1,2}:\d{2}:\d{2}(\.\d+)?$", FormatHint = "hh:mm:ss" },
                 new ModuleParameterDefinition("EndpointOverride", "Endpoint Override", "Override the SDK-computed service endpoint (https, on the host operator list Lari:Providers:Bedrock:AllowedEndpointHosts)", IsRequired: false, IsSecret: false) { Type = ModuleParameterType.Url },

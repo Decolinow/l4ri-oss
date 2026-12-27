@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { theme as antdTheme } from 'antd';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LariThemeProvider } from '../../../../dist/design-system/theme/LariThemeProvider.js';
 import { LariDensity, useLariDensity } from '../../../../dist/design-system/theme/LariDensity.js';
 import { createLariThemeConfig } from '../../../../dist/design-system/theme/lariThemeConfig.js';
@@ -21,6 +21,39 @@ beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
 describe('density tokens', () => {
+  test('a coarse pointer or a phone window raises every control height to 44, in nested densities too', () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('pointer: coarse'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }));
+    try {
+      render(
+        <LariThemeProvider>
+          <Probe id="outer" />
+          <LariDensity density="compact"><Probe id="inner" /></LariDensity>
+        </LariThemeProvider>,
+      );
+      expect(screen.getByTestId('outer').textContent).toBe('44/44/44/comfortable');
+      expect(screen.getByTestId('inner').textContent).toBe('44/44/44/compact');
+    } finally {
+      window.matchMedia = original;
+    }
+    for (const mode of ['light', 'dark'] as const) {
+      const config = createLariThemeConfig(mode, 'compact', true);
+      const token = antdTheme.getDesignToken(config);
+      expect([token.controlHeight, token.controlHeightSM]).toEqual([44, 44]);
+      expect(config.components?.Menu).toMatchObject({ itemHeight: 44 });
+      expect(createLariThemeConfig(mode).components?.Menu).toMatchObject({ itemHeight: 38 });
+    }
+  });
+
   test('the theme config resolves 40/44/32 comfortable and 32/40/24 compact in both modes', () => {
     for (const mode of ['light', 'dark'] as const) {
       const comfortable = antdTheme.getDesignToken(createLariThemeConfig(mode));

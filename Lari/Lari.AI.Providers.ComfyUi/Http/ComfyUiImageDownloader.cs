@@ -60,7 +60,50 @@ internal sealed class ComfyUiImageDownloader(ComfyUiRequestSender sender, long m
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Downloads an output video; the body must have the signature of an MP4 or WebM file.</summary>
+    public async Task<ComfyUiDownloadedImage> DownloadVideoAsync(ComfyUiOutputFile file, CancellationToken cancellationToken)
+    {
+        file.Validate();
+        var query = $"filename={Uri.EscapeDataString(file.Filename)}&subfolder={Uri.EscapeDataString(file.Subfolder)}"
+            + $"&type={ComfyUiOutputFile.OutputType}";
+        return await sender.SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, sender.Url("view", query)),
+            async (response, token) =>
+            {
+                var bytes = await ReadBytesAsync(response, token).ConfigureAwait(false);
+                var contentType = DetectVideoContentType(bytes)
+                    ?? throw new ComfyUiException("ComfyUI returned a file that is not an MP4 or WebM video.", ComfyUiErrorCategory.InvalidOutput);
+                return new ComfyUiDownloadedImage(bytes, contentType);
+            },
+            isRead: true,
+            timeout,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static string? DetectVideoContentType(byte[] b)
+    {
+        if (b.Length < 12)
+        {
+            return null;
+        }
+
+        if (b.AsSpan(4, 4).SequenceEqual("ftyp"u8))
+        {
+            return "video/mp4";
+        }
+
+        return b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3 ? "video/webm" : null;
+    }
+
     private async Task<ComfyUiDownloadedImage> ReadImageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var bytes = await ReadBytesAsync(response, cancellationToken).ConfigureAwait(false);
+        var contentType = DetectContentType(bytes)
+            ?? throw new ComfyUiException("ComfyUI returned a file that is not a PNG, JPEG or WebP image.", ComfyUiErrorCategory.InvalidOutput);
+        return new ComfyUiDownloadedImage(bytes, contentType);
+    }
+
+    private async Task<byte[]> ReadBytesAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.Content.Headers.ContentLength is { } declared && declared > maxBytes)
         {
@@ -87,10 +130,7 @@ internal sealed class ComfyUiImageDownloader(ComfyUiRequestSender sender, long m
             buffer.Write(chunk, 0, read);
         }
 
-        var bytes = buffer.ToArray();
-        var contentType = DetectContentType(bytes)
-            ?? throw new ComfyUiException("ComfyUI returned a file that is not a PNG, JPEG or WebP image.", ComfyUiErrorCategory.InvalidOutput);
-        return new ComfyUiDownloadedImage(bytes, contentType);
+        return buffer.ToArray();
     }
 
     private ComfyUiException TooLarge()

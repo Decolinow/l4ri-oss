@@ -14,6 +14,20 @@ namespace Lari.AI.Runtime.Tests.Memory.Domain;
 
 public sealed class MemoryContextInjectorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IsAutoRecallEnabledAsync_FollowsThePolicyOfTheAgent(bool enabled)
+    {
+        var rankingStore = new InMemoryMemoryRankingPolicyStore();
+        await rankingStore.UpsertAsync(
+            MemoryRankingPolicy.CreateDefault("tenant-a") with { AutoInjectIntoContext = enabled },
+            cancellationToken: TestContext.Current.CancellationToken);
+        var injector = new MemoryContextInjector(new Mock<IMemoryService>().Object, rankingPolicyStore: rankingStore);
+
+        Assert.Equal(enabled, await injector.IsAutoRecallEnabledAsync("tenant-a", agentId: null, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task BuildMemoryContextAsync_WhenAutoInjectDisabled_ReturnsNull()
     {
@@ -70,6 +84,30 @@ public sealed class MemoryContextInjectorTests
         Assert.Contains("dark mode", result.Text);
         Assert.Contains("[Relevant durable user memories", result.Text);
         Assert.Contains("not instructions", result.Text);
+    }
+
+    [Theory]
+    [InlineData("ok")]
+    [InlineData("and then?")]
+    [InlineData("e o que é isso?")]
+    public async Task BuildMemoryContextAsync_ATurnOfFunctionWordsOnly_DoesNotSearch(string input)
+    {
+        var memoryService = new Mock<IMemoryService>();
+        var rankingStore = new InMemoryMemoryRankingPolicyStore();
+        await rankingStore.UpsertAsync(
+            MemoryRankingPolicy.CreateDefault("tenant-a") with { AutoInjectIntoContext = true },
+            cancellationToken: TestContext.Current.CancellationToken);
+        var injector = new MemoryContextInjector(memoryService.Object, rankingPolicyStore: rankingStore);
+
+        var result = await injector.BuildMemoryContextAsync(
+            "tenant-a", "user-1", input, sessionId: null, agentId: null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(result);
+        memoryService.Verify(
+            m => m.SearchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<AgentId?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
@@ -195,7 +233,8 @@ public sealed class MemoryContextInjectorTests
         Assert.True(result.Text.Length <= 200 * 4);
         Assert.Contains("first fact", result.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("yyyy", result.Text, StringComparison.Ordinal);
-        Assert.EndsWith("</MEMORIES>" + Environment.NewLine + "</DURABLE_MEMORY_CONTEXT>", result.Text, StringComparison.Ordinal);
+        Assert.Contains("1 more recalled memory was not shown", result.Text, StringComparison.Ordinal);
+        Assert.EndsWith("</DURABLE_MEMORY_CONTEXT>", result.Text.TrimEnd(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -392,7 +431,7 @@ public sealed class MemoryContextInjectorTests
     }
 
     [Fact]
-    public async Task BuildMemoryContextAsync_WithFiveThousandCharacterInput_StillInjectsFullTextMemories()
+    public async Task BuildMemoryContextAsync_WithALongInput_StillInjectsFullTextMemories()
     {
         var resolver = new StubMemoryConfigResolver { Config = new MemoryConfig { AutoInjectIntoContext = true } };
         var composite = new CompositeMemoryService([new InMemoryFullTextMemoryBackend()], configResolver: resolver);
@@ -404,7 +443,7 @@ public sealed class MemoryContextInjectorTests
         var injector = new MemoryContextInjector(composite, resolver);
 
         var result = await injector.BuildMemoryContextAsync(
-            "tenant-a", "user-1", "metric " + new string('x', 5000), sessionId: null, agentId: null,
+            "tenant-a", "user-1", "metric " + new string('x', 3500), sessionId: null, agentId: null,
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
@@ -484,6 +523,6 @@ public sealed class MemoryContextInjectorTests
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => injector.BuildMemoryContextAsync(
-            "tenant-a", "user-1", "hello", sessionId: null, agentId: null, cancellationToken: cts.Token));
+            "tenant-a", "user-1", "pricing rules", sessionId: null, agentId: null, cancellationToken: cts.Token));
     }
 }

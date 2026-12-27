@@ -234,6 +234,31 @@ public sealed class BudgetHoldTests
     }
 
     [Fact]
+    public async Task ParallelCallsWithRoomForOne_OnlyOneIsAdmittedAndTheOthersAreRefusedBeforeTheyStart()
+    {
+        var budgets = await BudgetsAsync(new LariBudget(Guid.NewGuid(), Tenant, null, BudgetLimitType.Currency, 10m, BudgetPeriod.Monthly, Currency: "USD"));
+        var holds = new InMemoryBudgetReservationStore(SharedClock);
+        var services = new[] { Service(budgets, holds), Service(budgets, holds) };
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 16).Select(index => Task.Run(async () =>
+        {
+            try
+            {
+                // Each call needs 6 of the 10 USD: the room is enough for one call, never for two.
+                await services[index % 2].ReserveUsdUpToAsync(Tenant, "u1", null, 6m, 6m, TimeSpan.FromMinutes(5), Ct);
+                return true;
+            }
+            catch (LariException exception) when (exception.Category == LariErrorCategory.BudgetExceeded)
+            {
+                return false;
+            }
+        }, Ct)));
+
+        Assert.Single(outcomes, admitted => admitted);
+        Assert.Equal(4m, (await services[0].GetHeadroomAsync(Tenant, "u1", null, Ct)).Usd);
+    }
+
+    [Fact]
     public async Task GenerationCostHoldsAreSharedAndCaseInsensitiveOnTheCurrency()
     {
         var budgets = await BudgetsAsync(new LariBudget(Guid.NewGuid(), Tenant, null, BudgetLimitType.Currency, 10m, BudgetPeriod.Monthly, Currency: "usd"));
@@ -296,6 +321,8 @@ public sealed class BudgetHoldTests
         await service.ReleaseReservationAsync(reservation, Ct);
         await service.ReserveTokensAsync(Tenant, "u1", null, 60, Ct);
         Assert.True(Interlocked.Read(ref fallbacks) >= 2);
+        // The host reads the same moment to show it on screen.
+        Assert.NotNull(Lari.AI.Runtime.LariDiagnostics.LastBudgetHoldFallback("local"));
     }
 
     [Fact]

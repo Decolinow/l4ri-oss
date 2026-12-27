@@ -109,6 +109,46 @@ public abstract class MemoryGraphStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoadMemory_ReadsOneRecordById_BoundToTheTenantAndTheUser()
+    {
+        var (store, records) = Require();
+        var tenant = NewTenant();
+        var ct = TestContext.Current.CancellationToken;
+        var content = "Trabalho na Acme Logística.";
+        var acme = Entity(tenant, "u1", "Acme Logística", "organization", content);
+        await store.ReplaceMemoryGraphAsync(Write(tenant, "u1", "m1", content, [acme], [Relation("m1", "user", "works_at", acme, content, "Trabalho na Acme Logística")]), ct);
+        await store.ReplaceMemoryGraphAsync(Write(tenant, "u1", "m2", "text", [], []), ct);
+
+        var loaded = await records.LoadMemoryAsync(tenant, "u1", "m1", ct);
+
+        Assert.Equal("m1", loaded!.Node.Id);
+        Assert.Equal("works_at", Assert.Single(loaded.Relations).Type);
+        Assert.Null(await records.LoadMemoryAsync(tenant, "u2", "m1", ct));
+        Assert.Null(await records.LoadMemoryAsync(NewTenant(), "u1", "m1", ct));
+        Assert.Null(await records.LoadMemoryAsync(tenant, "u1", "missing", ct));
+    }
+
+    [Fact]
+    public async Task Load_OrdersByTheInstantOfCreation_WhateverTheOffset()
+    {
+        var (store, records) = Require();
+        var tenant = NewTenant();
+        var ct = TestContext.Current.CancellationToken;
+        MemoryGraphWrite At(string id, DateTimeOffset createdAt)
+        {
+            var write = Write(tenant, "u1", id, "text", [], []);
+            return write with { Memory = write.Memory with { CreatedAt = createdAt } };
+        }
+
+        await store.ReplaceMemoryGraphAsync(At("later", new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero)), ct);
+        await store.ReplaceMemoryGraphAsync(At("earlier", new DateTimeOffset(2026, 3, 1, 11, 0, 0, TimeSpan.FromHours(3))), ct);
+
+        var loaded = await records.LoadUserAsync(tenant, "u1", 1, ct);
+
+        Assert.Equal("later", Assert.Single(loaded).Node.Id);
+    }
+
+    [Fact]
     public async Task Delete_RemovesTheMemoryAndItsEvidence_AndOnlyThatMemory()
     {
         var (store, records) = Require();

@@ -66,12 +66,23 @@ public static class GcsStorageServiceExtensions
         var projectId = ReadHostConfig(configuration, "ProjectId", "STORAGE_GCP_GCS_PROJECT_ID");
         var jsonCredentialsPath = ReadHostConfig(configuration, "JsonCredentialsPath", "STORAGE_GCP_GCS_JSON_CREDENTIALS_PATH");
 
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new GcsStorageOptions
+        var options = new GcsStorageOptions
         {
             Bucket = bucket ?? string.Empty,
             ProjectId = projectId,
             JsonCredentialsPath = jsonCredentialsPath,
-        }));
+        };
+        if (long.TryParse(ReadHostConfig(configuration, "MaxBufferedReadBytes", "STORAGE_GCP_GCS_MAX_BUFFERED_READ_BYTES"), out var maxBytes) && maxBytes > 0)
+        {
+            options.MaxBufferedReadBytes = maxBytes;
+        }
+
+        if (int.TryParse(ReadHostConfig(configuration, "MaxListedKeys", "STORAGE_GCP_GCS_MAX_LISTED_KEYS"), out var maxKeys) && maxKeys > 0)
+        {
+            options.MaxListedKeys = maxKeys;
+        }
+
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(options));
         services.AddSingleton<IObjectStorage, GcsObjectStorage>();
 
         return services;

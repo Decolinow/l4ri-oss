@@ -137,6 +137,19 @@ public abstract class ChannelOutboxStoreContractTests
     }
 
     [Fact]
+    public async Task HoldAsync_RecordsTheReason_UntilTheNextAttempt()
+    {
+        var store = CreateStore();
+        var id = await store.EnqueueAsync(TestFixtures.Envelope(), Now, CancellationToken.None);
+
+        await store.HoldAsync(id, Now.AddMinutes(15), "motivo", CancellationToken.None);
+        Assert.Equal("motivo", (await store.GetByIdAsync(id, CancellationToken.None))!.HoldReason);
+
+        await store.MarkSendingAsync(id, CancellationToken.None);
+        Assert.Null((await store.GetByIdAsync(id, CancellationToken.None))!.HoldReason);
+    }
+
+    [Fact]
     public async Task RefreshServiceWindowAsync_MakesHeldEntryDueAgain()
     {
         var store = CreateStore();

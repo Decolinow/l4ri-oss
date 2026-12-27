@@ -39,6 +39,7 @@ internal static class LedgerRowWriter
                 ParquetColumn<EmbeddingUsageRecord>.Bool("is_estimated", r => r.IsEstimated),
                 ParquetColumn<EmbeddingUsageRecord>.Bool("is_partial", r => r.IsPartial),
                 ParquetColumn<EmbeddingUsageRecord>.Bool("usage_unavailable", r => r.UsageUnavailable),
+                ParquetColumn<EmbeddingUsageRecord>.String("service_tier", r => r.ServiceTier),
             ],
             r => r.Timestamp);
     }

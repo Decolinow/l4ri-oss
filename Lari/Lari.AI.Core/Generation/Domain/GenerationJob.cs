@@ -40,3 +40,13 @@ public sealed record GenerationJobStatus(
     string? FailureCode = null,
     string? FailureMessage = null,
     string? Note = null);
+
+/// <summary>Outcome of <see cref="Ports.IDeletableGenerationClient.DeleteAsync"/>.</summary>
+public enum GenerationJobDeletion
+{
+    /// <summary>The provider no longer holds the job.</summary>
+    Deleted,
+
+    /// <summary>The provider refused because the job has not ended; nothing was deleted.</summary>
+    JobActive
+}

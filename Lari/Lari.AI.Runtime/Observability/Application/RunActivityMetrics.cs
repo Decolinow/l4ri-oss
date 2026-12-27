@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 namespace Lari.AI.Runtime.Observability.Application;
 
 /// <summary>
-/// The gauges <c>lari.runs.active{state}</c> (runs that are not finished, by state: created, queued, running, waitingforapproval)
+/// The gauges <c>lari.runs.active{state}</c> (runs that are not finished, by state: created, queued, running, waitingforapproval, waitingforinput)
 /// and <c>lari.approval.pending</c> (runs that wait for a tool-call decision). They count the run store for the whole
 /// installation and cache the figure for 15 seconds, so the load on the store does not depend on the scrape interval; every replica reports the
 /// same shared figure, and the panels take the max. Nothing is reported until the first count succeeded. No tenant, user or run is ever
@@ -42,7 +42,7 @@ public sealed class RunActivityMetrics : IHostedService, IDisposable
             "lari.runs.active",
             ObserveActive,
             unit: "{run}",
-            description: "Runs that are not finished, by state (created, queued, running, waitingforapproval); counted from the run store and cached for 15 s");
+            description: "Runs that are not finished, by state (created, queued, running, waitingforapproval, waitingforinput); counted from the run store and cached for 15 s");
         target.CreateObservableGauge(
             "lari.approval.pending",
             ObservePending,
@@ -66,6 +66,7 @@ public sealed class RunActivityMetrics : IHostedService, IDisposable
             State("queued", counts.Queued),
             State("running", counts.Running),
             State("waitingforapproval", counts.WaitingForApproval),
+            State("waitingforinput", counts.WaitingForInput),
         ];
 
         static Measurement<long> State(string state, long count)

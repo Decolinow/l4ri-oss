@@ -146,7 +146,8 @@ public sealed class PricingOverviewAdminController : ControllerBase
         foreach (var provider in _providers)
         {
             IEnumerable<ModelPricing> table;
-            try { table = await provider.GetAllPricingAsync(cancellationToken); }
+            // The pricing service holds each table for its cache window; a provider whose table is a live download is not fetched again per request.
+            try { table = (_pricing as IPricingTableSource) is { } cached ? await cached.GetProviderTableAsync(provider.ProviderName, cancellationToken) ?? [] : await provider.GetAllPricingAsync(cancellationToken); }
             catch (Exception exception) when (exception is not OperationCanceledException) { continue; }
 
             var canonical = CanonicalProvider(provider.ProviderName);
@@ -418,10 +419,23 @@ public sealed class PricingOverviewAdminController : ControllerBase
             foreach (var alias in info.Aliases) names.Add(alias);
         }
 
-        return names.Any(name => _configuration.GetSection($"Modules:{name}:Pricing").GetChildren()
-            .Any(child => PricingModelKeys.Matches(child.Key, row.ModelId)))
+        return names.Any(name => ConfiguredPricingKeys(name).Any(key => PricingModelKeys.Matches(key, row.ModelId)))
             ? HostConfigSource
             : source;
+    }
+
+    private readonly Dictionary<string, string[]> _configuredPricingKeys = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The model keys of <c>Modules:&lt;name&gt;:Pricing</c>, read once per request: the rows of a provider share them, and enumerating the configuration per row is slow.</summary>
+    private string[] ConfiguredPricingKeys(string name)
+    {
+        if (!_configuredPricingKeys.TryGetValue(name, out var keys))
+        {
+            keys = _configuration!.GetSection($"Modules:{name}:Pricing").GetChildren().Select(child => child.Key).ToArray();
+            _configuredPricingKeys[name] = keys;
+        }
+
+        return keys;
     }
 
     private string CanonicalProvider(string provider)

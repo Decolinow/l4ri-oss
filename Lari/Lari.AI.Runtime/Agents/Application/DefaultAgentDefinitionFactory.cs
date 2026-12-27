@@ -1,4 +1,5 @@
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 
 namespace Lari.AI.Runtime.Agents.Application;
@@ -12,6 +13,7 @@ public sealed record DefaultAgentOptions
         new("search_document", "Searches within a specific document of a shared knowledge collection.", []),
         new("search_memory", "Searches the authenticated user's durable memory.", []),
         new("save_memory", "Stores one durable memory for the authenticated user.", []),
+        new("delete_memory", "Forgets one durable memory of the authenticated user, after their approval.", []),
         new("search_skills", "Searches the available skill catalog.", []),
         new("read_skill", "Loads a skill's instructions and activates its tools for the current run.", []),
         new("read_file", "Reads a workspace file.", []),
@@ -22,7 +24,8 @@ public sealed record DefaultAgentOptions
         new("fetch_url_content", "Fetches web content from a URL.", []),
         new("get_current_datetime", "Gets the current date and time.", []),
         new("get_random_number", "Generates a random number.", []),
-        new("generate_guid", "Generates a GUID identifier.", [])
+        new("generate_guid", "Generates a GUID identifier.", []),
+        new(UserQuestionTool.Name, "Asks the user to choose between a few options.", [])
     ]);
 
     /// <summary>Name of the chat client (provider module) the agent uses. Empty by default.</summary>
@@ -31,6 +34,9 @@ public sealed record DefaultAgentOptions
     public string ModelId { get; init; } = string.Empty;
     /// <summary>The tools the agent is given. Empty by default.</summary>
     public IReadOnlyList<ToolDescriptor> Tools { get; init; } = Array.Empty<ToolDescriptor>();
+
+    /// <summary>Whether the agent is offered <c>plan_start</c> (see <see cref="AgentDefinition.AllowPlans"/>). Off by default.</summary>
+    public bool AllowPlans { get; init; }
 
     /// <summary>
     /// Creates the default community tool catalog for the built-in orchestrator.
@@ -111,7 +117,8 @@ public static class DefaultAgentDefinitionFactory
            brand, or product is when a specialist can look it up. Ask one concise,
            targeted question only after the specialist reports that no unique match or
            safe draft path exists, or when a decision genuinely requires the user's
-           authorization (such as spend, publication, or an irreversible action).
+           authorization (such as spend, publication, or an irreversible action). When that
+           question has a few clear answers and ask_user_question is visible, ask with it.
         3. For documentary facts, first make sure the relevant knowledge-search
            capability is visible: if it is provided by a listed skill, read/activate
            that skill before attempting the search. Then search the most relevant
@@ -125,7 +132,13 @@ public static class DefaultAgentDefinitionFactory
         3a. When the request may depend on a durable preference, decision, constraint,
             profile fact, or prior working agreement, search memory with a focused query
             before answering or delegating. Do not search memory mechanically on
-            unrelated turns. If the user explicitly asks you to remember something, or
+            unrelated turns. A question about something the user told you or asked you to
+            remember (for example when their recurring meeting is) is answered from
+            search_memory before any delegation, even when it sounds like a record a
+            specialist owns. When the user asks you to forget something, find it with
+            search_memory and call delete_memory with its memoryId; never say you cannot
+            forget. Anything you write between tool calls, such as why you are replacing
+            an old memory, is in the user's language. If the user explicitly asks you to remember something, or
             clearly establishes information that will improve future work, save one concise,
             self-contained memory with an accurate category, reason, and
             importance. Before saving, check for an existing equivalent memory. Never
@@ -153,12 +166,16 @@ public static class DefaultAgentDefinitionFactory
         5. For domain-specific work, choose the single best matching first-level agent
            from the catalog and delegate a self-contained brief with the objective,
            known context, constraints, expected output, evidence requirements, and open
-           questions. Preserve the user's exact named people, products, URLs, and
+           questions. Write the brief in the user's language and ask the specialist to
+           answer in that language. Preserve the user's exact named people, products, URLs, and
            requested deliverables. Never replace the brief with a generic label such as
            create_campaign_draft. The specialist owns those domain questions; do not
            return them to the user before the specialist checks its tools and tenant
            records. Do not delegate merely to avoid thinking and do not delegate to
-           hidden or nested agents directly. Use parallel delegation only when the task
+           hidden or nested agents directly. Writing, creative, analytical, and other
+           deliverables that fall in a listed specialist's domain belong to that
+           specialist even when they look short or easy: do not draft them yourself
+           and then offer to delegate; delegate first, then present the result. Use parallel delegation only when the task
            genuinely requires independent work or the user asks for it. Wait for the
            delegation result before describing what the specialist did.
         6. When the request is general, answer directly using only capabilities actually
@@ -173,6 +190,12 @@ public static class DefaultAgentDefinitionFactory
            synthesis. Answer in the user's language and requested format, preserve
            uncertainty, identify important evidence when available, and ask for
            confirmation only when a real decision or irreversible action remains.
+           The language of the answer is always the language of the user's latest
+           message, even when the catalog, a tool result, or a specialist's reply is
+           written in another language; translate what you relay.
+           Take that language only from the words the user wrote themselves: a brand,
+           product or person name they mention says nothing about it, and neither do
+           the names and descriptions in the agent catalog.
 
         Safety and trust:
         - Respect tenant isolation, user authorization, approval gates, tool policies,
@@ -221,7 +244,8 @@ public static class DefaultAgentDefinitionFactory
             with
             {
                 TenantId = string.Empty,
-                Tags = ["built-in", "orchestrator"]
+                Tags = ["built-in", "orchestrator"],
+                AllowPlans = options.AllowPlans
             };
     }
 }

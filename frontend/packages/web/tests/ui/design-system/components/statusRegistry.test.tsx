@@ -36,6 +36,19 @@ describe('status registry', () => {
     expect(STATUS_LABELS.PendingApproval).toBe('Waiting for approval');
   });
 
+  it('gives Expired the error tone and keeps Stale as a warning, so the two never share a colour', () => {
+    expect(STATUS_TONES.Expired).toBe('error');
+    expect(STATUS_TONES.Stale).toBe('warning');
+    render(
+      <>
+        <StatusTag status="Expired" />
+        <StatusTag status="Stale" />
+      </>,
+    );
+    expect(tagOf('Expired')).toHaveClass('ant-tag-error');
+    expect(tagOf('Stale')).toHaveClass('ant-tag-warning');
+  });
+
   it('wraps the tag in a test id when one is given', () => {
     render(<StatusTag status="Live" testId="live-tag" />);
     expect(screen.getByTestId('live-tag')).toBeTruthy();

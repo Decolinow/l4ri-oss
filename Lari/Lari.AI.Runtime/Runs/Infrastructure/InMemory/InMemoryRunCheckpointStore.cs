@@ -48,6 +48,22 @@ public sealed class InMemoryRunCheckpointStore : IRunCheckpointStore
                     : null);
         }
     }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var removed = 0;
+        lock (_gate)
+        {
+            foreach (var runId in runIds)
+            {
+                if (_checkpoints.Remove(runId.Value)) removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
 }
 
 /// <summary>A checkpoint store that keeps nothing.</summary>

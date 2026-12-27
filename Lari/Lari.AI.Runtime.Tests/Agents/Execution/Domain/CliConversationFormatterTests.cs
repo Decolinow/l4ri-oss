@@ -67,9 +67,23 @@ public sealed class CliConversationFormatterTests
             Message(sessionId, ChatRole.User, "recent question"),
             Message(sessionId, ChatRole.Assistant, "recent answer")
         };
-        var formatted = CliConversationFormatter.Format(Context(history, "current"), 400);
+        var formatted = CliConversationFormatter.Format(Context(history, "current"), 520);
         Assert.Contains("recent question", formatted);
         Assert.DoesNotContain("old answer", formatted);
+        Assert.Contains("\"turns_omitted_for_size\":1", formatted);
+    }
+
+    [Fact]
+    public void SaysWhenOlderMessagesWereNotLoaded()
+    {
+        var sessionId = Guid.CreateVersion7();
+        var history = new List<ChatMessageRecord> { Message(sessionId, ChatRole.User, "q"), Message(sessionId, ChatRole.Assistant, "a") };
+        var context = Context(history, "now") with { HistoryHasOlderMessages = true };
+
+        var formatted = CliConversationFormatter.Format(context, 10_000);
+
+        Assert.Contains("\"older_messages_not_loaded\":true", formatted);
+        Assert.DoesNotContain("earlier_history_not_included", CliConversationFormatter.Format(Context(history, "now"), 10_000));
     }
 
     private static ChatMessageRecord Message(Guid sessionId, ChatRole role, string? content) =>

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Providers.Anthropic.Chat;
 using Lari.AI.Providers.Anthropic.Configuration;
 using Microsoft.Extensions.AI;
@@ -124,6 +125,36 @@ public sealed class AnthropicApiFeatureTests
         Assert.Equal(ChatFinishReason.ToolCalls, updates.Single(update => update.FinishReason is not null).FinishReason);
     }
 
+    [Theory]
+    [InlineData("claude-sonnet-5-5", null, true)]
+    [InlineData("claude-sonnet-5-5", 35_000L, true)]
+    [InlineData("claude-sonnet-4-6", null, false)]
+    public async Task TaskBudget_IsSentWithItsBetaOnlyToModelsThatAcceptIt(string model, long? remaining, bool sent)
+    {
+        var handler = new CapturingHandler(JsonResponse);
+        using var client = Client(handler);
+        var options = new ChatOptions
+        {
+            ModelId = model,
+            AdditionalProperties = new AdditionalPropertiesDictionary { [ChatRequestOptions.TaskBudgetTokens] = 50_000 }
+        };
+        // What the runtime adds after it compacted the history.
+        if (remaining is { } left) options.AdditionalProperties[ChatRequestOptions.TaskBudgetRemaining] = left;
+
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hi")], options, TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(handler.RequestBody!);
+        var budget = body.RootElement.TryGetProperty("output_config", out var config) && config.TryGetProperty("task_budget", out var value)
+            ? value
+            : (JsonElement?)null;
+        Assert.Equal(sent, budget is not null);
+        Assert.Equal(sent, handler.Betas.Contains("task-budgets-2026-03-13"));
+        if (budget is not { } element) return;
+        Assert.Equal("tokens", element.GetProperty("type").GetString());
+        Assert.Equal(50_000, element.GetProperty("total").GetInt64());
+        Assert.Equal(remaining, element.TryGetProperty("remaining", out var sentRemaining) ? sentRemaining.GetInt64() : null);
+    }
+
     private static AnthropicChatClient Client(CapturingHandler handler)
         => new(new AnthropicOptions { ApiKey = "key", Model = "claude-test" }, new HttpClient(handler));
 
@@ -134,9 +165,11 @@ public sealed class AnthropicApiFeatureTests
     private sealed class CapturingHandler(string responseBody) : HttpMessageHandler
     {
         public string? RequestBody { get; private set; }
+        public string Betas { get; private set; } = string.Empty;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Betas = request.Headers.TryGetValues("anthropic-beta", out var betas) ? string.Join(",", betas) : string.Empty;
             RequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {

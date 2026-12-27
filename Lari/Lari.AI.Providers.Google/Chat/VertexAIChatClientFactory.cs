@@ -37,6 +37,7 @@ public sealed class VertexAIChatClientFactory(IOptions<GoogleVertexHostPolicy>? 
         };
         // The application default credentials go to this endpoint, so it is checked before the client is built.
         VertexAIEndpointPolicy.Validate(options, hostPolicy?.Value);
+        GoogleHostCredentials.Require((hostPolicy?.Value ?? new GoogleVertexHostPolicy()).AllowHostCredentials, GoogleVertexHostPolicy.ConfigurationSection);
         return new VertexAIChatClient(options);
     }
 }

@@ -293,10 +293,22 @@ public sealed class UsageExportService : IUsageExportService
             .ToDictionary(state => (state.Day, state.Dataset));
         var since = StartOf(from);
         var untilExclusive = StartOf(to.AddDays(1));
+        // Days before this have no raw rows any more (retention): a raw row found there is a late one, and the raw read of the day holds only
+        // that row, so writing the day again would replace the full file with it.
+        var purgedBefore = _rollups is null ? null : (await _rollups.GetTenantStateAsync(tenantId, cancellationToken)).RawPurgedBefore;
 
         void Consider(DaySource source)
         {
             var current = source.State;
+            if (current is not null && source.Dataset != UsageExportDataset.Rollup && purgedBefore is { } purged && source.Day < purged
+                && (force || current.Rows != source.Count))
+            {
+                _logger?.LogWarning(
+                    "The {Dataset} export of day {Day} was kept as it is: the raw rows of the day were deleted by the retention, so the {Rows} rows now found there ({Exported} exported before) are late rows that are not exported.",
+                    UsageParquetSchema.DatasetName(source.Dataset), source.Day, source.Count, current.Rows);
+                return;
+            }
+
             var needs = force
                 || current is null
                 || current.SchemaVersion != UsageExportSchema.Current
@@ -365,16 +377,19 @@ public sealed class UsageExportService : IUsageExportService
         int files = 0;
         long rows = 0;
 
+        var rewritten = new List<(UsageExportDataset Dataset, IReadOnlyList<UsageExportManifestPart> Parts)>();
         foreach (var source in sources.OrderBy(source => source.Dataset))
         {
+            // The new parts have keys of this manifest version, so they never overwrite a file the manifest in force lists: a reader that holds the old
+            // manifest keeps reading the old parts until the new manifest replaces it.
             var (parts, written) = source.Dataset switch
             {
-                UsageExportDataset.Ledger => await WritePartsAsync(storage, tenantId, day, _ledgerSchema.Value, LedgerRows(tenantId, day, cancellationToken), now, cancellationToken),
-                UsageExportDataset.Generation => await WritePartsAsync(storage, tenantId, day, _generationSchema.Value, GenerationRows(tenantId, day, cancellationToken), now, cancellationToken),
-                _ => await WritePartsAsync(storage, tenantId, day, _rollupSchema.Value, RollupRows(tenantId, day, source.RollupState!, cancellationToken), now, cancellationToken)
+                UsageExportDataset.Ledger => await WritePartsAsync(storage, tenantId, day, version, _ledgerSchema.Value, LedgerRows(tenantId, day, cancellationToken), now, cancellationToken),
+                UsageExportDataset.Generation => await WritePartsAsync(storage, tenantId, day, version, _generationSchema.Value, GenerationRows(tenantId, day, cancellationToken), now, cancellationToken),
+                _ => await WritePartsAsync(storage, tenantId, day, version, _rollupSchema.Value, RollupRows(tenantId, day, source.RollupState!, cancellationToken), now, cancellationToken)
             };
 
-            await DeleteLeftoverPartsAsync(storage, day, source.Dataset, parts, cancellationToken);
+            rewritten.Add((source.Dataset, parts));
             var name = UsageParquetSchema.DatasetName(source.Dataset);
             if (parts.Count > 0)
             {
@@ -409,6 +424,12 @@ public sealed class UsageExportService : IUsageExportService
             await storage.PutAsync(content, UsageExportKeys.Manifest(_options.Prefix, day), "application/json", bytes.Length, null, cancellationToken);
         }
 
+        // The old parts are deleted only now that the new manifest is stored. A failure here leaves unreferenced files that the next run of the day deletes.
+        foreach (var (dataset, parts) in rewritten)
+        {
+            await DeleteLeftoverPartsAsync(storage, day, dataset, parts, cancellationToken);
+        }
+
         // The state is saved last and carries the rows actually written, so a row that arrived while the day was read makes the next run export it again.
         foreach (var state in saved)
         {
@@ -439,6 +460,7 @@ public sealed class UsageExportService : IUsageExportService
         IObjectStorage storage,
         string tenantId,
         DateOnly day,
+        int manifestVersion,
         ParquetDatasetSchema<TRow> schema,
         IAsyncEnumerable<TRow> source,
         DateTimeOffset now,
@@ -453,7 +475,7 @@ public sealed class UsageExportService : IUsageExportService
 
         while (await cursor.HasNextAsync())
         {
-            var key = UsageExportKeys.Part(_options.Prefix, schema.Dataset, day, parts.Count + 1);
+            var key = UsageExportKeys.Part(_options.Prefix, schema.Dataset, day, manifestVersion, parts.Count + 1);
             var metadata = new Dictionary<string, string>
             {
                 [UsageParquetSchema.MetadataSchemaVersion] = UsageParquetSchema.Version.ToString(CultureInfo.InvariantCulture),

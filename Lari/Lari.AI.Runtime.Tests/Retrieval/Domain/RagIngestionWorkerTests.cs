@@ -59,6 +59,20 @@ public sealed class RagIngestionWorkerTests
     }
 
     [Fact]
+    public async Task Pass_DoesNotEmbedForASuspendedTenant()
+    {
+        var rig = new Rig(chunkCount: 3);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var stuck = await rig.SeedProcessingAsync(collection, claimedBy: "crashed-replica", claimExpiresAt: rig.Clock.GetUtcNow().AddSeconds(-1));
+
+        var recovered = await rig.Worker(rig.NewService(), TenantStatus.Suspended, TenantA).RunPassAsync(Ct);
+
+        Assert.Equal(0, recovered);
+        Assert.Equal(stuck, await rig.Catalog.GetDocumentAsync(stuck.Id, TenantA, Ct));
+        Assert.Empty(rig.Vectors.UpsertBatchSizes);
+    }
+
+    [Fact]
     public async Task TwoWorkersOverTheSameCatalog_IndexTheSameDocumentOnce()
     {
         var rig = new Rig(chunkCount: 5);
@@ -111,6 +125,83 @@ public sealed class RagIngestionWorkerTests
         Assert.Contains("Simulated vector store failure", last.Error);
         Assert.Empty(rig.Vectors.ChunkIdsOf(document.Id));
         Assert.Empty(rig.Keyword.Ids);
+    }
+
+    [Fact]
+    public async Task AStoreThatDropsTheWrites_NeverLeavesAReadyDocumentWithoutVectors()
+    {
+        var rig = new Rig(chunkCount: 4);
+        rig.Vectors.DropWrites = true;
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var document = await rig.SeedProcessingAsync(collection);
+
+        await rig.Worker(rig.NewService(), TenantA).RunPassAsync(Ct);
+
+        var stored = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.NotEqual(RagDocumentStatus.Ready, stored.Status);
+        Assert.Contains("did not keep the chunks", stored.Error);
+        Assert.Contains("4 of 4", stored.Error);
+    }
+
+    [Fact]
+    public async Task ACollectionWhoseStoreLostItsVectors_IsReportedAndIndexedAgainFromTheCatalog()
+    {
+        var rig = new Rig(chunkCount: 3);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var lost = await rig.SeedProcessingAsync(collection);
+        await rig.Worker(rig.NewService(), TenantA).RunPassAsync(Ct);
+        var intact = await rig.SeedProcessingAsync(collection);
+        await rig.Worker(rig.NewService(), TenantA).RunPassAsync(Ct);
+        var service = rig.NewService();
+        Assert.True((await service.CheckVectorsAsync(collection.Id, TenantA, Ct))!.IsComplete);
+
+        // The store restarts without persistence: the catalog still lists both documents.
+        rig.Vectors.Clear();
+        var check = (await service.CheckVectorsAsync(collection.Id, TenantA, Ct))!;
+        Assert.Equal(2, check.DocumentsChecked);
+        Assert.Equivalent(new[] { lost.Id, intact.Id }, check.DocumentsMissingVectors, strict: false);
+
+        var result = (await service.ReindexCollectionAsync(collection.Id, TenantA, cancellationToken: Ct))!;
+
+        Assert.Equal(2, result.Requeued);
+        Assert.Equal(2, result.Ready);
+        Assert.Empty(result.Failed);
+        Assert.Equal(3, rig.Vectors.ChunkIdsOf(lost.Id).Count);
+        Assert.Equal(3, rig.Vectors.ChunkIdsOf(intact.Id).Count);
+        Assert.True((await service.CheckVectorsAsync(collection.Id, TenantA, Ct))!.IsComplete);
+    }
+
+    [Fact]
+    public async Task ReindexingOnlyTheMissing_LeavesAnIntactDocumentAloneUnlessAllAreAsked()
+    {
+        var rig = new Rig(chunkCount: 2);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var document = await rig.SeedProcessingAsync(collection);
+        await rig.Worker(rig.NewService(), TenantA).RunPassAsync(Ct);
+        var service = rig.NewService();
+        var batchesBefore = rig.Vectors.UpsertBatchSizes.Count;
+
+        var untouched = (await service.ReindexCollectionAsync(collection.Id, TenantA, missingOnly: true, Ct))!;
+        Assert.Equal(1, untouched.DocumentsChecked);
+        Assert.Equal(0, untouched.Requeued);
+        Assert.Equal(batchesBefore, rig.Vectors.UpsertBatchSizes.Count);
+
+        var all = (await service.ReindexCollectionAsync(collection.Id, TenantA, missingOnly: false, Ct))!;
+        Assert.Equal(1, all.Requeued);
+        Assert.Equal(1, all.Ready);
+        Assert.Equal(2, rig.Vectors.ChunkIdsOf(document.Id).Count);
+    }
+
+    [Fact]
+    public async Task CheckingAndReindexing_AnUnknownOrForeignCollectionIsNull()
+    {
+        var rig = new Rig(chunkCount: 2);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var service = rig.NewService();
+
+        Assert.Null(await service.CheckVectorsAsync(Guid.NewGuid(), TenantA, Ct));
+        Assert.Null(await service.CheckVectorsAsync(collection.Id, TenantB, Ct));
+        Assert.Null(await service.ReindexCollectionAsync(collection.Id, TenantB, cancellationToken: Ct));
     }
 
     [Fact]
@@ -697,6 +788,171 @@ public sealed class RagIngestionWorkerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task AnUpdateStoppedHalfway_KeepsThePreviousVersionWhileTheWorkerRetriesAndRestoresItWhenTheRetriesEnd()
+    {
+        var (rig, service, document, oldChunks) = await UpdateStoppedHalfwayAsync();
+        var worker = rig.Worker(service, TenantA);
+        rig.Vectors.FailUpserts = true;
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await worker.RunPassAsync(Ct);
+            Assert.Equal(oldChunks, rig.Vectors.ChunkIdsOf(document.Id).Order());
+            rig.Clock.Advance(TimeSpan.FromHours(1));
+        }
+
+        var restored = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.Equal(RagDocumentStatus.Ready, restored.Status);
+        Assert.Equal("first text", restored.Content);
+        Assert.Equal("update_failed", restored.Warning);
+        Assert.Equal(oldChunks, restored.ChunkIds.Order());
+        Assert.Null(restored.PreviousVersion);
+        Assert.Null(restored.PendingChunkIds);
+    }
+
+    [Fact]
+    public async Task AnUpdateStoppedHalfway_IsFinishedByTheWorkerWhichThenRemovesThePreviousVersion()
+    {
+        var (rig, service, document, oldChunks) = await UpdateStoppedHalfwayAsync();
+
+        await rig.Worker(service, TenantA).RunPassAsync(Ct);
+
+        var replaced = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.Equal(RagDocumentStatus.Ready, replaced.Status);
+        Assert.Equal("second text", replaced.Content);
+        Assert.Null(replaced.PreviousVersion);
+        Assert.Null(replaced.PendingChunkIds);
+        Assert.Equal(replaced.ChunkIds.Order(), rig.Vectors.ChunkIdsOf(document.Id).Order());
+        Assert.Empty(replaced.ChunkIds.Intersect(oldChunks));
+        Assert.Equal(replaced.ChunkIds.Order(), rig.Keyword.Ids.Order());
+    }
+
+    [Fact]
+    public async Task DeletingADocumentWithAnUnfinishedUpdate_RemovesBothVersions()
+    {
+        var (rig, service, document, _) = await UpdateStoppedHalfwayAsync();
+
+        Assert.True(await service.DeleteDocumentAsync(document.Id, TenantA, Ct));
+
+        Assert.Empty(rig.Vectors.ChunkIdsOf(document.Id));
+        Assert.Empty(rig.Keyword.Ids);
+    }
+
+    // A Ready document whose update was stopped (a shutdown) after the new chunks were sent to the store.
+    private static async Task<(Rig Rig, DefaultRagManagementService Service, RagDocumentRecord Document, string[] OldChunks)> UpdateStoppedHalfwayAsync()
+    {
+        var rig = new Rig(chunkCount: 3);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var service = rig.NewService();
+        var document = await service.AddDocumentAsync(
+            collection.Id, TenantA, new SaveRagDocumentCommand("Doc", null, [], 3, "doc.txt", "text/plain", "first text"), Ct);
+        var oldChunks = document.ChunkIds.Order().ToArray();
+        using var stop = new CancellationTokenSource();
+        rig.Vectors.AfterUpsert = async () =>
+        {
+            // What is being written is on the record before it reaches the store, so a killed process leaves no unknown chunks.
+            var during = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+            Assert.Equal(3, during.PendingChunkIds!.Count);
+            stop.Cancel();
+            stop.Token.ThrowIfCancellationRequested();
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await service.UpdateDocumentAsync(
+            document.Id, TenantA, new SaveRagDocumentCommand("Doc", null, [], 3, "doc.txt", "text/plain", "second text"), stop.Token));
+        rig.Vectors.AfterUpsert = null;
+
+        var stopped = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.Equal(RagDocumentStatus.Processing, stopped.Status);
+        Assert.Equal("first text", stopped.PreviousVersion!.Content);
+        return (rig, service, document, oldChunks);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAFailedBatch_EmbedsOnlyTheBatchesThatWereNotWritten()
+    {
+        var rig = new Rig(chunkCount: 5 * 64);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var embeddings = new CapturingEmbeddingGenerator { FailOnCall = 3 };
+        rig.Embeddings = embeddings;
+        var document = await rig.SeedProcessingAsync(collection);
+        var worker = rig.Worker(rig.NewService(), TenantA);
+
+        await worker.RunPassAsync(Ct);
+        rig.Clock.Advance(TimeSpan.FromHours(1));
+        await worker.RunPassAsync(Ct);
+
+        // Two batches written, the third failed, the retry pays for the third to the fifth only.
+        Assert.Equal([64, 64, 64, 64, 64, 64], embeddings.BatchSizes);
+        var done = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.Equal(RagDocumentStatus.Ready, done.Status);
+        Assert.Equal((320, 320), (done.ChunksDone, done.ChunksTotal));
+        Assert.Equal(done.ChunkIds.Order(), rig.Vectors.ChunkIdsOf(document.Id).Order());
+        Assert.Equal(done.ChunkIds.Order(), rig.Keyword.Ids.Order());
+    }
+
+    [Fact]
+    public async Task ARetriedIngestionThatEndsFailed_LeavesNoChunks()
+    {
+        var rig = new Rig(chunkCount: 2 * 64);
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        rig.Embeddings = new CapturingEmbeddingGenerator { FailOnCall = 2 };
+        var document = await rig.SeedProcessingAsync(collection);
+        var worker = rig.Worker(rig.NewService(), TenantA);
+        await worker.RunPassAsync(Ct);
+        rig.Vectors.FailUpserts = true;
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            rig.Clock.Advance(TimeSpan.FromHours(1));
+            await worker.RunPassAsync(Ct);
+        }
+
+        var failed = (await rig.Catalog.GetDocumentAsync(document.Id, TenantA, Ct))!;
+        Assert.Equal(RagDocumentStatus.Failed, failed.Status);
+        Assert.Empty(rig.Vectors.ChunkIdsOf(document.Id));
+    }
+
+    [Fact]
+    public async Task AnUpdateOfTheImportanceOnly_EmbedsNothingAndRewritesTheStoredMetadata()
+    {
+        var rig = new Rig(chunkCount: 3);
+        var embeddings = new CapturingEmbeddingGenerator { DescribesItself = true };
+        rig.Embeddings = embeddings;
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var service = rig.NewService();
+        var document = await service.AddDocumentAsync(
+            collection.Id, TenantA, new SaveRagDocumentCommand("Doc", null, [], 3, "doc.txt", "text/plain", "same text"), Ct);
+
+        var updated = await service.UpdateDocumentAsync(
+            document.Id, TenantA, new SaveRagDocumentCommand("Doc", null, [], 5, "doc.txt", "text/plain", "same text"), Ct);
+
+        Assert.Equal([3], embeddings.BatchSizes);
+        Assert.Equal(RagDocumentStatus.Ready, updated!.Status);
+        Assert.Equal(updated.ChunkIds.Order(), rig.Vectors.ChunkIdsOf(document.Id).Order());
+        Assert.Equal(updated.ChunkIds.Order(), rig.Keyword.Ids.Order());
+        Assert.All(updated.ChunkIds, id => Assert.Equal(5, rig.Vectors.ImportanceOf(id)));
+    }
+
+    [Fact]
+    public async Task AnUpdateThatChangesNothing_KeepsTheSameChunks()
+    {
+        var rig = new Rig(chunkCount: 3);
+        var embeddings = new CapturingEmbeddingGenerator();
+        rig.Embeddings = embeddings;
+        var collection = await rig.SeedCollectionAsync(TenantA);
+        var service = rig.NewService();
+        var command = new SaveRagDocumentCommand("Doc", null, [], 3, "doc.txt", "text/plain", "same text");
+        var document = await service.AddDocumentAsync(collection.Id, TenantA, command, Ct);
+
+        var updated = await service.UpdateDocumentAsync(document.Id, TenantA, command, Ct);
+
+        Assert.Equal([3], embeddings.BatchSizes);
+        Assert.Equal(document.ChunkIds, updated!.ChunkIds);
+        Assert.Equal(document.ChunkIds.Order(), rig.Vectors.ChunkIdsOf(document.Id).Order());
+        Assert.Equal(document.ChunkIds.Order(), rig.Keyword.Ids.Order());
+    }
+
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider
     {
         private DateTimeOffset _now = start;
@@ -727,6 +983,7 @@ public sealed class RagIngestionWorkerTests
         public ProbeCatalog Catalog { get; }
         public StatefulVectorStore Vectors { get; }
         public StatefulKeywordBackend Keyword { get; }
+        public CapturingEmbeddingGenerator? Embeddings { get; set; }
 
         /// <summary>A new service over the same stores: a "replica", or a process after a restart.</summary>
         public DefaultRagManagementService NewService(
@@ -737,7 +994,7 @@ public sealed class RagIngestionWorkerTests
             => new(
                 catalog ?? Catalog,
                 Vectors,
-                new DefaultRagService(Vectors, new CapturingEmbeddingGenerator()),
+                new DefaultRagService(Vectors, Embeddings ?? new CapturingEmbeddingGenerator()),
                 new FixedChunker(_chunkCount),
                 defaultEmbeddingDimensions: 2,
                 graphDocumentStore: new FakeGraphDocumentStore(),
@@ -750,6 +1007,17 @@ public sealed class RagIngestionWorkerTests
 
         public RagIngestionWorker Worker(IRagManagementService service, params string[] tenantIds)
             => new(service, TenantsAsync(tenantIds).GetAwaiter().GetResult(), NullLogger<RagIngestionWorker>.Instance);
+
+        public RagIngestionWorker Worker(IRagManagementService service, TenantStatus status, params string[] tenantIds)
+        {
+            var tenants = TenantsAsync(tenantIds).GetAwaiter().GetResult();
+            foreach (var tenant in tenants.ListAsync(cancellationToken: Ct).AsTask().GetAwaiter().GetResult())
+            {
+                tenants.UpdateAsync(tenant with { Status = status }, Ct).AsTask().GetAwaiter().GetResult();
+            }
+
+            return new RagIngestionWorker(service, tenants, NullLogger<RagIngestionWorker>.Instance);
+        }
 
         public async Task<InMemoryTenantStore> TenantsAsync(params string[] ids)
         {
@@ -827,13 +1095,45 @@ public sealed class RagIngestionWorkerTests
     private sealed class StatefulVectorStore : IVectorStore
     {
         public Task<IReadOnlyList<VectorPoint>> GetPointsAsync(string collectionName, IReadOnlyList<string> ids, bool includeVectors, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        {
+            lock (_gate)
+            {
+                return Task.FromResult<IReadOnlyList<VectorPoint>>(ids
+                    .Where(_documentOfChunk.ContainsKey)
+                    .Select(id => new VectorPoint(
+                        id,
+                        _records[id].Metadata ?? new Dictionary<string, object>(),
+                        includeVectors ? _records[id].Vector : null))
+                    .ToList());
+            }
+        }
 
         public Task<VectorCollectionInfo?> GetCollectionInfoAsync(string collectionName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         private readonly object _gate = new();
         private readonly Dictionary<string, string> _documentOfChunk = [];
+        private readonly Dictionary<string, VectorRecord> _records = [];
+
+        public int? ImportanceOf(string chunkId)
+        {
+            lock (_gate)
+            {
+                return Convert.ToInt32(_records[chunkId].Metadata![RagMetadataKeys.Importance]);
+            }
+        }
+
+        /// <summary>Accepts writes without keeping them, like a store that is not persistent.</summary>
+        public bool DropWrites { get; set; }
+
+        /// <summary>Forgets every chunk, like a store that restarted without persistence.</summary>
+        public void Clear()
+        {
+            lock (_gate)
+            {
+                _documentOfChunk.Clear();
+            }
+        }
 
         public bool FailUpserts { get; set; }
         public Exception? UpsertFailure { get; set; }
@@ -870,9 +1170,10 @@ public sealed class RagIngestionWorkerTests
             {
                 var batch = records.ToList();
                 UpsertBatchSizes.Add(batch.Count);
-                foreach (var record in batch)
+                foreach (var record in batch.Where(_ => !DropWrites))
                 {
                     _documentOfChunk[record.Id] = record.Metadata![RagMetadataKeys.DocumentId].ToString()!;
+                    _records[record.Id] = record;
                 }
             }
 

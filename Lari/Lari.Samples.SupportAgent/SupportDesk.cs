@@ -158,6 +158,8 @@ public sealed class SupportDesk : IAsyncDisposable
 
         var services = new ServiceCollection();
         services.AddLariSampleHost(sample);
+        // The ranking steps change the memory policy and read it back at once, so the sample does not reuse a resolved configuration.
+        services.AddSingleton(new MemoryConfigCacheOptions { Lifetime = TimeSpan.Zero });
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         try
         {
@@ -386,10 +388,10 @@ public sealed class SupportDesk : IAsyncDisposable
     {
         foreach (var (id, name) in new[] { (Ana, "Ana Example"), (Bruno, "Bruno Example") })
         {
-            // The tools need an authenticated profile with the tool permission; the sample has no sign-in, so it stores
+            // The tools need an authenticated profile (runs for the memory tools, tools for the rest); the sample has no sign-in, so it stores
             // the profiles directly (no password: nobody can sign in with them).
             await SampleAccess.SeedUserAsync(
-                provider, id, $"{id}@example.com", name, permissions: [LariPermissions.ToolsExecute], cancellationToken: cancellationToken);
+                provider, id, $"{id}@example.com", name, permissions: [LariPermissions.RunsExecute, LariPermissions.ToolsExecute], cancellationToken: cancellationToken);
         }
     }
 

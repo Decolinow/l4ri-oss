@@ -50,7 +50,8 @@ public sealed class BudgetLedgerSumTests
         // The same session has a call in February and one in March: each call counts in the period of the call, not of the session.
         var (service, ledger, budgets) = await CreateAsync(Tokens(1000), new DateTimeOffset(2026, 3, 1, 9, 0, 0, TimeSpan.Zero));
         await ledger.RecordAsync(Row(new DateTimeOffset(2026, 2, 28, 23, 59, 0, TimeSpan.Zero), 40, sessionId: "s1"), Ct);
-        await ledger.RecordAsync(Row(new DateTimeOffset(2026, 3, 1, 0, 1, 0, TimeSpan.Zero), 7, sessionId: "s1"), Ct);
+        // Periods turn over at midnight of America/Sao_Paulo, 03:00 UTC.
+        await ledger.RecordAsync(Row(new DateTimeOffset(2026, 3, 1, 3, 1, 0, TimeSpan.Zero), 7, sessionId: "s1"), Ct);
 
         var march = await service.GetStatusAsync(Tenant, "u1", cancellationToken: Ct);
         Assert.Equal(7m, march.CurrentUsage);

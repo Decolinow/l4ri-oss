@@ -197,6 +197,23 @@ public abstract class MemoryRankingPolicyStoreContractTests : IAsyncLifetime
         Assert.Null(loaded.TierWeights);
     }
 
+    [Fact]
+    public async Task DeleteAsync_ReturnsTheAgentToTheTenantPolicy()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var agent = new AgentId(Guid.NewGuid());
+        await store.UpsertAsync(FullPolicy(tenantId, agentId: null) with { FinalTopK = 3 }, TestContext.Current.CancellationToken);
+        await store.UpsertAsync(FullPolicy(tenantId, agent) with { FinalTopK = 9 }, TestContext.Current.CancellationToken);
+
+        await store.DeleteAsync(tenantId, agent, TestContext.Current.CancellationToken);
+        await store.DeleteAsync(tenantId, agent, TestContext.Current.CancellationToken);
+        var loaded = await store.GetAsync(tenantId, agent, TestContext.Current.CancellationToken);
+
+        Assert.Null(loaded.AgentId);
+        Assert.Equal(3, loaded.FinalTopK);
+    }
+
     private static MemoryRankingPolicy FullPolicy(string tenantId, AgentId? agentId)
         => new(
             tenantId,

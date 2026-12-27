@@ -8,6 +8,7 @@ using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.OpenAI.Configuration;
 using Lari.AI.Providers.OpenAI.Image;
 using Lari.AI.Providers.OpenAI.Speech;
+using Lari.AI.Providers.OpenAI.Transcription;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -64,6 +65,16 @@ public static class OpenAIModelKinds
 internal static class OpenAIModelList
 {
     private const long MaxBytes = 4 * 1024 * 1024;
+
+    // The list says nothing about what a model reads, so only the families documented to read images are marked.
+    private static bool ReadsImages(string id)
+    {
+        bool Starts(string prefix) => id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        bool Has(string marker) => id.Contains(marker, StringComparison.OrdinalIgnoreCase);
+        return (Starts("gpt-4o") || Starts("gpt-4.1") || Starts("gpt-4-turbo") || Starts("gpt-5")
+                || (Starts("o1") && !Starts("o1-mini")) || (Starts("o3") && !Starts("o3-mini")) || Starts("o4"))
+            && !Has("audio") && !Has("realtime") && !Has("search");
+    }
 
     public static async Task<IReadOnlyList<LariModelInfo>> ReadAsync(
         HttpClient http, string baseUrl, string apiKey, int timeoutSeconds, string? kind, IReadOnlyCollection<string> defaultKinds,
@@ -140,7 +151,10 @@ internal static class OpenAIModelList
             }
 
             var owner = item.TryGetProperty("owned_by", out var ownedBy) && ownedBy.ValueKind == JsonValueKind.String ? ownedBy.GetString() : null;
-            models.Add(new LariModelInfo(id, id, owner is null ? null : $"Owned by {owner}.", Kind: modelKind));
+            models.Add(new LariModelInfo(id, id, owner is null ? null : $"Owned by {owner}.", Kind: modelKind,
+                Capabilities: modelKind == PricingKinds.Chat && ReadsImages(id)
+                    ? new Dictionary<string, bool> { ["image_input"] = true }
+                    : null));
         }
 
         return models.DistinctBy(model => model.Id, StringComparer.OrdinalIgnoreCase)
@@ -222,6 +236,40 @@ public sealed class OpenAISpeechModelCatalog(
 
         return await OpenAIModelList.ReadAsync(
             httpClientFactory.CreateClient(OpenAIMediaServiceExtensions.SpeechHttpClientName),
+            options.BaseUrl, options.ApiKey, options.TimeoutSeconds, kind, DefaultKinds, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// The model list of the <c>openai-transcription</c> module (<c>GET /models</c> of the configured OpenAI-compatible endpoint). Without a
+/// kind it lists the transcription models.
+/// </summary>
+public sealed class OpenAITranscriptionModelCatalog(
+    IHttpClientFactory httpClientFactory,
+    IOptions<OpenAITranscriptionHostPolicy>? hostPolicy = null) : IMediaModelCatalog
+{
+    private static readonly string[] DefaultKinds = ["transcription"];
+
+    /// <summary>Module name served by this catalog: <c>openai-transcription</c>.</summary>
+    public string ModuleName => OpenAITranscriptionOptions.ModuleName;
+
+    /// <inheritdoc/>
+    /// <remarks>An invalid module configuration is reported as <see cref="LariException"/> (invalid request); list failures are thrown as <see cref="LariException"/> too. The call is bounded by the module timeout and 4 MiB.</remarks>
+    public async Task<IReadOnlyList<LariModelInfo>> ListModelsAsync(
+        IReadOnlyDictionary<string, string> config, string? kind, CancellationToken cancellationToken = default)
+    {
+        OpenAITranscriptionOptions options;
+        try
+        {
+            options = OpenAITranscriptionClientFactory.BuildOptions(config, hostPolicy?.Value);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new LariException(LariErrorCategory.InvalidRequest, "The OpenAI transcription module is not configured.", ex);
+        }
+
+        return await OpenAIModelList.ReadAsync(
+            httpClientFactory.CreateClient(OpenAIMediaServiceExtensions.TranscriptionHttpClientName),
             options.BaseUrl, options.ApiKey, options.TimeoutSeconds, kind, DefaultKinds, cancellationToken).ConfigureAwait(false);
     }
 }

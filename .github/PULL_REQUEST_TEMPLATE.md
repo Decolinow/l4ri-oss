@@ -9,6 +9,7 @@
 ## Checklist
 
 - [ ] Tests cover the new or changed behavior.
+- [ ] A change users can notice adds a changelog fragment in `changelog/unreleased/` (`CHANGELOG.md` is not edited).
 - [ ] Documentation under `docs/` is updated for public contracts, configuration keys or sample behavior.
 - [ ] No credentials, customer data or machine-specific paths are included.
 - [ ] I have the right to submit this contribution and grant the maintainer the relicensing right described in [CONTRIBUTING.md](../CONTRIBUTING.md#license-of-contributions).

@@ -116,6 +116,7 @@ The enum is `AgentRunEventType` in `Lari/Lari.AI.Core/Runs/Domain/AgentRunEvent.
 | `DelegationStarted`, `DelegationCompleted` | A child agent run began or ended; `Data` names the child. Child events are also copied onto the root run's stream with `SourceRunId` set. |
 | `UsageRecorded` | Tokens and cost of one model call. Sum them for a running total. |
 | `ArtifactProduced` | A file or other artifact was produced. |
+| `GenerationRecorded` | A tool generated media; `Data` has `kind`, `provider`, `modelId`, `estimatedCost` (null when no price is known) and `currency`. |
 | `RunCompleted`, `RunFailed`, `RunCancelled` | Terminal events; stop the spinner. |
 | `ToolAuthorizationDenied` | A tool call was refused for the caller. |
 | `BudgetAlert`, `BudgetExceeded` | A budget threshold was crossed; the run ends on `BudgetExceeded`. |

@@ -51,6 +51,29 @@ public sealed class InMemoryEmbeddingUsageStore : IEmbeddingUsageStore
     }
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? until = null,
+        int limit = 5000,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        var records = _records.Values
+            .Where(record =>
+                record.TenantId.Equals(tenantId, StringComparison.OrdinalIgnoreCase)
+                && record.BrandId?.Equals(brandId, StringComparison.OrdinalIgnoreCase) == true
+                && (since is null || record.CreatedAt >= since)
+                && (until is null || record.CreatedAt <= until))
+            .OrderBy(record => record.CreatedAt)
+            .Take(limit)
+            .ToArray();
+        return ValueTask.FromResult<IReadOnlyList<EmbeddingUsageRecord>>(records);
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<RunCostSummary>> SumCostByRunAsync(
         string tenantId,
         IReadOnlyCollection<string> runIds,
@@ -114,6 +137,21 @@ public sealed class InMemoryEmbeddingUsageStore : IEmbeddingUsageStore
     }
 
     /// <inheritdoc />
+    public ValueTask<UsageReconciliationAggregate> AggregateForReconciliationAsync(
+        string tenantId,
+        DateTimeOffset since,
+        DateTimeOffset untilExclusive,
+        long maxRows = 5_000_000,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var window = InWindow(tenantId, since, untilExclusive).Take(checked((int)Math.Min(maxRows, int.MaxValue - 1)) + 1).ToArray();
+        var truncated = window.Length > maxRows;
+        return ValueTask.FromResult(new UsageReconciliationAggregate(
+            UsageReconciliationFold.FromLedger(truncated ? window.Take((int)maxRows) : window), truncated));
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumAsync(
         string tenantId,
         DateTimeOffset? since = null,
@@ -122,6 +160,20 @@ public sealed class InMemoryEmbeddingUsageStore : IEmbeddingUsageStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(UsageRollupFold.SumLedger(InWindow(tenantId, since, untilExclusive)));
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<UsageLedgerTotal>> SumByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? untilExclusive = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        return ValueTask.FromResult(UsageRollupFold.SumLedger(InWindow(tenantId, since, untilExclusive)
+            .Where(record => record.BrandId?.Equals(brandId, StringComparison.OrdinalIgnoreCase) == true)));
     }
 
     /// <inheritdoc />
@@ -177,6 +229,19 @@ public sealed class InMemoryEmbeddingUsageStore : IEmbeddingUsageStore
             .Take(Math.Max(0, limit))
             .ToArray();
         return ValueTask.FromResult(doomed.Count(record => _records.TryRemove(record.Id, out _)));
+    }
+
+    /// <inheritdoc />
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var deleted = ids.Count(id => _records.TryGetValue(id, out var record)
+            && string.Equals(record.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+            && _records.TryRemove(id, out _));
+        return ValueTask.FromResult(deleted);
     }
 
     private IEnumerable<EmbeddingUsageRecord> InWindow(string tenantId, DateTimeOffset? since, DateTimeOffset? untilExclusive)

@@ -60,4 +60,27 @@ public sealed class PostgresRunCheckpointStore : PostgresStoreBase, IRunCheckpoi
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? Deserialize<AgentRunCheckpoint>(reader.GetString(0)) : null;
     }
+
+    /// <inheritdoc />
+    public async ValueTask<AgentRunCheckpoint?> GetAsync(string tenantId, AgentRunId runId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(tenantId)) return null;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT data FROM lari_run_checkpoints WHERE run_id = @run AND data->>'TenantId' = @tenant", connection);
+        command.Parameters.AddWithValue("run", runId.Value);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? Deserialize<AgentRunCheckpoint>(reader.GetString(0)) : null;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("DELETE FROM lari_run_checkpoints WHERE run_id = ANY(@runs)", connection);
+        command.Parameters.AddWithValue("runs", runIds.Select(runId => runId.Value).ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 }

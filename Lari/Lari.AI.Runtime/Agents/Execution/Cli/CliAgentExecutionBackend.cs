@@ -141,6 +141,7 @@ public sealed class CliAgentExecutionBackend : IAgentExecutionBackend, IBudgetCo
                     // Known as soon as the CLI names it, so a paused attempt that is cancelled can still keep its session.
                     id => session.Value = id);
                 session.Value = result.SessionId;
+                usage?.SetFinishReason(result.FinishReason);
                 // An operation that needs approval ended the attempt even if the process managed to finish: the run waits.
                 queue.Writer.TryComplete(usage is { Pause: not null } && !usage.LimitExceeded ? new CliAttemptPausedException() : null);
             }

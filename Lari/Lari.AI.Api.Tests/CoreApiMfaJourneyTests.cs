@@ -17,7 +17,12 @@ public sealed class CoreApiMfaJourneyTests
     [Fact]
     public async Task MfaHttpEnrollmentChallengeRecoveryAndDisableHonorSessionAndOneTimeRules()
     {
-        await using var factory = new CoreApiFactory();
+        // The whole journey signs in far more often in a minute than one person at one address does, so the per-address limit
+        // (covered by its own tests) is raised here; the lockout of wrong codes stays as configured by default.
+        await using var factory = new CoreApiFactory
+        {
+            Settings = new Dictionary<string, string?> { ["Lari:RateLimiting:Auth:PermitPerMinute"] = "100" }
+        };
         using var anonymousClient = factory.CreateClient();
         var cancellationToken = TestContext.Current.CancellationToken;
 
@@ -60,7 +65,7 @@ public sealed class CoreApiMfaJourneyTests
 
         using var confirmationResponse = await administrator.Client.PostAsJsonAsync(
             "/api/auth/mfa/enroll/confirm",
-            new { code = Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow) },
+            new { code = Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)) },
             cancellationToken);
         Assert.Equal(HttpStatusCode.OK, confirmationResponse.StatusCode);
         var confirmation = await confirmationResponse.Content.ReadFromJsonAsync<MfaEnrollmentConfirmation>(
@@ -131,7 +136,7 @@ public sealed class CoreApiMfaJourneyTests
         using var validTotpForDisableSession = await VerifyMfaAsync(
             administrator.Client,
             reuseChallenge,
-            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow));
+            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(30)));
         Assert.Equal(HttpStatusCode.OK, validTotpForDisableSession.StatusCode);
         var disableSession = await ReadAuthenticationResponseAsync(validTotpForDisableSession, cancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(disableSession?.AccessToken));
@@ -146,7 +151,8 @@ public sealed class CoreApiMfaJourneyTests
 
         using var disable = await administrator.Client.PostAsJsonAsync(
             "/api/auth/mfa/disable",
-            new { code = Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow) },
+            // Every code works once and the three open steps are used, so a recovery code turns it off.
+            new { code = confirmation.RecoveryCodes[1] },
             cancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
 
@@ -174,6 +180,38 @@ public sealed class CoreApiMfaJourneyTests
             cancellationToken);
         Assert.NotEqual(true, loginAfterDisablePayload?.MfaRequired);
         Assert.False(string.IsNullOrWhiteSpace(loginAfterDisablePayload?.AccessToken));
+    }
+
+    [Fact]
+    public async Task MfaChallengeCodeIsNotAcceptedByTheExternalExchange()
+    {
+        await using var factory = new CoreApiFactory();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var administrator = await CoreApiTestTenant.CreateAsync(factory);
+
+        using var begin = await administrator.Client.PostAsync("/api/auth/mfa/enroll", content: null, cancellationToken);
+        var enrollment = await begin.Content.ReadFromJsonAsync<MfaEnrollmentResult>(JsonOptions, cancellationToken);
+        Assert.NotNull(enrollment);
+        using var confirm = await administrator.Client.PostAsJsonAsync(
+            "/api/auth/mfa/enroll/confirm",
+            new { code = Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)) },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+
+        var challenge = await StartMfaChallengeAsync(administrator);
+        using var bypass = await administrator.Client.PostAsJsonAsync(
+            "/api/auth/external/exchange",
+            new { code = challenge },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, bypass.StatusCode);
+        Assert.DoesNotContain("accessToken", await bypass.Content.ReadAsStringAsync(cancellationToken), StringComparison.OrdinalIgnoreCase);
+
+        // The refused exchange did not spend the challenge: the second factor still completes it.
+        using var verify = await VerifyMfaAsync(
+            administrator.Client,
+            challenge,
+            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow));
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
     }
 
     private static async Task<string> StartMfaChallengeAsync(CoreApiTestTenant tenant)

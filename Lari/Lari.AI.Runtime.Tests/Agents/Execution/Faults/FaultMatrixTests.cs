@@ -202,7 +202,7 @@ public sealed class FaultMatrixTests
                 harness = new FaultHarness(
                     [ScriptedTurn.Calls(("SafeTool", "call-1", null), ("SafeTool", "call-2", null)), ScriptedTurn.Text("never read")],
                     new RuntimeLimits(MaxToolCalls: 1));
-                expected = new(AgentRunState.Failed, AgentRunEventType.RunFailed, "tool_call_limit");
+                expected = new(AgentRunState.Capped, AgentRunEventType.RunFailed, "tool_call_limit");
                 break;
             case "iteration-limit":
                 harness = new FaultHarness(
@@ -212,14 +212,14 @@ public sealed class FaultMatrixTests
                         ScriptedTurn.Calls(("SafeTool", "call-3", null))
                     ],
                     new RuntimeLimits(MaxIterations: 2));
-                expected = new(AgentRunState.Failed, AgentRunEventType.RunFailed, "iteration_limit");
+                expected = new(AgentRunState.Capped, AgentRunEventType.RunFailed, "iteration_limit");
                 break;
             case "tool-call-limit-with-session":
                 harness = new FaultHarness(
-                    [ScriptedTurn.Calls(("SafeTool", "call-1", null), ("SafeTool", "call-2", null)), ScriptedTurn.Text("never read")],
+                    [ScriptedTurn.Calls(("SafeTool", "call-1", null), ("SafeTool", "call-2", null)), ScriptedTurn.Text("closing summary")],
                     new RuntimeLimits(MaxToolCalls: 1),
                     withSession: true);
-                expected = new(AgentRunState.Failed, AgentRunEventType.RunFailed, "tool_call_limit");
+                expected = new(AgentRunState.Capped, AgentRunEventType.RunFailed, "tool_call_limit");
                 break;
             case "model-stream-throws-after-a-tool-round":
                 harness = new FaultHarness(
@@ -304,10 +304,10 @@ public sealed class FaultMatrixTests
             Assert.Equal(callIds, results.Select(result => result.CallId).Order().ToList());
             if (row == "tool-call-limit-with-session")
             {
-                Assert.Equal(Microsoft.Extensions.AI.ChatRole.Tool, history[^1].Role);
-                Assert.Equal(
-                    Lari.AI.Runtime.Agents.Application.ToolPairSanitizer.InterruptedResult,
-                    results.Single(result => result.CallId == "call-2").Result?.ToString());
+                // The call over the limit did not run but has a result, and the history ends with the closing answer.
+                Assert.Equal(Microsoft.Extensions.AI.ChatRole.Assistant, history[^1].Role);
+                Assert.Equal("closing summary", history[^1].Content);
+                Assert.StartsWith("Not run: Run stopped: tool call limit (1) reached.", results.Single(result => result.CallId == "call-2").Result?.ToString());
             }
         }
 

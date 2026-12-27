@@ -22,5 +22,11 @@ internal static class ToolCallPipelineFactory
             provider.GetService<ILariAuthorizationService>() ?? new DefaultAuthorizationService(),
             provider.GetService<IRunStepIdempotencyStore>() ?? new InMemoryRunStepIdempotencyStore(),
             provider.GetService<IToolOutputMaterializer>() ?? new DefaultToolOutputMaterializer(),
-            provider.GetService<RuntimeLimits>() ?? RuntimeLimits.Default);
+            provider.GetService<RuntimeLimits>() ?? RuntimeLimits.Default,
+            preflights: provider.GetServices<IToolPreflight>(),
+            beforeToolHooks: provider.GetServices<IBeforeToolHook>(),
+            beforeToolHookOptions: provider.GetService<BeforeToolHookOptions>(),
+            logger: provider.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()?.CreateLogger(typeof(DefaultToolCallPipeline).FullName!),
+            limiter: provider.GetService<IToolCallLimiter>(),
+            guardrails: provider.GetService<Lari.AI.Core.Guardrails.Ports.IGuardrailEvaluator>());
 }

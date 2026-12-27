@@ -58,9 +58,11 @@ export function tierFor(width: number): LariWidthTier {
 }
 
 /** Pixels a record-row meta column needs beside the title, the status and the actions before the row falls back to two lines. */
-export const ROW_META_MIN_WIDTH = 104;
+export const ROW_META_MIN_WIDTH = 120;
 /** Pixels the title, the status and the actions zones of a record row need beside its meta columns. */
 export const ROW_FIXED_ZONES_WIDTH = 400;
+/** Below this container width the fields of a record row go under the title. */
+export const ROW_ONE_LINE_MIN_WIDTH = 900;
 
 /**
  * The tier of the record-row layout. The one-line zoned row (md and lg) needs room for every meta column, so a list with many
@@ -68,7 +70,7 @@ export const ROW_FIXED_ZONES_WIDTH = 400;
  */
 export function rowsTierFor(width: number, metaCount: number): LariWidthTier {
   const tier = tierFor(width);
-  if ((tier === 'md' || tier === 'lg') && ROW_FIXED_ZONES_WIDTH + metaCount * ROW_META_MIN_WIDTH > width) return 'sm';
+  if ((tier === 'md' || tier === 'lg') && (width < ROW_ONE_LINE_MIN_WIDTH || ROW_FIXED_ZONES_WIDTH + metaCount * ROW_META_MIN_WIDTH > width)) return 'sm';
   return tier;
 }
 
@@ -164,6 +166,25 @@ export function planColumns<C extends PlannableColumn>(
     visible: data.filter((entry) => keep.has(entry)),
     demoted: data.filter((entry) => !keep.has(entry)),
   };
+}
+
+/** The least width the title of a table row may be squeezed to before the table gives way to record rows. */
+export const TABLE_TITLE_MIN_WIDTH = 120;
+
+/**
+ * True when the table layout can keep its title readable: what is left of `available` after `reserved` (the actions and the toggle)
+ * and the other columns it must keep (priority 1) is at least `TABLE_TITLE_MIN_WIDTH`. When it is not, the table would scroll
+ * sideways or squeeze the title to a sliver, so the list falls back to record rows.
+ */
+export function tableFits<C extends PlannableColumn>(
+  data: readonly ResolvedColumn<C>[],
+  available: number,
+  reserved = 0,
+): boolean {
+  const others = data
+    .filter((entry) => entry.role !== 'actions' && entry.role !== 'detail' && entry.role !== 'title' && entry.priority === 1)
+    .reduce((sum, entry) => sum + entry.minWidth, 0);
+  return available - reserved - others >= TABLE_TITLE_MIN_WIDTH;
 }
 
 /** Comparable sort of two `sortValue` results; empty values sort first. */

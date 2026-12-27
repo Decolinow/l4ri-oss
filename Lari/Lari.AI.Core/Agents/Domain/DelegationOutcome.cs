@@ -17,7 +17,7 @@ public sealed record DelegationOutcome(
     /// and resumes with the child's result once the child finishes. The child is resumed or
     /// cancelled on its own run.
     /// </summary>
-    public bool IsPending => Status is AgentRunState.WaitingForApproval;
+    public bool IsPending => AgentRunTransitions.IsPaused(Status);
 
     /// <summary>
     /// True when the child run did not complete, that is, any state other than <see cref="AgentRunState.Completed"/> (including a pending approval).

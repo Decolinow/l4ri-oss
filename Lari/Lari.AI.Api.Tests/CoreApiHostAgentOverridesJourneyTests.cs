@@ -76,6 +76,22 @@ public sealed class CoreApiHostAgentOverridesJourneyTests
     }
 
     [Fact]
+    public async Task TheIterationLimitOfAHostAgentIsAnOverrideLikeTheOtherFields()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var ct = TestContext.Current.CancellationToken;
+        var before = await DefaultAgentAsync(tenant.Client);
+
+        var response = await Put(tenant.Client, before, new() { ["maxIterations"] = 5 });
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        var listed = await DefaultAgentAsync(tenant.Client);
+        Assert.Equal(5, listed.GetProperty("maxIterations").GetInt32());
+        Assert.Equal(["maxIterations"], listed.GetProperty("customizedFields").EnumerateArray().Select(item => item.GetString()).ToArray());
+    }
+
+    [Fact]
     public async Task ASaveThatChangesNothingStoresNoOverrideAndRemovesAnEarlierOne()
     {
         await using var factory = new CoreApiFactory();
@@ -93,6 +109,43 @@ public sealed class CoreApiHostAgentOverridesJourneyTests
         // Setting the field back to the host value leaves nothing to customize.
         await Put(tenant.Client, before, new() { ["maxOutputTokens"] = null });
         Assert.False((await DefaultAgentAsync(tenant.Client)).GetProperty("isCustomized").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheDefaultAgentTakesACollectionByVectorStoreNameNameOrId()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var ct = TestContext.Current.CancellationToken;
+        using (var enable = await tenant.Client.PutAsJsonAsync("/api/admin/modules/in-memory-vector", new { isEnabled = true }, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+        }
+
+        using var create = await tenant.Client.PostAsJsonAsync(
+            "/api/admin/rag/collections",
+            new { name = "Product Handbook", description = "Handbook.", embeddingDimensions = (int?)null, isEnabled = true },
+            ct);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        using var collection = JsonDocument.Parse(await create.Content.ReadAsStringAsync(ct));
+        var id = collection.RootElement.GetProperty("id").GetGuid().ToString();
+        var vectorStoreName = collection.RootElement.GetProperty("vectorStoreName").GetString()!;
+        Assert.NotEqual("Product Handbook", vectorStoreName);
+        var agent = await DefaultAgentAsync(tenant.Client);
+        Assert.Empty(agent.GetProperty("knowledgeBases").EnumerateArray());
+
+        foreach (var reference in new[] { "Product Handbook", id, vectorStoreName })
+        {
+            var saved = await Put(tenant.Client, agent, new() { ["knowledgeBases"] = new[] { reference } });
+
+            Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(ct));
+            Assert.Equal(
+                [vectorStoreName],
+                (await DefaultAgentAsync(tenant.Client)).GetProperty("knowledgeBases").EnumerateArray().Select(item => item.GetString()).ToArray());
+        }
+
+        var unknown = await Put(tenant.Client, agent, new() { ["knowledgeBases"] = new[] { "Product Handbook", "no-such-collection" } });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
     }
 
     [Fact]

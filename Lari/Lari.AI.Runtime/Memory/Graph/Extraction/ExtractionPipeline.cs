@@ -91,6 +91,8 @@ public static class ExtractionPipeline
                 continue;
             }
 
+            // Which of two spellings the model picks varies between runs; the kept name must not.
+            (name, var otherSpelling) = EntityResolver.PreferredSpelling(content, name);
             var key = EntityResolver.CanonicalKey(entity.Type, name);
             var hedged = guards.HasHedge(evidence);
             onlyHedged[key] = hedged && onlyHedged.GetValueOrDefault(key, true);
@@ -109,9 +111,10 @@ public static class ExtractionPipeline
 
             var built = new ExtractedEntity(
                 EntityResolver.EntityId(request.TenantId, request.UserId, key), name, entity.Type, key, [], evidence, confidence);
-            if (statedAlias is not null)
+            var spellings = new[] { statedAlias, otherSpelling }.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+            if (spellings.Length > 0)
             {
-                built = built with { Aliases = [statedAlias] };
+                built = built with { Aliases = spellings };
             }
 
             byKey[key] = built;

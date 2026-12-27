@@ -7,7 +7,7 @@ namespace Lari.AI.Core.Billing.Catalog;
 /// read only these, so a price an administrator enters is a price that changes the cost.
 /// <para>
 /// A unit is either part of a <em>basis</em> (the one way the main quantity is billed: per image, per 1K characters,
-/// per second/minute/hour, per token) or <em>additive</em> (per request, per input image). One price list holds the units of
+/// per second/minute/hour, per token) or <em>additive</em> (per request, per input image, per input megapixel). One price list holds the units of
 /// at most one basis, so it is never ambiguous which one bills.
 /// </para>
 /// </summary>
@@ -33,7 +33,7 @@ public static class PricingKindUnits
                 Set(PricingUnits.PerMegapixel),
                 Set(PricingUnits.Per1MInputTokens, PricingUnits.Per1MImageInputTokens, PricingUnits.Per1MImageOutputTokens, PricingUnits.Per1MOutputTokens)
             ],
-            Set(PricingUnits.PerInputImage, PricingUnits.PerRequest)),
+            Set(PricingUnits.PerInputImage, PricingUnits.PerInputMegapixel, PricingUnits.PerRequest)),
         ["speech"] = new(
             [
                 Set(PricingUnits.Per1KCharacters),

@@ -13,7 +13,8 @@ the [Core source](../../Lari/Lari.AI.Core) for the current contract definitions.
 ## Namespace map
 
 Every capability folder of `Lari.AI.Core` uses the namespace `Lari.AI.Core.<Area>.Domain` for records and enums and
-`Lari.AI.Core.<Area>.Ports` for interfaces. The folder name is the area name.
+`Lari.AI.Core.<Area>.Ports` for interfaces. The folder name is the area name; the small `Paging`, `Privacy`
+and `Webhooks` folders use one namespace, `Lari.AI.Core.<Area>`.
 
 | Area | Namespaces | Contents | Guide |
 | --- | --- | --- | --- |
@@ -34,8 +35,16 @@ Every capability folder of `Lari.AI.Core` uses the namespace `Lari.AI.Core.<Area
 | Documents | `Documents.Domain`, `Documents.Ports` | Document model, extractor, parser and OCR ports | [Ports & Store Interfaces](ports-and-interfaces.md), [Documents and OCR](../documents/index.md) |
 | Integrations | `Integrations.Domain`, `Integrations.Ports`, `Integrations.Mcp` | API tool and MCP server records, management service, MCP client contract | [Ports & Store Interfaces](ports-and-interfaces.md) |
 | Secrets | `Secrets.Domain`, `Secrets.Ports` | Encrypted value, secret store, encryption service, plaintext-secret detector | [Security](../security/index.md) |
-| Scheduling | `Scheduling.Ports` | `IScheduledTrigger` (tenant-scoped fixed-interval work for enabled modules) | [Ports & Store Interfaces](ports-and-interfaces.md) |
+| Scheduling | `Scheduling.Ports` | `IScheduledTrigger` (tenant-scoped fixed-interval work for enabled modules), `IDailyScheduledTrigger` (daily work at a time of the tenant's zone) | [Ports & Store Interfaces](ports-and-interfaces.md) |
 | Observability | `Observability.Domain`, `Observability.Ports` | `LariSystemStatus`, `ILariStatusService` | [API reference](../api/index.md#platform-status-apilaristatus) |
+| Background actions | `BackgroundActions.Domain`, `BackgroundActions.Ports` | Durable actions of background tools: states, transitions, limits, store | [Background tools](../runtime/background-tools.md) |
+| Guardrails | `Guardrails.Domain`, `Guardrails.Ports` | Findings, decisions, layered policy, evaluator, decision-model and classifier ports | [Guardrails](../security/guardrails.md) |
+| Evaluation | `Evaluation.Domain`, `Evaluation.Ports` | Cases, results, ratings, dashboard; run driver, judge and store | [Evaluation engine](../runtime/evaluation.md) |
+| User media | `UserMedia.Domain`, `UserMedia.Ports` | Media records and references, content reader, image analysis and source ports | [User media](../storage/user-media.md) |
+| Webhooks | `Webhooks` | Subscriptions, deliveries, store, retry policy, signer and receiver | [API: webhooks](../api/index.md#admin--webhooks-apiadminwebhooks) |
+| Privacy | `Privacy` | `IDataSubjectEraser` and the erasure request and result | [Budgets, Memory & Identity](budgets-memory-identity.md) |
+| Status | `Status.Domain`, `Status.Ports` | Attention items and storage statistics of the System status screen | [API reference](../api/index.md#platform-status-apilaristatus) |
+| Paging | `Paging` | `KeysetCursorToken`, the keyset cursor of list pages | [Ports & Store Interfaces](ports-and-interfaces.md) |
 | Shared | `Shared.Errors`, `Shared.Concurrency`, `Shared.Http`, `Shared.Idempotency`, `Shared.Configuration` | `LariException`, `LariErrorCategory`, `IDistributedLockService`, `IClaimReplayStore`, the bounded outbound HTTP helper `OutboundHttp`, `StableIdempotencyKey` | [Budgets, Memory & Identity](budgets-memory-identity.md#error-handling) |
 
 ## Pages in this section

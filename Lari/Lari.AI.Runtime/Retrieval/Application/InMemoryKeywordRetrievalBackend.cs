@@ -52,6 +52,31 @@ public sealed class InMemoryKeywordRetrievalBackend : IKeywordRetrievalBackend
     }
 
     /// <inheritdoc />
+    public Task DeleteByDocumentAsync(
+        string collectionName,
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_documents.TryGetValue(collectionName, out var docs))
+        {
+            lock (docs)
+            {
+                docs.RemoveAll(d => d.Metadata?.TryGetValue(RagMetadataKeys.DocumentId, out var value) == true
+                    && value?.ToString() == documentId);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task DeleteCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
+    {
+        _documents.TryRemove(collectionName, out _);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<RankedResult>> SearchAsync(
         string collectionName,
         string query,

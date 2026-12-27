@@ -10,7 +10,7 @@ namespace Lari.AI.Runtime.Tests.Memory.Domain;
 public sealed class VectorMemoryBackendCollectionTests
 {
     [Fact]
-    public async Task SaveAsync_CreatesEachUserCollectionOnlyOnce()
+    public async Task SaveAsync_CreatesTheTenantCollectionOnlyOnce()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var vectorStore = new Mock<IVectorStore>();
@@ -30,7 +30,7 @@ public sealed class VectorMemoryBackendCollectionTests
                 cancellationToken: cancellationToken);
         }
 
-        var collection = VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1");
+        var collection = VectorMemoryBackend.BuildCollectionName("tenant-a");
         vectorStore.Verify(
             store => store.CreateCollectionAsync(
                 collection,

@@ -1,0 +1,26 @@
+/*
+ * LariPageSkeleton: the shape of a page or card body while its data is on the way. The drawing appears after 150 ms so a fast
+ * answer never flashes it, and its height is reserved so the content does not jump when it arrives.
+ */
+.lari-page-skeleton {
+  min-height: 96px;
+  padding: var(--ant-padding-sm, 12px) 0;
+  opacity: 0;
+  animation: lari-page-skeleton-in 0s linear 150ms forwards;
+}
+
+.lari-page-skeleton--card {
+  padding: var(--lari-space-4, 16px);
+  border: 1px solid var(--ant-color-border-secondary, currentColor);
+  border-radius: var(--lari-radius-md, 10px);
+}
+
+@keyframes lari-page-skeleton-in {
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-page-skeleton { animation-duration: 0s; }
+  .lari-page-skeleton .ant-skeleton-active .ant-skeleton-title,
+  .lari-page-skeleton .ant-skeleton-active .ant-skeleton-paragraph > li { animation: none; }
+}

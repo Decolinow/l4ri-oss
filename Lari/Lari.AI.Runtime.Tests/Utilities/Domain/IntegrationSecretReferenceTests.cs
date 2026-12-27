@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Runs.Domain;
@@ -46,7 +47,7 @@ public sealed class IntegrationSecretReferenceTests
             Service = new DefaultIntegrationManagementService(Catalog, secrets: Secrets, credentialMigrator: Migrator);
             Invoker = new ManagedToolInvoker(
                 Catalog,
-                new HttpClient(Handler),
+                OutboundHttpClients.FromUnguarded(new HttpClient(Handler)),
                 secrets: Secrets,
                 credentialMigrator: Migrator);
         }
@@ -595,7 +596,7 @@ public sealed class IntegrationSecretReferenceTests
             await h.Catalog.UpsertMcpServerAsync(server with { Tools = [tool], Status = "Ready" }, TestContext.Current.CancellationToken);
             var invoker = new ManagedToolInvoker(
                 h.Catalog,
-                new HttpClient(h.Handler),
+                OutboundHttpClients.FromUnguarded(new HttpClient(h.Handler)),
                 mcpCallTimeout: TimeSpan.FromSeconds(120),
                 mcpCommandAllowlist: new McpCommandAllowlist([command]),
                 secrets: h.Secrets,

@@ -55,8 +55,13 @@ The opt-in web integration exposes these tenant-scoped routes to users with the
 Create/update JSON uses `key`, `displayName`, `description`, `content`,
 `ownerModule`, `tags`, and `isEnabled`. Keys are normalized to lowercase and
 must match `^[a-z0-9]+(?:[._-][a-z0-9]+)*$`. Content is required and limited to
-64,000 characters. The `ownerModule` defaults to `prompts`; versions must be
-positive. See
+64,000 characters. The key is limited to 128 characters, the display name to 200, the description to 1,000, and a prompt has at most 32 tags of at most
+64 characters each. The `ownerModule` defaults to `prompts`; versions must be
+positive.
+
+An update may send `expectedVersion`, the version the editor read. When the stored version is different, the update is refused with `409`
+(`{ message, currentVersion }`) and nothing is written, so two people editing the same prompt cannot silently overwrite each other; read it
+again and apply the change to the current text. Omit the field to skip the check. See
 [`PromptsAdminController`](../../Lari/Lari.AI.Extensions.Web/Controllers/PromptsAdminController.cs)
 and [`PromptValidation`](../../Lari/Lari.AI.Core/Prompts/Domain/PromptValidation.cs).
 

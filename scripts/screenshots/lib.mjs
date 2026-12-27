@@ -153,5 +153,5 @@ export async function maskNamesIn(ctx) {
     };
     const start = () => { walk(document.body); new MutationObserver(() => walk(document.body)).observe(document.body, { childList: true, subtree: true, characterData: true }); setInterval(() => walk(document.body), 250); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-  }, [nameMasks(), MARKER_MASKS.map(([re, to]) => [re.source, re.flags, to])]);
+  }, [[...nameMasks(), ...MASKS], MARKER_MASKS.map(([re, to]) => [re.source, re.flags, to])]);
 }

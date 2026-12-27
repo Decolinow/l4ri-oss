@@ -4,7 +4,7 @@ using Lari.AI.Core.Agents.Ports;
 namespace Lari.AI.Runtime.Agents.Infrastructure.InMemory;
 
 /// <summary>An agent registry that keeps agents in memory.</summary>
-public sealed class InMemoryAgentRegistry : IMutableAgentRegistry
+public sealed class InMemoryAgentRegistry : IMutableAgentRegistry, IAgentVersionHistory
 {
     private readonly object _gate = new();
     private readonly Dictionary<Guid, List<AgentDefinition>> _agents = new();
@@ -35,6 +35,24 @@ public sealed class InMemoryAgentRegistry : IMutableAgentRegistry
             }
 
             versions.Add(agent);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AgentDefinition>> ListVersionsAsync(
+        AgentId agentId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            IReadOnlyList<AgentDefinition> result = _agents.TryGetValue(agentId.Value, out var versions)
+                ? versions.Where(v => string.IsNullOrEmpty(v.TenantId) || v.TenantId.Equals(tenantId, StringComparison.OrdinalIgnoreCase))
+                    .Reverse()
+                    .ToArray()
+                : [];
+            return ValueTask.FromResult(result);
         }
     }
 

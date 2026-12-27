@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { LariDataTable } from '../../../../dist/design-system/components/LariDataTable.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 interface Item {
   id: string;
@@ -15,7 +16,7 @@ const items: Item[] = [
   { id: 'two', name: 'Beta' },
 ];
 
-const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8');
+const css = readAppStyles('dist');
 
 function ruleFor(selector: string) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

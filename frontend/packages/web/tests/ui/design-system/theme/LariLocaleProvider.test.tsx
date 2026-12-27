@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { DatePicker, Empty } from 'antd';
 import { describe, expect, test } from 'vitest';
 import { LariLocaleProvider, useLariLocale } from '../../../../dist/design-system/theme/LariLocaleProvider.js';
-import { LARI_ANTD_LOCALE } from '../../../../dist/design-system/theme/antdLocale.js';
+import { antdLocaleFor } from '../../../../dist/design-system/theme/antdLocale.js';
 
 function Probe() {
   const { locale, currency, timeZone } = useLariLocale();
@@ -46,7 +46,7 @@ describe('useLariLocale', () => {
 
 describe('antd locale', () => {
   test('pins the antd pack to English', () => {
-    expect(LARI_ANTD_LOCALE.locale).toBe('en');
+    expect(antdLocaleFor('en-US').locale).toBe('en');
   });
 
   test('built-in antd texts stay English under a Portuguese tenant', () => {

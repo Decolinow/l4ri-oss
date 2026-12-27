@@ -5,7 +5,7 @@
     "z-ai",
     "zhipu"
   ],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-23",
   "currency": "USD",
   "sources": [
     "https://docs.z.ai/guides/overview/pricing"
@@ -21,7 +21,7 @@
         "per_request": 0.2
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "$0.20 per video (page: \"Prices per video\"). Model code cogvideox-3 confirmed in the video generation API reference (https://docs.z.ai/api-reference/video/generate-video)."
     },
     {
@@ -31,9 +31,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Candidate list price not recorded as verified: per_image=0.01.",
-      "unverifiedReason": "Checked https://docs.z.ai/guides/image/cogview-4 on 2026-11-26: the documented API model code is cogView-4-250304, not cogview-4, and the pricing page lists only the display name CogView-4 ($0.01 per image), so this catalog id is not confirmed as an API model code."
+      "unverifiedReason": "Checked https://docs.z.ai/guides/image/cogview-4 on 2026-11-26: the documented API model code is cogView-4-250304, not cogview-4, and the pricing page lists only the display name CogView-4 ($0.01 per image), so this catalog id is not confirmed as an API model code. Unchanged on 2026-12-23: the pricing page still names only CogView-4."
     },
     {
       "id": "glm-4-32b-0414-128k",
@@ -46,7 +46,7 @@
         "per_1m_output_tokens": 0.1
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free; no cached-input price listed"
     },
     {
@@ -61,7 +61,7 @@
         "per_1m_cache_read_tokens": 0.11
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -76,7 +76,7 @@
         "per_1m_cache_read_tokens": 0.03
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -91,7 +91,7 @@
         "per_1m_cache_read_tokens": 0.22
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -106,7 +106,7 @@
         "per_1m_cache_read_tokens": 0
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "free (rate limits apply)"
     },
     {
@@ -121,7 +121,7 @@
         "per_1m_cache_read_tokens": 0.45
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -136,7 +136,7 @@
         "per_1m_cache_read_tokens": 0.11
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free; vision"
     },
     {
@@ -151,7 +151,7 @@
         "per_1m_cache_read_tokens": 0.11
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -166,7 +166,7 @@
         "per_1m_cache_read_tokens": 0.05
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free; vision"
     },
     {
@@ -181,7 +181,7 @@
         "per_1m_cache_read_tokens": 0
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "free (rate limits apply); vision"
     },
     {
@@ -196,7 +196,7 @@
         "per_1m_cache_read_tokens": 0.004
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free; vision"
     },
     {
@@ -211,7 +211,7 @@
         "per_1m_cache_read_tokens": 0.11
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -226,7 +226,7 @@
         "per_1m_cache_read_tokens": 0
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "free (rate limits apply)"
     },
     {
@@ -241,7 +241,7 @@
         "per_1m_cache_read_tokens": 0.01
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -256,7 +256,7 @@
         "per_1m_cache_read_tokens": 0.2
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -271,7 +271,7 @@
         "per_1m_cache_read_tokens": 0.26
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -286,7 +286,7 @@
         "per_1m_cache_read_tokens": 0.26
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -301,7 +301,7 @@
         "per_1m_cache_read_tokens": 0.26
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -316,7 +316,7 @@
         "per_1m_cache_read_tokens": 0.03
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -331,7 +331,7 @@
         "per_1m_cache_read_tokens": 0.075
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -346,7 +346,22 @@
         "per_1m_cache_read_tokens": 0.075
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
+      "notes": "cached input storage is limited-time free"
+    },
+    {
+      "id": "glm-5.4",
+      "displayName": "GLM-5.4",
+      "kind": "chat",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_1m_input_tokens": 1.4,
+        "per_1m_output_tokens": 4.4,
+        "per_1m_cache_read_tokens": 0.26
+      },
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free"
     },
     {
@@ -359,7 +374,7 @@
         "per_1m_input_tokens": 0.03
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Page lists $0.03 per 1M tokens, equivalent to approximately $0.0024 per minute (the per-minute figure is the page's approximation and is not recorded). Model code glm-asr-2512 confirmed in the audio transcriptions API reference (https://docs.z.ai/api-reference/audio/audio-transcriptions)."
     },
     {
@@ -372,7 +387,7 @@
         "per_image": 0.015
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "$0.015 per image (page: \"Prices per image\"). Model code glm-image confirmed in the image generation API reference (https://docs.z.ai/api-reference/image/generate-image)."
     },
     {
@@ -386,7 +401,7 @@
         "per_1m_output_tokens": 0.03
       },
       "sourceUrl": "https://docs.z.ai/guides/overview/pricing",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "cached input storage is limited-time free; vision/OCR; no cached-input price listed"
     }
   ]

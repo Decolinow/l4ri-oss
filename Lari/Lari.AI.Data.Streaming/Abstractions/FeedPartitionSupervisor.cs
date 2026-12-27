@@ -114,9 +114,85 @@ internal sealed class FeedPartitionSupervisor(
         }
     }
 
+    /// <summary>The most deliveries routed together as one batch.</summary>
+    internal const int MaxBatchSize = 100;
+
+    // The feed is read by a producer task into a small channel, and the deliveries that are already waiting when the router is free are
+    // routed together: one write to a batch sink instead of one per event. A single waiting delivery is routed on its own, with no delay.
     private async Task ReadAsync(CancellationToken cancellationToken)
     {
-        await foreach (var delivery in feed.ConsumePartitionAsync(partition, consumer, cancellationToken).ConfigureAwait(false))
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var channel = System.Threading.Channels.Channel.CreateBounded<RunEventDelivery>(
+            new System.Threading.Channels.BoundedChannelOptions(MaxBatchSize) { SingleReader = true, SingleWriter = true });
+        var producer = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var delivery in feed.ConsumePartitionAsync(partition, consumer, reading.Token).ConfigureAwait(false))
+                {
+                    await channel.Writer.WriteAsync(delivery, reading.Token).ConfigureAwait(false);
+                }
+
+                channel.Writer.TryComplete();
+            }
+            catch (Exception exception)
+            {
+                channel.Writer.TryComplete(exception);
+            }
+        }, CancellationToken.None);
+
+        try
+        {
+            var batch = new List<RunEventDelivery>(MaxBatchSize);
+            while (await channel.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                batch.Clear();
+                while (batch.Count < MaxBatchSize && channel.Reader.TryRead(out var delivery))
+                {
+                    batch.Add(delivery);
+                }
+
+                await RouteAsync(batch, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await reading.CancelAsync().ConfigureAwait(false);
+            await producer.ConfigureAwait(false);
+        }
+    }
+
+    private async Task RouteAsync(List<RunEventDelivery> batch, CancellationToken cancellationToken)
+    {
+        if (batch.Count > 1)
+        {
+            try
+            {
+                await router.RouteEventsAsync(batch.Select(delivery => delivery.Event).ToArray(), cancellationToken).ConfigureAwait(false);
+                foreach (var delivery in batch)
+                {
+                    await delivery.AcknowledgeAsync().ConfigureAwait(false);
+                }
+
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // The batch is not acknowledged as a whole: each event is routed on its own, so that a failing one does not hold back
+                // the others (a sink that keeps repeats apart by event id sees the repeats of the part that was written).
+                logger?.LogWarning(
+                    exception,
+                    "Routing a batch of {Count} events of partition {Partition} failed; its events are routed one by one.",
+                    batch.Count,
+                    partition);
+            }
+        }
+
+        foreach (var delivery in batch)
         {
             try
             {

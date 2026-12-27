@@ -69,7 +69,7 @@ public static class AvatarStudioApp
 
     /// <summary>Runs the studio and prints it. Returns 0, <see cref="ExitCapReached"/> or 2 (real mode refused or the avatar failed).</summary>
     /// <param name="args">
-    /// <c>--out &lt;dir&gt;</c> (default <c>out</c>), <c>--pick &lt;n&gt;</c> (voice preview, default 1), <c>--resume</c>,
+    /// <c>--out &lt;dir&gt;</c> (default <c>out/avatar-studio</c>), <c>--pick &lt;n&gt;</c> (voice preview, default 1), <c>--resume</c>,
     /// <c>--max-polls &lt;n&gt;</c> (default 10), <c>--consent &lt;file&gt;</c> (default <c>data/consent-example.json</c>), <c>--json</c>.
     /// </param>
     /// <param name="output">Where text goes.</param>
@@ -102,7 +102,7 @@ public static class AvatarStudioApp
         console.Banner("Talking avatar and voice studio", mode);
         string? Option(string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
         var read = readVariable ?? (_ => null);
-        var outDirectory = Path.GetFullPath(Option("--out") ?? "out");
+        var outDirectory = Path.GetFullPath(Option("--out") ?? Path.Combine("out", "avatar-studio"));
         dataDirectory ??= Path.Combine(AppContext.BaseDirectory, "data");
         var pick = int.TryParse(Option("--pick"), out var parsedPick) ? parsedPick : 1;
         var maxPolls = int.TryParse(Option("--max-polls"), out var parsedPolls) ? parsedPolls : 10;
@@ -133,7 +133,15 @@ public static class AvatarStudioApp
         }
         else
         {
-            backend = new OfflineMediaBackend(Path.Combine(outDirectory, ".provider"));
+            // A new run starts with no offline provider jobs: the ids are deterministic, so a job left by an earlier run in the
+            // same folder would answer as already finished. --resume keeps them.
+            var providerState = Path.Combine(outDirectory, ".provider");
+            if (!resume && Directory.Exists(providerState))
+            {
+                Directory.Delete(providerState, recursive: true);
+            }
+
+            backend = new OfflineMediaBackend(providerState);
             names = new MediaNames(OfflineMediaBackend.ModuleName, OfflineMediaBackend.ModuleName, OfflineMediaBackend.ModuleName, OfflineMediaBackend.ModuleName, OfflineMediaBackend.ModuleName);
             services.AddOfflineMedia(backend);
         }

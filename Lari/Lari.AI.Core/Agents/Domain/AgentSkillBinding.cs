@@ -20,4 +20,12 @@ public sealed record AgentSkillBinding(string SkillKey)
     /// what the skill itself declares.
     /// </summary>
     public IReadOnlyList<string>? ToolOverride { get; init; }
+
+    /// <summary>
+    /// When <c>true</c> the skill is active from the first turn of every run of the agent, with no <c>read_skill</c> round: its
+    /// instructions are added to the system prompt, its tools are offered, and <c>${{agent.skillIndex}}</c> no longer lists it.
+    /// Use it for the one or two skills an agent needs on almost every turn; a large instruction body costs its tokens on every
+    /// model call. Defaults to <c>false</c> (the model reads the skill when it needs it).
+    /// </summary>
+    public bool PreActivated { get; init; }
 }

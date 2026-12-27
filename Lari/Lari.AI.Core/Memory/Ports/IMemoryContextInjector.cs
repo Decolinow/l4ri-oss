@@ -20,6 +20,10 @@ public interface IMemoryContextInjector
     /// "and the other one?" still finds the memories the conversation is about. Ignored when the policy turns that off.
     /// It comes last so existing positional callers keep compiling.
     /// </param>
+    /// <param name="alreadyPresentMemoryIds">
+    /// The ids of memories that recalled-memory blocks already in the conversation's history carry. Those memories are left out of the
+    /// new block, so the same text is not sent to the model again every turn; when nothing new remains, no block is built.
+    /// </param>
     Task<ChatMessage?> BuildMemoryContextAsync(
         string tenantId,
         string userId,
@@ -27,7 +31,25 @@ public interface IMemoryContextInjector
         string? sessionId,
         AgentId? agentId,
         CancellationToken cancellationToken = default,
-        string? previousUserInput = null);
+        string? previousUserInput = null,
+        IReadOnlyCollection<string>? alreadyPresentMemoryIds = null);
+
+    /// <summary>
+    /// Whether the runtime gives the recalled block to the model as the result of a <c>recall_memory</c> tool call, not as user
+    /// text. False, the default, keeps it as user text.
+    /// </summary>
+    bool RecallsAsToolResult => false;
+
+    /// <summary>
+    /// Whether automatic recall is switched on for the agent. A stored recalled-memory block of an agent that no longer recalls
+    /// memories automatically must not be resent to the model, so the runtime drops it from the loaded history. The default says
+    /// yes, for an injector that cannot tell.
+    /// </summary>
+    Task<bool> IsAutoRecallEnabledAsync(
+        string tenantId,
+        AgentId? agentId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(true);
 
     /// <summary>
     /// Whether every memory a stored recalled-memory block was built from still exists. A block whose memory was deleted (by the
@@ -39,4 +61,25 @@ public interface IMemoryContextInjector
         IReadOnlyCollection<string> memoryIds,
         CancellationToken cancellationToken = default)
         => Task.FromResult(true);
+
+    /// <summary>
+    /// The ids among <paramref name="memoryIds"/> that were deleted, so the runtime can check a whole history at once. The default asks
+    /// <see cref="AreStillRecallableAsync"/> once per id.
+    /// </summary>
+    async Task<IReadOnlyCollection<string>> GetDeletedMemoryIdsAsync(
+        string tenantId,
+        IReadOnlyCollection<string> memoryIds,
+        CancellationToken cancellationToken = default)
+    {
+        var deleted = new List<string>();
+        foreach (var memoryId in memoryIds.Distinct(StringComparer.Ordinal))
+        {
+            if (!await AreStillRecallableAsync(tenantId, [memoryId], cancellationToken).ConfigureAwait(false))
+            {
+                deleted.Add(memoryId);
+            }
+        }
+
+        return deleted;
+    }
 }

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Lari.AI.Core.Shared.Http;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Lari.AI.Core.Generation.Domain;
@@ -15,7 +17,7 @@ internal sealed record HeyGenVideoReading(
     string? SubtitleUrl,
     double? DurationSeconds);
 
-/// <summary>The two HTTP calls of a video: <c>POST /v3/videos</c> and <c>GET /v3/videos/{id}</c>.</summary>
+/// <summary>The HTTP calls of a video: <c>POST /v3/videos</c>, <c>GET /v3/videos/{id}</c> and <c>DELETE /v3/videos/{id}</c>.</summary>
 internal sealed class HeyGenVideoClient(HeyGenOptions options, HttpClient httpClient)
 {
     private readonly HeyGenRequestSender _sender = new(options, httpClient);
@@ -39,7 +41,7 @@ internal sealed class HeyGenVideoClient(HeyGenOptions options, HttpClient httpCl
             },
             async (response, token) =>
             {
-                var data = (await response.Content.ReadFromJsonAsync<CreateResponse>(token).ConfigureAwait(false))?.Data;
+                var data = (await ReadJsonAsync<CreateResponse>(response.Content, token).ConfigureAwait(false))?.Data;
                 return string.IsNullOrWhiteSpace(data?.VideoId)
                     ? throw new InvalidDataException("HeyGen did not return a video id.")
                     : new HeyGenCreated(data.VideoId, data.ResolutionNote);
@@ -59,7 +61,7 @@ internal sealed class HeyGenVideoClient(HeyGenOptions options, HttpClient httpCl
             },
             async (response, token) =>
             {
-                var data = (await response.Content.ReadFromJsonAsync<GetResponse>(token).ConfigureAwait(false))?.Data
+                var data = (await ReadJsonAsync<GetResponse>(response.Content, token).ConfigureAwait(false))?.Data
                     ?? throw new InvalidDataException("HeyGen returned an invalid video status.");
                 GenerationJobStatus status;
                 if (string.Equals(data.Status, "completed", StringComparison.OrdinalIgnoreCase))
@@ -85,6 +87,19 @@ internal sealed class HeyGenVideoClient(HeyGenOptions options, HttpClient httpCl
             safeToRepeat: true,
             cancellationToken);
 
+    public Task<bool> DeleteAsync(string videoId, CancellationToken cancellationToken)
+        => _sender.SendAsync(
+            () =>
+            {
+                var request = new HttpRequestMessage(
+                    HttpMethod.Delete, new Uri($"{options.BaseUrl.TrimEnd('/')}/v3/videos/{Uri.EscapeDataString(videoId)}"));
+                request.Headers.TryAddWithoutValidation("x-api-key", options.ApiKey);
+                return request;
+            },
+            (_, _) => Task.FromResult(true),
+            safeToRepeat: true,
+            cancellationToken);
+
     private sealed record CreateResponse([property: JsonPropertyName("data")] CreateData? Data);
 
     private sealed record CreateData(
@@ -101,4 +116,12 @@ internal sealed class HeyGenVideoClient(HeyGenOptions options, HttpClient httpCl
         [property: JsonPropertyName("duration")] double? Duration,
         [property: JsonPropertyName("failure_code")] string? FailureCode,
         [property: JsonPropertyName("failure_message")] string? FailureMessage);
+
+    // The answers of these calls are small JSON documents: a larger body is not one of them.
+    private static async Task<T?> ReadJsonAsync<T>(HttpContent content, CancellationToken cancellationToken)
+    {
+        var bytes = await BoundedBodyReader.TryReadAsync(content, 1024 * 1024, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("HeyGen returned an answer larger than 1 MiB.");
+        return JsonSerializer.Deserialize<T>(bytes, JsonSerializerOptions.Web);
+    }
 }

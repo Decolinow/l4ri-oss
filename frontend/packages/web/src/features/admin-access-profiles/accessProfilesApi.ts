@@ -9,6 +9,7 @@ import type {
   ClonedAccessProfile,
   PermissionCatalogue,
 } from '../../types';
+import { t } from '../../i18n';
 
 /**
  * A refused call of the access-profile routes. Unlike the shared request hook, it keeps the parsed answer: the screens need
@@ -50,7 +51,7 @@ async function send<T>(apiFetch: ApiFetch, path: string, init?: RequestInit): Pr
     response = await apiFetch(path, init);
   } catch (error) {
     throw new AccessApiError(
-      error instanceof Error && error.message ? error.message : 'Could not reach the service. Check that it is running and try again.',
+      error instanceof Error && error.message ? error.message : t('Could not reach the service. Check that it is running and try again.'),
       0,
       undefined,
       {},
@@ -60,7 +61,7 @@ async function send<T>(apiFetch: ApiFetch, path: string, init?: RequestInit): Pr
   const parsed: unknown = await response.json().catch(() => ({}));
   const body = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
   if (!response.ok) {
-    const message = typeof body.message === 'string' && body.message ? body.message : `Request failed (${response.status}).`;
+    const message = typeof body.message === 'string' && body.message ? body.message : t('Request failed ({status}).', { status: response.status });
     throw new AccessApiError(message, response.status, typeof body.code === 'string' ? body.code : undefined, body);
   }
   return parsed as T;
@@ -107,24 +108,39 @@ export function useAccessProfilesApi(): AccessProfilesApi {
 }
 
 /**
+ * What a `409 last_restricted_holder` says in a person's words. A grant-restricted permission can be handed out only by someone who
+ * holds it, so a change that takes it from its last active holder (removed from the profile that carries it, the user's profile
+ * unassigned, the user deactivated) is refused.
+ */
+export function lastRestrictedHolderText(permissionLabel: string): string {
+  return t('"{permission}" can be granted only by a person who holds it, and this change would leave nobody who does.', { permission: permissionLabel });
+}
+
+/**
  * The text of a refused call for a banner. Most codes already carry a sentence in the API's own words (`grant_not_allowed`,
  * `profile_more_powerful`, `name_taken`); the ones below are rewritten for what a person can do next.
  */
 export function describeAccessError(error: unknown, permissionName?: (id: string) => string): string {
   if (!(error instanceof AccessApiError)) {
-    return error instanceof Error && error.message ? error.message : 'Something went wrong. Try again.';
+    return error instanceof Error && error.message ? error.message : t('Something went wrong. Try again.');
   }
   switch (error.code) {
     case 'permission_required': {
       const needed = error.permission;
       return needed
-        ? `You need the permission "${permissionName ? permissionName(needed) : needed}" to do this.`
-        : 'You do not have the permission to do this.';
+        ? t('You need the permission "{permission}" to do this.', { permission: permissionName ? permissionName(needed) : needed })
+        : t('You do not have the permission to do this.');
+    }
+    case 'last_restricted_holder': {
+      const held = error.permission;
+      return held
+        ? t('{reason} Assign it to another user first.', { reason: lastRestrictedHolderText(permissionName ? permissionName(held) : held) })
+        : error.message;
     }
     case 'profile_not_found':
-      return 'This access profile no longer exists. Reload the list.';
+      return t('This access profile no longer exists. Reload the list.');
     case 'builtin_read_only':
-      return 'Built-in profiles cannot be changed. Clone it to make a custom profile.';
+      return t('Built-in profiles cannot be changed. Clone it to make a custom profile.');
     default:
       return error.message;
   }

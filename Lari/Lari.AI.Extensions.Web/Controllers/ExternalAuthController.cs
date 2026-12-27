@@ -3,12 +3,14 @@ using Lari.AI.Core.Identity.Authentication;
 using Lari.AI.Core.Identity.Configuration;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
+using Lari.AI.Extensions.Web;
 using Lari.AI.Runtime.Identity.Authentication;
 using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using System.Security.Claims;
 
@@ -118,7 +120,7 @@ public sealed class ExternalAuthController : ControllerBase
     /// <c>GET api/auth/external/complete/{provider}</c>. Anonymous. Callback target of the OAuth challenge: validates the external cookie,
     /// the tenant and the provider enablement, requires a subject and a verified email from the provider, resolves or creates the
     /// account (self-registration and default profiles come from the tenant settings), stores a single-use code that expires after
-    /// 2 minutes, signs out the external cookie and redirects to the frontend with <c>oauthCode</c> and <c>provider</c> query parameters.
+    /// 2 minutes, signs out the external cookie and redirects to the frontend with <c>oauthCode</c> and <c>provider</c> in the URL fragment.
     /// </summary>
     /// <param name="provider">Provider name, <c>google</c> or <c>github</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -187,7 +189,7 @@ public sealed class ExternalAuthController : ControllerBase
         var rawCode = PasswordAuthenticationService.CreateOpaqueToken();
         await _codes.SetAsync(
             new ExternalSignInCode(
-                PasswordAuthenticationService.HashToken(rawCode),
+                PasswordAuthenticationService.ExternalSignInCodeKey(rawCode),
                 tenantId,
                 profile.UserId,
                 DateTimeOffset.UtcNow.AddMinutes(2)),
@@ -197,7 +199,8 @@ public sealed class ExternalAuthController : ControllerBase
 
         var frontendUrl = GetFrontendUrl();
         return Redirect(
-            $"{frontendUrl}?oauthCode={Uri.EscapeDataString(rawCode)}"
+            // In the fragment, which the browser never sends to a server: the code stays out of access logs and referrers.
+            $"{frontendUrl}#oauthCode={Uri.EscapeDataString(rawCode)}"
             + $"&provider={Uri.EscapeDataString(scheme)}");
     }
 
@@ -213,6 +216,8 @@ public sealed class ExternalAuthController : ControllerBase
     /// or the tenant is invalid or inactive; <c>401</c> with an empty body when no session could be issued.
     /// </returns>
     [HttpPost("exchange")]
+    [EnableRateLimiting(LariRateLimitPolicyNames.AuthPolicy)]
+    [RequestSizeLimit(64 * 1024)]
     public async Task<IActionResult> Exchange(
         [FromBody] ExternalCodeExchangeRequest request,
         CancellationToken cancellationToken)
@@ -223,7 +228,7 @@ public sealed class ExternalAuthController : ControllerBase
         }
 
         var code = await _codes.RedeemAsync(
-            PasswordAuthenticationService.HashToken(request.Code),
+            PasswordAuthenticationService.ExternalSignInCodeKey(request.Code),
             cancellationToken);
         if (code is null)
         {
@@ -313,5 +318,5 @@ public sealed class ExternalAuthController : ControllerBase
 }
 
 /// <summary>Request body of <c>POST api/auth/external/exchange</c>.</summary>
-/// <param name="Code">The raw one-time code received as the <c>oauthCode</c> query parameter of the frontend redirect.</param>
+/// <param name="Code">The raw one-time code received as <c>oauthCode</c> in the fragment of the frontend redirect.</param>
 public sealed record ExternalCodeExchangeRequest(string Code);

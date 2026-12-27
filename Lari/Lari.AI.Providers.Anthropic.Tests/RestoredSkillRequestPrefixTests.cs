@@ -50,7 +50,7 @@ public sealed class RestoredSkillRequestPrefixTests
         ]);
         var handler = new RecordingHandler(bodies, script);
         using var client = new AnthropicChatClient(
-            new AnthropicOptions { ApiKey = "key", Model = "claude-haiku-5-5", MaxOutputTokens = 4096, PromptCaching = true },
+            new AnthropicOptions { ApiKey = "key", Model = "claude-haiku-5-5", MaxOutputTokens = 4096, PromptCaching = true, MidConversationToolChanges = true },
             new HttpClient(handler));
 
         var sessions = new InMemoryChatStore();

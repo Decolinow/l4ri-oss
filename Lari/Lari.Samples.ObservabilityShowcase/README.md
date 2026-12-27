@@ -63,29 +63,45 @@ Run triage-desk: completed
 Run flaky-upstream: failed
 
 == Step 3: Span trees (one trace per run)
-AgentRun lari.agent.name=support-desk
+AgentRun lari.agent.name=support-desk gen_ai.operation.name=invoke_agent
   chat scripted-model lari.agent.name=support-desk gen_ai.operation.name=chat gen_ai.request.model=scripted-model
-  ToolCall lari.tool.name=lookup_runbook
+  ToolCall lari.tool.name=lookup_runbook gen_ai.operation.name=execute_tool
   chat scripted-model lari.agent.name=support-desk gen_ai.operation.name=chat gen_ai.request.model=scripted-model
-AgentRun lari.agent.name=triage-desk
+AgentRun lari.agent.name=triage-desk gen_ai.operation.name=invoke_agent
   chat scripted-model lari.agent.name=triage-desk gen_ai.operation.name=chat gen_ai.request.model=scripted-model
   AgentDelegation
-    AgentRun lari.agent.name=runbook-specialist
+    AgentRun lari.agent.name=runbook-specialist gen_ai.operation.name=invoke_agent
       chat scripted-model lari.agent.name=runbook-specialist gen_ai.operation.name=chat gen_ai.request.model=scripted-model
   chat scripted-model lari.agent.name=triage-desk gen_ai.operation.name=chat gen_ai.request.model=scripted-model
-AgentRun lari.agent.name=flaky-upstream [error]
+AgentRun lari.agent.name=flaky-upstream gen_ai.operation.name=invoke_agent [error]
   chat scripted-model lari.agent.name=flaky-upstream gen_ai.operation.name=chat gen_ai.request.model=scripted-model [error]
 
 == Step 4: Metrics emitted by the run
+lari.access.cache.l1.entries [LongGauge] total=0
+lari.agent.delegation_depth [Histogram] total=4
 lari.agent.run_duration [Histogram] total=3
+lari.agent.run_failures [LongSum] total=1
 lari.agent.run_outcomes [LongSum] total=4
 lari.agent.runs [LongSum] total=4
+lari.background.actions.oldest_pending_age [DoubleGauge] total=0
+lari.budget.holds.live [LongGauge] total=0
+lari.ledger.outbox_pending [LongGauge] total=0
 lari.logs.redaction.failures [LongSum] total=1
+lari.memory.graph.queue.depth [LongGauge] total=0
+lari.memory.graph.queue.oldest_age [DoubleGauge] total=0
+lari.memory.reindex.active [LongGauge] total=0
+lari.memory.vector.queue.oldest_age_seconds [DoubleGauge] total=0
+lari.memory.vector.queue.pending [LongGauge] total=0
 lari.model.call.duration [Histogram] total=6
 lari.model.calls [LongSum] total=6
 lari.model.time_to_first_token [Histogram] total=5
-lari.model.tokens [LongSum] total=466
-lari.model.unpriced_calls [LongSum] total=5
+lari.model.tokens [LongSum] total=737
+lari.model.unpriced_calls [LongSum] total=7
+lari.rag.query.duration [Histogram] total=1
+lari.rag.query.results [Histogram] total=1
+lari.run.iterations [Histogram] total=3
+lari.run.tool_calls [Histogram] total=3
+lari.tool.duration [Histogram] total=1
 lari.tool.invocations [LongSum] total=1
 Other instrumentation metrics (ASP.NET Core, HttpClient, .NET runtime) are exported too and not listed.
 lari.agent.run_outcomes points:

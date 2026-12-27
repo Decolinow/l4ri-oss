@@ -11,7 +11,7 @@ import { LariAlert, LariCopyChip, LariDecimalInput, LariModal as Modal } from '.
 import type { LariDecimalValidity } from '../../design-system/components/LariDecimalInput';
 import { LariCurrencySelect } from '../../design-system/components/LariCurrencySelect';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import type { ModuleStatus } from '../../types';
 import { ProviderModelFields } from './ProviderModelFields';
 import {
@@ -34,6 +34,7 @@ import {
   type OverrideDraft,
   type PricingRow,
 } from './pricingModel';
+import { t, tn } from '../../i18n';
 
 const PREVIEW_INPUT_TOKENS = 10_000;
 const PREVIEW_OUTPUT_TOKENS = 2_000;
@@ -63,7 +64,7 @@ export function PriceOverrideDialog({
   onError: (message: string | null) => void;
 }) {
   const requestJson = useApiRequest();
-  const { locale, formatDate } = useFormatters();
+  const { locale, formatDate } = useAdminFormatters();
   const [draft, setDraft] = useState<OverrideDraft>(() => (row ? draftFromRow(row, unitsByKind) : emptyDraft()));
   const [isSaving, setIsSaving] = useState(false);
   const [showProblem, setShowProblem] = useState(false);
@@ -108,9 +109,9 @@ export function PriceOverrideDialog({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(built.body),
       });
-      onSaved(`Price override saved for ${built.body.provider} / ${built.body.modelName}.`);
+      onSaved(t('Price override saved for {provider} / {model}.', { provider: built.body.provider, model: built.body.modelName }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save the price override.');
+      onError(error instanceof Error ? error.message : t('Failed to save the price override.'));
     } finally {
       setIsSaving(false);
     }
@@ -119,15 +120,15 @@ export function PriceOverrideDialog({
   const priceField = (info: { unit: string; label: string }) => (
     <FormField
       key={info.unit}
-      label={info.label}
+      label={t(info.label)}
       required={(info.unit === 'per_1m_input_tokens' && isTokenKind(draft.kind)) || (info.unit === 'per_1m_output_tokens' && draft.kind === 'chat')}
-      hint={row?.table?.prices[info.unit] !== undefined ? `Table price: ${formatPrice(row.table.prices[info.unit], row.table.currency, locale)}` : undefined}
+      hint={row?.table?.prices[info.unit] !== undefined ? t('Table price: {price}', { price: formatPrice(row.table.prices[info.unit], row.table.currency, locale) }) : undefined}
       error={amountIssues[info.unit]?.message ?? undefined}
     >
       <LariDecimalInput
-        aria-label={info.label}
+        aria-label={t(info.label)}
         value={draft.prices[info.unit] ?? ''}
-        placeholder="Not priced"
+        placeholder={t('Not priced')}
         disabled={isSaving}
         onValueChange={(canonical) => setPrice(info.unit, canonical)}
         onInvalidChange={trackAmount(info.unit)}
@@ -137,19 +138,19 @@ export function PriceOverrideDialog({
 
   return (
     <Modal
-      title={isNew ? 'Add price for a model not listed' : `Override price: ${row.provider} / ${row.modelId}`}
-      subtitle="The override replaces the table price for every tenant of this host and applies from the next call. Usage recorded with a cost keeps it; embedding usage recorded with an unknown cost is priced when budgets and analytics are computed."
-      icon={<Coins className="lari-u-font-size-18px" />}
+      title={isNew ? t('Add price for a model not listed') : t('Override price: {provider} / {model}', { provider: row.provider, model: row.modelId })}
+      subtitle={t('The override replaces the table price for every organization of this server and applies from the next call. Usage recorded with a cost keeps it; embedding usage recorded with an unknown cost is priced when budgets and analytics are computed.')}
+      icon={<Coins aria-hidden className="lari-u-font-size-18px" />}
       onClose={() => !isSaving && onClose()}
       footer={(
-        <FormFooter onCancel={onClose} blockedReason={built.problem ?? (hasAmountIssue ? 'Fix the amount that is not a number.' : undefined)}>
+        <FormFooter onCancel={onClose} blockedReason={built.problem ?? (hasAmountIssue ? t('Fix the amount that is not a number.') : undefined)}>
           <Button
             type="primary"
-            icon={isSaving ? <Loader2 className="spin lari-u-font-size-16px" /> : <Save className="lari-u-font-size-16px" />}
+            icon={isSaving ? <Loader2 aria-hidden className="spin lari-u-font-size-16px" /> : <Save aria-hidden className="lari-u-font-size-16px" />}
             onClick={save}
             disabled={isSaving || built.body === null || hasAmountIssue}
           >
-            Save override
+            {t('Save override')}
           </Button>
         </FormFooter>
       )}
@@ -158,17 +159,16 @@ export function PriceOverrideDialog({
         {existing && (
           // One alert, not two: what the override applies to and who set it are one fact about the same override.
           <LariAlert tone="info" className="pricing-alert">
-            Applies to {draft.provider} / {draft.modelName}
-            {(draft.provider !== row?.provider || draft.modelName !== row?.modelId) && ` (this row, ${row?.provider} / ${row?.modelId}, is priced by that override)`}.
-            {' '}Overridden by {overrideAuthor(existing)} on {formatDate(existing.updatedAt)}
+            {t('Applies to {provider} / {model}', { provider: draft.provider, model: draft.modelName })}
+            {(draft.provider !== row?.provider || draft.modelName !== row?.modelId) && ` ${t('(this row, {provider} / {model}, is priced by that override)', { provider: row?.provider ?? '', model: row?.modelId ?? '' })}`}.
+            {' '}{t('Overridden by {author} on {date}', { author: overrideAuthor(existing), date: formatDate(existing.updatedAt) })}
             {existing.note ? `: ${existing.note}` : '.'}
           </LariAlert>
         )}
         {row?.effective.source === 'host-config' && (
           <LariAlert tone="info" className="pricing-alert">
-            The price in force is set in the host configuration. It cannot be edited here;
-            an override on this screen takes precedence over it.
-            {row.configKey && <> <LariCopyChip value={row.configKey} label="configuration key" /></>}
+            {t('The price in force is set in the server configuration. It cannot be edited here; an override on this screen takes precedence over it.')}
+            {row.configKey && <> <LariCopyChip value={row.configKey} label={t('configuration key')} /></>}
           </LariAlert>
         )}
         <FormGrid columns={2}>
@@ -178,13 +178,14 @@ export function PriceOverrideDialog({
                 providerModules={modules}
                 provider={draft.provider}
                 modelName={draft.modelName}
+                kind={draft.kind}
                 onChange={(next) => setDraft((current) => ({ ...current, ...next }))}
                 disabled={isSaving}
                 autoFocus
               />
-              <FormField label="Kind" required hint="What the model does: it decides which prices apply.">
+              <FormField label={t('Kind')} required hint={t('What the model does: it decides which prices apply.')}>
                 <Select
-                  aria-label="Kind"
+                  aria-label={t('Kind')}
                   value={draft.kind}
                   disabled={isSaving}
                   options={kinds.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
@@ -199,13 +200,13 @@ export function PriceOverrideDialog({
               </FormField>
             </>
           ) : (
-            <FormField label="Model" span={2}>
+            <FormField label={t('Model')} span={2}>
               <Typography.Text>{row.displayName} <Typography.Text type="secondary" code>{row.modelId}</Typography.Text> ({kindLabel(row.kind)})</Typography.Text>
             </FormField>
           )}
-          <FormField label="Currency" required hint="ISO currency code of the prices.">
+          <FormField label={t('Currency')} required hint={t('ISO currency code of the prices.')}>
             <LariCurrencySelect
-              aria-label="Pricing currency"
+              aria-label={t('Pricing currency')}
               value={draft.currency}
               disabled={isSaving}
               onChange={(next) => setDraft((current) => ({ ...current, currency: next }))}
@@ -214,37 +215,37 @@ export function PriceOverrideDialog({
         </FormGrid>
 
         {tokenUnits.length > 0 && (
-          <LariFormSection title="Token prices (per 1M tokens)">
+          <LariFormSection title={t('Token prices (per 1M tokens)')}>
             <FormGrid columns={2}>{tokenUnits.map(priceField)}</FormGrid>
           </LariFormSection>
         )}
         {perUnits.length > 0 && (
-          <LariFormSection title="Per-unit prices (images, audio, video, requests)">
+          <LariFormSection title={t('Per-unit prices (images, audio, video, requests)')}>
             <FormGrid columns={2}>{perUnits.map(priceField)}</FormGrid>
           </LariFormSection>
         )}
         {draft.kind === 'chat' && (
           <LariFormSection
-            title="Long-context tiers"
-            description="From the prompt size of a tier, its rates replace the base rates for the whole request. Leave empty when the price does not change with the prompt size."
+            title={t('Long-context tiers')}
+            description={t('From the prompt size of a tier, its rates replace the base rates for the whole request. Leave empty when the price does not change with the prompt size.')}
           >
             {draft.tiers.map((tier, index) => (
               <FormGrid columns={2} key={index}>
-                <FormField label={`Tier ${index + 1}: from prompt tokens`} required>
+                <FormField label={t('Tier {number}: from prompt tokens', { number: index + 1 })} required>
                   <Input
                     type="number"
                     min="1"
                     step="1"
-                    aria-label={`Tier ${index + 1} prompt tokens`}
+                    aria-label={t('Tier {number} prompt tokens', { number: index + 1 })}
                     value={tier.minimumPromptTokens}
                     disabled={isSaving}
                     onChange={(event) => setTier(index, (current) => ({ ...current, minimumPromptTokens: event.target.value }))}
                   />
                 </FormField>
                 {TIER_UNITS.map((info) => (
-                  <FormField key={info.unit} label={`Tier ${index + 1}: ${info.label}`} required={info.unit === 'per_1m_input_tokens' || info.unit === 'per_1m_output_tokens'} error={amountIssues[`tier-${index}-${info.unit}`]?.message ?? undefined}>
+                  <FormField key={info.unit} label={t('Tier {number}: {label}', { number: index + 1, label: t(info.label) })} required={info.unit === 'per_1m_input_tokens' || info.unit === 'per_1m_output_tokens'} error={amountIssues[`tier-${index}-${info.unit}`]?.message ?? undefined}>
                     <LariDecimalInput
-                      aria-label={`Tier ${index + 1} ${info.label}`}
+                      aria-label={t('Tier {number} {label}', { number: index + 1, label: t(info.label) })}
                       value={tier.prices[info.unit] ?? ''}
                       disabled={isSaving}
                       onValueChange={(canonical) => setTier(index, (current) => ({ ...current, prices: { ...current.prices, [info.unit]: canonical } }))}
@@ -253,48 +254,48 @@ export function PriceOverrideDialog({
                   </FormField>
                 ))}
                 <Button onClick={() => setDraft((current) => ({ ...current, tiers: current.tiers.filter((_, position) => position !== index) }))}>
-                  Remove tier {index + 1}
+                  {t('Remove tier {number}', { number: index + 1 })}
                 </Button>
               </FormGrid>
             ))}
             <Button
-              icon={<PlusOutlined />}
+              icon={<PlusOutlined aria-hidden />}
               disabled={isSaving}
               onClick={() => setDraft((current) => ({ ...current, tiers: [...current.tiers, { minimumPromptTokens: '', prices: {} }] }))}
             >
-              Add long-context tier
+              {t('Add long-context tier')}
             </Button>
           </LariFormSection>
         )}
 
-        <FormField label="Why (note)" required hint="Recorded with the override and in the audit log; required.">
+        <FormField label={t('Why (note)')} required hint={t('Recorded with the override and in the audit log; required.')}>
           <Input.TextArea
-            aria-label="Why (note)"
+            aria-label={t('Why (note)')}
             rows={2}
             maxLength={500}
             value={draft.note}
             disabled={isSaving}
-            placeholder="E.g.: negotiated contract rate, self-hosted GPU cost, provider raised its price"
+            placeholder={t('E.g.: negotiated contract rate, self-hosted GPU cost, provider raised its price')}
             onChange={(event) => setDraft((current) => ({ ...current, note: event.target.value }))}
           />
         </FormField>
 
         {isTokenKind(draft.kind) && (
-          <Typography.Paragraph role="status" aria-label="Cost preview" className="pricing-preview">
-            Cost of a {PREVIEW_INPUT_TOKENS / 1000}k-in / {PREVIEW_OUTPUT_TOKENS / 1000}k-out call:{' '}
-            <strong>{before === null ? 'unknown' : formatPrice(before, row?.effective.currency ?? currency, locale)}</strong>
+          <Typography.Paragraph role="status" aria-label={t('Cost preview')} className="pricing-preview">
+            {t('Cost of a {input}k-in / {output}k-out call:', { input: PREVIEW_INPUT_TOKENS / 1000, output: PREVIEW_OUTPUT_TOKENS / 1000 })}{' '}
+            <strong>{before === null ? t('unknown') : formatPrice(before, row?.effective.currency ?? currency, locale)}</strong>
             {' → '}
-            <strong>{after === null ? 'unknown' : formatPrice(after, currency, locale)}</strong>
+            <strong>{after === null ? t('unknown') : formatPrice(after, currency, locale)}</strong>
           </Typography.Paragraph>
         )}
         {!isTokenKind(draft.kind) && (
-          <Typography.Paragraph role="status" aria-label="Cost preview" className="pricing-preview">
+          <Typography.Paragraph role="status" aria-label={t('Cost preview')} className="pricing-preview">
             {mediaAfter === null ? (
-              <>Cost of a typical call: <strong>unknown</strong> (enter a price {kindWithArticle(draft.kind)} model is billed by).</>
+              <>{t('Cost of a typical call:')} <strong>{t('unknown')}</strong> {t('(enter a price {kind} model is billed by).', { kind: kindWithArticle(draft.kind) })}</>
             ) : (
               <>
-                Cost of {mediaAfter.description}:{' '}
-                <strong>{mediaBefore === null ? 'unknown' : formatPrice(mediaBefore.cost, row?.effective.currency ?? currency, locale)}</strong>
+                {t('Cost of {description}:', { description: mediaAfter.description })}{' '}
+                <strong>{mediaBefore === null ? t('unknown') : formatPrice(mediaBefore.cost, row?.effective.currency ?? currency, locale)}</strong>
                 {' → '}
                 <strong>{formatPrice(mediaAfter.cost, currency, locale)}</strong>
               </>
@@ -303,13 +304,16 @@ export function PriceOverrideDialog({
         )}
         {(notOverridable.length > 0 || droppedBasis) && (
           <LariAlert tone="info">
-            {notOverridable.length > 0 && `The table price of this model includes ${notOverridable.map((unit) => unitLabel(unit).toLowerCase()).join(', ')}, which ${kindWithArticle(row?.kind ?? draft.kind)} cost does not use, so ${notOverridable.length === 1 ? 'it is' : 'they are'} not copied into the override. `}
-            {droppedBasis && 'The table lists more than one way of billing this model; the override starts from the first one the cost uses. '}
+            {notOverridable.length > 0 && `${tn(notOverridable.length,
+              'The table price of this model includes {units}, which {kind} cost does not use, so it is not copied into the override.',
+              'The table price of this model includes {units}, which {kind} cost does not use, so they are not copied into the override.',
+              { units: notOverridable.map((unit) => unitLabel(unit).toLowerCase()).join(', '), kind: kindWithArticle(row?.kind ?? draft.kind) })} `}
+            {droppedBasis && `${t('The table lists more than one way of billing this model; the override starts from the first one the cost uses.')} `}
           </LariAlert>
         )}
         {showProblem && built.problem && <LariAlert tone="warning">{built.problem}</LariAlert>}
         <Typography.Text type="secondary" className="pricing-prose">
-          An override replaces the whole table price: a cache rate left empty is billed at the input rate, and the table's long-context tiers do not apply unless you add them here.
+          {t("An override replaces the whole table price: a cache rate left empty is billed at the input rate, and the table's long-context tiers do not apply unless you add them here.")}
         </Typography.Text>
       </Space>
     </Modal>

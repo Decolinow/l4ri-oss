@@ -28,6 +28,7 @@ public static class LariSystemStatusExtensions
         services.TryAddSingleton<IBackupStatusSource, DirectoryBackupStatusSource>();
         // Scoped: the stores a contributor reads are scoped in some hosts, and the service collects inside its own scope.
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISystemStatusContributor, ApprovalsStatusContributor>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ISystemStatusContributor, ScheduledTriggersStatusContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISystemStatusContributor, RetentionStatusContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISystemStatusContributor, LimitsStatusContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<ISystemStatusContributor, ExtractionStatusContributor>());

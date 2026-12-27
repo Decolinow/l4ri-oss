@@ -21,8 +21,10 @@ public sealed class BackgroundActionNotifier(
     TimeProvider? clock = null,
     ILogger<BackgroundActionNotifier>? logger = null,
     RunSequenceLedger? sequenceLedger = null,
-    IRunEventSequenceAllocator? sequenceAllocator = null)
+    IRunEventSequenceAllocator? sequenceAllocator = null,
+    IEnumerable<IBackgroundApprovalObserver>? approvalObservers = null)
 {
+    private readonly IBackgroundApprovalObserver[] _approvalObservers = approvalObservers?.ToArray() ?? [];
     private readonly IRunEventSequenceAllocator _sequenceAllocator =
         sequenceAllocator ?? new LocalRunEventSequenceAllocator(sequenceLedger);
     private readonly SemaphoreSlim _sequenceGate = new(1, 1);
@@ -31,8 +33,9 @@ public sealed class BackgroundActionNotifier(
     /// <summary>
     /// Records that the action was approved: counts it, appends the run event and writes the audit entry.
     /// </summary>
-    public Task ApprovedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
-        => NotifyAsync(
+    public async Task ApprovedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
+    {
+        await NotifyAsync(
             Counted(action, LariDiagnostics.BackgroundStateApproved, LariDiagnostics.ApprovalOutcomeApproved, action.DecidedAt),
             AgentRunEventType.BackgroundActionApproved,
             SecurityAuditAction.BackgroundActionApproved,
@@ -40,13 +43,16 @@ public sealed class BackgroundActionNotifier(
             new { actionId = action.Id, toolName = action.ToolName, decidedBy = action.DecidedBy, reason = action.DecisionReason },
             action.DecidedBy,
             action.DecisionReason,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        await TellClosedAsync(action, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Records that the action was rejected: counts it, appends the run event and writes the audit entry.
     /// </summary>
-    public Task RejectedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
-        => NotifyAsync(
+    public async Task RejectedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
+    {
+        await NotifyAsync(
             Counted(action, LariDiagnostics.BackgroundStateRejected, LariDiagnostics.ApprovalOutcomeRejected, action.DecidedAt),
             AgentRunEventType.BackgroundActionRejected,
             SecurityAuditAction.BackgroundActionRejected,
@@ -54,13 +60,16 @@ public sealed class BackgroundActionNotifier(
             new { actionId = action.Id, toolName = action.ToolName, decidedBy = action.DecidedBy, reason = action.DecisionReason },
             action.DecidedBy,
             action.DecisionReason,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        await TellClosedAsync(action, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Records that the action was cancelled: counts it, appends the run event and writes the audit entry.
     /// </summary>
-    public Task CancelledAsync(BackgroundAction action, CancellationToken cancellationToken = default)
-        => NotifyAsync(
+    public async Task CancelledAsync(BackgroundAction action, CancellationToken cancellationToken = default)
+    {
+        await NotifyAsync(
             Counted(action, LariDiagnostics.BackgroundStateCancelled),
             AgentRunEventType.BackgroundActionCancelled,
             SecurityAuditAction.BackgroundActionCancelled,
@@ -68,13 +77,16 @@ public sealed class BackgroundActionNotifier(
             new { actionId = action.Id, toolName = action.ToolName, decidedBy = action.DecidedBy, reason = action.DecisionReason },
             action.DecidedBy,
             action.DecisionReason,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        await TellClosedAsync(action, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Records that the action expired before a decision: counts it, appends the run event and writes the audit entry.
     /// </summary>
-    public Task ExpiredAsync(BackgroundAction action, CancellationToken cancellationToken = default)
-        => NotifyAsync(
+    public async Task ExpiredAsync(BackgroundAction action, CancellationToken cancellationToken = default)
+    {
+        await NotifyAsync(
             Counted(action, LariDiagnostics.BackgroundStateExpired, LariDiagnostics.ApprovalOutcomeExpired, action.FinishedAt ?? _clock.GetUtcNow()),
             AgentRunEventType.BackgroundActionExpired,
             SecurityAuditAction.BackgroundActionExpired,
@@ -82,7 +94,9 @@ public sealed class BackgroundActionNotifier(
             new { actionId = action.Id, toolName = action.ToolName },
             null,
             null,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        await TellClosedAsync(action, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>The start is a run event only: it is not a decision, so it needs no audit entry.</summary>
     public Task StartedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
@@ -92,6 +106,18 @@ public sealed class BackgroundActionNotifier(
             null,
             $"Background action {action.Id} ({action.ToolName}) started (attempt {action.Attempts}).",
             new { actionId = action.Id, toolName = action.ToolName, attempt = action.Attempts },
+            null,
+            null,
+            cancellationToken);
+
+    /// <summary>A running action reported progress: a run event only (no audit entry, no counter).</summary>
+    public Task ProgressAsync(BackgroundAction action, CancellationToken cancellationToken = default)
+        => NotifyAsync(
+            action,
+            AgentRunEventType.BackgroundActionProgress,
+            null,
+            $"Background action {action.Id} ({action.ToolName}) reported progress.",
+            new { actionId = action.Id, toolName = action.ToolName, percent = action.ProgressPercent, message = action.ProgressMessage },
             null,
             null,
             cancellationToken);
@@ -126,13 +152,44 @@ public sealed class BackgroundActionNotifier(
 
     /// <summary>The request is audited here; the run's own <c>BackgroundActionRequested</c> event is published by the runtime inside its turn.</summary>
     public async Task AuditRequestedAsync(BackgroundAction action, CancellationToken cancellationToken = default)
-        => await AuditAsync(
+    {
+        await AuditAsync(
             Counted(action, LariDiagnostics.BackgroundStateRequested, approvalOutcome: action.RequiresApproval ? LariDiagnostics.ApprovalOutcomeRequested : null),
             SecurityAuditAction.BackgroundActionRequested,
             action.UserId,
             $"Background action {action.Id}: tool {action.ToolName} requested by agent {action.AgentName ?? action.AgentId.ToString("N")} in run {action.RunId:N}"
                 + (action.RequiresApproval ? "; waiting for approval." : "; queued without approval."),
             cancellationToken).ConfigureAwait(false);
+        if (action.Status == BackgroundActionStatus.PendingApproval)
+        {
+            await TellAsync(action, static (observer, told, token) => observer.OnRequestedAsync(told, token), cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private Task TellClosedAsync(BackgroundAction action, CancellationToken cancellationToken)
+        => action.RequiresApproval
+            ? TellAsync(action, static (observer, told, token) => observer.OnClosedAsync(told, token), cancellationToken)
+            : Task.CompletedTask;
+
+    private async Task TellAsync(
+        BackgroundAction action,
+        Func<IBackgroundApprovalObserver, BackgroundAction, CancellationToken, ValueTask> tell,
+        CancellationToken cancellationToken)
+    {
+        foreach (var observer in _approvalObservers)
+        {
+            try
+            {
+                await tell(observer, action, cancellationToken).ConfigureAwait(false);
+            }
+            // A provider's own timeout is a failure of the observer, not a cancellation of the caller.
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger?.LogWarning(exception, "An observer of background approvals failed for action {ActionId}.", action.Id);
+            }
+        }
+    }
 
     /// <summary>
     /// Counts the state <paramref name="action"/> entered (and, for a decision on a pending action, the approval outcome with the time it

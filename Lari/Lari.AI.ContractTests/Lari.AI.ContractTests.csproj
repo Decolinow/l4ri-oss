@@ -28,7 +28,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Lari.AI.Core\Lari.AI.Core.csproj" Condition="'$(LariUseCorePackage)' != 'true'" />
     <PackageReference Include="Lari.AI.Core" Condition="'$(LariUseCorePackage)' == 'true'" />
-    <ProjectReference Include="..\Lari.AI.VectorStorage.InMemory\Lari.AI.VectorStorage.InMemory.csproj" />
+    <!-- Test-only: InMemoryWhatsAppSettingsStoreContractTests runs the shared suite against the fallback of the WhatsApp channel. -->
+    <ProjectReference Include="..\Lari.AI.Channels.WhatsApp\Lari.AI.Channels.WhatsApp.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Channels.WhatsApp" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.VectorStorage.InMemory\Lari.AI.VectorStorage.InMemory.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.VectorStorage.InMemory" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
     <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
     <!-- Test-only: InMemoryStoragePreferenceStoreContractTests runs the shared suite against the in-memory fallback of Lari.AI.Storage. -->

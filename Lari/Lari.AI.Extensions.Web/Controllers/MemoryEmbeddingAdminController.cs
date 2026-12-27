@@ -35,6 +35,8 @@ public sealed class MemoryEmbeddingAdminController : ControllerBase
     /// <summary>Most vector jobs one requeue call puts back to pending.</summary>
     public const int MaxRequeue = 1000;
 
+    private const int MaxOffset = 100_000;
+
     private static readonly JsonSerializerOptions AuditJson = new(JsonSerializerDefaults.Web);
 
     private readonly IMemoryEmbeddingReindexAdmin? _admin;
@@ -210,9 +212,9 @@ public sealed class MemoryEmbeddingAdminController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         if (_jobs is null) return NotFound();
-        if (limit is < 1 or > 100 || offset < 0 || generation is < 0)
+        if (limit is < 1 or > 100 || offset is < 0 or > MaxOffset || generation is < 0)
         {
-            return BadRequest(new { code = "invalid_paging", message = "limit must be 1 to 100, offset at least 0 and generation at least 0." });
+            return BadRequest(new { code = "invalid_paging", message = $"limit must be 1 to 100, offset 0 to {MaxOffset} and generation at least 0." });
         }
 
         var states = new List<MemoryVectorJobState>();

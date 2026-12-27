@@ -139,6 +139,31 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+        {{- if .Values.objectStorage.lifecycleWorker.enabled }}
+        {{- $worker := .Values.objectStorage.lifecycleWorker }}
+        {{- if not (regexMatch "^[1-9][0-9]*[smh]$" (toString $worker.interval)) }}
+        {{- fail "objectStorage.lifecycleWorker.interval must be a positive duration in whole seconds, minutes or hours, for example 1h" }}
+        {{- end }}
+        {{- if not (regexMatch "^[1-9][0-9]*[smh]$" (toString $worker.passTimeout)) }}
+        {{- fail "objectStorage.lifecycleWorker.passTimeout must be a positive duration in whole seconds, minutes or hours, for example 10m" }}
+        {{- end }}
+        # In this pod because the S3 server accepts lifecycle deletions only from a loopback peer while no signing key is set.
+        - name: lifecycle-worker
+          image: "{{ .Values.objectStorage.image.repository }}:{{ .Values.objectStorage.image.tag }}"
+          imagePullPolicy: {{ .Values.objectStorage.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              trap 'exit 0' TERM INT
+              while true; do
+                sleep {{ $worker.interval }} & wait $!
+                echo "s3.lifecycle.run-shard -shards 0-15 -s3 localhost:{{ add .Values.objectStorage.service.api.port 10000 }} -events 0 -runtime {{ $worker.passTimeout }}" \
+                  | weed shell -master=localhost:9333 -filer=localhost:8888 || echo "lifecycle pass failed; retrying after the interval" >&2
+              done
+          resources:
+            {{- toYaml $worker.resources | nindent 12 }}
+        {{- end }}
       {{- if not .Values.objectStorage.persistence.enabled }}
       volumes:
         - name: data
@@ -148,8 +173,10 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        {{- with include "l4ri-infra.objectStorageClaimLabels" . }}
         labels:
-          {{- include "l4ri-infra.objectStorageLabels" . | nindent 10 }}
+          {{- . | nindent 10 }}
+        {{- end }}
       spec:
         accessModes:
           {{- toYaml .Values.objectStorage.persistence.accessModes | nindent 10 }}
@@ -251,5 +278,51 @@ spec:
                 secretKeyRef:
                   name: {{ $secretName }}
                   key: MINIO_ROOT_PASSWORD
+{{- end }}
+{{- if .Values.objectStorage.uploadCleanup.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-upload-cleanup
+  labels:
+    {{- include "l4ri-infra.objectStorageLabels" . | nindent 4 }}
+    app.kubernetes.io/component: upload-cleanup
+spec:
+  {{- if not (regexMatch "^[1-9][0-9]*[mh]$" (toString .Values.objectStorage.uploadCleanup.olderThan)) }}
+  {{- fail "objectStorage.uploadCleanup.olderThan must be a positive duration in whole minutes or hours, for example 24h" }}
+  {{- end }}
+  schedule: {{ .Values.objectStorage.uploadCleanup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            # Not object-storage: the Services select that name, and the headless one publishes unready pods.
+            app.kubernetes.io/name: object-storage-upload-cleanup
+            app.kubernetes.io/instance: {{ .Release.Name }}
+            app.kubernetes.io/component: upload-cleanup
+        spec:
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: clean-uploads
+              image: "{{ .Values.objectStorage.image.repository }}:{{ .Values.objectStorage.image.tag }}"
+              imagePullPolicy: {{ .Values.objectStorage.image.pullPolicy }}
+              resources:
+                {{- include "l4ri-infra.jobResources" . | nindent 16 }}
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  echo "s3.clean.uploads -timeAgo={{ .Values.objectStorage.uploadCleanup.olderThan }}" | weed shell -master={{ $name }}-headless:9333 -filer={{ $name }}-headless:8888
 {{- end }}
 {{- end }}

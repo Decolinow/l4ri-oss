@@ -46,7 +46,9 @@ public class AbandonedRunRecoveryServiceTests
                 It.Is<AgentRunEvent>(evt =>
                     evt.Type == AgentRunEventType.RunFailed
                     && evt.RunId == run.Id
-                    && evt.TenantId == run.TenantId),
+                    && evt.TenantId == run.TenantId
+                    && evt.Message.Contains("interrupted", StringComparison.Ordinal)
+                    && evt.Message.Contains("again", StringComparison.Ordinal)),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

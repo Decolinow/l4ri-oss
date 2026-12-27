@@ -3,6 +3,7 @@ import path from 'node:path';
 import { theme } from 'antd';
 import { describe, expect, test } from 'vitest';
 import { createLariThemeConfig } from '../../../../dist/design-system/theme/lariThemeConfig.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 import {
   lariBaseTokens,
   lariChartPalette,
@@ -147,6 +148,22 @@ describe.each(['light', 'dark'] as const)('%s theme shell surfaces', (mode) => {
     }
   });
 
+  // antd draws every focus ring in colorPrimaryBorder. The light value is a pale tint that also paints selected-card borders
+  // (1.4:1), so only the dark ring, which measured 2.2:1, is raised here.
+  test.runIf(mode === 'dark')('the focus ring that antd draws (colorPrimaryBorder) reaches 3:1 on the page, the card and the elevated surface', () => {
+    for (const background of [tokens.colorBgContainer, tokens.colorBgLayout, tokens.colorBgElevated]) {
+      expect(contrast(tokens.colorPrimaryBorder, background), `${tokens.colorPrimaryBorder} on ${background}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test('links and their hover and active steps reach 4.5:1 on every surface', () => {
+    for (const background of [tokens.colorBgContainer, tokens.colorBgLayout, tokens.colorBgElevated]) {
+      for (const link of [tokens.colorLink, tokens.colorLinkHover, tokens.colorLinkActive]) {
+        expect(contrast(link, background), `${link} on ${background}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   test('the borders separate the layers: page, card and elevated surfaces are distinct and ordered', () => {
     expect(contrast(tokens.colorBorder, tokens.colorBgContainer)).toBeGreaterThanOrEqual(1.25);
     expect(contrast(tokens.colorBorderSecondary, tokens.colorBgContainer)).toBeGreaterThanOrEqual(1.1);
@@ -208,7 +225,7 @@ describe('palette decisions', () => {
   });
 
   test('App.css applies the preset tag label colours from the token table', () => {
-    const css = readFileSync(path.resolve(process.cwd(), 'src/app/App.css'), 'utf8').replace(/\r\n/g, '\n');
+    const css = readAppStyles('src').replace(/\r\n/g, '\n');
     for (const mode of ['light', 'dark'] as const) {
       for (const [preset, colour] of Object.entries(lariPresetTagText[mode])) {
         expect(css).toContain(`html[data-lari-theme='${mode}'] .ant-tag-${preset} { --ant-${preset}-7: ${colour}; }`);

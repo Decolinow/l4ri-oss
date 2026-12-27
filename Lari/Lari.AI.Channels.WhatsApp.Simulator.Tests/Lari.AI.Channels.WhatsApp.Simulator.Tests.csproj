@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <ProjectReference Include="..\Lari.AI.Channels.WhatsApp.Simulator\Lari.AI.Channels.WhatsApp.Simulator.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Channels.WhatsApp.Simulator" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Storage.Local\Lari.AI.Storage.Local.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Storage.Local" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Runtime\Lari.AI.Runtime.csproj" Condition="'$(LariUseRuntimePackage)' != 'true'" />
+    <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
+    <Compile Include="..\Lari.AI.Channels.WhatsApp.Tests\Application\Fakes\FakeAgentRuntime.cs" Link="Fakes\FakeAgentRuntime.cs" />
+  </ItemGroup>
+
+</Project>

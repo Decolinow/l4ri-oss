@@ -27,7 +27,8 @@ internal static class SupportingModelCalls
         IChatClient client,
         ChatResponse response,
         CancellationToken cancellationToken,
-        string? requestedModelId = null)
+        string? requestedModelId = null,
+        long inputCharacters = 0)
     {
         if (recorder is null)
         {
@@ -39,9 +40,60 @@ internal static class SupportingModelCalls
         var model = response.ModelId
             ?? (string.IsNullOrWhiteSpace(requestedModelId) ? null : requestedModelId)
             ?? metadata?.DefaultModelId;
+        var tier = PricingServiceTiers.Read(response.AdditionalProperties);
+        var usage = response.Usage;
+        var reported = usage is not null
+            && (usage.InputTokenCount is not null || usage.OutputTokenCount is not null || usage.TotalTokenCount is not null);
+        if (!reported)
+        {
+            // The provider reported nothing: the size of the call is what the recorder estimates the tokens from.
+            return recorder.RecordAsync(
+                purpose, metadata?.ProviderName, model, usage, tier, new UsageSizeHint(inputCharacters, response.Text?.Length ?? 0), cancellationToken);
+        }
+
         // Only a call a provider reports a tier for takes the tier overload; every other call records exactly as before.
-        return PricingServiceTiers.Read(response.AdditionalProperties) is { } tier
-            ? recorder.RecordAsync(purpose, metadata?.ProviderName, model, response.Usage, tier, cancellationToken)
-            : recorder.RecordAsync(purpose, metadata?.ProviderName, model, response.Usage, cancellationToken);
+        return tier is not null
+            ? recorder.RecordAsync(purpose, metadata?.ProviderName, model, usage, tier, cancellationToken)
+            : recorder.RecordAsync(purpose, metadata?.ProviderName, model, usage, cancellationToken);
+    }
+
+    /// <summary>
+    /// The characters of <paramref name="messages"/> as the model reads them: text, reasoning, the name and arguments of tool calls and
+    /// the results of tool calls. Binary parts (images, files) count for nothing. The estimate is rough on purpose.
+    /// </summary>
+    public static long CountCharacters(IEnumerable<ChatMessage> messages)
+        => messages.Sum(message => message.Contents.Sum(CountCharacters));
+
+    /// <summary>The characters of one part of a message; see <see cref="CountCharacters(IEnumerable{ChatMessage})"/>.</summary>
+    public static long CountCharacters(AIContent content)
+        => content switch
+        {
+            TextContent text => text.Text?.Length ?? 0,
+            TextReasoningContent reasoning => reasoning.Text?.Length ?? 0,
+            FunctionCallContent call => (call.Name?.Length ?? 0) + ArgumentsLength(call.Arguments),
+            FunctionResultContent result => result.Result switch
+            {
+                null => 0,
+                string value => value.Length,
+                var other => other.ToString()?.Length ?? 0,
+            },
+            _ => 0,
+        };
+
+    private static long ArgumentsLength(IDictionary<string, object?>? arguments)
+    {
+        if (arguments is null || arguments.Count == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Serialize(arguments).Length;
+        }
+        catch (Exception)
+        {
+            return arguments.Sum(pair => pair.Key.Length + (pair.Value?.ToString()?.Length ?? 0));
+        }
     }
 }

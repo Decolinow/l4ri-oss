@@ -119,6 +119,24 @@ public sealed class RagAdminControllerDocumentErrorTests
         import.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task AddTextDocument_WhenTheReplacementIsTooLarge_AnswersPayloadTooLarge()
+    {
+        var management = new Mock<IRagManagementService>();
+        management
+            .Setup(service => service.AddDocumentAsync(CollectionId, "tenant-a", It.IsAny<SaveRagDocumentCommand>(), It.IsAny<ChunkingOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RagDuplicateDocumentException(CollectionId, "hash", Guid.NewGuid(), "old", RagDocumentStatus.Ready));
+        management
+            .Setup(service => service.UpdateDocumentAsync(It.IsAny<Guid>(), "tenant-a", It.IsAny<SaveRagDocumentCommand>(), It.IsAny<ChunkingOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RagDocumentTooLargeException("chunks", 2, 1));
+        var controller = CreateController(Mock.Of<IDocumentContentExtractor>(), management: management.Object);
+
+        var result = await controller.AddTextDocument(
+            CollectionId, new SaveRagDocumentRequest("t", null, null, 3, null, null, "text"), CancellationToken.None, replace: true);
+
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+    }
+
     private static JsonElement AssertMalformed(IActionResult result, string expectedMessagePart)
     {
         var badRequest = Assert.IsType<BadRequestObjectResult>(result);
@@ -152,7 +170,8 @@ public sealed class RagAdminControllerDocumentErrorTests
         IDocumentContentExtractor extractor,
         IImportDocumentsService? import = null,
         IRagDocumentPreviewService? preview = null,
-        IRagCatalogStore? catalog = null)
+        IRagCatalogStore? catalog = null,
+        IRagManagementService? management = null)
     {
         var settings = new Mock<IRagImportSettingsStore>();
         settings
@@ -160,7 +179,7 @@ public sealed class RagAdminControllerDocumentErrorTests
             .Returns(ValueTask.FromResult(RagImportSettings.CreateDefault("tenant-a")));
         var controller = new RagAdminController(
             catalog ?? RagCatalogStubs.WithAnyCollection(),
-            Mock.Of<IRagManagementService>(),
+            management ?? Mock.Of<IRagManagementService>(),
             extractor,
             import ?? Mock.Of<IImportDocumentsService>(),
             settings.Object,

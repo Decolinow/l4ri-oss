@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { LariNavigationTrailItem } from './frontendContracts';
 import { useFrontendHost } from './frontendHostContext';
+import { t } from '../../i18n';
 
 const NO_TRAIL: readonly LariNavigationTrailItem[] = [];
 
@@ -11,5 +12,7 @@ const NO_TRAIL: readonly LariNavigationTrailItem[] = [];
  */
 export function useNavigationTrail(): readonly LariNavigationTrailItem[] {
   const { context, path, registry } = useFrontendHost();
-  return useMemo(() => (registry ? registry.getNavigationTrail(path, context) : NO_TRAIL), [context, path, registry]);
+  return useMemo(() => (registry
+    ? registry.getNavigationTrail(path, context).map((item) => ({ ...item, label: t(item.label) }))
+    : NO_TRAIL), [context, path, registry]);
 }

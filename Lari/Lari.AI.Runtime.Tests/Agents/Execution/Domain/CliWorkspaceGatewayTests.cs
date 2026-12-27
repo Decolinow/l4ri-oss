@@ -25,7 +25,7 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
 
     private CliWorkspaceToolGateway Gateway(CliWorkspaceOptions? options = null, ICliApprovalStore? store = null, bool noStore = false,
         string user = "u1", string session = "s1", string scope = "profile-1\n1") =>
-        new(null, _workspace, options ?? new CliWorkspaceOptions { Enabled = true }, noStore ? null : store ?? _store, "t", user, session, scope);
+        new(new CliAllowedWorkspaceGateway(), _workspace, options ?? new CliWorkspaceOptions { Enabled = true }, noStore ? null : store ?? _store, "t", user, session, scope);
 
     private static string Json(object value) => System.Text.Json.JsonSerializer.Serialize(value);
 
@@ -45,7 +45,7 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
     {
         var usage = new AgentExecutionUsage();
         var runId = Guid.NewGuid();
-        var gateway = new CliWorkspaceToolGateway(null, _workspace, new CliWorkspaceOptions { Enabled = true }, _store, "t", "u1", "s1",
+        var gateway = new CliWorkspaceToolGateway(new CliAllowedWorkspaceGateway(), _workspace, new CliWorkspaceOptions { Enabled = true }, _store, "t", "u1", "s1",
             "profile-1\n1", usage, runId);
         File.WriteAllText(Path.Combine(_workspace, "a.txt"), "hello");
 
@@ -152,6 +152,92 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
         var again = await Call(gateway, "write_file", args);
         Assert.True(again.IsError);
         Assert.NotEqual(id, IdFrom(again.Text));
+    }
+
+    [Fact]
+    public async Task TheApprovalOfAWriteCarriesTheExactContentSoTheResumedAttemptCanRepeatIt()
+    {
+        var gateway = Gateway();
+        var content = "<!DOCTYPE html>\n<h1>Brew Lab</h1>";
+
+        var request = await Call(gateway, "write_file", new { path = "site/index.html", content });
+        var record = Assert.Single(await _store.ListAsync("t", null, CancellationToken.None));
+
+        Assert.Contains("write site/index.html (", record.Summary);
+        Assert.EndsWith(content, record.Summary);
+        Assert.DoesNotContain(content, request.Text);
+    }
+
+    [Fact]
+    public async Task TheApprovalOfALargeWriteCarriesOnlyItsSizeNotTheContent()
+    {
+        var gateway = Gateway();
+        var content = new string('x', CliWorkspaceToolGateway.MaxApprovalContentCharacters + 1);
+
+        await Call(gateway, "write_file", new { path = "big.txt", content });
+        var record = Assert.Single(await _store.ListAsync("t", null, CancellationToken.None));
+
+        Assert.Equal($"write big.txt ({content.Length} bytes)", record.Summary);
+    }
+
+    [Theory]
+    [InlineData("ok\n")]
+    [InlineData("ok\r\n")]
+    public async Task ACommandArgumentWithATrailingNewlineDoesNotMatchTheOperatorsPattern(string argument)
+    {
+        var gateway = Gateway(new CliWorkspaceOptions
+        {
+            Enabled = true,
+            Commands = [new CliAllowedCommand { Name = "check", Executable = "/bin/echo", ArgumentPattern = "ok" }]
+        });
+
+        var outcome = await Call(gateway, "run_command", new { name = "check", args = new[] { argument } });
+
+        Assert.True(outcome.IsError);
+        Assert.Contains("argument is not allowed", outcome.Text);
+        Assert.DoesNotContain("Approval required", outcome.Text);
+    }
+
+    [Theory]
+    [InlineData("../outside.html")]
+    [InlineData("a/../../outside.html")]
+    [InlineData("/etc/passwd")]
+    [InlineData("~/x.html")]
+    public async Task ACommandArgumentThatClimbsOutOfTheWorkspaceIsRefusedEvenWhenThePatternAllowsIt(string argument)
+    {
+        var gateway = Gateway(new CliWorkspaceOptions
+        {
+            Enabled = true,
+            Commands = [new CliAllowedCommand { Name = "check", Executable = "/bin/echo", ArgumentPattern = "[A-Za-z0-9_./~-]+" }]
+        });
+
+        var outcome = await Call(gateway, "run_command", new { name = "check", args = new[] { argument } });
+
+        Assert.True(outcome.IsError);
+        Assert.Contains("argument is not allowed", outcome.Text);
+        Assert.DoesNotContain("Approval required", outcome.Text);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\win.ini")]
+    [InlineData("C:/Windows/win.ini")]
+    [InlineData("c:relative.txt")]
+    [InlineData(@"\\host\share\file")]
+    [InlineData("//host/share/file")]
+    [InlineData(@"\rooted")]
+    [InlineData(@"sub\..\..\outside")]
+    public async Task ACommandArgumentThatNamesAWindowsAbsoluteOrUncPathIsRefusedEvenWhenThePatternAllowsAnything(string argument)
+    {
+        var gateway = Gateway(new CliWorkspaceOptions
+        {
+            Enabled = true,
+            Commands = [new CliAllowedCommand { Name = "check", Executable = "/bin/echo", ArgumentPattern = ".+" }]
+        });
+
+        var outcome = await Call(gateway, "run_command", new { name = "check", args = new[] { argument } });
+
+        Assert.True(outcome.IsError);
+        Assert.Contains("argument is not allowed", outcome.Text);
     }
 
     [Fact]
@@ -488,6 +574,28 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
         finally { Environment.SetEnvironmentVariable("LARI_TEST_SECRET", null); }
     }
 
+
+    [Fact]
+    public async Task ACommandWhoseBackgroundChildKeepsThePipesOpenIsReportedByItsExitStatus()
+    {
+        // The shell exits at once and leaves a child that holds the output pipes for about 20 seconds; the answer must not wait for it.
+        var command = OperatingSystem.IsWindows()
+            ? new CliAllowedCommand
+            {
+                Name = "leave", Executable = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                Arguments = ["/c", "start /b ping -n 20 127.0.0.1"]
+            }
+            : new CliAllowedCommand { Name = "leave", Executable = "/bin/sh", Arguments = ["-c", "sleep 20 & exit 0"] };
+        var options = new CliWorkspaceOptions { Enabled = true, ApprovalRequired = [], Commands = [command], CommandTimeoutSeconds = 8 };
+        var gateway = Gateway(options);
+
+        var started = DateTime.UtcNow;
+        var outcome = await Call(gateway, "run_command", new { name = "leave" });
+
+        Assert.False(outcome.IsError, outcome.Text);
+        Assert.StartsWith("exit 0", outcome.Text);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(6), "The call waited for the child that holds the pipes.");
+    }
     [Fact]
     public async Task HostToolsPassThroughUnchanged()
     {
@@ -499,8 +607,9 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
     }
 
     /// <summary>An inner gateway that also takes part in the run: it admits a fixed number of calls and keeps what it is told.</summary>
-    private sealed class ObservingInner(int admitted) : IAgentToolGateway, ICliToolCallObserver
+    private sealed class ObservingInner(int admitted) : IAgentToolGateway, ICliToolCallObserver, ICliWorkspaceAccess
     {
+        public ValueTask<bool> CanUseAsync(ToolDescriptor tool, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         private int _admitted = admitted;
         public List<(string CallId, string ToolName, string Summary, bool IsError)> Records { get; } = [];
         public ValueTask<IReadOnlyList<ToolDescriptor>> ListAsync(CancellationToken cancellationToken) =>
@@ -547,8 +656,9 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
         Assert.All(inner.Records, record => Assert.False(record.IsError));
     }
 
-    private sealed class Inner : IAgentToolGateway
+    private sealed class Inner : IAgentToolGateway, ICliWorkspaceAccess
     {
+        public ValueTask<bool> CanUseAsync(ToolDescriptor tool, CancellationToken cancellationToken) => ValueTask.FromResult(true);
         public List<string> Calls { get; } = [];
         public ValueTask<IReadOnlyList<ToolDescriptor>> ListAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<ToolDescriptor>>([new ToolDescriptor("host_tool", "d", [])]);
@@ -579,7 +689,7 @@ public sealed class CliWorkspaceGatewayTests : IDisposable
         options.Validate();
         var context = new AgentExecutionContext(
             AgentDefinitions.CreateDefault("a", "d") with { ExecutionKind = AgentExecutionKinds.Codex, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "m" },
-            new AgentRunRequest(AgentId.Create(), "hi") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default);
+            new AgentRunRequest(AgentId.Create(), "hi") { TenantId = "t" }, AgentRunId.Create(), RuntimeLimits.Default) { ToolGateway = new CliAllowedWorkspaceGateway() };
         var resolver = new CatalogCliExecutionPlanResolver(options.BuildCatalog(), new DefaultCliExecutionPlanFactory(options, _store));
         var plan = await resolver.ResolveAsync(context, CancellationToken.None);
         Assert.True(plan.Environment.ContainsKey("LARI_BRIDGE_TOKEN"));

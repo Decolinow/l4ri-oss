@@ -254,4 +254,14 @@ public sealed class ExtractionHelpersTests
         Assert.DoesNotContain("\"concept\"", text);
         Assert.Contains("\"additionalProperties\":false", text);
     }
+
+    [Theory]
+    [InlineData("We run Postgres (the PostgreSQL 17 image).", "Postgres", "PostgreSQL", "Postgres")]
+    [InlineData("We run Postgres (the PostgreSQL 17 image).", "PostgreSQL", "PostgreSQL", "Postgres")]
+    [InlineData("I flew from NYC; New York was cold.", "NYC", "New York", "NYC")]
+    [InlineData("We run Postgres.", "Postgres", "Postgres", null)]
+    [InlineData("The JSON file is written in JS.", "JS", "JS", null)]
+    [InlineData("Mongolia and MongoDB.", "MongoDB", "MongoDB", null)]
+    public void PreferredSpelling_PicksOneNameOnlyWhenTheMemoryWritesBoth(string content, string name, string expected, string? alias)
+        => Assert.Equal((expected, alias), EntityResolver.PreferredSpelling(content, name));
 }

@@ -27,6 +27,156 @@ public abstract class ChatStoreContractTests : IAsyncLifetime
     public ValueTask DisposeAsync() => DisposeStoresAsync();
 
     [Fact]
+    public async Task DeleteMessagesAsync_RemovesTheListedMessagesOfTheTenantsSessionOnly()
+    {
+        var (_, messages) = RequireStores();
+        var tenant = NewTenant();
+        var sessionId = Guid.NewGuid();
+        var otherSessionId = Guid.NewGuid();
+        var records = Enumerable.Range(0, 3)
+            .Select(index => new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.User, T0.AddSeconds(index)) { TenantId = tenant, Content = $"m{index}" })
+            .ToArray();
+        var elsewhere = new ChatMessageRecord(Guid.NewGuid(), otherSessionId, ChatRole.User, T0) { TenantId = tenant, Content = "other" };
+        foreach (var record in records.Append(elsewhere))
+        {
+            await messages.AddAsync(record, Ct);
+        }
+
+        Assert.Equal(0, await messages.DeleteMessagesAsync(sessionId, NewTenant(), [records[0].Id], Ct));
+        var removed = await messages.DeleteMessagesAsync(sessionId, tenant, [records[1].Id, records[2].Id, elsewhere.Id], Ct);
+
+        Assert.Equal(2, removed);
+        Assert.Equal(["m0"], (await messages.GetHistoryAsync(sessionId, tenant, 10, Ct)).Select(message => message.Content));
+        Assert.Single(await messages.GetHistoryAsync(otherSessionId, tenant, 10, Ct));
+    }
+
+    [Fact]
+    public async Task List_PagesOfSessionsCreatedInTheSameInstant_RepeatNoneAndSkipNone()
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var created = Enumerable.Range(0, 5).Select(_ => new ChatSession(Guid.NewGuid(), tenant, T0, "u1")).ToList();
+        foreach (var session in created)
+        {
+            await sessions.UpsertAsync(session, Ct);
+        }
+
+        var seen = new List<Guid>();
+        for (var offset = 0; offset < created.Count; offset++)
+        {
+            var page = await sessions.ListAsync(tenant, limit: 1, offset: offset, cancellationToken: Ct);
+            seen.Add(Assert.Single(page).Id);
+        }
+
+        Assert.Equal(created.Count, seen.Distinct().Count());
+        Assert.Equal(created.Select(session => session.Id).Order(), seen.Order());
+        // The same order every time: a second walk returns the same sequence.
+        var again = new List<Guid>();
+        for (var offset = 0; offset < created.Count; offset++)
+        {
+            again.Add(Assert.Single(await sessions.ListAsync(tenant, limit: 1, offset: offset, cancellationToken: Ct)).Id);
+        }
+
+        Assert.Equal(seen, again);
+    }
+
+    [Fact]
+    public async Task ListUserPageAsync_WalksOnlyTheUsersSessionsOnce_EvenWhenCreatedInTheSameInstant()
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var mine = Enumerable.Range(0, 5).Select(i => new ChatSession(Guid.NewGuid(), tenant, i < 3 ? T0 : T0.AddMinutes(-1), "u1")).ToList();
+        foreach (var session in mine.Append(new ChatSession(Guid.NewGuid(), tenant, T0, "u2")).Append(new ChatSession(Guid.NewGuid(), NewTenant(), T0, "u1")))
+        {
+            await sessions.UpsertAsync(session, Ct);
+        }
+
+        var seen = new List<Guid>();
+        UsagePageCursor? cursor = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var page = await sessions.ListUserPageAsync(tenant, "u1", cursor, 2, Ct);
+            if (page.Count == 0) break;
+            seen.AddRange(page.Select(session => session.Id));
+            cursor = new UsagePageCursor(page[^1].CreatedAt, page[^1].Id);
+        }
+
+        Assert.Equal(mine.Select(session => session.Id).Order(), seen.Order());
+        Assert.Equal(mine.Count, seen.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task ListState_SplitsTheUsersSessionsIntoPinnedUnpinnedAndArchived()
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var mine = Enumerable.Range(0, 4).Select(i => new ChatSession(Guid.NewGuid(), tenant, T0.AddMinutes(i), "u1")).ToList();
+        foreach (var session in mine.Append(new ChatSession(Guid.NewGuid(), tenant, T0, "u2")))
+        {
+            await sessions.UpsertAsync(session, Ct);
+        }
+
+        var pinned = await sessions.SetListStateAsync(mine[0].Id, tenant, pinned: true, archived: null, Ct);
+        var archived = await sessions.SetListStateAsync(mine[1].Id, tenant, pinned: null, archived: true, Ct);
+
+        Assert.NotNull(pinned!.PinnedAt);
+        Assert.NotNull(archived!.ArchivedAt);
+        Assert.Null(await sessions.SetListStateAsync(mine[2].Id, NewTenant(), pinned: true, archived: null, Ct));
+        Assert.Equal([mine[0].Id], await SectionAsync(sessions, tenant, pinned: true, archived: false));
+        Assert.Equal([mine[3].Id, mine[2].Id], await SectionAsync(sessions, tenant, pinned: false, archived: false));
+        Assert.Equal([mine[1].Id], await SectionAsync(sessions, tenant, pinned: false, archived: true));
+        var after = await sessions.ListUserSectionPageAsync(tenant, "u1", false, false, new UsagePageCursor(mine[3].CreatedAt, mine[3].Id), 10, Ct);
+        Assert.Equal([mine[2].Id], after.Select(session => session.Id));
+    }
+
+    [Fact]
+    public async Task ListState_ArchivingUnpins_AndPinningBringsBack()
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1") { Title = "Kept" };
+        await sessions.UpsertAsync(session, Ct);
+        await sessions.SetListStateAsync(session.Id, tenant, pinned: true, archived: null, Ct);
+
+        var archived = await sessions.SetListStateAsync(session.Id, tenant, pinned: null, archived: true, Ct);
+        Assert.Null(archived!.PinnedAt);
+        Assert.NotNull(archived.ArchivedAt);
+
+        var restored = await sessions.SetListStateAsync(session.Id, tenant, pinned: true, archived: null, Ct);
+        Assert.NotNull(restored!.PinnedAt);
+        Assert.Null(restored.ArchivedAt);
+        var loaded = await sessions.GetAsync(session.Id, tenant, Ct);
+        Assert.NotNull(loaded!.PinnedAt);
+        Assert.Null(loaded.ArchivedAt);
+        Assert.Equal("Kept", loaded.Title);
+    }
+
+    [Fact]
+    public async Task AnswerFeedback_IsSetReplacedAndRemovedPerRun()
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1") { Title = "Rated" };
+        await sessions.UpsertAsync(session, Ct);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        Assert.True(await sessions.SetAnswerFeedbackAsync(session.Id, tenant, first, AnswerFeedback.Up, Ct));
+        Assert.True(await sessions.SetAnswerFeedbackAsync(session.Id, tenant, second, AnswerFeedback.Up, Ct));
+        Assert.True(await sessions.SetAnswerFeedbackAsync(session.Id, tenant, second, AnswerFeedback.Down, Ct));
+        Assert.True(await sessions.SetAnswerFeedbackAsync(session.Id, tenant, first, null, Ct));
+        Assert.False(await sessions.SetAnswerFeedbackAsync(session.Id, NewTenant(), first, AnswerFeedback.Up, Ct));
+
+        var loaded = await sessions.GetAsync(session.Id, tenant, Ct);
+        Assert.Null(loaded!.FeedbackFor(first));
+        Assert.Equal(AnswerFeedback.Down, loaded.FeedbackFor(second));
+        Assert.Equal("Rated", loaded.Title);
+    }
+
+    private static async Task<Guid[]> SectionAsync(IChatSessionStore sessions, string tenant, bool pinned, bool archived)
+        => (await sessions.ListUserSectionPageAsync(tenant, "u1", pinned, archived, null, 10, Ct)).Select(session => session.Id).ToArray();
+
+    [Fact]
     public async Task Upsert_ThenGet_RoundTrips()
     {
         var (sessions, _) = RequireStores();
@@ -266,6 +416,44 @@ public abstract class ChatStoreContractTests : IAsyncLifetime
         Assert.Equal(ChatRole.Assistant, loaded.Role);
     }
 
+    [Theory]
+    [InlineData("gemini-3.8-flash")]
+    [InlineData("us.anthropic.claude-haiku-4-5-20251001-v1:0")]
+    [InlineData("vendor/model$1.5..%2E")]
+    public async Task IncrementUsage_WithAModelIdHoldingDotsOrDollars_KeepsOneReadableEntryPerModel(string modelId)
+    {
+        var (sessions, _) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1");
+        await sessions.UpsertAsync(session, Ct);
+        var key = $"prov.ider|{modelId}";
+
+        await sessions.IncrementUsageAsync(session.Id, tenant, "prov.ider", modelId, new TokenUsage(3, 4, 7, 0), 0.5m, "USD", Ct);
+        var updated = await sessions.IncrementUsageAsync(session.Id, tenant, "prov.ider", modelId, new TokenUsage(1, 2, 3, 0), 0.25m, "USD", Ct);
+        await sessions.IncrementUnpricedCallsAsync(session.Id, tenant, "prov.ider", modelId, 2, Ct);
+
+        Assert.Equal(key, Assert.Single(updated!.ModelUsage).Key);
+        var loaded = (await sessions.GetAsync(session.Id, tenant, Ct))!;
+        AssertEntry(loaded);
+
+        // Writing the whole session back and counting again stays in the same entry.
+        await sessions.UpsertAsync(loaded, Ct);
+        await sessions.IncrementUsageAsync(session.Id, tenant, "prov.ider", modelId, new TokenUsage(0, 0, 0, 0), 0m, "USD", Ct);
+        AssertEntry((await sessions.GetAsync(session.Id, tenant, Ct))!);
+
+        void AssertEntry(ChatSession current)
+        {
+            var (name, usage) = Assert.Single(current.ModelUsage);
+            Assert.Equal(key, name);
+            Assert.Equal("prov.ider", usage.Provider);
+            Assert.Equal(modelId, usage.ModelId);
+            Assert.Equal(4, usage.Tokens.InputTokens);
+            Assert.Equal(6, usage.Tokens.OutputTokens);
+            Assert.Equal(0.75m, usage.Cost);
+            Assert.Equal(2, usage.UnpricedCalls);
+        }
+    }
+
     [Fact]
     public async Task IncrementUsage_UnknownSession_ReturnsNull()
     {
@@ -420,6 +608,97 @@ public abstract class ChatStoreContractTests : IAsyncLifetime
         var loaded = (await sessions.GetAsync(session.Id, tenant, Ct))!;
         Assert.Empty(loaded.ActiveSkills);
         Assert.Equal(SkillActivationOutcome.Activated, await sessions.ActivateSkillAsync(session.Id, tenant, Activation(new AgentId(Guid.NewGuid()), "late"), 1, Ct));
+    }
+
+    [Fact]
+    public async Task AddIfAbsent_SameIdTwice_StoresOnceAndReturnsTheStoredRecord()
+    {
+        var (sessions, messages) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1");
+        await sessions.UpsertAsync(session, Ct);
+        var message = Message(session.Id, tenant, "first", T0);
+
+        var first = await messages.AddIfAbsentAsync(message, Ct);
+        var second = await messages.AddIfAbsentAsync(message with { Content = "second attempt" }, Ct);
+
+        Assert.True(first.Created);
+        Assert.False(second.Created);
+        Assert.Equal(message.Id, second.Message.Id);
+        Assert.Equal("first", second.Message.Content);
+        Assert.True(first.Message.Sequence > 0);
+        Assert.Equal(first.Message.Sequence, second.Message.Sequence);
+        Assert.Single(await messages.GetHistoryAsync(session.Id, tenant, 50, Ct));
+    }
+
+    [Fact]
+    public async Task AddIfAbsent_ConcurrentCallsWithOneId_StoreOnce()
+    {
+        var (sessions, messages) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1");
+        await sessions.UpsertAsync(session, Ct);
+        var message = Message(session.Id, tenant, "once", T0);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => messages.AddIfAbsentAsync(message, Ct).AsTask()));
+
+        Assert.Equal(1, results.Count(result => result.Created));
+        Assert.Single(await messages.GetHistoryAsync(session.Id, tenant, 50, Ct));
+    }
+
+    [Fact]
+    public async Task GetAfter_ReturnsOnlyLaterMessagesOldestFirst_ForTheTenantOnly()
+    {
+        var (sessions, messages) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1");
+        await sessions.UpsertAsync(session, Ct);
+        for (var index = 1; index <= 5; index++)
+        {
+            await messages.AddAsync(Message(session.Id, tenant, $"m{index}", T0.AddSeconds(index)), Ct);
+        }
+
+        var all = await messages.GetAfterAsync(session.Id, tenant, 0, 50, Ct);
+        Assert.Equal(["m1", "m2", "m3", "m4", "m5"], all.Select(message => message.Content));
+        Assert.True(all.Zip(all.Skip(1)).All(pair => pair.First.Sequence < pair.Second.Sequence));
+
+        var later = await messages.GetAfterAsync(session.Id, tenant, all[2].Sequence, 50, Ct);
+        Assert.Equal(["m4", "m5"], later.Select(message => message.Content));
+
+        Assert.Equal(["m1", "m2"], (await messages.GetAfterAsync(session.Id, tenant, 0, 2, Ct)).Select(message => message.Content));
+        Assert.Empty(await messages.GetAfterAsync(session.Id, tenant, all[4].Sequence, 50, Ct));
+        Assert.Empty(await messages.GetAfterAsync(session.Id, NewTenant(), 0, 50, Ct));
+        Assert.Empty(await messages.GetAfterAsync(session.Id, tenant, 0, 0, Ct));
+    }
+
+    [Fact]
+    public async Task GetAfterMessage_ReturnsTheMessagesAfterTheAnchorOldestFirst_AndNullWhenTheAnchorIsNotThere()
+    {
+        var (sessions, messages) = RequireStores();
+        var tenant = NewTenant();
+        var session = new ChatSession(Guid.NewGuid(), tenant, T0, "u1");
+        await sessions.UpsertAsync(session, Ct);
+        var stored = new List<ChatMessageRecord>();
+        for (var index = 1; index <= 5; index++)
+        {
+            var message = Message(session.Id, tenant, $"m{index}", T0.AddSeconds(index));
+            await messages.AddAsync(message, Ct);
+            stored.Add(message);
+        }
+
+        var later = await messages.GetAfterMessageAsync(session.Id, tenant, stored[1].Id, 50, Ct);
+        Assert.NotNull(later);
+        Assert.Equal(["m3", "m4", "m5"], later.Select(message => message.Content));
+        Assert.True(later.Zip(later.Skip(1)).All(pair => pair.First.Sequence < pair.Second.Sequence));
+
+        Assert.Equal(["m3", "m4"], (await messages.GetAfterMessageAsync(session.Id, tenant, stored[1].Id, 2, Ct))!.Select(message => message.Content));
+        Assert.Empty((await messages.GetAfterMessageAsync(session.Id, tenant, stored[4].Id, 50, Ct))!);
+        Assert.Empty((await messages.GetAfterMessageAsync(session.Id, tenant, stored[0].Id, 0, Ct))!);
+
+        // The anchor is not in the session for this tenant, or not in the session at all: null, not an empty answer.
+        Assert.Null(await messages.GetAfterMessageAsync(session.Id, NewTenant(), stored[1].Id, 50, Ct));
+        Assert.Null(await messages.GetAfterMessageAsync(session.Id, tenant, Guid.NewGuid(), 50, Ct));
+        Assert.Null(await messages.GetAfterMessageAsync(Guid.NewGuid(), tenant, stored[1].Id, 50, Ct));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

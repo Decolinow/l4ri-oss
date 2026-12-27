@@ -11,7 +11,7 @@ namespace Lari.AI.Providers.Anthropic.Pricing;
 /// Anthropic's Models API returns available model IDs, not prices, so unknown
 /// future models stay unpriced until this seed is updated or the operator adds
 /// a price. Seed values were checked against the official pricing page on
-/// 2026-11-23, including the aliases of the pre-4.6 models (<c>claude-sonnet-4-5</c>, <c>claude-haiku-4-5</c>,
+/// 2026-11-23 (Claude Opus 5.6 and Sonnet 5.6 on 2026-12-22), including the aliases of the pre-4.6 models (<c>claude-sonnet-4-5</c>, <c>claude-haiku-4-5</c>,
 /// <c>claude-opus-4-5</c>, <c>claude-opus-4-1</c>, <c>claude-opus-4</c>, <c>claude-sonnet-4</c>) that resolve to
 /// the dated ids. <c>claude-mythos-preview</c> (limited access) is deliberately not seeded: an operator adds a
 /// price under <c>Modules:anthropic:Pricing</c> when access is granted. <c>PricePer1MCacheWrite</c> is the 5-minute write price; <c>PricePer1MCacheWrite1h</c>
@@ -96,7 +96,9 @@ public sealed class AnthropicPricingProvider : IPricingProvider
     [
         Standard("claude-fable-5-2", 8m, 40m, 0.20m, 10m),
         Standard("claude-mythos-5-2", 8m, 40m, 0.20m, 10m),
+        Standard("claude-opus-5-6", 4m, 20m, 0.20m, 5m),
         Standard("claude-opus-5-5", 4m, 20m, 0.20m, 5m),
+        Standard("claude-sonnet-5-6", 2m, 10m, 0.10m, 2.50m),
         Standard("claude-sonnet-5-5", 2m, 10m, 0.10m, 2.50m),
         new ModelPricing(
             "claude-haiku-5-5",

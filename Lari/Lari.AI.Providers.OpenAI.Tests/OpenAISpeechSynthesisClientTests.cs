@@ -89,6 +89,21 @@ public sealed class OpenAISpeechSynthesisClientTests
     }
 
     [Fact]
+    public async Task Synthesize_reads_the_duration_of_pcm_at_24_khz_and_leaves_an_unmeasurable_format_empty()
+    {
+        var pcmClient = new OpenAISpeechSynthesisClient(
+            Options(), new HttpClient(new RecordingHandler((_, _) => Audio(new byte[96000], "audio/L16"))));
+        var opusClient = new OpenAISpeechSynthesisClient(
+            Options(), new HttpClient(new RecordingHandler((_, _) => Audio(new byte[96000], "audio/ogg"))));
+
+        var pcm = await pcmClient.SynthesizeAsync(new SpeechSynthesisRequest("a", OutputFormat: "pcm"), TestContext.Current.CancellationToken);
+        var junk = await opusClient.SynthesizeAsync(new SpeechSynthesisRequest("a", OutputFormat: "opus"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, pcm.DurationSeconds);
+        Assert.Null(junk.DurationSeconds);
+    }
+
+    [Fact]
     public async Task Synthesize_uses_module_defaults_and_request_model_override()
     {
         var handler = new RecordingHandler((_, _) => Audio());
@@ -167,13 +182,13 @@ public sealed class OpenAISpeechSynthesisClientTests
     }
 
     [Fact]
-    public async Task Rate_limit_and_server_errors_are_retried_then_succeed()
+    public async Task Rate_limits_are_retried_then_succeed()
     {
         var calls = 0;
         var handler = new RecordingHandler((_, _) => ++calls switch
         {
             1 => Error(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""", TimeSpan.Zero),
-            2 => Error(HttpStatusCode.BadGateway, "upstream"),
+            2 => Error(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""", TimeSpan.Zero),
             _ => Audio()
         });
         var client = new OpenAISpeechSynthesisClient(Options(), new HttpClient(handler));
@@ -187,15 +202,34 @@ public sealed class OpenAISpeechSynthesisClientTests
     [Fact]
     public async Task Retries_stop_at_the_limit_and_the_last_failure_is_retryable()
     {
-        var handler = new RecordingHandler((_, _) => Error(HttpStatusCode.ServiceUnavailable, "down"));
+        var handler = new RecordingHandler(
+            (_, _) => Error(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""", TimeSpan.Zero));
         var client = new OpenAISpeechSynthesisClient(Options(o => o.MaxRetries = 1), new HttpClient(handler));
 
         var exception = await Assert.ThrowsAsync<OpenAISpeechException>(
             () => client.SynthesizeAsync(new SpeechSynthesisRequest("hi"), TestContext.Current.CancellationToken));
 
-        Assert.Equal(OpenAISpeechErrorCategory.Unavailable, exception.Category);
+        Assert.Equal(OpenAISpeechErrorCategory.RateLimited, exception.Category);
         Assert.True(exception.IsRetryable);
         Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task A_5xx_is_an_unknown_outcome_and_the_speech_is_sent_once(HttpStatusCode status)
+    {
+        var handler = new RecordingHandler((_, _) => Error(status, "down"));
+        var client = new OpenAISpeechSynthesisClient(Options(o => o.MaxRetries = 3), new HttpClient(handler));
+
+        var exception = await Assert.ThrowsAsync<OpenAISpeechException>(
+            () => client.SynthesizeAsync(new SpeechSynthesisRequest("hi"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(OpenAISpeechErrorCategory.Unavailable, exception.Category);
+        Assert.True(exception.IsOutcomeUnknown);
+        Assert.False(exception.IsRetryable);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

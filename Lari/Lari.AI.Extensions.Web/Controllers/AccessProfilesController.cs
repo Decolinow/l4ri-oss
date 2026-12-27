@@ -2,6 +2,7 @@ using Lari.AI.Api.Security;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Runtime.Identity.Application;
+using Lari.AI.Extensions.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -27,6 +28,7 @@ public sealed class AccessProfilesController(AccessProfileService access, IPermi
 
     /// <summary>The permission catalogue of the tenant, with <c>grantable</c> computed for the caller. Never cached: it depends on the caller.</summary>
     [HttpGet("permissions")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> Permissions(CancellationToken cancellationToken)
     {
         var caller = AccessCaller.FromPrincipal(User);
@@ -52,6 +54,7 @@ public sealed class AccessProfilesController(AccessProfileService access, IPermi
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>200 <c>{ items, limits: { maxProfiles, maxPerUser } }</c>; each item is the wire shape of <see cref="AccessResponses.ToResponse"/>.</returns>
     [HttpGet("access-profiles")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         var views = await access.ListAsync(TenantId, cancellationToken);
@@ -71,6 +74,7 @@ public sealed class AccessProfilesController(AccessProfileService access, IPermi
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>200 with the profile; 404 <c>profile_not_found</c> when it does not exist in the tenant.</returns>
     [HttpGet("access-profiles/{id}")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> Get(string id, CancellationToken cancellationToken)
     {
         var result = await access.GetAsync(TenantId, id, cancellationToken);

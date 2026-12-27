@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Tools.Domain;
 
 namespace Lari.AI.Core.Integrations.Domain;
@@ -14,7 +15,7 @@ namespace Lari.AI.Core.Integrations.Domain;
 /// <param name="Risk">Risk class of the tool.</param>
 /// <param name="RequiresApproval">Whether a call needs an approval.</param>
 /// <param name="RequiredRoles">Roles of which the caller needs at least one; empty for none.</param>
-/// <param name="RequiredPermissions">Permissions the caller needs; empty for none.</param>
+/// <param name="RequiredPermissions">Permissions the caller needs. An empty list reads as <c>lari.tools.execute</c> unless <c>NoPermissionRequired</c> is set.</param>
 public sealed record ManagedMcpTool(
     string SourceName,
     string ExposedName,
@@ -27,6 +28,20 @@ public sealed record ManagedMcpTool(
     IReadOnlyList<string> RequiredRoles,
     IReadOnlyList<string> RequiredPermissions)
 {
+    private readonly IReadOnlyList<string> _requiredPermissions = RequiredPermissions;
+
+    /// <summary>Permissions the caller needs. An empty list reads as <c>lari.tools.execute</c> unless <see cref="NoPermissionRequired"/> is set, so a tool saved without a choice, or before this default existed, is not open to every caller.</summary>
+    public IReadOnlyList<string> RequiredPermissions
+    {
+        get => _requiredPermissions is { Count: > 0 } || NoPermissionRequired
+            ? _requiredPermissions ?? []
+            : ToolPermissionDefaults.ManagedTool;
+        init => _requiredPermissions = value;
+    }
+
+    /// <summary>True when an administrator saved an explicit empty permission list: any caller, a chat-only user included, can then call the tool.</summary>
+    public bool NoPermissionRequired { get; init; }
+
     /// <summary>Short user-facing activity label shown in chat while the tool runs, with <c>${parameter}</c> placeholders; <c>null</c> (none set, or a tool saved before this existed) means the chat falls back to a generic label. Survives re-discovery.</summary>
     public string? Annotation { get; init; }
 

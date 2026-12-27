@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Tests.Memory.Vector;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Retrieval.Domain;
@@ -16,9 +17,9 @@ namespace Lari.AI.Runtime.Tests.Memory.Domain;
 public sealed class VectorMemoryBackendTests
 {
     [Fact]
-    public async Task SaveAsync_UsesOneStableAnonymizedCollectionPerUser()
+    public async Task SaveAsync_UsesOneStableAnonymizedCollectionPerTenant()
     {
-        var vectorStore = new Mock<IVectorStore>();
+        var vectorStore = VectorStoreMocks.WithCollections();
         var ragService = new Mock<IRagService>();
         var ingestedCollections = new List<string>();
         var documents = new List<RagDocument>();
@@ -41,7 +42,7 @@ public sealed class VectorMemoryBackendTests
         await backend.SaveAsync(Memory("tenant-a", "user-2", "session-3", "Prefers TypeScript."), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ingestedCollections[0], ingestedCollections[1]);
-        Assert.NotEqual(ingestedCollections[0], ingestedCollections[2]);
+        Assert.Equal(ingestedCollections[0], ingestedCollections[2]);
         Assert.StartsWith("lari_memory_", ingestedCollections[0]);
         Assert.DoesNotContain("tenant-a", ingestedCollections[0]);
         Assert.DoesNotContain("user-1", ingestedCollections[0]);
@@ -65,7 +66,7 @@ public sealed class VectorMemoryBackendTests
                 It.IsAny<RagScoreProfile>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, IDictionary<string, object>?, int, RagScoreProfile, CancellationToken>((_, _, _, _, profile, _) => seen = profile)
             .ReturnsAsync([]);
-        var backend = new VectorMemoryBackend(new Mock<IVectorStore>().Object, ragService.Object, 1536);
+        var backend = new VectorMemoryBackend(VectorStoreMocks.WithCollections().Object, ragService.Object, 1536);
 
         await backend.SearchAsync("tenant-a", "user-1", "query", sessionId: null, limit: 5, TestContext.Current.CancellationToken);
 
@@ -78,7 +79,7 @@ public sealed class VectorMemoryBackendTests
     [Fact]
     public async Task SearchAsync_CanRestrictResultsToCurrentSession()
     {
-        var vectorStore = new Mock<IVectorStore>();
+        var vectorStore = VectorStoreMocks.WithCollections();
         var ragService = new Mock<IRagService>();
         IDictionary<string, object>? capturedFilter = null;
         ragService
@@ -124,9 +125,9 @@ public sealed class VectorMemoryBackendTests
     [Fact]
     public async Task SaveAsync_WithVectorStoreResolver_RoutesToResolvedTenantStore()
     {
-        var defaultVectorStore = new Mock<IVectorStore>();
+        var defaultVectorStore = VectorStoreMocks.WithCollections();
         var defaultRagService = new Mock<IRagService>();
-        var tenantVectorStore = new Mock<IVectorStore>();
+        var tenantVectorStore = VectorStoreMocks.WithCollections();
         var tenantRagService = new Mock<IRagService>();
 
         var backend = new VectorMemoryBackend(
@@ -159,12 +160,12 @@ public sealed class VectorMemoryBackendTests
     [Fact]
     public async Task DeleteAsync_DeletesFromTheResolvedTenantStore()
     {
-        var vectorStore = new Mock<IVectorStore>();
+        var vectorStore = VectorStoreMocks.WithCollections();
         vectorStore
             .Setup(store => store.GetPointsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new VectorPoint("memory-1", new Dictionary<string, object>(), null)]);
+            .ReturnsAsync([new VectorPoint("memory-1", new Dictionary<string, object> { [MemoryMetadataKeys.UserId] = "user-1" }, null)]);
         var backend = new VectorMemoryBackend(vectorStore.Object, new Mock<IRagService>().Object, 1536);
-        var collectionName = VectorMemoryBackend.BuildCollectionName("tenant-a", "user-1");
+        var collectionName = VectorMemoryBackend.BuildCollectionName("tenant-a");
 
         var deleted = await backend.DeleteAsync("tenant-a", "user-1", "memory-1", cancellationToken: TestContext.Current.CancellationToken);
 
@@ -177,7 +178,7 @@ public sealed class VectorMemoryBackendTests
     [Fact]
     public async Task DeleteAsync_ForAnUnknownMemory_ReturnsFalseAndDeletesNothing()
     {
-        var vectorStore = new Mock<IVectorStore>();
+        var vectorStore = VectorStoreMocks.WithCollections();
         vectorStore
             .Setup(store => store.GetPointsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), false, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -202,7 +203,7 @@ public sealed class VectorMemoryBackendTests
     {
         var usageStore = new InMemoryEmbeddingUsageStore();
         var tracker = new DefaultEmbeddingUsageTracker(UsageLedgerWriter.Over(usageStore));
-        var tenantVectorStore = new Mock<IVectorStore>();
+        var tenantVectorStore = VectorStoreMocks.WithCollections();
         var backend = CreateTenantAwareBackend(
             usageStore,
             tracker,
@@ -224,7 +225,7 @@ public sealed class VectorMemoryBackendTests
     {
         var usageStore = new InMemoryEmbeddingUsageStore();
         var tracker = new DefaultEmbeddingUsageTracker(UsageLedgerWriter.Over(usageStore));
-        var tenantVectorStore = new Mock<IVectorStore>();
+        var tenantVectorStore = VectorStoreMocks.WithCollections();
         tenantVectorStore
             .Setup(store => store.SearchAsync(
                 It.IsAny<string>(),
@@ -259,7 +260,7 @@ public sealed class VectorMemoryBackendTests
             new StubEmbeddingGenerator(),
             usageTracker: tracker);
         var backend = new VectorMemoryBackend(
-            new Mock<IVectorStore>().Object,
+            VectorStoreMocks.WithCollections().Object,
             new Mock<IRagService>().Object,
             // The length of the vectors StubEmbeddingGenerator returns: a store of another length is refused.
             2,

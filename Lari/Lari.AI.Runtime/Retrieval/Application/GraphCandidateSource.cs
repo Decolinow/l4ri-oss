@@ -20,7 +20,8 @@ internal static class GraphCandidateSource
         string? documentIdFilter,
         Guid? collectionId,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? onDegraded = null)
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -48,6 +49,7 @@ internal static class GraphCandidateSource
                 "Graph retrieval exceeded its {Budget} budget for tenant {TenantId}; continuing with vector results only.",
                 budget,
                 tenantId);
+            onDegraded?.Invoke("timeout");
             return [];
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -56,6 +58,7 @@ internal static class GraphCandidateSource
                 exception,
                 "Graph retrieval failed for tenant {TenantId}; continuing with vector results only.",
                 tenantId);
+            onDegraded?.Invoke("failed");
             return [];
         }
     }

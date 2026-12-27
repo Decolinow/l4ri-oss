@@ -129,7 +129,11 @@ public sealed class ModelCallFailureLoggingAndIdleTimeoutTests
     {
         var limits = new RuntimeLimits(
             MaxExecutionDuration: TimeSpan.FromSeconds(30),
-            ModelStreamIdleTimeout: TimeSpan.FromMilliseconds(150));
+            ModelStreamIdleTimeout: TimeSpan.FromMilliseconds(150))
+        {
+            // One attempt: a repeat of the silent call would log a warning of its own.
+            ModelCallRetries = 0
+        };
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var (events, logger) = await RunAsync(() => Silent(), limits);

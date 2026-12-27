@@ -84,10 +84,20 @@
   scroll-margin-top: var(--lari-space-2);
 }
 
-.agent-editor__group + .agent-editor__group {
+/* A group of another step of the New agent dialog. */
+.agent-editor__group[hidden] {
+  display: none;
+}
+
+/* The rule between groups starts after the first one that shows. */
+.agent-editor__group:not([hidden]) ~ .agent-editor__group {
   margin-top: var(--lari-space-6);
   padding-top: var(--lari-space-5);
   border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.agent-editor__template {
+  margin-bottom: var(--lari-space-5);
 }
 
 .agent-editor__group-title {
@@ -386,4 +396,57 @@
   .ant-descriptions.agent-shared-view .ant-descriptions-item-label {
     width: 7.5rem;
   }
+}
+
+.agent-editor__save-error {
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.agent-editor__save-error ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* ---- Reserve models ------------------------------------------------------------------------------------------------ */
+
+.agent-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  align-items: flex-start;
+}
+
+.agent-fallback__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: var(--lari-space-2);
+  align-items: end;
+  width: 100%;
+}
+
+.agent-fallback__rank {
+  align-self: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--ant-color-text-secondary);
+}
+
+.agent-fallback__actions {
+  display: flex;
+  gap: var(--lari-space-1);
+}
+
+.agent-fallback__empty,
+.agent-fallback__limit {
+  margin: 0;
+  color: var(--ant-color-text-secondary);
+}
+
+.agent-fallback__problem {
+  margin: 0;
+  color: var(--ant-color-error);
+}
+
+.agent-model-override__input {
+  max-width: 260px;
 }

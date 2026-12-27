@@ -18,4 +18,10 @@ public sealed class PollinationsHostPolicy
     /// <c>localhost</c> or a <c>*.localhost</c> name is accepted only when listed by its exact name.
     /// </summary>
     public IReadOnlyList<string> AllowedBaseHosts { get; set; } = DefaultAllowedBaseHosts;
+
+    /// <summary>
+    /// Hosts an image result URL named by a response may be fetched from (exact name or subdomain), read from
+    /// <c>Lari:Providers:Pollinations:DownloadHostAllowlist</c>. The default is <see cref="PollinationsOptions.DefaultDownloadHostAllowlist"/>.
+    /// </summary>
+    public IReadOnlyList<string> DownloadHostAllowlist { get; set; } = PollinationsOptions.DefaultDownloadHostAllowlist;
 }

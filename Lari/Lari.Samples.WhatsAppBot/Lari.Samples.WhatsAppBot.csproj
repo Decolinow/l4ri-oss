@@ -19,6 +19,8 @@
     <PackageReference Include="Lari.AI.Runtime" Condition="'$(LariUseRuntimePackage)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Channels.WhatsApp\Lari.AI.Channels.WhatsApp.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Channels.WhatsApp" Condition="'$(LariUseModulePackages)' == 'true'" />
+    <ProjectReference Include="..\Lari.AI.Channels.WhatsApp.Simulator\Lari.AI.Channels.WhatsApp.Simulator.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
+    <PackageReference Include="Lari.AI.Channels.WhatsApp.Simulator" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.AI.Providers.OpenRouter\Lari.AI.Providers.OpenRouter.csproj" Condition="'$(LariUseModulePackages)' != 'true'" />
     <PackageReference Include="Lari.AI.Providers.OpenRouter" Condition="'$(LariUseModulePackages)' == 'true'" />
     <ProjectReference Include="..\Lari.Samples.Common\Lari.Samples.Common.csproj" />

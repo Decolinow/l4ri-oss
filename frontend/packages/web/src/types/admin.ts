@@ -1,8 +1,9 @@
+/** The API reads and writes the risk as its name; it refuses a number. */
 export enum ToolRisk {
-  ReadOnly = 0,
-  Write = 1,
-  Destructive = 2,
-  Privileged = 3,
+  ReadOnly = 'ReadOnly',
+  Write = 'Write',
+  Destructive = 'Destructive',
+  Privileged = 'Privileged',
 }
 
 export interface SystemSettings {
@@ -28,6 +29,16 @@ export interface TenantPresentationSettings {
   locale: string;
   currency: string | null;
   timeZone: string;
+}
+
+/** How an attached image reaches the agent. */
+export type ImageInputMode = 'Native' | 'DescribeOnAttach' | 'ToolOnly';
+
+/** Tenant image input mode and vision model, as read and written by the admin API. */
+export interface TenantImageInputSettings {
+  mode: ImageInputMode;
+  visionClientName?: string | null;
+  visionModelId?: string | null;
 }
 
 export interface DefaultAgentContextSettings {
@@ -89,6 +100,16 @@ export interface AdminAgentResponseSchema {
 
 export type AgentOrigin = 'host' | 'tenant';
 
+export interface AdminAgentOutcome {
+  criteria: { name: string; description?: string }[];
+  maxAttempts: number;
+  passScore: number;
+  minCriterionScore?: number;
+  chatClientName?: string | null;
+  modelId?: string | null;
+  maxCostUsd?: number | null;
+}
+
 export interface AdminAgent {
   id: string;
   versionId: string;
@@ -104,6 +125,19 @@ export interface AdminAgent {
   topP: number | null;
   topK: number | null;
   maxOutputTokens: number | null;
+  /** Most model iterations one run may use; null uses the host's limit, which is `defaultMaxIterations`. */
+  maxIterations?: number | null;
+  maxToolCalls?: number | null;
+  /** The agent's own run limits; null inherits the organization's. */
+  maxRunSeconds?: number | null;
+  maxToolSeconds?: number | null;
+  /** Channels the agent does not serve (web, whatsapp, alexa, api); absent or empty serves them all. */
+  disabledChannels?: string[];
+  replyLanguage?: string;
+  toolLimits?: { toolName: string; maxCalls: number | null; timeoutSeconds: number | null }[];
+  maxRunCostUsd?: number | null;
+  maxDelegationDepth?: number | null;
+  defaultMaxIterations?: number;
   isEnabled: boolean;
   toolNames: string[];
   hooks?: AdminAgentHook[];
@@ -113,6 +147,25 @@ export interface AdminAgent {
   reasoningEffort?: string | null;
   /** `None`, `Summary` or `Full`; null or absent when not set. */
   reasoningOutput?: string | null;
+  /** `None`, `Date` or `DateTime`: what the agent is told about the current moment on each turn. */
+  timeContext?: string;
+  /** The model may run code on the provider's servers, so tool data leaves the installation; off by default. */
+  allowCodeExecution?: boolean;
+  /** Token budget of one run the model is told about; null when the agent sets none. */
+  taskBudgetTokens?: number | null;
+  /** Rubric the final answer is reviewed against until it passes; null when off. */
+  outcome?: AdminAgentOutcome | null;
+  /** The agent may hand tasks to copies of itself. */
+  allowSelfDelegation?: boolean;
+  /** Models a copy may run on; empty offers no model choice. */
+  selfDelegationModels?: string[];
+  allowDelegationContinuation?: boolean;
+  allowProblemReports?: boolean;
+  allowPlans?: boolean;
+  /** `Deferred` or `PermittedOnly`; null follows the server's setting. */
+  toolExposureMode?: string | null;
+  /** Reserve models tried in order when the main model is unavailable, rate limited or out of quota; empty or absent when the fallback is off. */
+  fallbackModels?: AdminFallbackModel[];
   /** Provider settings of this agent only (module parameter name to value); empty when the agent sets none. */
   providerOptions?: Record<string, string> | null;
   skillBindings?: AdminAgentSkillBinding[];
@@ -171,6 +224,14 @@ export interface AdminAgentSkillBinding {
   skillKey: string;
   isEnabled: boolean;
   toolOverride?: string[] | null;
+  /** Active from the first turn of every run, with no `read_skill` round. Sent back unchanged by the agent editor. */
+  preActivated?: boolean;
+}
+
+/** One reserve model of an agent. A blank `chatClientName` keeps the agent's own provider. */
+export interface AdminFallbackModel {
+  modelId: string;
+  chatClientName: string;
 }
 
 export interface AgentProviderModel {
@@ -181,6 +242,9 @@ export interface AgentProviderModel {
   supportedParameters: string[];
   /** Capability flags the provider catalog declares, for example `effort.high` or `thinking.disabled`. */
   capabilities?: Record<string, boolean> | null;
+  /** List price in US dollars per million tokens; null or absent when the price catalog does not know the model. */
+  inputPricePerMillion?: number | null;
+  outputPricePerMillion?: number | null;
 }
 
 export interface AgentProvider {

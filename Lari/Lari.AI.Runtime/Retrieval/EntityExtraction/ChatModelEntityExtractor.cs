@@ -296,7 +296,7 @@ public sealed class ChatModelEntityExtractor : IEntityExtractor
             options,
             cancellationToken);
         await SupportingModelCalls.ReportAsync(
-            _usageRecorder, EmbeddingUsagePurpose.EntityExtraction, _chatClient, response, cancellationToken);
+            _usageRecorder, EmbeddingUsagePurpose.EntityExtraction, _chatClient, response, cancellationToken, inputCharacters: prompt.Length);
         return response.Text;
     }
 
@@ -474,17 +474,20 @@ public sealed class ChatModelEntityExtractor : IEntityExtractor
         return Regex.Replace(trimmed, @"\s+", " ").ToLowerInvariant();
     }
 
+    /// <summary>What is worth extracting.</summary>
+    internal const string Instructions =
+        "Extract entities for a knowledge graph that links documents through the entities they share. Keep only " +
+        "named things worth linking across documents: people, organizations, products and services, named " +
+        "technologies, frameworks, protocols and standards, locations, and central domain concepts.\n" +
+        "Never extract: file names or paths, URLs, code identifiers (classes, methods, variables, namespaces, " +
+        "packages), configuration keys or environment variables, headings, version numbers, generic words, or " +
+        "common acronyms (HTTP, JSON, API).";
+
     internal static string BuildPrompt(IReadOnlyList<string> texts, int maxEntities)
     {
         var prompt = new StringBuilder();
-        prompt.AppendLine(
-            "Extract entities for a knowledge graph that links documents through the entities they share. Keep only " +
-            "named things worth linking across documents: people, organizations, products and services, named " +
-            "technologies, frameworks, protocols and standards, locations, and central domain concepts.");
-        prompt.AppendLine(
-            "Never extract: file names or paths, URLs, code identifiers (classes, methods, variables, namespaces, " +
-            "packages), configuration keys or environment variables, headings, version numbers, generic words, or " +
-            "common acronyms (HTTP, JSON, API).");
+        prompt.AppendLine(Instructions);
+        // The rest is the format of the answer, which the parser reads.
         prompt.AppendLine(
             $"At most {maxEntities} entities per passage, the most important first, named as written without versions. " +
             "Type is one of: person, organization, product, technology, location, concept.");

@@ -77,7 +77,7 @@ describe('budget labels', () => {
   });
 
   it('describes a budget by its scope and limit, without the id', () => {
-    expect(describeBudgetLabel({ scope: 'Tenant', period: 'Monthly', limit: '1,000,000 tokens' })).toBe('Tenant monthly, 1,000,000 tokens');
+    expect(describeBudgetLabel({ scope: 'Tenant', period: 'Monthly', limit: '1,000,000 tokens' })).toBe('Organization monthly, 1,000,000 tokens');
     expect(describeBudgetLabel({ scope: 'User', target: 'ada', period: 'Weekly', limit: '$5.00' })).toBe('User ada weekly, $5.00');
     expect(describeBudgetLabel({ scope: 'Agent', target: 'Support Bot', period: 'Daily', limit: '5,000 tokens' })).toBe('Agent Support Bot daily, 5,000 tokens');
   });

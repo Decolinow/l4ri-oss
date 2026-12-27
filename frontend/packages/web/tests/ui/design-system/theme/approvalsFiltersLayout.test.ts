@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { readAppStyles } from '../../../appStyles.mjs';
 
-const css = readFileSync(path.resolve(__dirname, '../../../../src/app/App.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readAppStyles('src').replace(/\/\*[\s\S]*?\*\//g, '');
 const px = (value: string | undefined) => Number.parseInt(value ?? '0', 10);
 
 /** The body of the first rule for exactly this selector (a selector that follows a closing brace or starts the file). */
 const rule = (selector: string): string => {
-  const start = css.search(new RegExp(String.raw`(^|\})\s*` + selector.replace(/[.>]/g, (c) => '\\' + c).replace(/ /g, String.raw`\s*`) + String.raw`\s*\{`));
+  const start = css.search(new RegExp(String.raw`(^|\})\s*` + selector.replace(/[.>()]/g, (c) => '\\' + c).replace(/ /g, String.raw`\s*`) + String.raw`\s*\{`));
   if (start < 0) return '';
   const open = css.indexOf('{', start);
   return css.slice(open + 1, css.indexOf('}', open));
@@ -28,7 +29,7 @@ describe('approvals filter row', () => {
 
   test('every control is wide enough for its placeholder, the date range wider still', () => {
     expect(px(/min-width:\s*(\d+)px/.exec(rule(item))?.[1])).toBeGreaterThanOrEqual(190);
-    expect(px(/min-width:\s*(\d+)px/.exec(rule(`${item}:first-child`))?.[1])).toBeGreaterThanOrEqual(280);
+    expect(px(/min-width:\s*(\d+)px/.exec(rule(`${item}:has(.ant-picker-range)`))?.[1])).toBeGreaterThanOrEqual(280);
   });
 
   test('on a phone each control takes the whole row, without a minimum width that would overflow 390 px', () => {

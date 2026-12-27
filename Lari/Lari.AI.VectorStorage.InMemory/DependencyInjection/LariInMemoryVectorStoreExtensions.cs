@@ -16,8 +16,8 @@ public static class LariInMemoryVectorStoreExtensions
     /// also register itself as the host-wide default <see cref="IVectorStore"/>
     /// — that role stays with whichever module the host wires eagerly
     /// (Qdrant today), so adding this package is additive and doesn't change
-    /// default behavior. A tenant only routes to it via
-    /// <c>PUT api/admin/modules/active-vector-store</c>.
+    /// default behavior. A tenant routes to it when no persistent vector module is enabled for it, or by choosing it
+    /// (<c>PUT api/admin/modules/active-vector-store</c> or a backend binding).
     /// </summary>
     public static IServiceCollection AddLariInMemoryVectorStore(this IServiceCollection services)
     {
@@ -28,6 +28,8 @@ public static class LariInMemoryVectorStoreExtensions
             "In-Memory Vector Store",
             "No external service required — data lives in process memory and is lost on restart. Useful for local dev and proving the tenant vector-store switching path.")
         {
+            IsProcessLocal = true,
+
             // ModuleParameterResolver/TenantAwareVectorStoreResolver.ResolveAsync
             // falls back to the host-wide default store whenever a module
             // resolves to zero config values — a module with no

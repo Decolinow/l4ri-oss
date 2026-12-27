@@ -9,20 +9,58 @@ namespace Lari.AI.Core.Generation.Domain;
 public static class GenerationUsageMeasures
 {
     /// <summary>
-    /// Images produced = the images of the result. Provider usage is call-level data repeated on every image, so the
-    /// tokens come from the first image that carries usage and are never summed.
+    /// Images produced = the images of the result. A provider that answers many images in one request repeats that request's usage on
+    /// every image, so the images of one provider request id (or of no id) count their usage once, from the first image that carries
+    /// it. A provider that makes one request per image reports a distinct request id and its own usage on each image, and those are summed.
+    /// Seconds = <see cref="ImageGenerationResult.ComputeDuration"/>, when the provider reports it.
     /// </summary>
     public static MediaUsageMeasure ForImages(ImageGenerationResult result, int inputImages = 0)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var usage = result.Images.Select(image => image.Usage).FirstOrDefault(candidate => candidate is { IsEmpty: false });
+        var perRequest = result.Images
+            .GroupBy(image => string.IsNullOrWhiteSpace(image.ProviderRequestId) ? string.Empty : image.ProviderRequestId.Trim(), StringComparer.Ordinal)
+            .Select(group => group.Select(image => image.Usage).FirstOrDefault(candidate => candidate is { IsEmpty: false }))
+            .Where(usage => usage is not null)
+            .Select(usage => usage!)
+            .ToList();
         return new MediaUsageMeasure(
             Images: result.Images.Count,
             InputImages: inputImages,
-            InputTokens: usage?.InputTokens,
-            OutputTokens: usage?.OutputTokens,
-            ThinkingTokens: usage?.ThinkingTokens,
-            Megapixels: Megapixels(result.Images));
+            InputTokens: Sum(perRequest, usage => usage.InputTokens),
+            OutputTokens: Sum(perRequest, usage => usage.OutputTokens),
+            ThinkingTokens: Sum(perRequest, usage => usage.ThinkingTokens),
+            Megapixels: Megapixels(result.Images),
+            // The time the hardware worked, so a price per second (a GPU of one's own) can price the call.
+            Seconds: result.ComputeDuration is { } ran && ran > TimeSpan.Zero ? (decimal)ran.TotalSeconds : null);
+    }
+
+    /// <summary>
+    /// The megapixels of input images, read from their headers (width x height / 1,000,000, summed). Null when there is none, or when
+    /// the bytes of any of them are absent or not a readable image: never a partial sum.
+    /// </summary>
+    public static decimal? InputMegapixels(IReadOnlyCollection<byte[]?> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0) return null;
+        decimal total = 0m;
+        foreach (var image in images)
+        {
+            if (image is null || ImageDimensions.TryRead(image) is not { } size) return null;
+            total += (decimal)size.Width * size.Height / 1_000_000m;
+        }
+
+        return total;
+    }
+
+    private static long? Sum(List<GenerationUsage> usages, Func<GenerationUsage, long?> pick)
+    {
+        long? total = null;
+        foreach (var usage in usages)
+        {
+            if (pick(usage) is { } value) total = (total ?? 0) + value;
+        }
+
+        return total;
     }
 
     /// <summary>

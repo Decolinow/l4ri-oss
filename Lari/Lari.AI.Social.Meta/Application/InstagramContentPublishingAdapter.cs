@@ -33,13 +33,13 @@ public sealed class InstagramContentPublishingAdapter(
     /// <summary><c>true</c> when an <see cref="ISocialAccountCredentialResolver"/> was supplied, so a selected social account can be resolved to its own token.</summary>
     public bool SupportsAccountRouting => credentialResolver is not null;
 
-    /// <summary>Validates the content, turns the stored media into a one-hour public URL and hands it to <see cref="IInstagramClient"/>.</summary>
+    /// <summary>Validates the content, turns each stored media item into a one-hour public URL and hands the ordered list to <see cref="IInstagramClient"/>.</summary>
     /// <remarks>
-    /// Checks run in this order and return non-retryable failures with these codes: <c>unsupported_channel</c>, <c>invalid_asset</c> (media count, caption length), <c>tenant_required</c>, <c>missing_idempotency_key</c>,
-    /// <c>asset_not_found</c>, <c>invalid_asset</c> (content type is neither image nor video), <c>public_url_unsupported</c> (the tenant's <c>social-media</c> storage cannot produce a public URL, for the media or for the optional video cover
+    /// Checks run in this order and return non-retryable failures with these codes: <c>unsupported_channel</c>, <c>invalid_asset</c> (media count, content type or caption length), <c>tenant_required</c>, <c>missing_idempotency_key</c>,
+    /// <c>asset_not_found</c>, <c>invalid_asset</c> (content type is neither JPEG nor video), <c>public_url_unsupported</c> (the tenant's <c>social-media</c> storage cannot produce a public URL, for the media or for the optional video cover
     /// named by the <c>instagram.cover_asset_key</c> metadata).
     /// </remarks>
-    /// <param name="content">The content to publish; it must carry exactly one media storage key.</param>
+    /// <param name="content">The content to publish; it must carry one media key or 2–20 carousel media keys.</param>
     /// <param name="cancellationToken">Token to cancel the publish.</param>
     /// <returns>The client's result, or one of the failures above.</returns>
     public async Task<PublishResult> PublishAsync(PublishableContent content, CancellationToken cancellationToken)
@@ -69,31 +69,36 @@ public sealed class InstagramContentPublishingAdapter(
         }
 
         var storage = await storageResolver.ResolveAsync(StorageUsage, content.TenantId, cancellationToken).ConfigureAwait(false);
-        var storageKey = content.MediaStorageKeys[0];
-        var stored = await storage.GetInfoAsync(storageKey, cancellationToken).ConfigureAwait(false);
-        if (stored is null)
+        var media = new List<InstagramMediaItem>(content.MediaStorageKeys.Count);
+        foreach (var storageKey in content.MediaStorageKeys)
         {
-            return PublishResult.Failure("asset_not_found", $"No stored object was found for key '{storageKey}'.");
-        }
+            var stored = await storage.GetInfoAsync(storageKey, cancellationToken).ConfigureAwait(false);
+            if (stored is null)
+            {
+                return PublishResult.Failure("asset_not_found", $"No stored object was found for key '{storageKey}'.");
+            }
 
-        var isVideo = InstagramAssetSpec.ClassifyContentType(stored.ContentType);
-        if (isVideo is null)
-        {
-            return PublishResult.Failure(
-                "invalid_asset", $"The attached asset has content type '{stored.ContentType}'; Instagram requires an image or a video.");
-        }
+            var isVideo = InstagramAssetSpec.ClassifyContentType(stored.ContentType);
+            if (isVideo is null || (!isVideo.Value && !InstagramAssetSpec.IsSupportedImageContentType(stored.ContentType)))
+            {
+                return PublishResult.Failure(
+                    "invalid_asset", $"The attached asset has content type '{stored.ContentType}'; Instagram requires a JPEG image or a video.");
+            }
 
-        var publicUrl = await storage.TryGetPublicUrlAsync(storageKey, PublicUrlLifetime, cancellationToken).ConfigureAwait(false);
-        if (publicUrl is null)
-        {
-            return PublishResult.Failure(
-                "public_url_unsupported",
-                "This tenant's storage provider/configuration cannot produce a public URL for this asset — Instagram publishing requires one.");
+            var publicUrl = await storage.TryGetPublicUrlAsync(storageKey, PublicUrlLifetime, cancellationToken).ConfigureAwait(false);
+            if (publicUrl is null)
+            {
+                return PublishResult.Failure(
+                    "public_url_unsupported",
+                    "This tenant's storage provider/configuration cannot produce a public URL for this asset — Instagram publishing requires one.");
+            }
+
+            media.Add(new InstagramMediaItem(publicUrl, isVideo.Value));
         }
 
         string? coverUrl = null;
         var coverKey = PlatformMetadataReader.GetString(content.PlatformMetadata, PlatformMetadataKeys.Instagram.CoverAssetKey);
-        if (isVideo.Value && coverKey is not null)
+        if (media.Count == 1 && media[0].IsVideo && coverKey is not null)
         {
             coverUrl = await storage.TryGetPublicUrlAsync(coverKey, PublicUrlLifetime, cancellationToken).ConfigureAwait(false);
             if (coverUrl is null)
@@ -104,12 +109,6 @@ public sealed class InstagramContentPublishingAdapter(
             }
         }
 
-        return await client.PublishAsync(
-            content,
-            publicUrl,
-            isVideo.Value,
-            content.IdempotencyKey,
-            coverUrl,
-            cancellationToken).ConfigureAwait(false);
+        return await client.PublishAsync(content, media, content.IdempotencyKey, coverUrl, cancellationToken).ConfigureAwait(false);
     }
 }

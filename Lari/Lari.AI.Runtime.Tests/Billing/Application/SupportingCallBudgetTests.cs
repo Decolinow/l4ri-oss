@@ -8,6 +8,7 @@ using Lari.AI.Runtime.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.EntityExtraction;
 using Lari.AI.Runtime.Retrieval.Reranking;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Lari.AI.Runtime.Tests.Billing.Application;
@@ -135,6 +136,30 @@ public sealed class SupportingCallBudgetTests
         var hold = await recorder.BeginCallAsync(EmbeddingUsagePurpose.Reranking, 10, Ct);
 
         Assert.Same(IModelCallUsageRecorder.NoHold.Instance, hold);
+    }
+
+    [Fact]
+    public async Task AFailingBudgetServiceBlocksTheCallWhenTheOptionAsksForIt()
+    {
+        var recorder = new DefaultModelCallUsageRecorder(
+            budgets: new FailingBudgetService(),
+            billingOptions: new BillingOptions(BlockSupportingCallsWhenBudgetCheckFails: true));
+        using var scope = ModelCallUsageScope.Begin(new ModelCallAttribution(Tenant));
+
+        var blocked = await Assert.ThrowsAsync<SupportingCallBlockedException>(async () =>
+            await recorder.BeginCallAsync(EmbeddingUsagePurpose.Reranking, 10, Ct));
+
+        Assert.Equal(EmbeddingUsagePurpose.Reranking, blocked.Purpose);
+    }
+
+    [Fact]
+    public void TheBlockOnCheckFailureOptionIsOffByDefaultAndReadFromConfiguration()
+    {
+        Assert.False(new BillingOptions().BlockSupportingCallsWhenBudgetCheckFails);
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Lari:Billing:BlockSupportingCallsWhenBudgetCheckFails"] = "true" })
+            .Build();
+        Assert.True(BillingOptions.FromConfiguration(config).BlockSupportingCallsWhenBudgetCheckFails);
     }
 
     [Fact]

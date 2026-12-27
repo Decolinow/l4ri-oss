@@ -167,6 +167,20 @@ describe('IntegrationsAdminPanel', () => {
     });
   }
 
+  it('keeps tools of tests out of the list and of the tab count', async () => {
+    global.fetch = mockFetch({ apiTools: [apiTool, { ...apiTool, id: 'tool-2', name: 'qa_probe' }] }) as unknown as typeof fetch;
+
+    render(
+      <AuthProvider>
+        <IntegrationsAdminPanel onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>
+    );
+
+    expect(await screen.findByText('Look up order')).toBeInTheDocument();
+    expect(screen.queryByText('qa_probe')).toBeNull();
+    expect(screen.getByRole('tab', { name: /API Tools/i })).toHaveTextContent('1');
+  });
+
   it('lists API tools and switches to the MCP tab', async () => {
     global.fetch = mockFetch({ apiTools: [apiTool], mcpServers: [mcpServer] }) as unknown as typeof fetch;
 
@@ -293,7 +307,8 @@ describe('IntegrationsAdminPanel', () => {
     });
 
     expect(await screen.findByText('read_file', { selector: 'strong' })).toBeInTheDocument();
-    expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('tools discovered on'));
+    // One discovered tool reads in the singular.
+    expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('1 tool discovered on'));
   });
 
   it('deletes an MCP server only after the confirmation is accepted', async () => {

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Lari.AI.Core.Shared.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
@@ -47,15 +49,24 @@ internal sealed class HeyGenAssetClient(HeyGenOptions options, HttpClient httpCl
             },
             async (response, token) =>
             {
-                var body = await response.Content.ReadFromJsonAsync<UploadResponse>(token).ConfigureAwait(false);
+                var body = await ReadJsonAsync<UploadResponse>(response.Content, token).ConfigureAwait(false);
                 return string.IsNullOrWhiteSpace(body?.Data?.AssetId)
                     ? throw new InvalidDataException("HeyGen did not return an asset id.")
                     : body.Data.AssetId;
             },
-            safeToRepeat: false,
+            // An upload is safe to repeat only when the same idempotency key replays it.
+            safeToRepeat: !string.IsNullOrWhiteSpace(idempotencyKey),
             cancellationToken);
 
     private sealed record UploadResponse([property: JsonPropertyName("data")] UploadData? Data);
 
     private sealed record UploadData([property: JsonPropertyName("asset_id")] string? AssetId);
+
+    // The answers of these calls are small JSON documents: a larger body is not one of them.
+    private static async Task<T?> ReadJsonAsync<T>(HttpContent content, CancellationToken cancellationToken)
+    {
+        var bytes = await BoundedBodyReader.TryReadAsync(content, 1024 * 1024, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("HeyGen returned an answer larger than 1 MiB.");
+        return JsonSerializer.Deserialize<T>(bytes, JsonSerializerOptions.Web);
+    }
 }

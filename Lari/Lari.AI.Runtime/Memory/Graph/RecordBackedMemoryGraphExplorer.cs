@@ -49,7 +49,8 @@ public sealed class RecordBackedMemoryGraphExplorer(IMemoryGraphRecordSource sou
             .ThenByDescending(entity => entity.Confidence)
             .ThenBy(entity => entity.Id, StringComparer.Ordinal)
             .ToList();
-        var truncated = ranked.Count > maxNodes - 1;
+        // A full read means older memories may exist that the view does not cover.
+        var truncated = ranked.Count > maxNodes - 1 || records.Count >= MaximumRecords;
         var kept = ranked.Take(Math.Max(0, maxNodes - 1)).ToList();
         var keptIds = kept.Select(entity => entity.Id).ToHashSet(StringComparer.Ordinal);
 
@@ -193,7 +194,7 @@ public sealed class RecordBackedMemoryGraphExplorer(IMemoryGraphRecordSource sou
     public async Task<MemoryGraphMemoryDetail?> GetMemoryAsync(
         string tenantId, string userId, string memoryId, CancellationToken cancellationToken)
     {
-        var record = (await source.LoadUserAsync(tenantId, userId, MaximumRecords, cancellationToken)).FirstOrDefault(item => item.Node.Id == memoryId);
+        var record = await source.LoadMemoryAsync(tenantId, userId, memoryId, cancellationToken);
         return record is null ? null : ToDetail(record);
     }
 
@@ -201,9 +202,10 @@ public sealed class RecordBackedMemoryGraphExplorer(IMemoryGraphRecordSource sou
     public async Task<IReadOnlyList<MemoryGraphMemoryDetail>> ExportUserAsync(
         string tenantId, string userId, int limit, CancellationToken cancellationToken)
     {
+        // Over the limit the newest memories are kept, the same ones the memory list of an export holds; they are returned oldest first.
         IReadOnlyList<MemoryGraphMemoryDetail> details = (await source.LoadUserAsync(tenantId, userId, MaximumRecords, cancellationToken))
-            .OrderBy(record => record.Node.CreatedAt).ThenBy(record => record.Node.Id, StringComparer.Ordinal)
-            .Take(Math.Max(0, limit)).Select(ToDetail).ToList();
+            .OrderByDescending(record => record.Node.CreatedAt).ThenByDescending(record => record.Node.Id, StringComparer.Ordinal)
+            .Take(Math.Max(0, limit)).Reverse().Select(ToDetail).ToList();
         return details;
     }
 
@@ -216,17 +218,37 @@ public sealed class RecordBackedMemoryGraphExplorer(IMemoryGraphRecordSource sou
     public async Task<IReadOnlyList<MemoryGraphRecallHit>> FindRelatedMemoriesAsync(
         string tenantId, string userId, string query, int limit, CancellationToken cancellationToken)
     {
-        var records = await source.LoadUserAsync(tenantId, userId, MaximumRecords, cancellationToken);
         var folded = TextFolding.Fold(query);
-        if (folded.Length == 0 || records.Count == 0)
+        if (folded.Length == 0)
         {
             return [];
         }
 
+        // Only the memories around the entities the query names are read, not the user's whole graph.
+        var named = (await source.ListEntityNamesAsync(tenantId, userId, MaximumRecords, cancellationToken))
+            .Where(entity => entity.Names.Any(name => TextFolding.ContainsFolded(folded, TextFolding.Fold(name))))
+            .Select(entity => entity.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        if (named.Count == 0)
+        {
+            return [];
+        }
+
+        var direct = await source.LoadByEntitiesAsync(tenantId, userId, named, MaximumRecords, cancellationToken);
+        var neighbourIds = direct
+            .SelectMany(record => record.Relations)
+            .SelectMany(relation => named.Contains(relation.SourceId) ? [relation.TargetId]
+                : named.Contains(relation.TargetId) ? new[] { relation.SourceId } : [])
+            .Where(id => id != MemoryGraphVocabulary.UserSubject && !named.Contains(id))
+            .ToHashSet(StringComparer.Ordinal);
+        var records = neighbourIds.Count == 0
+            ? direct
+            : direct.Concat(await source.LoadByEntitiesAsync(tenantId, userId, neighbourIds, MaximumRecords, cancellationToken))
+                .DistinctBy(record => record.Node.Id, StringComparer.Ordinal)
+                .ToList();
+
         var entities = BuildEntities(records, new MemoryGraphFilter());
-        var matched = entities.Values
-            .Where(entity => NamesOf(entity).Any(name => TextFolding.ContainsFolded(folded, TextFolding.Fold(name))))
-            .ToList();
+        var matched = entities.Values.Where(entity => named.Contains(entity.Id)).ToList();
         var hits = new Dictionary<string, (double Score, HashSet<string> Names, bool ViaRelation)>(StringComparer.Ordinal);
         foreach (var entity in matched)
         {
@@ -397,8 +419,6 @@ public sealed class RecordBackedMemoryGraphExplorer(IMemoryGraphRecordSource sou
 
     private static string AggregateKey(ExtractedRelation relation)
         => $"{relation.SourceId}\u001f{relation.Type}\u001f{relation.TargetId}\u001f{relation.Polarity}";
-
-    private static IEnumerable<string> NamesOf(EntityView entity) => entity.Aliases.Prepend(entity.Name);
 
     private static string LabelOf(string id, Dictionary<string, EntityView> entities)
         => id == MemoryGraphVocabulary.UserSubject ? "user" : entities.TryGetValue(id, out var entity) ? entity.Name : id;

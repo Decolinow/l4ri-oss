@@ -124,6 +124,15 @@ public sealed class RunHistoryModelTests
     }
 
     [Fact]
+    public void ThePreviewLeavesTheAttachmentManifestOut()
+    {
+        const string manifest = "--- ATTACHED FILES CONTEXT ---\nThe files below are available.\nFile: a.pdf\n--- END OF FILE ---\n";
+
+        Assert.Equal("Summarize it", RunLabels.InputPreviewOf(manifest + "User Message:\nSummarize it"));
+        Assert.Null(RunLabels.InputPreviewOf(manifest));
+    }
+
+    [Fact]
     public void TheKeysetPredicateIsStrictAndFollowsTheOrder()
     {
         var first = Run(created: At);

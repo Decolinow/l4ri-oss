@@ -223,7 +223,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum(changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\", service!=\"POD\"}[24h]))",
+               "expr": "sum(changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\", service!=\"POD\"}[24h]))",
                "instant": false,
                "legendFormat": "",
                "range": true,
@@ -296,7 +296,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum(increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\"}[24h]))",
+               "expr": "sum(increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[24h]))",
                "instant": false,
                "legendFormat": "",
                "range": true,
@@ -370,7 +370,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "count((sum by (service) (rate(container_cpu_cfs_throttled_periods_total{compose_project=~\"$project\", service=~\"$service\"}[5m])) / sum by (service) (rate(container_cpu_cfs_periods_total{compose_project=~\"$project\", service=~\"$service\"}[5m]))) > 0.25) or vector(0)",
+               "expr": "count((sum by (service) (rate(container_cpu_cfs_throttled_periods_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[5m])) / (sum by (service) (rate(container_cpu_cfs_periods_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[5m])) > 0)) > 0.25) or vector(0)",
                "instant": false,
                "legendFormat": "",
                "range": true,
@@ -685,7 +685,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (rate(container_cpu_usage_seconds_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval]))",
+               "expr": "sum by (service) (rate(container_cpu_usage_seconds_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval]))",
                "instant": false,
                "legendFormat": "{{service}}",
                "range": true,
@@ -697,7 +697,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (container_spec_cpu_quota{compose_project=~\"$project\", service=~\"$service\"} / container_spec_cpu_period{compose_project=~\"$project\", service=~\"$service\"} > 0)",
+               "expr": "max by (service) (container_spec_cpu_quota{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"} / container_spec_cpu_period{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"} > 0)",
                "instant": false,
                "legendFormat": "limit {{service}}",
                "range": true,
@@ -796,7 +796,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (container_memory_working_set_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+               "expr": "sum by (service) (container_memory_working_set_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                "instant": false,
                "legendFormat": "{{service}}",
                "range": true,
@@ -808,7 +808,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "max by (service) (container_spec_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\"} > 0)",
+               "expr": "max by (service) (container_spec_memory_limit_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"} > 0)",
                "instant": false,
                "legendFormat": "limit {{service}}",
                "range": true,
@@ -893,7 +893,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "clamp_max(sum by (service) (rate(container_cpu_cfs_throttled_periods_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval])) / sum by (service) (rate(container_cpu_cfs_periods_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval])), 1)",
+               "expr": "clamp_max(sum by (service) (rate(container_cpu_cfs_throttled_periods_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval])) / (sum by (service) (rate(container_cpu_cfs_periods_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval])) > 0), 1)",
                "instant": false,
                "legendFormat": "{{service}}",
                "range": true,
@@ -973,7 +973,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (rate(container_network_receive_bytes_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval]))",
+               "expr": "sum by (service) (rate(container_network_receive_bytes_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval]))",
                "instant": false,
                "legendFormat": "receive {{service}}",
                "range": true,
@@ -985,7 +985,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (rate(container_network_transmit_bytes_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval]))",
+               "expr": "sum by (service) (rate(container_network_transmit_bytes_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval]))",
                "instant": false,
                "legendFormat": "transmit {{service}}",
                "range": true,
@@ -1065,7 +1065,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (rate(container_fs_reads_bytes_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval]))",
+               "expr": "sum by (service) (rate(container_fs_reads_bytes_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval]))",
                "instant": false,
                "legendFormat": "read {{service}}",
                "range": true,
@@ -1077,7 +1077,7 @@
                   "uid": "${DS_PROMETHEUS}"
                },
                "editorMode": "code",
-               "expr": "sum by (service) (rate(container_fs_writes_bytes_total{compose_project=~\"$project\", service=~\"$service\"}[$__rate_interval]))",
+               "expr": "sum by (service) (rate(container_fs_writes_bytes_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__rate_interval]))",
                "instant": false,
                "legendFormat": "write {{service}}",
                "range": true,
@@ -1168,7 +1168,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum by (service) (changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "expr": "sum by (service) (changes(container_start_time_seconds{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__interval]))",
                      "instant": false,
                      "legendFormat": "restart {{service}}",
                      "range": true,
@@ -1180,7 +1180,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum by (service) (increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\"}[$__interval]))",
+                     "expr": "sum by (service) (increase(container_oom_events_total{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"}[$__interval]))",
                      "instant": false,
                      "legendFormat": "oom {{service}}",
                      "range": true,
@@ -1284,7 +1284,7 @@
                   "type": "prometheus",
                   "uid": "${DS_PROMETHEUS}"
                },
-               "description": "Writable layer size per container in bytes. Growth of logs and temporary files.",
+               "description": "Writable layer size per container in bytes. Growth of logs and temporary files. Only cAdvisor running by itself (Compose) measures it.",
                "fieldConfig": {
                   "defaults": {
                      "color": {
@@ -1309,6 +1309,7 @@
                      "decimals": 1,
                      "mappings": [ ],
                      "min": 0,
+                     "noValue": "No data: the Kubernetes kubelet publishes no filesystem usage per container. The series exists with Compose cAdvisor.",
                      "thresholds": {
                         "mode": "absolute",
                         "steps": [
@@ -1349,7 +1350,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "sum by (service) (container_fs_usage_bytes{compose_project=~\"$project\", service=~\"$service\"})",
+                     "expr": "sum by (service) (container_fs_usage_bytes{compose_project=~\"$project\", service=~\"$service\", service!~\"(.*-)?kubelet\"})",
                      "instant": false,
                      "legendFormat": "{{service}}",
                      "range": true,
@@ -1693,7 +1694,7 @@
                         "uid": "${DS_PROMETHEUS}"
                      },
                      "editorMode": "code",
-                     "expr": "max(mongodb_ss_wt_cache_bytes_currently_in_the_cache) / max(mongodb_ss_wt_cache_maximum_bytes_configured)",
+                     "expr": "max(mongodb_ss_wt_cache_bytes_currently_in_the_cache) / (max(mongodb_ss_wt_cache_maximum_bytes_configured) > 0)",
                      "instant": false,
                      "legendFormat": "cache fill",
                      "range": true,
@@ -3525,7 +3526,7 @@
                "type": "prometheus",
                "uid": "${DS_PROMETHEUS}"
             },
-            "definition": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+            "definition": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\", service!~\"(.*-)?kubelet\"}, service)",
             "hide": 0,
             "includeAll": true,
             "label": "Service",
@@ -3534,7 +3535,7 @@
             "options": [ ],
             "query": {
                "qryType": 1,
-               "query": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\"}, service)",
+               "query": "label_values(container_memory_working_set_bytes{compose_project=~\"$project\", service!=\"POD\", service!~\"(.*-)?kubelet\"}, service)",
                "refId": "PrometheusVariableQueryEditor-VariableQuery"
             },
             "refresh": 1,

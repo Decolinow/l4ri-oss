@@ -235,7 +235,9 @@ public sealed class MemoryGraphExtractionServiceTests
             Rebuild();
         }
 
-        public void Rebuild() => Service = new MemoryGraphExtractionService(Jobs, Extractor, Memories, Stores, Options, null, Clock);
+        public Lari.AI.Runtime.Identity.Infrastructure.InMemory.InMemoryTenantStore Tenants { get; } = new();
+
+        public void Rebuild() => Service = new MemoryGraphExtractionService(Jobs, Extractor, Memories, Stores, Options, null, Clock, Tenants);
 
         public async Task<MemoryGraphJob> EnqueueAsync(string memoryId = "m1")
         {
@@ -252,6 +254,23 @@ public sealed class MemoryGraphExtractionServiceTests
             [acme],
             [Extraction.Relation("m1", MemoryGraphVocabulary.UserSubject, "works_at", acme, Content, "Trabalho na Acme Logística")],
             new ExtractionStats(Calls: 1));
+    }
+
+    [Fact]
+    public async Task AJobOfASuspendedTenantCallsNoModelAndWaitsWithoutSpendingAttempts()
+    {
+        var h = new Harness();
+        var tenant = await h.Tenants.CreateAsync(
+            new Lari.AI.Core.Identity.Domain.Tenant("t1", "t1", Lari.AI.Core.Identity.Domain.TenantStatus.Active, false, Start, Start));
+        await h.Tenants.UpdateAsync(tenant with { Status = Lari.AI.Core.Identity.Domain.TenantStatus.Suspended });
+        await h.EnqueueAsync();
+
+        await h.Service.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, h.Extractor.Calls);
+        var held = (await h.Jobs.GetByMemoryAsync("t1", "m1"))!;
+        Assert.Equal((MemoryGraphJobState.Pending, 0), (held.State, held.Attempts));
+        Assert.True(held.NextAttemptAt > Start);
     }
 
     [Fact]

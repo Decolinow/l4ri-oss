@@ -1,3 +1,4 @@
+using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Api.Security;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
@@ -6,6 +7,7 @@ using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Identity.Configuration;
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Identity.Domain;
+using Lari.AI.Core.Identity.PersonalTokens;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Integrations.Ports;
 using Lari.AI.Core.Memory.Domain;
@@ -16,6 +18,7 @@ using Lari.AI.Runtime.Memory.Ranking;
 using Lari.AI.Runtime.Memory.Vector;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Modules.Ports;
+using Lari.AI.Core.Privacy;
 using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Retrieval.Ports;
@@ -33,14 +36,18 @@ using Lari.AI.Runtime.Agents.Execution.Cli;
 using Lari.AI.Runtime.Identity.Application;
 using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
 using Lari.AI.Runtime.Modules.Application;
+using Lari.AI.Extensions.Web.Usage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Lari.AI.Runtime.Integrations.Mcp.OAuth;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
+using Lari.AI.Extensions.Web.OAuthServer;
 
 namespace Lari.AI.Api.Controllers;
 
@@ -227,6 +234,52 @@ public sealed class AdminController : ControllerBase
     }
 
     /// <summary>
+    /// <c>GET api/admin/image-input-settings</c> (policy <c>lari.system.configure</c>). Returns <c>200</c> with how images attached to a chat
+    /// message reach the agent for the tenant: straight to the chat model, described automatically by a vision model, or only through the
+    /// <c>analyze_image</c> tool.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.SystemConfigure)]
+    [HttpGet("image-input-settings")]
+    public async Task<IActionResult> GetImageInputSettings(CancellationToken cancellationToken)
+    {
+        var settings = await _settings.GetAsync(TenantId, cancellationToken);
+        return Ok(settings.ImageInput);
+    }
+
+    /// <summary>
+    /// <c>PUT api/admin/image-input-settings</c> (policy <c>lari.system.configure</c>). Replaces the tenant's image input settings. Returns <c>200</c>
+    /// with the stored settings, or <c>400</c> when the mode is unknown or a name is longer than 128 characters.
+    /// </summary>
+    /// <param name="request">The new image input settings.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [Authorize(Policy = LariPermissions.SystemConfigure)]
+    [HttpPut("image-input-settings")]
+    public async Task<IActionResult> UpdateImageInputSettings(
+        [FromBody] TenantImageInputSettings request,
+        CancellationToken cancellationToken)
+    {
+        if (!request.TryValidate(out var error))
+        {
+            return BadRequest(new { error = "invalid_image_input_settings", message = error });
+        }
+
+        var normalized = request with
+        {
+            VisionClientName = string.IsNullOrWhiteSpace(request.VisionClientName) ? null : request.VisionClientName.Trim(),
+            VisionModelId = string.IsNullOrWhiteSpace(request.VisionModelId) ? null : request.VisionModelId.Trim()
+        };
+        var current = await _settings.GetAsync(TenantId, cancellationToken);
+        var updated = current with
+        {
+            ImageInput = normalized,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown"
+        };
+        await _settings.UpsertAsync(updated, cancellationToken);
+        return Ok(updated.ImageInput);
+    }
+
+    /// <summary>
     /// <c>GET api/admin/presentation-settings</c> (policy <c>lari.system.configure</c>). Returns <c>200</c> with the tenant presentation settings
     /// (locale, currency, time zone).
     /// </summary>
@@ -363,16 +416,17 @@ public sealed class AdminController : ControllerBase
             }
         }
 
-        var settings = new LariSystemSettings(
-            TenantId,
-            request.SelfRegistrationEnabled,
-            request.PasswordRegistrationEnabled,
-            request.GoogleAuthenticationEnabled,
-            request.GitHubAuthenticationEnabled,
-            request.DefaultAgentId,
-            DateTimeOffset.UtcNow,
-            User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown")
+        // A copy of the stored settings: what this route does not carry, such as the run limits, stays as it was.
+        var settings = currentSettings with
         {
+            TenantId = TenantId,
+            SelfRegistrationEnabled = request.SelfRegistrationEnabled,
+            PasswordRegistrationEnabled = request.PasswordRegistrationEnabled,
+            GoogleAuthenticationEnabled = request.GoogleAuthenticationEnabled,
+            GitHubAuthenticationEnabled = request.GitHubAuthenticationEnabled,
+            DefaultAgentId = request.DefaultAgentId,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown",
             DefaultAgentContext = request.ContextSettings ?? currentSettings.DefaultAgentContext,
             Presentation = presentation,
             DefaultProfileIds = defaultProfileIds
@@ -382,7 +436,7 @@ public sealed class AdminController : ControllerBase
         {
             // The registration defaults decide what a new account holds, not what an existing one does, but every cache of the tenant's
             // access is told, so a change of the defaults is never the one thing a replica missed.
-            await _access.InvalidateAsync(TenantId, AccessInvalidationReasons.Profile, cancellationToken);
+            await _access.InvalidateAsync(TenantId, AccessInvalidationReasons.Profile, CancellationToken.None);
         }
 
         return Ok(await ToSettingsResponseAsync(settings, cancellationToken));
@@ -452,7 +506,251 @@ public sealed class AdminController : ControllerBase
             return AccessResponses.ToActionResult(change.Failure!);
         }
 
+        // A deactivated user's linked devices end for good: activating the user again does not bring them back.
+        if (!request.IsActive.Value && HttpContext.RequestServices?.GetService<OAuthServerService>() is { } linking)
+        {
+            await linking.RevokeUserDevicesAsync(
+                TenantId, change.Value!.Account.Profile.UserId, "The user was deactivated.", CancellationToken.None);
+        }
+
         return Ok(await _access.DescribeUserAsync(TenantId, change.Value!.Account.Profile, cancellationToken));
+    }
+
+    /// <summary>
+    /// <c>DELETE api/admin/users/{userId}</c> (policy <c>lari.profiles.manage</c>). Deletes a deactivated user: the account, the membership,
+    /// the sessions, the personal access tokens and the user's own MCP server sign-ins. The security audit is kept. Returns <c>204</c>. With <c>eraseData=true</c> the user's
+    /// conversations, memories, media files and uploaded documents are erased first (<see cref="IDataSubjectEraser"/>) and it returns <c>200</c> with
+    /// the counts; <c>409 erasure_incomplete</c> keeps the account so the request can be repeated, <c>501</c> when the host cannot erase. Errors: <c>400 cannot_delete_self</c>;
+    /// <c>403</c> for a personal access token or <c>profile_more_powerful</c>; <c>404</c>; <c>409</c> <c>user_active</c>,
+    /// <c>service_account</c>, <c>last_administrator</c> or <c>user_erasure_in_progress</c> (also answered to an activation meanwhile); <c>501</c> when the user store cannot delete.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.ProfilesManage)]
+    [DenyPersonalToken]
+    [HttpDelete("users/{userId}")]
+    public async Task<IActionResult> DeleteUser(
+        string userId,
+        [FromServices] IAuthenticationSessionStore sessions,
+        CancellationToken cancellationToken,
+        [FromQuery] bool eraseData = false)
+    {
+        var caller = AccessCaller.FromPrincipal(User);
+        // Read before the deletion: a store may match ids without case, and data, sessions and tokens are keyed by the stored one.
+        var storedId = (await _users.GetByIdAsync(TenantId, userId, cancellationToken))?.Profile.UserId ?? userId;
+        DataSubjectErasureResult? erased = null;
+        if (eraseData)
+        {
+            // Nothing is erased for a deletion that would be refused.
+            if (await _access.ValidateUserDeletionAsync(caller, TenantId, userId, cancellationToken) is { } refused)
+            {
+                return AccessResponses.ToActionResult(refused);
+            }
+
+            if (HttpContext.RequestServices.GetService<IDataSubjectEraser>() is not { } eraser)
+            {
+                return StatusCode(StatusCodes.Status501NotImplemented, new { message = "This host cannot erase the data of a user." });
+            }
+
+            try
+            {
+                // An id no account has: a store that cannot delete says so here, before any data is erased.
+                await _users.DeleteAsync(TenantId, Guid.NewGuid().ToString("N"), cancellationToken);
+            }
+            catch (NotSupportedException exception)
+            {
+                return StatusCode(StatusCodes.Status501NotImplemented, new { message = exception.Message });
+            }
+
+            var erasure = await _access.BeginUserErasureAsync(caller, TenantId, userId, cancellationToken);
+            if (!erasure.Succeeded)
+            {
+                return AccessResponses.ToActionResult(erasure.Failure!);
+            }
+
+            // Released when the request ends, after the account is gone or kept: it cannot be reactivated meanwhile.
+            HttpContext.Response.RegisterForDisposeAsync(erasure.Value!);
+
+            // Not tied to the request: an abandoned one must not erase data and skip the audit entry below.
+            erased = await eraser.EraseAsync(
+                new DataSubjectErasureRequest(TenantId, storedId) { IncludeUploadedDocuments = true },
+                CancellationToken.None);
+            await _access.RecordUserDataErasedAsync(
+                caller,
+                TenantId,
+                storedId,
+                new
+                {
+                    memories = erased.MemoriesDeleted,
+                    conversations = erased.ConversationsDeleted,
+                    documents = erased.DocumentsDeleted,
+                    mediaDeleted = erased.MediaDeleted,
+                    failures = erased.Failures.Count
+                },
+                CancellationToken.None);
+            if (!erased.Complete)
+            {
+                // The account stays: it is what the retry is made against.
+                return Conflict(new
+                {
+                    message = "Part of the user's data could not be erased, so the account was kept. Try again.",
+                    code = "erasure_incomplete",
+                    failures = erased.Failures
+                });
+            }
+        }
+
+        AccessResult<bool> deleted;
+        try
+        {
+            deleted = await _access.DeleteUserAsync(caller, TenantId, userId, cancellationToken);
+        }
+        catch (NotSupportedException exception)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { message = exception.Message });
+        }
+
+        if (!deleted.Succeeded)
+        {
+            return AccessResponses.ToActionResult(deleted.Failure!);
+        }
+
+        // The account is gone: what still acts as it is revoked even if the request is abandoned.
+        await sessions.RevokeForUserTenantAsync(storedId, TenantId, CancellationToken.None);
+        if (HttpContext.RequestServices.GetService<IPersonalAccessTokenStore>() is { } tokens)
+        {
+            var actor = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown";
+            foreach (var token in await tokens.ListAsync(TenantId, storedId, CancellationToken.None))
+            {
+                await tokens.RevokeAsync(TenantId, token.Id, actor, DateTimeOffset.UtcNow, CancellationToken.None);
+            }
+        }
+
+        // Kept data does not include the user's own sign-ins to MCP servers: their tokens act as the user at a third party.
+        // The erasure above already removed them.
+        if (erased is null && HttpContext.RequestServices.GetService<McpOAuthFlowService>() is { } mcpSignIns)
+        {
+            try
+            {
+                await mcpSignIns.CleanupUserAsync(TenantId, storedId, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                // The account is already gone, so the deletion is not reported as failed.
+                HttpContext.RequestServices.GetService<ILogger<AdminController>>()?.LogError(
+                    exception, "The MCP server sign-ins of a deleted user could not be removed.");
+            }
+        }
+
+        return erased is null
+            ? NoContent()
+            : Ok(new
+            {
+                memoriesDeleted = erased.MemoriesDeleted,
+                conversationsDeleted = erased.ConversationsDeleted,
+                documentsDeleted = erased.DocumentsDeleted,
+                mediaDeleted = erased.MediaDeleted,
+                notReached = erased.NotReached
+            });
+    }
+
+    /// <summary>
+    /// <c>POST api/admin/users/{userId}/password-reset</c> (policy <c>lari.profiles.manage</c>). Returns <c>200</c> with a single-use
+    /// <c>token</c> and its <c>expiresAt</c> (24 hours); the administrator hands it to the user, who sets the new password with
+    /// <c>POST api/auth/password/reset</c>. The administrator never sees or chooses a password. <c>404</c> when the user is not in the
+    /// tenant; <c>403</c> for a personal access token; <c>409 no_local_password</c> for an inactive account or one without a local password; <c>403</c> <c>profile_more_powerful</c>
+    /// or <c>user_in_other_tenants</c>.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.ProfilesManage)]
+    [DenyPersonalToken]
+    [HttpPost("users/{userId}/password-reset")]
+    public async Task<IActionResult> IssuePasswordReset(
+        string userId,
+        [FromServices] ILariAuthenticationService authentication,
+        CancellationToken cancellationToken)
+    {
+        var account = await _users.GetByIdAsync(TenantId, userId, cancellationToken);
+        if (account is null)
+        {
+            return NotFound();
+        }
+
+        var caller = AccessCaller.FromPrincipal(User);
+        if (await _access.ValidatePasswordResetAsync(caller, TenantId, account, cancellationToken) is { } refused)
+        {
+            return AccessResponses.ToActionResult(refused);
+        }
+
+        try
+        {
+            var ticket = await authentication.CreatePasswordResetAsync(
+                TenantId, account.Profile.UserId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown", TimeSpan.FromHours(24), cancellationToken);
+            return ticket is null
+                ? Conflict(new { message = "This account is inactive or has no local password.", code = "no_local_password" })
+                : Ok(new
+                {
+                    token = ticket.Token,
+                    expiresAt = ticket.ExpiresAt,
+                    emailAvailable = !string.IsNullOrWhiteSpace(account.Profile.Email)
+                        && HttpContext.RequestServices.GetService<IPasswordResetNotifier>() is not null
+                });
+        }
+        catch (NotSupportedException exception)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { message = exception.Message });
+        }
+    }
+
+    /// <summary>
+    /// <c>POST api/admin/users/{userId}/password-reset/email</c> (policy <c>lari.profiles.manage</c>). Sends a new single-use password
+    /// link to the account's own e-mail address; a link issued before stops working at once. Same refusals as
+    /// <c>password-reset</c>, plus <c>409 mail_not_configured</c> and <c>502 mail_failed</c>. The answer never carries the token.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.ProfilesManage)]
+    [DenyPersonalToken]
+    [HttpPost("users/{userId}/password-reset/email")]
+    public async Task<IActionResult> EmailPasswordReset(
+        string userId,
+        [FromServices] ILariAuthenticationService authentication,
+        CancellationToken cancellationToken)
+    {
+        var account = await _users.GetByIdAsync(TenantId, userId, cancellationToken);
+        if (account is null)
+        {
+            return NotFound();
+        }
+
+        var caller = AccessCaller.FromPrincipal(User);
+        if (await _access.ValidatePasswordResetAsync(caller, TenantId, account, cancellationToken) is { } refused)
+        {
+            return AccessResponses.ToActionResult(refused);
+        }
+
+        if (HttpContext.RequestServices.GetService<IPasswordResetNotifier>() is not { } notifier || string.IsNullOrWhiteSpace(account.Profile.Email))
+        {
+            return Conflict(new { message = "E-mail is not configured. Copy the link instead.", code = "mail_not_configured" });
+        }
+
+        var ticket = await authentication.CreatePasswordResetAsync(
+            TenantId, account.Profile.UserId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown", TimeSpan.FromHours(24), cancellationToken);
+        if (ticket is null)
+        {
+            return Conflict(new { message = "This account is inactive or has no local password.", code = "no_local_password" });
+        }
+
+        try
+        {
+            await notifier.SendAsync(
+                new PasswordResetNotification(TenantId, account.Profile.UserId, account.Profile.Email, account.Profile.DisplayName, ticket.Token, ticket.ExpiresAt),
+                cancellationToken);
+        }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or OperationCanceledException))
+        {
+            // Only the type: a delivery error may quote the address or the token.
+            HttpContext.RequestServices.GetService<ILogger<AdminController>>()?.LogError(
+                "The password link for tenant {TenantId} could not be sent ({Error}).", TenantId, exception.GetType().Name);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message = "The e-mail could not be sent. Copy the link instead.", code = "mail_failed" });
+        }
+
+        return Ok(new { sent = true, expiresAt = ticket.ExpiresAt });
     }
 
     /// <summary>
@@ -465,11 +763,42 @@ public sealed class AdminController : ControllerBase
     public async Task<IActionResult> ListAgents(CancellationToken cancellationToken)
     {
         var agents = await _agents.ListAsync(TenantId, cancellationToken);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
         var customizations = await LoadCustomizationsAsync(cancellationToken);
         return Ok(agents
             .OrderBy(agent => agent.Name)
             .Select(agent => ToAgentResponse(agent, defaults, agents, customizations)));
+    }
+
+    /// <summary>
+    /// <c>GET api/admin/agents/usage</c> (policy <c>lari.agents.manage</c>). For each agent of the tenant: how many of its tools ask
+    /// for approval, when it last ran and how many runs it had in the last 30 days. The two last values are absent (<c>null</c>) when the
+    /// run store cannot tell; a null <c>lastRunAt</c> with a count of zero means no kept run.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpGet("agents/usage")]
+    public async Task<IActionResult> ListAgentUsage(CancellationToken cancellationToken)
+    {
+        var agents = await _agents.ListAsync(TenantId, cancellationToken);
+        var asking = (await _tools.ListAsync(ToolQuery.All, TenantId, cancellationToken))
+            .Where(tool => tool.EffectiveRequiresApproval)
+            .Select(tool => tool.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var runs = HttpContext.RequestServices.GetService<IRunStore>() is { } store
+            ? await store.SummarizeAgentUsageAsync(TenantId, DateTimeOffset.UtcNow.AddDays(-30), cancellationToken)
+            : null;
+        return Ok(agents.Select(agent =>
+        {
+            var used = runs?.GetValueOrDefault(agent.Id.Value);
+            return new
+            {
+                AgentId = agent.Id.Value,
+                ToolsNeedingApproval = agent.Tools.Count(tool => asking.Contains(tool.Name)),
+                Known = runs is not null,
+                used?.LastRunAt,
+                RunsLast30Days = used?.RunsSince ?? 0
+            };
+        }));
     }
 
     /// <summary>
@@ -576,7 +905,7 @@ public sealed class AdminController : ControllerBase
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var modelModules = _moduleRegistry.ListRegistered()
-            .Where(m => m.Category == ModuleCategory.ModelProvider)
+            .Where(m => m.Category == ModuleCategory.ModelProvider && !m.IsMediaOnly)
             .Where(m => enabledModules.Contains(m.Name))
             .ToArray();
 
@@ -649,6 +978,9 @@ public sealed class AdminController : ControllerBase
                 ];
             }
 
+            // List prices of the bundled catalog, for the editor to show beside each model; unknown ones stay null.
+            var prices = HttpContext.RequestServices.GetService<Lari.AI.Core.Billing.Catalog.IPricingCatalog>();
+
             results.Add(new
             {
                 name = module.DisplayName,
@@ -662,6 +994,8 @@ public sealed class AdminController : ControllerBase
                         model.Name,
                         model.Description,
                         model.ContextLength,
+                        inputPricePerMillion = prices?.GetModelPricing(module.Name, model.Id)?.PricePer1MInput,
+                        outputPricePerMillion = prices?.GetModelPricing(module.Name, model.Id)?.PricePer1MOutput,
                         supportedParameters =
                             model.SupportedParameters ?? [],
                         lifecycle = model.Lifecycle,
@@ -699,8 +1033,14 @@ public sealed class AdminController : ControllerBase
                 new { message = "The agent store is read-only." });
         }
 
+        if (SecretBindingGuard.RequiresSecretsPermission(request.SystemPrompt, existing: null) && !SecretBindingGuard.MaySeeSecrets(User))
+        {
+            return AccessResponses.PermissionRequired(LariPermissions.SecretsManage, "A prompt that reads a tenant secret also requires it, because the model receives the value and can repeat it.");
+        }
+
         var executionKind = NormalizeExecutionKind(request.ExecutionKind, AgentExecutionKinds.Lari);
-        var validation = await ValidateAgentAsync(request, executionKind, cancellationToken);
+        var validation = await ValidateAgentAsync(request, executionKind, cancellationToken)
+            ?? await ValidateAgentCeilingsAsync(request, executionKind, existing: null, cancellationToken);
         if (validation is not null)
         {
             return BadRequest(new { message = validation });
@@ -765,6 +1105,17 @@ public sealed class AdminController : ControllerBase
             return BadRequest(new { message = providerOptions.Error });
         }
 
+        var fallbackModels = await ResolveFallbackModelsAsync(request, isLari, cancellationToken);
+        if (fallbackModels.Error is not null)
+        {
+            return BadRequest(new { message = fallbackModels.Error });
+        }
+
+        if (await ValidateAuxiliaryModelsAsync(request, isLari, cancellationToken) is { } auxiliaryProblem)
+        {
+            return BadRequest(new { message = auxiliaryProblem });
+        }
+
         var agent = new AgentDefinition
         {
             Hooks = hooks.Hooks ?? [],
@@ -779,14 +1130,35 @@ public sealed class AdminController : ControllerBase
             ProviderConnectionId = isLari ? null : request.ProviderConnectionId?.Trim(),
             ChatClientName = isLari ? FindModelProvider(request.ChatClientName)!.Name : string.Empty,
             ModelId = request.ModelId?.Trim() ?? string.Empty,
+            FallbackModels = fallbackModels.Models ?? [],
             Temperature = request.Temperature,
             TopP = request.TopP,
             TopK = request.TopK,
             MaxOutputTokens = request.MaxOutputTokens,
+            MaxIterations = isLari ? request.MaxIterations : null,
+            MaxToolCalls = isLari ? request.MaxToolCalls : null,
+            MaxRunSeconds = request.MaxRunSeconds,
+            MaxRunCostUsd = request.MaxRunCostUsd,
+            MaxDelegationDepth = request.MaxDelegationDepth,
+            MaxToolSeconds = request.MaxToolSeconds,
+            ToolLimits = isLari ? request.ToolLimits : null,
+            UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier),
             ResponseSchema = request.ResponseSchema is null ? null : ToResponseSchema(request.ResponseSchema),
             IsEnabled = request.IsEnabled,
+            DisabledChannels = Normalize(request.DisabledChannels, []).Select(channel => channel.ToLowerInvariant()).Distinct().ToArray(),
+            ReplyLanguage = NormalizeOptional(request.ReplyLanguage),
             ReasoningEffort = isLari ? ParseOptionalEnum<ReasoningEffort>(request.ReasoningEffort) : null,
             ReasoningOutput = isLari ? ParseOptionalEnum<ReasoningOutput>(request.ReasoningOutput) : null,
+            TimeContext = isLari ? ParseOptionalEnum<AgentTimeContext>(request.TimeContext) ?? AgentTimeContext.None : AgentTimeContext.None,
+            AllowCodeExecution = isLari && request.AllowCodeExecution == true,
+            TaskBudgetTokens = isLari ? request.TaskBudgetTokens : null,
+            Outcome = isLari && request.Outcome is not null ? ToOutcome(request.Outcome) : null,
+            AllowSelfDelegation = isLari && request.AllowSelfDelegation == true,
+            SelfDelegationModels = isLari ? Normalize(request.SelfDelegationModels, []) : [],
+            AllowDelegationContinuation = isLari && request.AllowDelegationContinuation == true,
+            AllowProblemReports = isLari && request.AllowProblemReports == true,
+            AllowPlans = isLari && request.AllowPlans == true,
+            ToolExposureMode = isLari ? ParseOptionalEnum<ToolExposureMode>(request.ToolExposureMode) : null,
             ProviderOptions = providerOptions.Options,
             DelegationMode = ResolveDelegation(request, null).Mode,
             Tools = tools,
@@ -804,8 +1176,10 @@ public sealed class AdminController : ControllerBase
             CreatedAt = DateTimeOffset.UtcNow
         };
         await mutable.RegisterAsync(agent, cancellationToken);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
-        return CreatedAtAction(nameof(ListAgents), ToAgentResponse(agent, defaults, [agent], AgentCustomizations.None));
+        await RecordAgentAuditAsync(SecurityAuditAction.AgentCreated, agent, "Agent created.", cancellationToken);
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
+        return CreatedAtAction(nameof(ListAgents), ToAgentResponse(
+            agent, defaults, [agent], AgentCustomizations.None, await AgentSaveWarningsAsync(agent, cancellationToken)));
     }
 
     /// <summary>
@@ -831,13 +1205,86 @@ public sealed class AdminController : ControllerBase
             return StatusCode(StatusCodes.Status501NotImplemented);
         }
 
+        var (existing, updated, refusal) = await BuildAgentUpdateAsync(agentId, request, cancellationToken);
+        if (existing is null || updated is null)
+        {
+            return refusal!;
+        }
+
+        if (AgentOverlayRegistry.IsHostDefined(existing))
+        {
+            return await SaveHostAgentOverrideAsync(existing, updated, cancellationToken);
+        }
+
+        await mutable.RegisterAsync(updated, cancellationToken);
+        var changed = ChangedAgentFields(existing, updated);
+
+        if (changed.Count > 0)
+        {
+            await RecordAgentAuditAsync(
+                SecurityAuditAction.AgentUpdated, updated, $"Changed fields: {string.Join(", ", changed)}.", cancellationToken);
+        }
+
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
+        var tenantAgents = (await _agents.ListAsync(TenantId, cancellationToken))
+            .Select(agent => agent.Id == existing.Id ? updated : agent)
+            .ToArray();
+        return Ok(await ToAgentResponseAsync(
+            updated, defaults, tenantAgents, cancellationToken, await AgentSaveWarningsAsync(updated, cancellationToken)));
+    }
+
+    /// <summary>
+    /// <c>POST api/admin/agents/{agentId}/draft-test</c> (policies <c>lari.agents.manage</c> and <c>lari.runs.execute</c>). Validates the
+    /// body as an update of the agent and keeps the result for testing, without saving it. Returns <c>200</c> with <c>versionId</c>, which
+    /// <c>POST api/lari/runs</c> takes as <c>draftVersionId</c>. The draft keeps the saved agent's approval requirement and never raises its
+    /// run cost limit. <c>501</c> when the host runs no drafts; otherwise the errors of the update.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpPost("agents/{agentId:guid}/draft-test")]
+    public async Task<IActionResult> CreateDraftTest(
+        Guid agentId,
+        [FromBody] SaveAgentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!LariAuthorization.Has(User, LariPermissions.RunsExecute))
+        {
+            return AccessResponses.PermissionRequired(LariPermissions.RunsExecute, "Testing an agent runs it.");
+        }
+
+        if (_agents is not AgentOverlayRegistry { Drafts: { } drafts })
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { message = "This host cannot test an unsaved agent." });
+        }
+
+        var (existing, updated, refusal) = await BuildAgentUpdateAsync(agentId, request, cancellationToken);
+        if (existing is null || updated is null)
+        {
+            return refusal!;
+        }
+
+        var draft = updated with
+        {
+            VersionId = AgentDraftVersions.Create(),
+            RequiresApproval = existing.RequiresApproval || updated.RequiresApproval,
+            MaxRunCostUsd = existing.MaxRunCostUsd is { } cap && (updated.MaxRunCostUsd is not { } asked || asked > cap)
+                ? existing.MaxRunCostUsd
+                : updated.MaxRunCostUsd
+        };
+        drafts.Add(TenantId, User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty, draft);
+        return Ok(new { versionId = draft.VersionId.Value });
+    }
+
+    // The definition an update of the agent asks for, validated and not saved; or the refusal.
+    private async Task<(AgentDefinition? Existing, AgentDefinition? Updated, IActionResult? Refusal)> BuildAgentUpdateAsync(
+        Guid agentId, SaveAgentRequest request, CancellationToken cancellationToken)
+    {
         // existing is the effective agent: for a host-defined agent the host definition with this tenant's customization.
         var existing = await _agents.GetAsync(
             new AgentId(agentId), TenantId,
             cancellationToken: cancellationToken);
         if (existing is null)
         {
-            return NotFound();
+            return (null, null, NotFound());
         }
 
         var hostDefined = AgentOverlayRegistry.IsHostDefined(existing);
@@ -847,33 +1294,39 @@ public sealed class AdminController : ControllerBase
             // definition is never rewritten. The name is how the platform finds the agent, so it stays the host's.
             if (_agents is not AgentOverlayRegistry)
             {
-                return Conflict(new { message = "This host does not support customizing host-defined agents." });
+                return (null, null, Conflict(new { message = "This host does not support customizing host-defined agents." }));
             }
 
             if (!string.Equals(request.Name?.Trim(), existing.Name, StringComparison.Ordinal))
             {
-                return BadRequest(new { message = "The name of a host-defined agent cannot be changed." });
+                return (null, null, BadRequest(new { message = "The name of a host-defined agent cannot be changed." }));
             }
         }
         else if (!existing.TenantId.Equals(TenantId, StringComparison.OrdinalIgnoreCase))
         {
-            return NotFound();
+            return (null, null, NotFound());
+        }
+
+        if (SecretBindingGuard.RequiresSecretsPermission(request.SystemPrompt, existing.SystemPrompt) && !SecretBindingGuard.MaySeeSecrets(User))
+        {
+            return (null, null, AccessResponses.PermissionRequired(LariPermissions.SecretsManage, "A prompt that reads a tenant secret also requires it, because the model receives the value and can repeat it."));
         }
 
         var executionKind = NormalizeExecutionKind(request.ExecutionKind, existing.ExecutionKind);
         // The built-in DefaultAgent may stay "automatic": no provider and no model, resolved per tenant at run time.
         var allowAutomatic = hostDefined && existing.Kind == AgentKind.BuiltInDefaultOrchestrator;
-        var validation = await ValidateAgentAsync(request, executionKind, cancellationToken, allowAutomatic);
+        var validation = await ValidateAgentAsync(request, executionKind, cancellationToken, allowAutomatic)
+            ?? await ValidateAgentCeilingsAsync(request, executionKind, existing, cancellationToken);
         if (validation is not null)
         {
-            return BadRequest(new { message = validation });
+            return (null, null, BadRequest(new { message = validation }));
         }
         var isLari = executionKind == AgentExecutionKinds.Lari;
 
         var tools = await ResolveToolsAsync(request.ToolNames, cancellationToken);
         if (tools is null)
         {
-            return BadRequest(new { message = "One or more tools do not exist." });
+            return (null, null, BadRequest(new { message = "One or more tools do not exist." }));
         }
 
         var knowledgeBases = await ResolveKnowledgeBasesAsync(
@@ -881,10 +1334,10 @@ public sealed class AdminController : ControllerBase
             cancellationToken);
         if (knowledgeBases is null)
         {
-            return BadRequest(new
+            return (null, null, BadRequest(new
             {
                 message = "One or more collections do not exist or are disabled."
-            });
+            }));
         }
 
         var delegationTargets = await ResolveDelegationTargetsAsync(
@@ -893,19 +1346,19 @@ public sealed class AdminController : ControllerBase
             excludeAgentId: existing.Id);
         if (delegationTargets is null)
         {
-            return BadRequest(new
+            return (null, null, BadRequest(new
             {
                 message = "One or more delegation agents do not exist in this tenant, or the agent was referenced as its own delegation target."
-            });
+            }));
         }
 
         var policies = await ResolvePolicyBindingsAsync(request, cancellationToken);
         if (policies is null)
         {
-            return BadRequest(new
+            return (null, null, BadRequest(new
             {
                 message = "One or more RAG/memory policies do not exist in this tenant."
-            });
+            }));
         }
 
         var skillBindings = await ResolveSkillBindingsAsync(
@@ -914,22 +1367,33 @@ public sealed class AdminController : ControllerBase
             existing.SkillBindings);
         if (skillBindings is null)
         {
-            return BadRequest(new
+            return (null, null, BadRequest(new
             {
                 message = "One or more selected skills do not exist in this tenant."
-            });
+            }));
         }
 
         var hooks = await ResolveHooksAsync(request.Hooks, cancellationToken);
         if (hooks.Error is not null)
         {
-            return hooks.Error;
+            return (null, null, hooks.Error);
         }
 
         var providerOptions = await ResolveProviderOptionsAsync(request, isLari, cancellationToken);
         if (providerOptions.Error is not null)
         {
-            return BadRequest(new { message = providerOptions.Error });
+            return (null, null, BadRequest(new { message = providerOptions.Error }));
+        }
+
+        var fallbackModels = await ResolveFallbackModelsAsync(request, isLari, cancellationToken);
+        if (fallbackModels.Error is not null)
+        {
+            return (null, null, BadRequest(new { message = fallbackModels.Error }));
+        }
+
+        if (await ValidateAuxiliaryModelsAsync(request, isLari, cancellationToken) is { } auxiliaryProblem)
+        {
+            return (null, null, BadRequest(new { message = auxiliaryProblem }));
         }
 
         var resolvedClientName = isLari ? FindModelProvider(request.ChatClientName)?.Name ?? string.Empty : string.Empty;
@@ -951,16 +1415,32 @@ public sealed class AdminController : ControllerBase
             ProviderConnectionId = isLari ? null : request.ProviderConnectionId?.Trim(),
             ChatClientName = resolvedClientName,
             ModelId = request.ModelId?.Trim() ?? string.Empty,
+            // null keeps the stored reserve models, a list (even an empty one) replaces them. A CLI agent has none.
+            FallbackModels = !isLari ? [] : fallbackModels.Models ?? existing.FallbackModels,
             Temperature = request.Temperature,
             TopP = request.TopP,
             TopK = request.TopK,
             MaxOutputTokens = request.MaxOutputTokens,
+            // null keeps the stored limit, ClearMaxIterations goes back to the host's limit.
+            MaxIterations = request.ClearMaxIterations == true ? null : request.MaxIterations ?? existing.MaxIterations,
             // null keeps the stored schema, so an older client that does not send the member never drops it;
             // ClearResponseSchema removes it. A CLI agent has no native response schema, so switching to one clears it.
             ResponseSchema = !isLari || request.ClearResponseSchema == true
                 ? null
                 : request.ResponseSchema is null ? existing.ResponseSchema : ToResponseSchema(request.ResponseSchema),
             IsEnabled = request.IsEnabled,
+            DisabledChannels = request.DisabledChannels is null
+                ? existing.DisabledChannels
+                : request.DisabledChannels.Select(channel => channel.Trim().ToLowerInvariant()).Distinct().ToArray(),
+            ReplyLanguage = NormalizeOptional(request.ReplyLanguage) ?? existing.ReplyLanguage,
+            MaxToolCalls = request.ClearMaxToolCalls == true ? null : request.MaxToolCalls ?? existing.MaxToolCalls,
+            MaxRunSeconds = request.ClearMaxRunSeconds == true ? null : request.MaxRunSeconds ?? existing.MaxRunSeconds,
+            MaxRunCostUsd = request.ClearMaxRunCostUsd == true ? null : request.MaxRunCostUsd ?? existing.MaxRunCostUsd,
+            MaxDelegationDepth = request.ClearMaxDelegationDepth == true ? null : request.MaxDelegationDepth ?? existing.MaxDelegationDepth,
+            MaxToolSeconds = request.ClearMaxToolSeconds == true ? null : request.MaxToolSeconds ?? existing.MaxToolSeconds,
+            // null keeps the stored limits; an empty list removes them.
+            ToolLimits = request.ToolLimits ?? existing.ToolLimits,
+            UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier),
             // null keeps the stored value, Clear* removes it. A CLI agent has no native reasoning options.
             ReasoningEffort = !isLari || request.ClearReasoningEffort == true
                 ? null
@@ -968,6 +1448,21 @@ public sealed class AdminController : ControllerBase
             ReasoningOutput = !isLari || request.ClearReasoningOutput == true
                 ? null
                 : ParseOptionalEnum<ReasoningOutput>(request.ReasoningOutput) ?? existing.ReasoningOutput,
+            TimeContext = isLari ? ParseOptionalEnum<AgentTimeContext>(request.TimeContext) ?? existing.TimeContext : AgentTimeContext.None,
+            AllowCodeExecution = isLari && (request.AllowCodeExecution ?? existing.AllowCodeExecution),
+            TaskBudgetTokens = !isLari || request.ClearTaskBudget == true ? null : request.TaskBudgetTokens ?? existing.TaskBudgetTokens,
+            Outcome = !isLari || request.ClearOutcome == true
+                ? null
+                : request.Outcome is null ? existing.Outcome : ToOutcome(request.Outcome),
+            AllowSelfDelegation = isLari && (request.AllowSelfDelegation ?? existing.AllowSelfDelegation),
+            AllowDelegationContinuation = isLari && (request.AllowDelegationContinuation ?? existing.AllowDelegationContinuation),
+            AllowProblemReports = isLari && (request.AllowProblemReports ?? existing.AllowProblemReports),
+            AllowPlans = isLari && (request.AllowPlans ?? existing.AllowPlans),
+            SelfDelegationModels = !isLari ? []
+                : request.SelfDelegationModels is null ? existing.SelfDelegationModels : Normalize(request.SelfDelegationModels, []),
+            ToolExposureMode = !isLari || request.ClearToolExposureMode == true
+                ? null
+                : ParseOptionalEnum<ToolExposureMode>(request.ToolExposureMode) ?? existing.ToolExposureMode,
             ProviderOptions = request.ProviderOptions is not null
                 ? providerOptions.Options
                 : providerUnchanged ? existing.ProviderOptions : null,
@@ -1011,15 +1506,69 @@ public sealed class AdminController : ControllerBase
                 CreatedAt = existing.CreatedAt,
                 OriginalCreatedAt = existing.OriginalCreatedAt
             };
-            return await SaveHostAgentOverrideAsync(existing, updated, cancellationToken);
         }
 
-        await mutable.RegisterAsync(updated, cancellationToken);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
-        var tenantAgents = (await _agents.ListAsync(TenantId, cancellationToken))
-            .Select(agent => agent.Id == existing.Id ? updated : agent)
-            .ToArray();
-        return Ok(await ToAgentResponseAsync(updated, defaults, tenantAgents, cancellationToken));
+        return (existing, updated, null);
+    }
+
+    /// <summary>What a saved agent asks for that will not happen at run time, in words for the person who saved it.</summary>
+    private async ValueTask<IReadOnlyList<string>> AgentSaveWarningsAsync(AgentDefinition agent, CancellationToken cancellationToken)
+    {
+        var warnings = new List<string>();
+        if (await ModelUnavailableWarningAsync(agent, cancellationToken) is { } unavailable)
+        {
+            warnings.Add(unavailable);
+        }
+
+        warnings.AddRange(await SamplingWarningsAsync(agent, cancellationToken));
+        return warnings;
+    }
+
+    /// <summary>A warning when the provider refuses the agent's model although its catalog lists it; null when it answers or cannot be asked.</summary>
+    private async ValueTask<string?> ModelUnavailableWarningAsync(AgentDefinition agent, CancellationToken cancellationToken)
+    {
+        if (agent.ExecutionKind != AgentExecutionKinds.Lari
+            || string.IsNullOrWhiteSpace(agent.ModelId)
+            || string.IsNullOrWhiteSpace(agent.ChatClientName)
+            || HttpContext.RequestServices.GetService<IModelAvailabilityService>() is not { } availability)
+        {
+            return null;
+        }
+
+        var result = await availability.CheckAsync(TenantId, agent.ChatClientName, agent.ModelId, cancellationToken);
+        return result.Status == ModelAvailabilityStatus.Unavailable
+            ? $"Model '{agent.ModelId}' is not available for this account, so runs of this agent will fail. {result.Reason}"
+            : null;
+    }
+
+    private async ValueTask<IReadOnlyList<string>> SamplingWarningsAsync(AgentDefinition agent, CancellationToken cancellationToken)
+    {
+        string?[] set =
+        [
+            agent.Temperature is null ? null : "temperature",
+            agent.TopP is null ? null : "top P",
+            agent.TopK is null ? null : "top K"
+        ];
+        var named = set.OfType<string>().ToArray();
+        if (named.Length == 0 || FindModelProvider(agent.ChatClientName) is not { } module)
+        {
+            return [];
+        }
+
+        var advisor = HttpContext.RequestServices.GetServices<ISamplingParameterAdvisor>()
+            .FirstOrDefault(candidate => candidate.ModuleName.Equals(module.Name, StringComparison.OrdinalIgnoreCase));
+        if (advisor is null)
+        {
+            return [];
+        }
+
+        var reasoningRequested = agent.ReasoningEffort != ReasoningEffort.None
+            && (agent.ReasoningEffort is not null || agent.ReasoningOutput is not null);
+        var reason = advisor.SamplingRefusal(
+            agent.ModelId, await ResolveProviderValuesAsync(module, cancellationToken), reasoningRequested);
+        return reason is null
+            ? []
+            : [$"The {string.Join(", ", named)} of this agent will not be applied because {reason}."];
     }
 
     /// <summary>The creation time of a new agent version: now, and always later than the version it replaces (a clock step back cannot reorder versions).</summary>
@@ -1074,12 +1623,17 @@ public sealed class AdminController : ControllerBase
         }
 
         var result = saved is null ? host : AgentOverrideMerger.Apply(host, saved);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
         var tenantAgents = (await _agents.ListAsync(TenantId, cancellationToken)).ToArray();
-        return Ok(await ToAgentResponseAsync(result, defaults, tenantAgents, cancellationToken));
+        return Ok(await ToAgentResponseAsync(
+            result, defaults, tenantAgents, cancellationToken, await AgentSaveWarningsAsync(result, cancellationToken)));
     }
 
-    private async Task RecordAgentOverrideAuditAsync(
+    private Task RecordAgentOverrideAuditAsync(
+        SecurityAuditAction action, AgentDefinition agent, string detail, CancellationToken cancellationToken)
+        => RecordAgentAuditAsync(action, agent, detail, cancellationToken);
+
+    private async Task RecordAgentAuditAsync(
         SecurityAuditAction action, AgentDefinition agent, string detail, CancellationToken cancellationToken)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -1123,7 +1677,7 @@ public sealed class AdminController : ControllerBase
         }
 
         var tenantAgents = await _agents.ListAsync(TenantId, cancellationToken);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
         var defaultAgent = _moduleAgentCustomization.FindDefault(existing, defaults);
         if (defaultAgent is null)
         {
@@ -1139,6 +1693,8 @@ public sealed class AdminController : ControllerBase
             defaults,
             tenantAgents);
         await mutable.RegisterAsync(reset, cancellationToken);
+        await RecordAgentAuditAsync(
+            SecurityAuditAction.AgentOverrideReset, reset, "Reset to the module default.", cancellationToken);
 
         var refreshedAgents = tenantAgents
             .Select(agent => agent.Id == reset.Id ? reset : agent)
@@ -1189,7 +1745,7 @@ public sealed class AdminController : ControllerBase
         }
 
         var tenantAgents = await _agents.ListAsync(TenantId, cancellationToken);
-        var defaults = _moduleAgentCustomization.GetDefaults(TenantId);
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
         var defaultAgent = _moduleAgentCustomization.FindDefault(existing, defaults);
         if (defaultAgent is null)
         {
@@ -1237,12 +1793,278 @@ public sealed class AdminController : ControllerBase
             return Conflict(new { message = "A host-defined agent cannot be deleted. Disable it instead." });
         }
 
-        return await mutable.DeleteAsync(
-            new AgentId(agentId),
-            TenantId,
-            cancellationToken)
-            ? NoContent()
-            : NotFound();
+        if (!await mutable.DeleteAsync(new AgentId(agentId), TenantId, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        if (target is not null)
+        {
+            await RecordAgentAuditAsync(SecurityAuditAction.AgentDeleted, target, "Agent deleted.", cancellationToken);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// <c>GET api/admin/agent-limits</c> (policy <c>lari.agents.manage</c>). Returns <c>200</c> with the ceilings an agent is validated against,
+    /// the run limits used when an agent sets none and the organization's own (<c>organization</c>), which an agent cannot exceed.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpGet("agent-limits")]
+    public async Task<IActionResult> GetAgentLimits(CancellationToken cancellationToken)
+    {
+        var runtime = HttpContext?.RequestServices.GetService<Lari.AI.Core.Runs.Domain.RuntimeLimits>()
+            ?? Lari.AI.Core.Runs.Domain.RuntimeLimits.Default;
+        var organization = (await _settings.GetAsync(TenantId, cancellationToken))?.RunLimits;
+        return Ok(new
+        {
+            organization = new
+            {
+                maxToolCalls = organization?.MaxToolCalls,
+                maxRunSeconds = organization?.MaxRunSeconds,
+                maxRunCostUsd = organization?.MaxRunCostUsd,
+                maxDelegationDepth = organization?.MaxDelegationDepth,
+                maxToolSeconds = organization?.MaxToolSeconds
+            },
+            maxNameLength = AgentInputLimits.MaxNameLength,
+            maxDescriptionLength = AgentInputLimits.MaxDescriptionLength,
+            maxSystemPromptLength = await MaxSystemPromptLengthAsync(cancellationToken),
+            maxOutputTokens = AgentInputLimits.MaxOutputTokens,
+            maxIterations = AgentInputLimits.MaxIterations,
+            maxToolCalls = AgentInputLimits.MaxToolCalls,
+            defaultMaxIterations = runtime.MaxIterations,
+            defaultMaxToolCalls = runtime.MaxToolCalls,
+            maxToolSeconds = Lari.AI.Core.Identity.Configuration.TenantRunLimits.MaxToolSecondsCeiling,
+            maxToolLimitCalls = Lari.AI.Core.Agents.Domain.AgentToolLimit.MaxCallsCeiling
+        });
+    }
+
+    private async ValueTask<int> MaxSystemPromptLengthAsync(CancellationToken cancellationToken)
+        => (await _settings.GetAsync(TenantId, cancellationToken))?.RunLimits.MaxSystemPromptLength
+            ?? AgentInputLimits.MaxSystemPromptLength;
+
+    /// <summary>
+    /// <c>GET api/admin/run-limits</c> (policy <c>lari.agents.manage</c>). Returns <c>200</c> with the run limits of the organization
+    /// (<c>limits</c>; an empty value follows the host) and the host's own (<c>host</c>).
+    /// </summary>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpGet("run-limits")]
+    public async Task<IActionResult> GetRunLimits(CancellationToken cancellationToken)
+        => Ok(ToRunLimitsResponse((await _settings.GetAsync(TenantId, cancellationToken))?.RunLimits ?? new()));
+
+    /// <summary>
+    /// <c>PUT api/admin/run-limits</c> (policy <c>lari.system.configure</c>). Replaces the run limits of the organization and returns
+    /// <c>200</c> in the shape of the read. Returns <c>400</c> with <c>message</c> when a value is out of range.
+    /// </summary>
+    /// <param name="request">The limits; a null value follows the host.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [Authorize(Policy = LariPermissions.SystemConfigure)]
+    [HttpPut("run-limits")]
+    public async Task<IActionResult> UpdateRunLimits(
+        [FromBody] Lari.AI.Core.Identity.Configuration.TenantRunLimits request,
+        CancellationToken cancellationToken)
+    {
+        var problem = request.Validate();
+        if (problem is not null)
+        {
+            return BadRequest(new { message = problem });
+        }
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var current = await _settings.GetAsync(TenantId, cancellationToken);
+        await _settings.UpsertAsync(
+            current with { RunLimits = request, UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = userId ?? "unknown" },
+            cancellationToken);
+        await _securityAudit.RecordAsync(
+            new SecurityAuditEntry(
+                Guid.CreateVersion7(),
+                TenantId,
+                userId,
+                "agent-run-limits",
+                SecurityAuditAction.AgentRunLimitsChanged,
+                "Run limits of the agents changed.",
+                DateTimeOffset.UtcNow),
+            cancellationToken);
+        return Ok(ToRunLimitsResponse(request));
+    }
+
+    private object ToRunLimitsResponse(Lari.AI.Core.Identity.Configuration.TenantRunLimits limits)
+    {
+        var host = HttpContext?.RequestServices.GetService<Lari.AI.Core.Runs.Domain.RuntimeLimits>()
+            ?? Lari.AI.Core.Runs.Domain.RuntimeLimits.Default;
+        return new
+        {
+            limits,
+            host = new
+            {
+                maxToolCalls = host.MaxToolCalls,
+                maxRunSeconds = host.MaxExecutionDuration > TimeSpan.Zero ? (int?)host.MaxExecutionDuration.TotalSeconds : null,
+                maxRunCostUsd = host.MaxRunCostUsd,
+                maxDelegationDepth = host.MaxDelegationDepth,
+                maxToolSeconds = host.MaxIndividualToolDuration > TimeSpan.Zero ? (int?)host.MaxIndividualToolDuration.TotalSeconds : null,
+                maxParallelToolCalls = host.MaxParallelToolCalls,
+                maxParallelDelegations = host.MaxParallelDelegations,
+                maxChildAgents = host.MaxChildAgents,
+                maxActiveSkills = host.MaxActiveSkillsPerConversation,
+                modelCallRetries = host.ModelCallRetries,
+                maxSystemPromptLength = AgentInputLimits.MaxSystemPromptLength
+            },
+            maxSystemPromptLengthCeiling = Lari.AI.Core.Identity.Configuration.TenantRunLimits.MaxSystemPromptLengthCeiling
+        };
+    }
+
+    /// <summary>
+    /// <c>GET api/admin/agent-references</c> (policy <c>lari.agents.manage</c>). Returns <c>200</c> with the id and name of what an agent
+    /// may point to (<c>ragPolicies</c>, <c>memoryPolicies</c>, <c>collections</c>, <c>accessProfiles</c>), so someone who manages agents
+    /// but not those settings can still read what an agent uses. Nothing else of them is returned.
+    /// </summary>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpGet("agent-references")]
+    public async Task<IActionResult> GetAgentReferences(CancellationToken cancellationToken)
+        => Ok(new
+        {
+            ragPolicies = (await _ragPolicies.ListAsync(TenantId, cancellationToken))
+                .Select(policy => new { id = policy.Id, name = policy.Name }),
+            memoryPolicies = (await _memoryPolicyTemplates.ListAsync(TenantId, cancellationToken))
+                .Select(policy => new { id = policy.Id, name = policy.Name }),
+            collections = (await _ragCatalog.ListCollectionsAsync(TenantId, cancellationToken))
+                .Where(collection => collection.IsEnabled)
+                .Select(collection => new { id = collection.VectorStoreName, name = collection.Name }),
+            accessProfiles = (await _access.ListAsync(TenantId, cancellationToken))
+                .Select(view => new { id = view.Profile.Id, name = view.Profile.Name })
+        });
+
+    /// <summary>The most versions <c>GET api/admin/agents/{agentId}/versions</c> returns.</summary>
+    public const int MaxAgentVersions = 50;
+
+    /// <summary>
+    /// <c>GET api/admin/agents/{agentId}/versions</c> (policy <c>lari.agents.manage</c>). Returns <c>200</c> with the newest
+    /// <see cref="MaxAgentVersions"/> saved versions of a tenant agent, newest first: <c>versionId</c>, <c>savedAt</c>,
+    /// <c>savedBy</c>, <c>changedFields</c> (against the version before it) and <c>changes</c>, each with the <c>field</c> and
+    /// its <c>before</c> and <c>after</c> values as JSON. Returns <c>404</c> when the agent does not exist,
+    /// <c>409</c> for a host-defined agent (its changes are an override, which keeps no versions) and <c>501</c> when the agent
+    /// store keeps no history.
+    /// </summary>
+    /// <param name="agentId">The id of the agent.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpGet("agents/{agentId:guid}/versions")]
+    public async Task<IActionResult> ListAgentVersions(Guid agentId, CancellationToken cancellationToken)
+    {
+        if (_agents is not IAgentVersionHistory history)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented);
+        }
+
+        var current = await _agents.GetAsync(new AgentId(agentId), TenantId, cancellationToken: cancellationToken);
+        if (current is null)
+        {
+            return NotFound();
+        }
+
+        if (AgentOverlayRegistry.IsHostDefined(current))
+        {
+            return Conflict(new { message = "A host-defined agent keeps no versions. Reset it instead." });
+        }
+
+        var versions = await history.ListVersionsAsync(new AgentId(agentId), TenantId, cancellationToken);
+        return Ok(versions.Take(MaxAgentVersions).Select((version, index) => new
+        {
+            versionId = version.VersionId.Value,
+            savedAt = version.CreatedAt,
+            savedBy = version.UpdatedBy,
+            isCurrent = version.VersionId == current.VersionId,
+            changedFields = index + 1 < versions.Count ? ChangedAgentFields(versions[index + 1], version) : [],
+            changes = index + 1 < versions.Count ? AgentFieldChanges(versions[index + 1], version) : []
+        }));
+    }
+
+    /// <summary>
+    /// <c>POST api/admin/agents/{agentId}/versions/{versionId}/restore</c> (policy <c>lari.agents.manage</c>). Saves a copy of an
+    /// earlier version as the newest one and returns <c>200</c> with the agent response. Errors as the version list, plus <c>404</c>
+    /// for an unknown version.
+    /// </summary>
+    /// <param name="agentId">The id of the agent.</param>
+    /// <param name="versionId">The version to go back to.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [Authorize(Policy = LariPermissions.AgentsManage)]
+    [HttpPost("agents/{agentId:guid}/versions/{versionId:guid}/restore")]
+    public async Task<IActionResult> RestoreAgentVersion(Guid agentId, Guid versionId, CancellationToken cancellationToken)
+    {
+        if (_agents is not IMutableAgentRegistry mutable)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented);
+        }
+
+        var current = await _agents.GetAsync(new AgentId(agentId), TenantId, cancellationToken: cancellationToken);
+        if (current is null || !string.Equals(current.TenantId, TenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return NotFound();
+        }
+
+        if (AgentOverlayRegistry.IsHostDefined(current))
+        {
+            return Conflict(new { message = "A host-defined agent keeps no versions. Reset it instead." });
+        }
+
+        var version = await _agents.GetAsync(new AgentId(agentId), TenantId, new AgentVersionId(versionId), cancellationToken);
+        if (version is null || version.VersionId.Value != versionId)
+        {
+            return NotFound();
+        }
+
+        var restored = version with
+        {
+            VersionId = AgentVersionId.Create(),
+            CreatedAt = DateTimeOffset.UtcNow,
+            OriginalCreatedAt = current.OriginalCreatedAt ?? current.CreatedAt,
+            UpdatedBy = User.FindFirstValue(ClaimTypes.NameIdentifier)
+        };
+        await mutable.RegisterAsync(restored, cancellationToken);
+        await RecordAgentAuditAsync(
+            SecurityAuditAction.AgentUpdated, restored, $"Restored version {versionId}.", cancellationToken);
+
+        var defaults = await _moduleAgentCustomization.GetDefaultsAsync(TenantId, cancellationToken);
+        var tenantAgents = (await _agents.ListAsync(TenantId, cancellationToken)).ToArray();
+        return Ok(await ToAgentResponseAsync(
+            restored, defaults, tenantAgents, cancellationToken, await AgentSaveWarningsAsync(restored, cancellationToken)));
+    }
+
+    /// <summary>The API names of the fields that differ between two versions of an agent.</summary>
+    private static IEnumerable<object> AgentFieldChanges(AgentDefinition before, AgentDefinition after)
+    {
+        var old = AgentOverrideMerger.Diff(after, before);
+        var now = AgentOverrideMerger.Diff(before, after);
+        return ChangedAgentFields(before, after).Select(field => (object)new
+        {
+            field,
+            before = ValueOf(old, before, field),
+            after = ValueOf(now, after, field)
+        });
+
+        // The name, and a description that differs only in spacing, are not in the difference of overridable fields.
+        static string? ValueOf(IReadOnlyDictionary<string, string> patch, AgentDefinition version, string field)
+            => patch.TryGetValue(field, out var json) ? json
+                : field == "name" ? System.Text.Json.JsonSerializer.Serialize(version.Name)
+                : field == "description" ? System.Text.Json.JsonSerializer.Serialize(version.Description)
+                : null;
+    }
+
+    private static List<string> ChangedAgentFields(AgentDefinition before, AgentDefinition after)
+    {
+        var changed = AgentOverrideMerger.Diff(before, after).Keys.ToList();
+        if (!string.Equals(before.Name, after.Name, StringComparison.Ordinal))
+        {
+            changed.Insert(0, "name");
+        }
+
+        if (!string.Equals(before.Description, after.Description, StringComparison.Ordinal) && !changed.Contains("description"))
+        {
+            changed.Add("description");
+        }
+
+        return changed;
     }
 
     /// <summary>
@@ -1299,8 +2121,9 @@ public sealed class AdminController : ControllerBase
     /// </summary>
     [Authorize(Policy = LariPermissions.BillingManage)]
     [HttpGet("budgets")]
-    public async Task<IActionResult> ListBudgets(CancellationToken cancellationToken)
-        => Ok(await _budgets.ListAsync(TenantId, cancellationToken));
+    public async Task<IActionResult> ListBudgets(
+        CancellationToken cancellationToken, [FromServices] IEnumerable<ICompanyViewRestriction>? restrictions = null)
+        => await CompanyViewRefusalAsync(restrictions, cancellationToken) ?? Ok(await _budgets.ListAsync(TenantId, cancellationToken));
 
     /// <summary>
     /// <c>POST api/admin/budgets</c> (policy <c>lari.billing.manage</c>). Creates a budget with a new id and returns <c>201</c> with it. Returns
@@ -1378,8 +2201,16 @@ public sealed class AdminController : ControllerBase
     /// </summary>
     [Authorize(Policy = LariPermissions.BillingManage)]
     [HttpGet("budgets/progress")]
-    public async Task<IActionResult> GetBudgetProgress(CancellationToken cancellationToken)
-        => Ok(await _budgetProgress.GetReportAsync(TenantId, cancellationToken));
+    public async Task<IActionResult> GetBudgetProgress(
+        CancellationToken cancellationToken, [FromServices] IEnumerable<ICompanyViewRestriction>? restrictions = null)
+        => await CompanyViewRefusalAsync(restrictions, cancellationToken) ?? Ok(await _budgetProgress.GetReportAsync(TenantId, cancellationToken));
+
+    // Company totals are refused to a caller restricted to a part of the company, whatever permissions they hold.
+    private async Task<IActionResult?> CompanyViewRefusalAsync(
+        IEnumerable<ICompanyViewRestriction>? restrictions, CancellationToken cancellationToken)
+        => await CompanyViewRestriction.AppliesAsync(restrictions, TenantId, User.FindFirstValue(ClaimTypes.NameIdentifier), cancellationToken)
+            ? StatusCode(StatusCodes.Status403Forbidden, new { code = "company_view_restricted", message = "These figures are of the whole company and you see only your own part of it." })
+            : null;
 
     /// <summary>
     /// <c>GET api/admin/memory-policy</c> (policy <c>lari.knowledge.manage</c>). Returns <c>200</c> with the memory governance policy of the tenant,
@@ -1402,7 +2233,7 @@ public sealed class AdminController : ControllerBase
 
     /// <summary>
     /// <c>PUT api/admin/memory-policy</c> (policy <c>lari.knowledge.manage</c>). Saves the memory governance policy of the tenant, or of the agent
-    /// given by <paramref name="agentId"/>, and returns <c>200</c> in the shape of the read. Errors: <c>400</c> when <c>retentionDays</c> is below 1,
+    /// given by <paramref name="agentId"/>, and returns <c>200</c> in the shape of the read. Errors: <c>400</c> when <c>retentionDays</c> is below 1 or above 36500,
     /// <c>400 graph_extraction_tenant_only</c> or <c>400 embedding_tenant_only</c> when those sections are sent for an agent, <c>400</c> with the code
     /// of the validator when the graph extraction or embedding selection is invalid, and <c>409</c> (with <c>current</c> and <c>requested</c> profiles)
     /// when the embedding guard refuses a change that does not match the stored vectors. A tenant save that omits the graph or embedding section keeps the
@@ -1418,9 +2249,9 @@ public sealed class AdminController : ControllerBase
         [FromBody] UpdateMemoryPolicyRequest request,
         CancellationToken cancellationToken)
     {
-        if (request.RetentionDays is < 1)
+        if (request.RetentionDays is < 1 or > MemoryGovernancePolicy.MaxRetentionDays)
         {
-            return BadRequest(new { message = "RetentionDays must be positive when provided." });
+            return BadRequest(new { message = $"RetentionDays must be between 1 and {MemoryGovernancePolicy.MaxRetentionDays} when provided." });
         }
 
         var scopedAgentId = agentId.HasValue ? new AgentId(agentId.Value) : null;
@@ -1496,6 +2327,17 @@ public sealed class AdminController : ControllerBase
             }
         }
 
+        MemoryScope scope;
+        if (request.Scope is null)
+        {
+            scope = (await _memoryPolicies.GetAsync(TenantId, scopedAgentId, cancellationToken)).Scope;
+        }
+        else if (!Enum.GetNames<MemoryScope>().Contains(request.Scope, StringComparer.OrdinalIgnoreCase)
+            || !Enum.TryParse(request.Scope, ignoreCase: true, out scope))
+        {
+            return BadRequest(new { code = "memory_scope_invalid", message = "Scope must be Shared or Agent." });
+        }
+
         var policy = new MemoryGovernancePolicy(
             TenantId,
             scopedAgentId,
@@ -1504,7 +2346,10 @@ public sealed class AdminController : ControllerBase
             DateTimeOffset.UtcNow,
             User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown",
             graph is { IsDefault: false } ? graph : null,
-            embedding is { IsDefault: false } ? embedding : null);
+            embedding is { IsDefault: false } ? embedding : null)
+        {
+            Scope = scope
+        };
         await _memoryPolicies.UpsertAsync(policy, cancellationToken);
         if (scopedAgentId is null
             && !Equals(previousGraph ?? MemoryGraphExtractionPolicy.Inherit, policy.GraphExtraction ?? MemoryGraphExtractionPolicy.Inherit))
@@ -1524,7 +2369,7 @@ public sealed class AdminController : ControllerBase
                         },
                         new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
                     DateTimeOffset.UtcNow),
-                cancellationToken);
+                CancellationToken.None);
         }
 
         if (scopedAgentId is null && !MemoryEmbeddingChangeGuard.SamePolicy(previousEmbedding, policy.Embedding))
@@ -1545,7 +2390,7 @@ public sealed class AdminController : ControllerBase
                         },
                         new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
                     DateTimeOffset.UtcNow),
-                cancellationToken);
+                CancellationToken.None);
         }
 
         return Ok(ToMemoryPolicyResponse(policy, scopedAgentId is null, await DescribeEmbeddingAsync(policy, scopedAgentId is null, cancellationToken)));
@@ -1553,24 +2398,58 @@ public sealed class AdminController : ControllerBase
 
     /// <summary>
     /// <c>GET api/admin/memory-policy/audit</c> (policy <c>lari.knowledge.manage</c>). Returns <c>200</c> with the memory audit entries of the tenant,
-    /// optionally of one user. <paramref name="limit"/> defaults to 50 when it is zero or negative and is capped at 500.
+    /// optionally of one user, newest first. <paramref name="limit"/> defaults to 50 when it is zero or negative and is capped at 500 per page; <paramref name="offset"/>
+    /// skips that many entries, and the headers <c>X-Lari-Has-More</c>, <c>X-Lari-Next-Cursor</c> and <c>X-Lari-Next-Offset</c> say when more exist and where the next page starts; a client that pages sends <paramref name="cursor"/> (the opaque <c>X-Lari-Next-Cursor</c>) instead of an offset.
     /// </summary>
+    /// <param name="cursor">The <c>X-Lari-Next-Cursor</c> of the previous page; cannot be combined with an offset.</param>
     /// <param name="userId">Restricts the entries to this user.</param>
     /// <param name="limit">The maximum number of entries.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
+    /// <param name="offset">How many entries to skip.</param>
     [Authorize(Policy = LariPermissions.KnowledgeManage)]
     [HttpGet("memory-policy/audit")]
     public async Task<IActionResult> ListMemoryAudit(
         [FromQuery] string? userId,
         [FromQuery] int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int offset = 0,
+        [FromQuery] string? cursor = null)
     {
-        var entries = await _memoryAudit.ListAsync(
-            TenantId,
-            userId,
-            limit <= 0 ? 50 : Math.Min(limit, 500),
-            cancellationToken);
-        return Ok(entries);
+        var pageSize = limit <= 0 ? 50 : Math.Min(limit, 500);
+        var skip = Math.Max(0, offset);
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? after = null;
+        if (cursor is not null && (skip != 0 || !Lari.AI.Core.Paging.KeysetCursorToken.TryDecode(cursor, out after)))
+        {
+            return BadRequest(new { message = "The cursor must be the X-Lari-Next-Cursor of a previous page, and cannot be combined with an offset." });
+        }
+
+        if (skip + pageSize + 1 > MaxAuditScan)
+        {
+            return BadRequest(new { message = $"The offset and limit together must stay within {MaxAuditScan - 1} entries." });
+        }
+
+        // One more than the page tells whether the list goes on. A cursor reads only the page; an offset (older clients) reads and
+        // drops the entries before it, which is why it is bounded.
+        // The first page and every cursor page share one total order, (timestamp, id) descending, so the cursor of the first page
+        // continues it without a gap or a repeat; only an offset into the list reads the old way.
+        var keyset = skip == 0;
+        var read = keyset
+            ? await _memoryAudit.ListPageAsync(TenantId, userId, after, pageSize + 1, cancellationToken)
+            : await _memoryAudit.ListAsync(TenantId, userId, skip + pageSize + 1, cancellationToken);
+        var page = keyset ? read.Take(pageSize).ToArray() : read.Skip(skip).Take(pageSize).ToArray();
+        var hasMore = keyset ? read.Count > pageSize : read.Count > skip + pageSize;
+        Response.Headers["X-Lari-Has-More"] = hasMore ? "true" : "false";
+        if (hasMore)
+        {
+            var last = page[^1];
+            Response.Headers["X-Lari-Next-Cursor"] = Lari.AI.Core.Paging.KeysetCursorToken.Encode(last.Timestamp, last.Id);
+            if (cursor is null)
+            {
+                Response.Headers["X-Lari-Next-Offset"] = (skip + pageSize).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        return Ok(page);
     }
 
     /// <summary>
@@ -1626,7 +2505,8 @@ public sealed class AdminController : ControllerBase
             MemoryConfigValidation.NormalizeTierWeights(request.TierWeights),
             request.RrfK,
             request.RerankCandidates,
-            request.AutoInjectUsePreviousMessage);
+            request.AutoInjectUsePreviousMessage,
+            request.AutoInjectMinScore);
 
         // The same rules as the template route: one validation for both.
         var validation = MemoryConfigValidation.Validate(policy.ToConfig(), _chatClients.GetRegisteredClientNames());
@@ -1640,27 +2520,65 @@ public sealed class AdminController : ControllerBase
     }
 
     /// <summary>
+    /// <c>DELETE api/admin/memory/ranking-policy?agentId=</c> (policy <c>lari.knowledge.manage</c>). Removes the agent's own ranking policy,
+    /// so it follows the tenant's again, and returns <c>200</c> in the shape of the read. Returns <c>400</c> without an agent id.
+    /// </summary>
+    /// <param name="agentId">The agent whose own settings are removed.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    [Authorize(Policy = LariPermissions.KnowledgeManage)]
+    [HttpDelete("memory/ranking-policy")]
+    public async Task<IActionResult> DeleteMemoryRankingPolicy(
+        [FromQuery] Guid? agentId,
+        CancellationToken cancellationToken)
+    {
+        if (agentId is not { } id)
+        {
+            return BadRequest(new { message = "Choose an agent." });
+        }
+
+        var scopedAgentId = new AgentId(id);
+        await _memoryRankingPolicies.DeleteAsync(TenantId, scopedAgentId, cancellationToken);
+        var policy = await _memoryRankingPolicies.GetAsync(TenantId, scopedAgentId, cancellationToken);
+        return Ok(await ToMemoryRankingPolicyResponseAsync(policy, scopedAgentId, cancellationToken));
+    }
+
+    /// <summary>The longest window of one usage report, in days.</summary>
+    public const int MaxUsageReportDays = 400;
+
+    /// <summary>
     /// <c>GET api/admin/analytics/usage</c> (policy <c>lari.usage.read</c>). Returns <c>200</c> with the usage report of the tenant. The window is
     /// <paramref name="since"/> to <paramref name="until"/>, defaulting to the last 30 days ending now. Returns <c>400</c> when <c>since</c> is after
-    /// <c>until</c> or when <paramref name="source"/> is neither <c>auto</c> nor <c>raw</c>.
+    /// <c>until</c>, when the window is longer than <see cref="MaxUsageReportDays"/> days, or when <paramref name="source"/> is neither <c>auto</c>
+    /// nor <c>raw</c>.
     /// </summary>
     /// <param name="since">Start of the window; 30 days before <paramref name="until"/> when omitted.</param>
     /// <param name="until">End of the window; now when omitted.</param>
     /// <param name="source"><c>auto</c> (default) reads rolled-up days from the rollups; <c>raw</c> reads the whole window from the raw stores.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
+    /// <param name="restrictions">Host rules about who sees only their own part of the company.</param>
     [Authorize(Policy = LariPermissions.UsageRead)]
     [HttpGet("analytics/usage")]
     public async Task<IActionResult> GetUsageAnalytics(
         [FromQuery] DateTimeOffset? since,
         [FromQuery] DateTimeOffset? until,
         [FromQuery] string? source,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromServices] IEnumerable<ICompanyViewRestriction>? restrictions = null)
     {
+        if (await CompanyViewRefusalAsync(restrictions, cancellationToken) is { } refused) return refused;
         var effectiveUntil = until ?? DateTimeOffset.UtcNow;
-        var effectiveSince = since ?? effectiveUntil.AddDays(-30);
+        // An 'until' in the first days of the calendar has no 30 days before it.
+        var effectiveSince = since
+            ?? (effectiveUntil - DateTimeOffset.MinValue > TimeSpan.FromDays(30) ? effectiveUntil.AddDays(-30) : DateTimeOffset.MinValue);
         if (effectiveSince > effectiveUntil)
         {
             return BadRequest(new { message = "'since' must be earlier than 'until'." });
+        }
+
+        // The report allocates one bucket per day, so the window is bounded like the rollup and export intervals.
+        if (effectiveUntil - effectiveSince > TimeSpan.FromDays(MaxUsageReportDays))
+        {
+            return BadRequest(new { message = $"The window must be at most {MaxUsageReportDays} days." });
         }
 
         // auto (the default) reads rolled days from the rollups; raw reads the whole window from the raw stores (diagnostic switch).
@@ -1687,27 +2605,161 @@ public sealed class AdminController : ControllerBase
         return Ok(report);
     }
 
+    /// <summary>The longest window of one per-run usage report, in days.</summary>
+    public const int MaxUsageRunsDays = 31;
+
+    /// <summary>The most rows of each store one per-run usage report reads before it says it is truncated.</summary>
+    private const int MaxUsageRunsRows = 200_000;
+
+    /// <summary>
+    /// <c>GET api/admin/analytics/usage/runs</c> (policy <c>lari.usage.read</c>). The cost of the window run by run, to reconcile the usage report
+    /// with the run list and with media spend: per run the model cost (ledger rows) and the media cost (generation rows), then what belongs to no
+    /// run, and the runs beyond <paramref name="limit"/> added together. <c>totalCost</c> is the sum of all of them. Returns <c>400</c> when the window
+    /// is inverted or longer than <see cref="MaxUsageRunsDays"/> days.
+    /// </summary>
+    /// <param name="since">Start of the window; 24 hours before <paramref name="until"/> when omitted.</param>
+    /// <param name="until">End of the window (inclusive); now when omitted.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <param name="ledger">The token usage ledger.</param>
+    /// <param name="generation">The media generation usage store; without it media cost is zero.</param>
+    /// <param name="limit">The most runs listed, the most expensive first (200 when zero or negative, at most 1000).</param>
+    /// <param name="restrictions">Host rules about who sees only their own part of the company.</param>
+    [Authorize(Policy = LariPermissions.UsageRead)]
+    [HttpGet("analytics/usage/runs")]
+    public async Task<IActionResult> GetUsageByRun(
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] DateTimeOffset? until,
+        CancellationToken cancellationToken,
+        [FromServices] IEmbeddingUsageStore ledger,
+        [FromServices] IGenerationUsageStore? generation = null,
+        [FromQuery] int limit = 0,
+        [FromServices] IEnumerable<ICompanyViewRestriction>? restrictions = null)
+    {
+        if (await CompanyViewRefusalAsync(restrictions, cancellationToken) is { } refused) return refused;
+        var end = until ?? DateTimeOffset.UtcNow;
+        var start = since ?? (end - DateTimeOffset.MinValue > TimeSpan.FromDays(1) ? end.AddDays(-1) : DateTimeOffset.MinValue);
+        if (start > end)
+        {
+            return BadRequest(new { message = "'since' must be earlier than 'until'." });
+        }
+
+        if (end - start > TimeSpan.FromDays(MaxUsageRunsDays))
+        {
+            return BadRequest(new { message = $"The window must be at most {MaxUsageRunsDays} days." });
+        }
+
+        return Ok(await UsageByRun.BuildAsync(
+            ledger, generation, TenantId, start, end, limit <= 0 ? 200 : Math.Min(limit, 1000), MaxUsageRunsRows, cancellationToken));
+    }
+
     /// <summary>
     /// <c>GET api/admin/security-audit</c> (policy <c>lari.audit.read</c>). Returns <c>200</c> with the security audit entries of the tenant,
-    /// optionally of one user. <paramref name="limit"/> defaults to 50 when it is zero or negative and is capped at 500.
+    /// optionally of one user, newest first. <paramref name="limit"/> defaults to 50 when it is zero or negative and is capped at 500 per page; <paramref name="offset"/>
+    /// skips that many entries. <c>from</c> and <c>before</c> (instants, the second excluded), <c>action</c>, <c>excludeSignIns</c>, <c>excludeViews</c> and <c>q</c> (identifier or detail, plus the event kinds in <c>textAction</c>) search the whole trail, and the total then counts the matches. The headers <c>X-Lari-Has-More</c>, <c>X-Lari-Next-Cursor</c> and <c>X-Lari-Next-Offset</c> say when more exist and where the next page starts; a client that pages sends <paramref name="cursor"/> (the opaque <c>X-Lari-Next-Cursor</c>) instead of an offset. <c>X-Lari-Total-Count</c> is how many entries match the user filter, when the store can tell.
     /// </summary>
+    /// <param name="cursor">The <c>X-Lari-Next-Cursor</c> of the previous page; cannot be combined with an offset.</param>
     /// <param name="userId">Restricts the entries to this user.</param>
     /// <param name="limit">The maximum number of entries.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
+    /// <param name="offset">How many entries to skip.</param>
+    /// <param name="from">Only entries at or after this instant.</param>
+    /// <param name="before">Only entries before this instant.</param>
+    /// <param name="action">Only this kind of event.</param>
+    /// <param name="excludeSignIns">Leaves out successful sign-ins, unless <paramref name="action"/> is set.</param>
+    /// <param name="q">Text to find in the identifier or the detail.</param>
+    /// <param name="textAction">Event kinds whose shown name matches <paramref name="q"/>.</param>
+    /// <param name="excludeViews">Leaves out the events that only record a look (run history and memory map), unless <paramref name="action"/> is set.</param>
+    /// <param name="sourceIp">Only entries that came from exactly this address.</param>
     [Authorize(Policy = LariPermissions.AuditRead)]
     [HttpGet("security-audit")]
     public async Task<IActionResult> ListSecurityAudit(
         [FromQuery] string? userId,
         [FromQuery] int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int offset = 0,
+        [FromQuery] string? cursor = null,
+        [FromQuery] DateTimeOffset? from = null,
+        [FromQuery] DateTimeOffset? before = null,
+        [FromQuery] Lari.AI.Core.Identity.Auditing.SecurityAuditAction? action = null,
+        [FromQuery] bool excludeSignIns = false,
+        [FromQuery] string? q = null,
+        [FromQuery] Lari.AI.Core.Identity.Auditing.SecurityAuditAction[]? textAction = null,
+        [FromQuery] bool excludeViews = false,
+        [FromQuery] string? sourceIp = null)
     {
-        var entries = await _securityAudit.ListAsync(
-            TenantId,
-            userId,
-            limit <= 0 ? 50 : Math.Min(limit, 500),
-            cancellationToken);
-        return Ok(entries);
+        if (sourceIp?.Length > 64)
+        {
+            return BadRequest(new { message = "The address must be at most 64 characters." });
+        }
+
+        if (q?.Length > 200)
+        {
+            return BadRequest(new { message = "The search text must be at most 200 characters." });
+        }
+
+        var filter = new Lari.AI.Core.Identity.Auditing.SecurityAuditFilter
+        {
+            UserId = userId,
+            From = from?.ToUniversalTime(),
+            Before = before?.ToUniversalTime(),
+            Action = action,
+            ExcludeSignIns = excludeSignIns,
+            ExcludeViews = excludeViews,
+            Text = q,
+            TextActions = textAction ?? [],
+            SourceIp = sourceIp
+        };
+        var pageSize = limit <= 0 ? 50 : Math.Min(limit, 500);
+        var skip = Math.Max(0, offset);
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? after = null;
+        if (cursor is not null && (skip != 0 || !Lari.AI.Core.Paging.KeysetCursorToken.TryDecode(cursor, out after)))
+        {
+            return BadRequest(new { message = "The cursor must be the X-Lari-Next-Cursor of a previous page, and cannot be combined with an offset." });
+        }
+
+        if (skip + pageSize + 1 > MaxAuditScan)
+        {
+            return BadRequest(new { message = $"The offset and limit together must stay within {MaxAuditScan - 1} entries." });
+        }
+
+        // One more than the page tells whether the list goes on. A cursor reads only the page; an offset (older clients) reads and
+        // drops the entries before it, which is why it is bounded.
+        // The first page and every cursor page share one total order, (timestamp, id) descending, so the cursor of the first page
+        // continues it without a gap or a repeat; only an offset into the list reads the old way.
+        var keyset = skip == 0;
+        var read = filter.NarrowsEvents
+            ? await _securityAudit.SearchPageAsync(TenantId, filter, after, skip + pageSize + 1, cancellationToken)
+            : keyset
+                ? await _securityAudit.ListPageAsync(TenantId, userId, after, pageSize + 1, cancellationToken)
+                : await _securityAudit.ListAsync(TenantId, userId, skip + pageSize + 1, cancellationToken);
+        var counted = filter.NarrowsEvents
+            ? await _securityAudit.CountMatchingAsync(TenantId, filter, cancellationToken)
+            : await _securityAudit.CountAsync(TenantId, userId, cancellationToken);
+        if (counted is { } total)
+        {
+            Response.Headers["X-Lari-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var page = keyset ? read.Take(pageSize).ToArray() : read.Skip(skip).Take(pageSize).ToArray();
+        var hasMore = keyset ? read.Count > pageSize : read.Count > skip + pageSize;
+        Response.Headers["X-Lari-Has-More"] = hasMore ? "true" : "false";
+        if (hasMore)
+        {
+            var last = page[^1];
+            Response.Headers["X-Lari-Next-Cursor"] = Lari.AI.Core.Paging.KeysetCursorToken.Encode(last.Timestamp, last.Id);
+            if (cursor is null)
+            {
+                Response.Headers["X-Lari-Next-Offset"] = (skip + pageSize).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        return Ok(page);
     }
+
+    /// <summary>
+    /// The most audit entries one request reads to build a page (offset plus page size). The stores have no offset, so a deep page reads and
+    /// drops everything before it; the bound keeps one request from loading tens of thousands of entries.
+    /// </summary>
+    private const int MaxAuditScan = 5_000;
 
     private string TenantId
         => User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
@@ -1738,11 +2790,13 @@ public sealed class AdminController : ControllerBase
             policy.TenantId,
             AgentId = policy.AgentId?.Value,
             policy.IsEnabled,
+            Scope = policy.Scope.ToString(),
             RetentionDays = policy.RetentionPeriod.HasValue
                 ? (int?)policy.RetentionPeriod.Value.TotalDays
                 : null,
-            policy.UpdatedAt,
-            policy.UpdatedBy,
+            // A default that nobody saved has no date: a fresh timestamp on every read would look like the rule changes by itself.
+            UpdatedAt = policy.UpdatedBy == "system" ? (DateTimeOffset?)null : policy.UpdatedAt,
+            UpdatedBy = policy.UpdatedBy == "system" ? null : policy.UpdatedBy,
             GraphExtraction = tenantScope ? DescribeGraphPolicy(policy.GraphExtraction) : null,
             Embedding = tenantScope ? embedding ?? DescribePolicy(policy.Embedding) : null
         };
@@ -1853,6 +2907,7 @@ public sealed class AdminController : ControllerBase
             policy.RrfK,
             policy.RerankCandidates,
             policy.AutoInjectUsePreviousMessage,
+            policy.AutoInjectMinScore,
             Effective = new
             {
                 Source = source,
@@ -1871,6 +2926,7 @@ public sealed class AdminController : ControllerBase
                     || rerankClients.Contains(config.RerankModelId, StringComparer.OrdinalIgnoreCase),
                 config.AutoInjectIntoContext,
                 config.AutoInjectUsePreviousMessage,
+                config.AutoInjectMinScore,
                 AutoInjectTokenBudget = config.AutoInjectTokenBudget ?? MemoryRetrievalLimits.DefaultAutoInjectTokenBudget,
                 RrfK = config.RrfK ?? MemoryRetrievalLimits.DefaultRrfK,
                 RerankCandidates = Math.Clamp(
@@ -2034,6 +3090,12 @@ public sealed class AdminController : ControllerBase
             && string.IsNullOrWhiteSpace(request.Currency))
         {
             return "Currency is required for currency-based budgets.";
+        }
+
+        if (request.LimitType == BudgetLimitType.Currency
+            && BudgetCurrencyPolicy.Validate(request.Currency) is { } currencyError)
+        {
+            return currencyError;
         }
 
         if (request.LimitType == BudgetLimitType.Tokens
@@ -2242,6 +3304,163 @@ public sealed class AdminController : ControllerBase
         });
     }
 
+    private static AgentOutcome ToOutcome(SaveAgentOutcomeRequest request) => new(
+        (request.Criteria ?? [])
+            .Select(criterion => new OutcomeCriterion(criterion?.Name?.Trim() ?? string.Empty, criterion?.Description?.Trim() ?? string.Empty))
+            .ToArray(),
+        request.MaxAttempts,
+        request.PassScore,
+        request.MinCriterionScore,
+        string.IsNullOrWhiteSpace(request.ChatClientName) ? null : request.ChatClientName.Trim(),
+        string.IsNullOrWhiteSpace(request.ModelId) ? null : request.ModelId.Trim(),
+        request.MaxCostUsd);
+
+    /// <summary>
+    /// The ceilings and references of a save request. Only values the request changes are checked, so an agent stored before a
+    /// ceiling existed, or with a model its provider stopped listing, can still be edited.
+    /// </summary>
+    private async ValueTask<string?> ValidateAgentCeilingsAsync(
+        SaveAgentRequest request,
+        string executionKind,
+        AgentDefinition? existing,
+        CancellationToken cancellationToken)
+    {
+        var name = request.Name.Trim();
+        if (name.Length > AgentInputLimits.MaxNameLength && name != existing?.Name)
+        {
+            return $"The name must have at most {AgentInputLimits.MaxNameLength} characters.";
+        }
+
+        var description = request.Description.Trim();
+        if (description.Length > AgentInputLimits.MaxDescriptionLength && description != existing?.Description)
+        {
+            return $"The description must have at most {AgentInputLimits.MaxDescriptionLength} characters.";
+        }
+
+        var prompt = request.SystemPrompt?.Trim() ?? string.Empty;
+        var maxPromptLength = await MaxSystemPromptLengthAsync(cancellationToken);
+        if (prompt.Length > maxPromptLength && prompt != existing?.SystemPrompt)
+        {
+            return $"The system prompt must have at most {maxPromptLength} characters.";
+        }
+
+        if (request.MaxToolSeconds is < 1 or > Lari.AI.Core.Identity.Configuration.TenantRunLimits.MaxToolSecondsCeiling
+            && request.MaxToolSeconds != existing?.MaxToolSeconds)
+        {
+            return $"The time of a tool call must be between 1 and {Lari.AI.Core.Identity.Configuration.TenantRunLimits.MaxToolSecondsCeiling} seconds.";
+        }
+
+        if (request.DisabledChannels?.Any(channel => !AgentChannels.All.Contains(channel?.Trim(), StringComparer.OrdinalIgnoreCase)) == true)
+        {
+            return $"The channels must be among: {string.Join(", ", AgentChannels.All)}.";
+        }
+
+        if (NormalizeOptional(request.ReplyLanguage) is { } replyLanguage && !AgentReplyLanguages.All.Contains(replyLanguage))
+        {
+            return $"The reply language must be one of: {string.Join(", ", AgentReplyLanguages.All)}.";
+        }
+
+        if (request.ToolLimits is { } toolLimits && Lari.AI.Core.Agents.Domain.AgentToolLimit.Validate(toolLimits) is { } toolLimitProblem)
+        {
+            return toolLimitProblem;
+        }
+
+        if (request.MaxOutputTokens > AgentInputLimits.MaxOutputTokens && request.MaxOutputTokens != existing?.MaxOutputTokens)
+        {
+            return $"The token limit must be at most {AgentInputLimits.MaxOutputTokens}.";
+        }
+
+        if (request.MaxToolCalls is < 1 or > AgentInputLimits.MaxToolCalls && request.MaxToolCalls != existing?.MaxToolCalls)
+        {
+            return $"The tool call limit must be between 1 and {AgentInputLimits.MaxToolCalls}.";
+        }
+
+        var limitProblem = Lari.AI.Core.Identity.Configuration.TenantRunLimits.Validate(
+            maxToolCalls: null,
+            request.MaxRunSeconds == existing?.MaxRunSeconds ? null : request.MaxRunSeconds,
+            request.MaxRunCostUsd == existing?.MaxRunCostUsd ? null : request.MaxRunCostUsd,
+            request.MaxDelegationDepth == existing?.MaxDelegationDepth ? null : request.MaxDelegationDepth);
+        if (limitProblem is not null)
+        {
+            return limitProblem;
+        }
+
+        if ((await _settings.GetAsync(TenantId, cancellationToken))?.RunLimits is { } organization)
+        {
+            var above = organization.RefuseAbove(
+                    request.MaxToolCalls == existing?.MaxToolCalls ? null : request.MaxToolCalls,
+                    request.MaxRunSeconds == existing?.MaxRunSeconds ? null : request.MaxRunSeconds,
+                    request.MaxRunCostUsd == existing?.MaxRunCostUsd ? null : request.MaxRunCostUsd,
+                    request.MaxDelegationDepth == existing?.MaxDelegationDepth ? null : request.MaxDelegationDepth,
+                    request.MaxToolSeconds == existing?.MaxToolSeconds ? null : request.MaxToolSeconds)
+                ?? (request.ToolLimits ?? [])
+                    .Where(limit => existing?.ToolLimits?.Contains(limit) != true)
+                    .Select(organization.RefuseAbove)
+                    .FirstOrDefault(problem => problem is not null);
+            if (above is not null)
+            {
+                return above;
+            }
+        }
+
+        var newRoles = Normalize(request.RequiredRoles, [])
+            .Except(existing?.RequiredRoles ?? [], StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (newRoles.Length > 0 && !await RolesExistAsync(newRoles, cancellationToken))
+        {
+            return "One or more roles do not exist.";
+        }
+
+        var newProfiles = Normalize(request.RequiredProfiles, [])
+            .Except(existing?.RequiredProfiles ?? [], StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (newProfiles.Length > 0)
+        {
+            var known = (await _access.ListAsync(TenantId, cancellationToken))
+                .Select(view => view.Profile.Id)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!newProfiles.All(known.Contains))
+            {
+                return "One or more access profiles do not exist.";
+            }
+        }
+
+        var model = request.ModelId?.Trim() ?? string.Empty;
+        if (executionKind == AgentExecutionKinds.Lari
+            && model.Length > 0
+            && FindModelProvider(request.ChatClientName)?.Name is { } provider
+            && !(existing is not null
+                && string.Equals(existing.ModelId, model, StringComparison.Ordinal)
+                && string.Equals(existing.ChatClientName, provider, StringComparison.OrdinalIgnoreCase))
+            && await ListProviderModelIdsAsync(provider, cancellationToken) is { } catalog
+            && !catalog.Contains(model))
+        {
+            return $"Model '{model}' is not in the catalog of provider '{provider}'.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A role exists when it is built in, is the name of an access profile, is one the caller holds, or is already required by an
+    /// agent of the tenant (a module's own role).
+    /// </summary>
+    private async ValueTask<bool> RolesExistAsync(IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    {
+        var known = new HashSet<string>(
+            [LariRoles.Administrator, LariRoles.Developer, LariRoles.Operator, LariRoles.Viewer],
+            StringComparer.OrdinalIgnoreCase);
+        known.UnionWith(User.FindAll(ClaimTypes.Role).Select(claim => claim.Value));
+        if (roles.All(known.Contains))
+        {
+            return true;
+        }
+
+        known.UnionWith((await _access.ListAsync(TenantId, cancellationToken)).Select(view => view.Profile.Name));
+        known.UnionWith((await _agents.ListAsync(TenantId, cancellationToken)).SelectMany(agent => agent.RequiredRoles));
+        return roles.All(known.Contains);
+    }
+
     private async ValueTask<string?> ValidateAgentAsync(
         SaveAgentRequest request,
         string executionKind,
@@ -2252,6 +3471,23 @@ public sealed class AdminController : ControllerBase
             || string.IsNullOrWhiteSpace(request.Description))
         {
             return "Name and description are required.";
+        }
+
+        if (request.TaskBudgetTokens < AgentDefinition.MinTaskBudgetTokens)
+        {
+            return $"A task budget must be at least {AgentDefinition.MinTaskBudgetTokens} tokens.";
+        }
+
+        if (request.Outcome is not null && ToOutcome(request.Outcome).Validate() is { } outcomeProblem)
+        {
+            return outcomeProblem;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.ToolExposureMode)
+            && !(string.Equals(request.ToolExposureMode, nameof(ToolExposureMode.Deferred), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.ToolExposureMode, nameof(ToolExposureMode.PermittedOnly), StringComparison.OrdinalIgnoreCase)))
+        {
+            return "toolExposureMode must be 'Deferred' or 'PermittedOnly'.";
         }
 
         // The DefaultAgent may stay automatic (no provider): the provider is resolved per tenant at run time. A pinned
@@ -2313,6 +3549,11 @@ public sealed class AdminController : ControllerBase
             return "The token limit must be greater than zero.";
         }
 
+        if (request.MaxIterations is < 1 or > MaxAgentIterations)
+        {
+            return $"The iteration limit must be between 1 and {MaxAgentIterations}.";
+        }
+
         if (!TryValidateEnum<ReasoningEffort>(request.ReasoningEffort, "reasoningEffort", out var effortError))
         {
             return effortError;
@@ -2321,6 +3562,11 @@ public sealed class AdminController : ControllerBase
         if (!TryValidateEnum<ReasoningOutput>(request.ReasoningOutput, "reasoningOutput", out var outputError))
         {
             return outputError;
+        }
+
+        if (!TryValidateEnum<AgentTimeContext>(request.TimeContext, "timeContext", out var timeError))
+        {
+            return timeError;
         }
 
         if (executionKind != AgentExecutionKinds.Lari
@@ -2355,6 +3601,195 @@ public sealed class AdminController : ControllerBase
         }
 
         return null;
+    }
+
+    /// <summary>The most reserve models one agent may list.</summary>
+    internal const int MaxFallbackModels = 3;
+
+    /// <summary>
+    /// Validates and normalizes the reserve models of a save request. <c>Models</c> is <see langword="null"/> when the request did not
+    /// send the member. A reserve model needs a model id; its provider (the agent's own when blank) must be an enabled model provider
+    /// of the tenant; the model must be in that provider's catalog when the catalog can be listed; and it may not repeat the main
+    /// model or another reserve model.
+    /// </summary>
+    private async ValueTask<(IReadOnlyList<AgentFallbackModel>? Models, string? Error)> ResolveFallbackModelsAsync(
+        SaveAgentRequest request,
+        bool isLari,
+        CancellationToken cancellationToken)
+    {
+        if (request.FallbackModels is null)
+        {
+            return (null, null);
+        }
+
+        if (request.FallbackModels.Count == 0)
+        {
+            return ([], null);
+        }
+
+        if (!isLari)
+        {
+            return (null, "Reserve models apply to the native model loop only.");
+        }
+
+        if (request.FallbackModels.Count > MaxFallbackModels)
+        {
+            return (null, $"At most {MaxFallbackModels} reserve models may be listed.");
+        }
+
+        var primaryProvider = FindModelProvider(request.ChatClientName)?.Name ?? string.Empty;
+        var primaryModel = request.ModelId?.Trim() ?? string.Empty;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (primaryModel.Length > 0)
+        {
+            seen.Add($"{primaryProvider}\n{primaryModel}");
+        }
+
+        var catalogs = new Dictionary<string, IReadOnlySet<string>?>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<AgentFallbackModel>(request.FallbackModels.Count);
+        foreach (var item in request.FallbackModels)
+        {
+            var modelId = item?.ModelId?.Trim();
+            if (string.IsNullOrEmpty(modelId))
+            {
+                return (null, "Each reserve model needs a model id.");
+            }
+
+            var provider = primaryProvider;
+            if (!string.IsNullOrWhiteSpace(item!.ChatClientName))
+            {
+                var module = FindModelProvider(item.ChatClientName);
+                if (module is null)
+                {
+                    return (null, $"The provider of reserve model '{modelId}' is not a configured model provider.");
+                }
+
+                provider = module.Name;
+            }
+
+            if (provider.Length > 0)
+            {
+                var enablement = await _moduleEnablement.GetAsync(TenantId, provider, cancellationToken);
+                if (!enablement.IsEnabled)
+                {
+                    return (null, $"The provider of reserve model '{modelId}' is not enabled for your tenant.");
+                }
+
+                if (!catalogs.TryGetValue(provider, out var catalog))
+                {
+                    catalog = await ListProviderModelIdsAsync(provider, cancellationToken);
+                    catalogs[provider] = catalog;
+                }
+
+                if (catalog is { Count: > 0 } && !catalog.Contains(modelId))
+                {
+                    return (null, $"Reserve model '{modelId}' is not in the catalog of provider '{provider}'.");
+                }
+            }
+
+            if (!seen.Add($"{provider}\n{modelId}"))
+            {
+                return (null, $"Reserve model '{modelId}' repeats the main model or another reserve model.");
+            }
+
+            result.Add(new AgentFallbackModel(modelId, string.IsNullOrWhiteSpace(item.ChatClientName) ? string.Empty : provider));
+        }
+
+        return (result, null);
+    }
+
+    /// <summary>
+    /// The other models a save request names, checked like the reserve models: the rubric judge (<c>outcome.chatClientName</c> and
+    /// <c>outcome.modelId</c>) and <c>selfDelegationModels</c>. A provider must be an enabled model provider of the tenant, and a model
+    /// must be in its catalog when the catalog can be listed.
+    /// </summary>
+    private async ValueTask<string?> ValidateAuxiliaryModelsAsync(SaveAgentRequest request, bool isLari, CancellationToken cancellationToken)
+    {
+        if (!isLari)
+        {
+            return null;
+        }
+
+        var primaryProvider = FindModelProvider(request.ChatClientName)?.Name ?? string.Empty;
+        var references = new List<(string What, string Provider, string? Model)>();
+        if (request.Outcome is { } outcome)
+        {
+            var provider = primaryProvider;
+            if (!string.IsNullOrWhiteSpace(outcome.ChatClientName))
+            {
+                if (FindModelProvider(outcome.ChatClientName) is not { } module)
+                {
+                    return "The provider of the review model is not a configured model provider.";
+                }
+
+                provider = module.Name;
+            }
+
+            if (!string.IsNullOrWhiteSpace(outcome.ChatClientName) || !string.IsNullOrWhiteSpace(outcome.ModelId))
+            {
+                references.Add(("review model", provider, outcome.ModelId?.Trim()));
+            }
+        }
+
+        references.AddRange(Normalize(request.SelfDelegationModels, []).Select(model => ("copy model", primaryProvider, (string?)model)));
+
+        var catalogs = new Dictionary<string, IReadOnlySet<string>?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (what, provider, model) in references)
+        {
+            // An automatic agent has no provider until it runs: there is no catalog to check against.
+            if (provider.Length == 0)
+            {
+                continue;
+            }
+
+            if (!(await _moduleEnablement.GetAsync(TenantId, provider, cancellationToken)).IsEnabled)
+            {
+                return $"The provider of a {what} is not enabled for your tenant.";
+            }
+
+            if (string.IsNullOrEmpty(model))
+            {
+                continue;
+            }
+
+            if (!catalogs.TryGetValue(provider, out var catalog))
+            {
+                catalogs[provider] = catalog = await ListProviderModelIdsAsync(provider, cancellationToken);
+            }
+
+            if (catalog is { Count: > 0 } && !catalog.Contains(model))
+            {
+                return $"The {what} '{model}' is not in the catalog of provider '{provider}'.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The model ids a provider lists (its live catalog, else the prices it is known by); <see langword="null"/> when none can be read.</summary>
+    private async ValueTask<IReadOnlySet<string>?> ListProviderModelIdsAsync(string providerName, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<LariModelInfo> models = [];
+        try
+        {
+            var client = await _chatClients.GetClientAsync(providerName, TenantId, cancellationToken);
+            if (client is ILariModelProvider modelProvider)
+            {
+                models = await modelProvider.ListModelsAsync(cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The live catalog is unavailable; the known price list below still answers.
+        }
+
+        if (models.Count == 0)
+        {
+            models = await KnownProviderModels.ListChatModelsAsync(
+                HttpContext.RequestServices, providerName, cancellationToken);
+        }
+
+        return models.Count == 0 ? null : models.Select(model => model.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     private static bool TryValidateEnum<T>(string? raw, string field, out string? error) where T : struct, Enum
@@ -2504,13 +3939,21 @@ public sealed class AdminController : ControllerBase
             return [];
         }
 
-        var allowed = (await _ragCatalog.ListCollectionsAsync(
+        var enabled = (await _ragCatalog.ListCollectionsAsync(
                 TenantId,
                 cancellationToken))
             .Where(collection => collection.IsEnabled)
-            .Select(collection => collection.VectorStoreName)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return names.All(allowed.Contains) ? names : null;
+            .ToArray();
+        // What the run-time check accepts is accepted here; the agent keeps the vector store name, which a rename leaves alone.
+        var matches = names
+            .Select(name => enabled
+                .Where(collection => DefaultAgentKnowledgeBaseResolver.Refers(name, collection))
+                .Select(collection => collection.VectorStoreName)
+                .ToArray())
+            .ToArray();
+        return matches.All(found => found.Length > 0)
+            ? matches.SelectMany(found => found).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+            : null;
     }
 
     private async Task<(Guid? RagPolicyId, Guid? MemoryPolicyId)?> ResolvePolicyBindingsAsync(
@@ -2571,6 +4014,10 @@ public sealed class AdminController : ControllerBase
                 .ToArray();
             bindings.Add(new AgentSkillBinding(skill.Key)
             {
+                // Omitted keeps what the stored binding says, so a client that does not know the member cannot reset it.
+                PreActivated = item.PreActivated
+                    ?? fallback?.FirstOrDefault(stored => stored.SkillKey.Equals(skill.Key, StringComparison.OrdinalIgnoreCase))?.PreActivated
+                    ?? false,
                 IsEnabled = item.IsEnabled,
                 ToolOverride = toolOverride is { Length: > 0 } ? toolOverride : null
             });
@@ -2583,8 +4030,9 @@ public sealed class AdminController : ControllerBase
         AgentDefinition agent,
         IReadOnlyList<AgentDefinition> defaults,
         IReadOnlyList<AgentDefinition> tenantAgents,
-        CancellationToken cancellationToken)
-        => ToAgentResponse(agent, defaults, tenantAgents, await LoadCustomizationsAsync(cancellationToken));
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? warnings = null)
+        => ToAgentResponse(agent, defaults, tenantAgents, await LoadCustomizationsAsync(cancellationToken), warnings);
 
     /// <summary>The host definitions and this tenant's overrides, read once for a whole response.</summary>
     private sealed record AgentCustomizations(
@@ -2650,11 +4098,15 @@ public sealed class AdminController : ControllerBase
         return AgentOverrideMerger.FieldNames.Where(wanted.Contains).ToArray();
     }
 
+    /// <summary>The highest iteration limit the admin API stores on an agent.</summary>
+    private const int MaxAgentIterations = 100;
+
     private object ToAgentResponse(
         AgentDefinition agent,
         IReadOnlyList<AgentDefinition> defaults,
         IReadOnlyList<AgentDefinition> tenantAgents,
-        AgentCustomizations customizations)
+        AgentCustomizations customizations,
+        IReadOnlyList<string>? warnings = null)
     {
         var defaultAgent = _moduleAgentCustomization.FindDefault(agent, defaults);
         var effectiveDefault = defaultAgent is null
@@ -2722,10 +4174,25 @@ public sealed class AdminController : ControllerBase
             agent.ProviderConnectionId,
             agent.ChatClientName,
             agent.ModelId,
+            fallbackModels = agent.FallbackModels
+                .Select(reserve => new { reserve.ModelId, reserve.ChatClientName })
+                .ToArray(),
             agent.Temperature,
             agent.TopP,
             agent.TopK,
             agent.MaxOutputTokens,
+            agent.MaxIterations,
+            agent.MaxToolCalls,
+            agent.MaxRunSeconds,
+            agent.MaxRunCostUsd,
+            agent.MaxDelegationDepth,
+            agent.MaxToolSeconds,
+            toolLimits = agent.ToolLimits ?? [],
+            disabledChannels = agent.DisabledChannels,
+            replyLanguage = agent.ReplyLanguage ?? AgentReplyLanguages.Default,
+            // The limit a run uses when the agent sets none.
+            defaultMaxIterations = (HttpContext?.RequestServices.GetService<Lari.AI.Core.Runs.Domain.RuntimeLimits>()
+                ?? Lari.AI.Core.Runs.Domain.RuntimeLimits.Default).MaxIterations,
             responseSchema = agent.ResponseSchema is null
                 ? null
                 : new
@@ -2736,6 +4203,16 @@ public sealed class AdminController : ControllerBase
                 },
             reasoningEffort = agent.ReasoningEffort?.ToString(),
             reasoningOutput = agent.ReasoningOutput?.ToString(),
+            timeContext = agent.TimeContext.ToString(),
+            allowCodeExecution = agent.AllowCodeExecution,
+            agent.TaskBudgetTokens,
+            outcome = agent.Outcome,
+            agent.AllowSelfDelegation,
+            agent.SelfDelegationModels,
+            agent.AllowDelegationContinuation,
+            agent.AllowProblemReports,
+            agent.AllowPlans,
+            toolExposureMode = agent.ToolExposureMode?.ToString(),
             providerOptions = agent.ProviderOptions ?? new Dictionary<string, string>(),
             agent.IsEnabled,
             hooks =agent.Hooks.Select(hook => new
@@ -2753,7 +4230,8 @@ public sealed class AdminController : ControllerBase
             {
                 skillKey = binding.SkillKey,
                 binding.IsEnabled,
-                toolOverride = binding.ToolOverride
+                toolOverride = binding.ToolOverride,
+                preActivated = binding.PreActivated
             }).ToArray(),
             delegationTargetIds = agent.DelegationTargets.Select(id => id.Value).ToArray(),
             parentAgentIds,
@@ -2786,7 +4264,9 @@ public sealed class AdminController : ControllerBase
             isCustomized,
             origin = hostDefined ? "host" : "tenant",
             customizedFields,
-            hostDefault
+            hostDefault,
+            // What this save asked for that will not happen at run time; empty except in the answer of a create or an update.
+            warnings = warnings ?? []
         };
     }
 
@@ -2836,11 +4316,13 @@ public sealed record UpdatePresentationSettingsRequest(
 /// <param name="RetentionDays">How many days memories are kept; <c>null</c> keeps them without a time limit.</param>
 /// <param name="GraphExtraction">The memory graph extraction choices of the tenant (tenant scope only). Absent keeps what is stored; present replaces it.</param>
 /// <param name="Embedding">The embedding of the vector tier (tenant scope only). Absent keeps what is stored; present replaces it, and an empty section means the host default. A change that does not match the vectors already stored is refused with 409 until a re-embedding is started.</param>
+/// <param name="Scope">Who may recall the memories saved from now on: <c>Shared</c> (every agent of the user) or <c>Agent</c> (only the agent that saved them). Absent keeps what is in effect.</param>
 public sealed record UpdateMemoryPolicyRequest(
     bool IsEnabled,
     int? RetentionDays,
     MemoryGraphExtractionPolicyRequest? GraphExtraction = null,
-    MemoryEmbeddingPolicyRequest? Embedding = null);
+    MemoryEmbeddingPolicyRequest? Embedding = null,
+    string? Scope = null);
 
 /// <summary>The ranking settings of the memory search for a tenant or an agent, as sent to <c>PUT api/admin/memory/ranking-policy</c>.</summary>
 /// <param name="Strategy">How the tiers are combined into one ranking.</param>
@@ -2857,13 +4339,14 @@ public sealed record UpdateMemoryPolicyRequest(
 /// <param name="RrfK">The <c>k</c> of reciprocal rank fusion, 1 to 1000; 60 when <see langword="null"/>.</param>
 /// <param name="RerankCandidates">Candidates the reranker sees, 1 to 50; 20 when <see langword="null"/>.</param>
 /// <param name="AutoInjectUsePreviousMessage">Whether a short follow-up message is searched together with the previous one; true by default.</param>
+/// <param name="AutoInjectMinScore">Score from 0 to 1 a memory must reach to be added automatically; no minimum when <see langword="null"/>.</param>
 public sealed record UpdateMemoryRankingPolicyRequest(
     MemoryRankingStrategyKind Strategy,
     int TopKPerBackend,
     int FinalTopK,
     double? MinScore = null,
     double RecencyHalfLifeHours = 0,
-    double ImportanceWeight = 0,
+    double ImportanceWeight = MemoryRetrievalLimits.DefaultImportanceWeight,
     bool EnableCrossEncoderRerank = false,
     string? RerankModelId = null,
     bool AutoInjectIntoContext = false,
@@ -2871,7 +4354,8 @@ public sealed record UpdateMemoryRankingPolicyRequest(
     IReadOnlyDictionary<string, double>? TierWeights = null,
     int? RrfK = null,
     int? RerankCandidates = null,
-    bool AutoInjectUsePreviousMessage = true);
+    bool AutoInjectUsePreviousMessage = true,
+    double? AutoInjectMinScore = null);
 
 /// <summary>
 /// The access of one user: the active flag and the access profiles they hold (replaces the whole list). Both <c>isActive</c> and
@@ -2900,7 +4384,7 @@ public sealed record UpdateUserAccessRequest(
 /// <param name="MaxOutputTokens">Output token limit, above 0; provider default when <see langword="null"/>.</param>
 /// <param name="IsEnabled">Whether the agent can be used.</param>
 /// <param name="ToolNames">Names of tools of the tenant the agent may call; an unknown name is refused.</param>
-/// <param name="KnowledgeBases">Vector store names of enabled RAG collections of the tenant; an unknown or disabled one is refused.</param>
+/// <param name="KnowledgeBases">Enabled RAG collections of the tenant, each by vector store name, name or id (stored as the vector store name); an unknown or disabled one is refused.</param>
 /// <param name="Tags">Free tags; blanks and case-insensitive duplicates are removed.</param>
 /// <param name="DelegationTargetNames">Names of tenant agents this agent may delegate to; an unknown name, or the agent itself on update, is refused.</param>
 /// <param name="RagPolicyId">Id of a RAG policy of the tenant to bind.</param>
@@ -2921,8 +4405,37 @@ public sealed record UpdateUserAccessRequest(
 /// <param name="ClearReasoningEffort">True removes the stored reasoning effort.</param>
 /// <param name="ReasoningOutput">A <c>ReasoningOutput</c> member name (case-insensitive; native execution only); <see langword="null"/> keeps the stored value on update.</param>
 /// <param name="ClearReasoningOutput">True removes the stored reasoning output.</param>
+/// <param name="TimeContext">An <c>AgentTimeContext</c> member name (case-insensitive; native execution only); <see langword="null"/> keeps the stored value on update.</param>
 /// <param name="DelegationMode">An <see cref="AgentDelegationMode"/> member name (case-insensitive); wins over <paramref name="AutoDelegateToAllAgents"/>.</param>
 /// <param name="ProviderOptions">Per-agent provider settings (agent-overridable, non-secret parameters of the provider module); <see langword="null"/> keeps them while the provider is unchanged, a map (even empty) replaces them.</param>
+/// <param name="MaxIterations">Most model iterations one run of the agent may use, 1 to 100; <see langword="null"/> keeps the stored value on update and means the host's limit on create.</param>
+/// <param name="ClearMaxIterations">True removes the stored iteration limit.</param>
+/// <param name="AllowCodeExecution">Lets the model run code on Anthropic's servers and call read-only tools from it, so tool data leaves the host (native execution only); <see langword="null"/> keeps the stored value on update and means off on create.</param>
+/// <param name="TaskBudgetTokens">Token budget of one run the model is told about, at least 20000 (native execution only); <see langword="null"/> keeps the stored value on update.</param>
+/// <param name="ClearTaskBudget">True removes the stored task budget.</param>
+/// <param name="Outcome">Rubric the final answer is reviewed against (native execution only); <see langword="null"/> keeps the stored one on update.</param>
+/// <param name="ClearOutcome">True removes the stored rubric.</param>
+/// <param name="AllowSelfDelegation">Lets the agent hand tasks to copies of itself (native execution only); <see langword="null"/> keeps the stored value on update and means off on create.</param>
+/// <param name="SelfDelegationModels">Models the copy may run on; <see langword="null"/> keeps the stored list on update.</param>
+/// <param name="AllowDelegationContinuation">Lets the agent send a follow-up to a child that finished (native execution only); <see langword="null"/> keeps the stored value on update and means off on create.</param>
+/// <param name="AllowPlans">Offers the agent <c>plan_start</c> (native execution only); <see langword="null"/> keeps the stored value on update and means off on create.</param>
+/// <param name="AllowProblemReports">Lets the agent report problems from unattended runs (native execution only); <see langword="null"/> keeps the stored value on update and means off on create.</param>
+/// <param name="ToolExposureMode"><c>Deferred</c> or <c>PermittedOnly</c>; <see langword="null"/> keeps the stored value on update and means the server's setting on create.</param>
+/// <param name="ClearToolExposureMode">True goes back to the server's setting.</param>
+/// <param name="MaxToolCalls">Most tool calls one run of the agent may make, 1 to 100; <see langword="null"/> keeps the stored value on update and means the host's limit on create.</param>
+/// <param name="ClearMaxToolCalls">True removes the stored tool call limit.</param>
+/// <param name="FallbackModels">Ordered reserve models (native execution only; off when empty), at most three, each in an enabled provider's catalog and distinct from the main model; <see langword="null"/> keeps the stored list on update, a list (even empty) replaces it.</param>
+/// <param name="MaxRunSeconds">Time limit of one run of the agent; null keeps the stored value.</param>
+/// <param name="ClearMaxRunSeconds">Removes the agent's own time limit.</param>
+/// <param name="MaxRunCostUsd">Cost ceiling of one run of the agent; null keeps the stored value.</param>
+/// <param name="ClearMaxRunCostUsd">Removes the agent's own cost ceiling.</param>
+/// <param name="MaxDelegationDepth">Delegation depth of the agent's runs; null keeps the stored value.</param>
+/// <param name="ClearMaxDelegationDepth">Removes the agent's own delegation depth.</param>
+/// <param name="MaxToolSeconds">Longest one tool call of the agent may take, in seconds; null keeps the stored value.</param>
+/// <param name="ClearMaxToolSeconds">Removes the agent's own tool call time.</param>
+/// <param name="ToolLimits">Limits of single tools; null keeps the stored ones and an empty list removes them.</param>
+/// <param name="DisabledChannels">Channels the agent does not serve (<c>web</c>, <c>whatsapp</c>, <c>alexa</c>, <c>api</c>); null keeps the stored ones and an empty list serves all.</param>
+/// <param name="ReplyLanguage"><c>pt-BR</c> (the default) or <c>en-US</c>; null keeps the stored value.</param>
 public sealed record SaveAgentRequest(
     string Name,
     string Description,
@@ -2957,7 +4470,54 @@ public sealed record SaveAgentRequest(
     string? ReasoningOutput = null,
     bool? ClearReasoningOutput = null,
     string? DelegationMode = null,
-    IReadOnlyDictionary<string, string>? ProviderOptions = null);
+    IReadOnlyDictionary<string, string>? ProviderOptions = null,
+    IReadOnlyList<SaveAgentFallbackModelRequest>? FallbackModels = null,
+    string? TimeContext = null,
+    int? MaxIterations = null,
+    bool? ClearMaxIterations = null,
+    bool? AllowCodeExecution = null,
+    int? TaskBudgetTokens = null,
+    bool? ClearTaskBudget = null,
+    SaveAgentOutcomeRequest? Outcome = null,
+    bool? ClearOutcome = null,
+    bool? AllowSelfDelegation = null,
+    IReadOnlyList<string>? SelfDelegationModels = null,
+    bool? AllowDelegationContinuation = null,
+    bool? AllowProblemReports = null,
+    string? ToolExposureMode = null,
+    bool? ClearToolExposureMode = null,
+    bool? AllowPlans = null,
+    int? MaxToolCalls = null,
+    bool? ClearMaxToolCalls = null,
+    int? MaxRunSeconds = null,
+    bool? ClearMaxRunSeconds = null,
+    decimal? MaxRunCostUsd = null,
+    bool? ClearMaxRunCostUsd = null,
+    int? MaxDelegationDepth = null,
+    bool? ClearMaxDelegationDepth = null,
+    int? MaxToolSeconds = null,
+    bool? ClearMaxToolSeconds = null,
+    IReadOnlyList<Lari.AI.Core.Agents.Domain.AgentToolLimit>? ToolLimits = null,
+    IReadOnlyList<string>? DisabledChannels = null,
+    string? ReplyLanguage = null);
+
+/// <summary>The rubric in <see cref="SaveAgentRequest.Outcome"/>; see <see cref="AgentOutcome"/> for the meaning and the limits of each member.</summary>
+public sealed record SaveAgentOutcomeRequest(
+    IReadOnlyList<SaveAgentOutcomeCriterionRequest>? Criteria,
+    int MaxAttempts = 3,
+    double PassScore = 8,
+    int MinCriterionScore = 5,
+    string? ChatClientName = null,
+    string? ModelId = null,
+    decimal? MaxCostUsd = null);
+
+/// <summary>One criterion of <see cref="SaveAgentOutcomeRequest"/>.</summary>
+public sealed record SaveAgentOutcomeCriterionRequest(string? Name, string? Description = null);
+
+/// <summary>A reserve model in <see cref="SaveAgentRequest.FallbackModels"/>.</summary>
+/// <param name="ModelId">Model id sent to the reserve provider.</param>
+/// <param name="ChatClientName">Name or display name of an enabled model-provider module; blank keeps the agent's own provider.</param>
+public sealed record SaveAgentFallbackModelRequest(string ModelId, string? ChatClientName = null);
 
 /// <summary>The JSON Schema the agent's final answer must follow. <c>Schema</c> is the schema document itself.</summary>
 public sealed record SaveAgentResponseSchemaRequest(
@@ -2969,10 +4529,13 @@ public sealed record SaveAgentResponseSchemaRequest(
 /// <param name="SkillKey">The key of a skill in the tenant's catalog (case-insensitive); a repeated key is bound once.</param>
 /// <param name="IsEnabled">Whether the binding is active.</param>
 /// <param name="ToolOverride">Tool names that replace the skill's own tools for this agent; blanks and duplicates are removed and an empty list means no override.</param>
+/// <param name="PreActivated">Whether the skill is active from the first turn of every run, with no <c>read_skill</c> round; <see langword="null"/>
+/// keeps what the stored binding says (<see langword="false"/> for a new one).</param>
 public sealed record SaveAgentSkillBindingRequest(
     string SkillKey,
     bool IsEnabled = true,
-    IReadOnlyList<string>? ToolOverride = null);
+    IReadOnlyList<string>? ToolOverride = null,
+    bool? PreActivated = null);
 
 /// <summary>The body of <c>POST api/admin/budgets</c> and <c>PUT api/admin/budgets/{budgetId}</c>.</summary>
 /// <param name="UserId">The user the budget applies to; blank means the whole tenant. Must belong to the tenant.</param>

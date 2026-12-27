@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { msg, t } from '../../i18n';
 import {
   LariFormField as FormField,
   LariFormGrid as FormGrid,
@@ -12,13 +13,15 @@ import { useLariConfirm } from '../../design-system/hooks';
 import { LariDataTable as EntityTable } from '../../design-system/components/LariDataTable';
 import {
   LariEmptyState as EmptyState,
+  LariClampedText,
   LariFormSection,
-  LariLoading as LoadingState,
   LariModal as Modal,
   LariMultiSelect as MultiSelect,
   LariSettingToggle,
 } from '../../design-system/components';
 import { AdminPrompt } from '../../types';
+import { PromptTimeWarning } from '../admin/PromptTimeWarning';
+import { CatalogIdentifier, catalogDescription, catalogListHeader } from '../admin/catalogList';
 import { Button, Input, Tag, Tooltip } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import {
@@ -27,8 +30,10 @@ import {
   LoadingOutlined as Loader2,
   SaveOutlined as Save,
 } from '@ant-design/icons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import '../touchTargets.css';
 
-const BUILT_IN_HINT = 'Built-in: shared with every tenant, so it cannot be edited or deleted here.';
+const BUILT_IN_HINT = msg('Built-in: shared with every organization, so it cannot be edited or deleted here.');
 
 const emptyDraft = {
   key: '',
@@ -112,26 +117,26 @@ export default function PromptsAdminPanel({
       ) as AdminPrompt;
       await load();
       closeEditor();
-      onNotice(`Prompt "${saved.key}" saved.`);
+      onNotice(t('Prompt "{key}" saved.', { key: saved.key }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save the prompt.');
+      onError(error instanceof Error ? error.message : t('Failed to save the prompt.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const remove = async (prompt: AdminPrompt) => {
-    if (!(await confirm(`Delete the prompt "${prompt.key}"? Prompts and agents that include it will no longer find it.`))) return;
+    if (!(await confirm(t('Delete the prompt "{key}"? Prompts and agents that include it will no longer find it.', { key: prompt.key })))) return;
     setIsSaving(true);
     try {
       const response = await apiFetch(`/api/admin/prompts/${encodeURIComponent(prompt.key)}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error('Could not delete the prompt.');
+      if (!response.ok) throw new Error(t('Could not delete the prompt.'));
       await load();
       setEditing(null);
       closeEditor();
-      onNotice('Prompt deleted.');
+      onNotice(t('Prompt deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete the prompt.');
+      onError(error instanceof Error ? error.message : t('Failed to delete the prompt.'));
     } finally {
       setIsSaving(false);
     }
@@ -143,23 +148,23 @@ export default function PromptsAdminPanel({
     .map((tag) => ({ value: tag, label: tag }));
 
   if (isLoading) {
-    return <LoadingState className="integration-loading" label="Loading prompts" />;
+    return <LariPageSkeleton label={t('Loading prompts')} rows={6} card />;
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Prompt catalog" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Prompt catalog')} onRetry={loadFailure.retry} />;
   }
 
   const missing = describeMissingFields([
-    !draft.key.trim() && 'Key',
-    !draft.content.trim() && 'Content',
+    !draft.key.trim() && t('Key'),
+    !draft.content.trim() && t('Content'),
   ]);
 
   return (
     <>
       <div className="integration-shell">
         <EntityTable
-          newLabel="New prompt"
+          newLabel={t('New prompt')}
           onNew={() => beginEdit()}
           items={prompts}
           getKey={(prompt) => prompt.key}
@@ -169,81 +174,88 @@ export default function PromptsAdminPanel({
           rowActions={(prompt) => [
             {
               key: 'edit',
-              label: 'Edit',
-              icon: <EditOutlined />,
+              label: t('Edit'),
+              icon: <EditOutlined aria-hidden />,
               primary: true,
               disabled: prompt.isShared,
-              disabledReason: 'Built-in prompts are shared and cannot be edited.',
+              disabledReason: t('Built-in prompts are shared and cannot be edited.'),
               onClick: () => beginEdit(prompt),
             },
             {
               key: 'delete',
-              label: 'Delete',
-              icon: <Trash2 />,
+              label: t('Delete'),
+              icon: <Trash2 aria-hidden />,
               danger: true,
               disabled: prompt.isShared,
-              disabledReason: 'Built-in prompts are shared and cannot be deleted.',
+              disabledReason: t('Built-in prompts are shared and cannot be deleted.'),
               onClick: () => void remove(prompt),
             },
           ]}
-          getRowLabel={(prompt) => prompt.key}
-          searchPlaceholder="Search prompts…"
-          getSearchText={(prompt) => `${prompt.key} ${prompt.displayName} ${prompt.description ?? ''} ${prompt.tags.join(' ')}`}
-          emptyState={<EmptyState action={{ label: 'New prompt', onClick: () => beginEdit() }}>No prompts yet. Create one to reuse instructions.</EmptyState>}
+          getRowLabel={(prompt) => t(prompt.displayName || prompt.key)}
+          {...catalogListHeader<AdminPrompt>({
+            noun: t('prompts'),
+            searchText: (prompt) => `${prompt.key} ${prompt.displayName} ${prompt.description ?? ''} ${t(prompt.displayName)} ${t(prompt.description ?? '')} ${prompt.tags.join(' ')}`,
+            isEnabled: (prompt) => prompt.isEnabled,
+            nameColumn: t('Prompt'),
+          })}
+          itemNounSingular={t('prompt')}
+          expandedRow={(prompt) => <CatalogIdentifier label={t('Key')} value={prompt.key} />}
+          emptyState={<EmptyState action={{ label: t('New prompt'), onClick: () => beginEdit() }}>{t('No prompts yet. Create one to reuse instructions.')}</EmptyState>}
           columns={[
             {
-              header: 'Prompt',
+              header: t('Prompt'),
+              sortValue: (prompt) => t(prompt.displayName || prompt.key),
               render: (prompt) => (
                 <div className="entity-table__title">
                   <div>
                     <span className="catalog-title-row">
-                      <strong>{prompt.displayName || prompt.key}</strong>
-                      {prompt.isShared ? <Tooltip title={BUILT_IN_HINT}><Tag>Built-in</Tag></Tooltip> : null}
+                      <strong>{t(prompt.displayName || prompt.key)}</strong>
+                      {prompt.isShared ? <Tooltip title={t(BUILT_IN_HINT)}><Tag>{t('Built-in')}</Tag></Tooltip> : null}
                     </span>
-                    <div><small>{prompt.key}</small></div>
                   </div>
                 </div>
               ),
             },
-            { header: 'Description', kind: 'text', render: (prompt) => prompt.description || '—' },
+            { header: t('Description'), kind: 'text', render: (prompt) => <LariClampedText text={catalogDescription(prompt.description)} lines={3} maxWidth={420} /> },
             {
-              header: 'Status',
+              header: t('Status'),
               kind: 'status',
+              sortValue: (prompt) => (prompt.isEnabled ? 1 : 0),
               render: (prompt) => <LariStatusTag status={prompt.isEnabled ? 'Enabled' : 'Disabled'} />,
             },
-            { header: 'Version', kind: 'status', render: (prompt) => `v${prompt.version}` },
+            { header: t('Version'), kind: 'status', render: (prompt) => `v${prompt.version}` },
           ]}
         />
       </div>
 
       {showEditor && (
         <Modal
-          title={editing ? editing.key : 'New prompt'}
-          subtitle="Prompts are reusable text templates. Each save creates the next version of the prompt."
+          title={editing ? editing.key : t('New prompt')}
+          subtitle={t('Prompts are reusable text templates. Each save creates the next version of the prompt.')}
           onClose={closeEditor}
           footer={(
             <FormFooter
               onCancel={closeEditor}
               blockedReason={missing}
               danger={editing ? (
-                <Button type="text" danger icon={<Trash2 className="lari-u-font-size-14px" />} onClick={() => void remove(editing)} aria-label="Delete prompt" title="Delete prompt">Delete</Button>
+                <Button type="text" danger icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />} onClick={() => void remove(editing)} aria-label={t('Delete prompt')} title={t('Delete prompt')}>{t('Delete')}</Button>
               ) : undefined}
-              start={<small>{editing ? `Version ${editing.version}` : 'The prompt is available to agents after saving.'}</small>}
+              start={<small>{editing ? t('Version {version}', { version: editing.version }) : t('The prompt is available to agents after saving.')}</small>}
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2 className="spin lari-u-font-size-16px" /> : <Save className="lari-u-font-size-16px" />}
+                icon={isSaving ? <Loader2 aria-hidden className="spin lari-u-font-size-16px" /> : <Save aria-hidden className="lari-u-font-size-16px" />}
                 onClick={() => void save()}
                 disabled={isSaving || Boolean(missing)}
               >
-                Save prompt
+                {t('Save prompt')}
               </Button>
             </FormFooter>
           )}
         >
-          <LariFormSection title="Basics">
+          <LariFormSection title={t('Basics')}>
             <FormGrid columns={2}>
-              <FormField label="Key" required hint={editing ? 'Fixed once created.' : 'Lower case; used to include the prompt.'}>
+              <FormField label={t('Key')} required hint={editing ? t('Fixed once created.') : t('Lower case; used to include the prompt.')}>
                 <Input
                   value={draft.key}
                   disabled={Boolean(editing)}
@@ -251,26 +263,26 @@ export default function PromptsAdminPanel({
                   placeholder="support.returns-reply"
                 />
               </FormField>
-              <FormField label="Display name">
+              <FormField label={t('Display name')}>
                 <Input
                   value={draft.displayName}
                   onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-                  placeholder="Returns reply"
+                  placeholder={t('Returns reply')}
                 />
               </FormField>
-              <FormField label="Description" span={2}>
+              <FormField label={t('Description')} span={2}>
                 <Input
                   value={draft.description}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                  placeholder="Tone and structure for replies about returns."
+                  placeholder={t('Tone and structure for replies about returns.')}
                 />
               </FormField>
             </FormGrid>
           </LariFormSection>
 
-          <LariFormSection title="Content">
+          <LariFormSection title={t('Content')}>
             <FormGrid columns={1}>
-              <FormField label="Content" required>
+              <FormField label={t('Content')} required>
                 <Input.TextArea
                   value={draft.content}
                   onChange={(event) => setDraft({ ...draft, content: event.target.value })}
@@ -278,16 +290,17 @@ export default function PromptsAdminPanel({
                   rows={10}
                 />
               </FormField>
+              <PromptTimeWarning prompt={draft.content} />
             </FormGrid>
           </LariFormSection>
 
-          <LariFormSection title="Labels and availability">
+          <LariFormSection title={t('Labels and availability')}>
             <FormGrid columns={2}>
-              <FormField label="Tags">
+              <FormField label={t('Tags')}>
                 <MultiSelect
-                  aria-label="Prompt tags"
-                  placeholder="Select or add tags"
-                  searchPlaceholder="Search or add a tag"
+                  aria-label={t('Prompt tags')}
+                  placeholder={t('Select or add tags')}
+                  searchPlaceholder={t('Search or add a tag')}
                   allowCustomValues
                   options={tagOptions}
                   value={draft.tags}
@@ -296,8 +309,8 @@ export default function PromptsAdminPanel({
               </FormField>
             </FormGrid>
             <LariSettingToggle
-              title="Enabled"
-              description="A disabled prompt stays in the catalog but agents and other prompts cannot include it."
+              title={t('Enabled')}
+              description={t('A disabled prompt stays in the catalog but agents and other prompts cannot include it.')}
               checked={draft.isEnabled}
               onChange={(isEnabled) => setDraft({ ...draft, isEnabled })}
             />

@@ -15,21 +15,25 @@ namespace Lari.AI.Runtime.Agents.Application;
 /// customization into the shared definition). Code that must read the host definition itself (the admin editor, to show the host
 /// default) uses <see cref="GetHostAsync"/> and <see cref="ListHostAsync"/>.
 /// </summary>
-public sealed class AgentOverlayRegistry : IMutableAgentRegistry
+public sealed class AgentOverlayRegistry : IMutableAgentRegistry, IAgentVersionHistory
 {
     private readonly IMutableAgentRegistry _inner;
 
     /// <summary>
     /// Creates the registry that overlays the tenant's overrides from <paramref name="overrides"/> on the agents of <paramref name="inner"/>.
     /// </summary>
-    public AgentOverlayRegistry(IMutableAgentRegistry inner, IAgentOverrideStore overrides)
+    public AgentOverlayRegistry(IMutableAgentRegistry inner, IAgentOverrideStore overrides, AgentDraftStore? drafts = null)
     {
+        Drafts = drafts;
         _inner = inner;
         Overrides = overrides;
     }
 
     /// <summary>The store of the tenants' customizations.</summary>
     public IAgentOverrideStore Overrides { get; }
+
+    /// <summary>The drafts under test; null when this registry runs none.</summary>
+    public AgentDraftStore? Drafts { get; }
 
     /// <inheritdoc />
     public async ValueTask<AgentDefinition?> GetAsync(
@@ -38,6 +42,15 @@ public sealed class AgentOverlayRegistry : IMutableAgentRegistry
         AgentVersionId? versionId = null,
         CancellationToken cancellationToken = default)
     {
+        if (AgentDraftVersions.PinOf(versionId) is { } draftId)
+        {
+            // Only while the agent itself is visible, and never the saved definition in its place.
+            return Drafts?.Get(tenantId, draftId) is { } draft && draft.Id == agentId
+                && await _inner.GetAsync(agentId, tenantId, null, cancellationToken) is not null
+                    ? draft
+                    : null;
+        }
+
         var found = await _inner.GetAsync(agentId, tenantId, versionId, cancellationToken);
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -92,6 +105,13 @@ public sealed class AgentOverlayRegistry : IMutableAgentRegistry
     /// <inheritdoc />
     public ValueTask RegisterAsync(AgentDefinition agent, CancellationToken cancellationToken = default)
         => _inner.RegisterAsync(agent, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AgentDefinition>> ListVersionsAsync(
+        AgentId agentId, string tenantId, CancellationToken cancellationToken = default)
+        => _inner is IAgentVersionHistory history
+            ? history.ListVersionsAsync(agentId, tenantId, cancellationToken)
+            : ValueTask.FromResult<IReadOnlyList<AgentDefinition>>([]);
 
     /// <inheritdoc />
     public ValueTask<bool> DeleteAsync(AgentId agentId, string tenantId, CancellationToken cancellationToken = default)

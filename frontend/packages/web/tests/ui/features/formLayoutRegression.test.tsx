@@ -236,9 +236,10 @@ describe('Agent form layout', () => {
 
   it('puts the approval switch on the label row of the risk select, in the same grid', async () => {
     const dialog = await openNewAgent();
+    fireEvent.click(within(dialog).getByRole('button', { name: '3. Advanced' }));
 
     const risk = within(dialog).getByRole('combobox', { name: 'Risk level' });
-    const approval = within(dialog).getByRole('switch', { name: 'Requires manual approval (HITL)' });
+    const approval = within(dialog).getByRole('switch', { name: 'A person must approve its actions' });
     const grid = risk.closest('.lari-form-grid') as HTMLElement;
     expect(grid).toContainElement(approval);
     expect(approval.closest('.lari-form-field--toggle')).not.toBeNull();
@@ -255,9 +256,11 @@ describe('Agent form layout', () => {
     const provider = within(dialog).getByLabelText('Provider').closest('.ant-select') as HTMLElement;
     expect(provider).toHaveClass('lari-form-control', 'lari-form-control--full-width');
     expect(within(dialog).getByText('Select a model provider')).toHaveClass('ant-select-placeholder');
-    for (const name of ['Agent tags', 'Access profiles']) {
-      expect(within(dialog).getByRole('combobox', { name }).closest('.ant-select')).toHaveClass('lari-multi-select');
-    }
+    const multiSelect = (name: string) => expect(within(dialog).getByRole('combobox', { name }).closest('.ant-select'))
+      .toHaveClass('lari-multi-select');
+    multiSelect('Agent tags');
+    fireEvent.click(within(dialog).getByRole('button', { name: '3. Advanced' }));
+    multiSelect('Access profiles');
     const footer = dialog.querySelector('.lari-form-footer') as HTMLElement;
     expect(within(footer).getByText(/Required:.*Model provider/)).toHaveClass('lari-form-footer__reason');
   });

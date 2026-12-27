@@ -1,3 +1,5 @@
+using Lari.AI.Core.Billing.Domain;
+
 namespace Lari.AI.Core.Billing.Catalog;
 
 /// <summary>
@@ -21,6 +23,19 @@ public static class PricingProviderMatch
             && CatalogKey(catalog, left) is { } leftKey
             && CatalogKey(catalog, right) is { } rightKey
             && leftKey.Equals(rightKey, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The id of the entry that <paramref name="modelId"/> reaches only through one of the entry's aliases, or <c>null</c> when it reaches
+    /// no entry or reaches it by its id (dated and regional variants of the id included).
+    /// </summary>
+    public static string? AliasTarget(IPricingCatalog? catalog, string provider, string modelId)
+    {
+        if (catalog?.Find(provider, modelId) is not { Aliases.Count: > 0 } entry) return null;
+        var id = modelId.Trim();
+        var bare = PricingModelKeys.WithoutGeographicPrefix(id);
+        string?[] forms = [id, PricingModelKeys.WithoutDateSuffix(id), bare, bare is null ? null : PricingModelKeys.WithoutDateSuffix(bare)];
+        return forms.Contains(entry.Id, StringComparer.OrdinalIgnoreCase) ? null : entry.Id;
     }
 
     /// <summary>The catalog key of a provider named by its key or an alias, or <c>null</c> when the catalog does not know it.</summary>

@@ -15,4 +15,10 @@ public interface IAgentWorkspaceDirectory
 
     /// <summary>Returns the staging directory of the user in the tenant.</summary>
     string GetStagingDirectory(string tenantId, string userId);
+
+    /// <summary>
+    /// Returns the directory that holds every session of the tenant, or <c>null</c> when the layout has none. The tenant quota of
+    /// the file tools needs it: with a quota configured and no directory, writes are refused.
+    /// </summary>
+    string? GetTenantDirectory(string tenantId) => null;
 }

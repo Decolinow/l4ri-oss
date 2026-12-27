@@ -13,6 +13,7 @@ public sealed class MongoMcpOAuthStore : IMcpOAuthStore, IMongoCollectionMigrati
 {
     private readonly IMongoCollection<McpOAuthConnection> _connections;
     private readonly IMongoCollection<McpOAuthAttempt> _attempts;
+    private readonly IMongoCollection<McpOAuthRegistrationClaim> _registrations;
 
     /// <summary>Binds the <c>mcp_oauth_connections</c> and <c>mcp_oauth_attempts</c> collections of the given database; no I/O happens until a method is called.</summary>
     /// <param name="database">The MongoDB database holding the MCP OAuth collections.</param>
@@ -20,6 +21,7 @@ public sealed class MongoMcpOAuthStore : IMcpOAuthStore, IMongoCollectionMigrati
     {
         _connections = database.GetCollection<McpOAuthConnection>("mcp_oauth_connections");
         _attempts = database.GetCollection<McpOAuthAttempt>("mcp_oauth_attempts");
+        _registrations = database.GetCollection<McpOAuthRegistrationClaim>("mcp_oauth_registrations");
     }
 
     /// <summary>
@@ -94,13 +96,14 @@ public sealed class MongoMcpOAuthStore : IMcpOAuthStore, IMongoCollectionMigrati
     }
 
     /// <inheritdoc />
-    /// <remarks>Deletes the earlier attempts of the same tenant and server (whatever the subject), then upserts the new one by tenant and state hash; the two calls are not transactional.</remarks>
+    /// <remarks>Deletes the earlier attempts of the same tenant and server of the same subject, then upserts the new one by tenant and state hash; the two calls are not transactional.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="attempt"/> is <c>null</c>.</exception>
     public async ValueTask SaveAttemptAsync(McpOAuthAttempt attempt, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(attempt);
         await _attempts.DeleteManyAsync(
-            current => current.TenantId == attempt.TenantId && current.ServerId == attempt.ServerId, cancellationToken);
+            current => current.TenantId == attempt.TenantId && current.ServerId == attempt.ServerId && current.Subject == attempt.Subject,
+            cancellationToken);
         await _attempts.ReplaceOneAsync(
             current => current.TenantId == attempt.TenantId && current.StateHash == attempt.StateHash,
             attempt,
@@ -116,9 +119,40 @@ public sealed class MongoMcpOAuthStore : IMcpOAuthStore, IMongoCollectionMigrati
             cancellationToken: cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>A conditional upsert on the document of the server: while its spacing has not passed the upsert collides with the existing <c>_id</c>, which means "not claimed".</remarks>
+    public async ValueTask<bool> TryClaimRegistrationAsync(
+        string tenantId, Guid serverId, DateTimeOffset now, TimeSpan spacing, CancellationToken cancellationToken = default)
+    {
+        var id = $"{serverId:N}:{tenantId}";
+        var nowUtc = now.UtcDateTime;
+        try
+        {
+            await _registrations.UpdateOneAsync(
+                claim => claim.Id == id && claim.UntilUtc <= nowUtc,
+                Builders<McpOAuthRegistrationClaim>.Update.Set(claim => claim.UntilUtc, (now + spacing).UtcDateTime),
+                new UpdateOptions { IsUpsert = true },
+                cancellationToken);
+            return true;
+        }
+        catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public async ValueTask<int> DeleteExpiredAttemptsAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        var nowUtc = now.UtcDateTime;
+        await _registrations.DeleteManyAsync(claim => claim.UntilUtc <= nowUtc, cancellationToken);
         var result = await _attempts.DeleteManyAsync(attempt => attempt.ExpiresAt <= now, cancellationToken);
         return (int)result.DeletedCount;
     }
+}
+
+internal sealed class McpOAuthRegistrationClaim
+{
+    public required string Id { get; init; }
+
+    public required DateTime UntilUtc { get; init; }
 }

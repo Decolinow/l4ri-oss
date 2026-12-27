@@ -20,7 +20,11 @@ public sealed record MemorySearchResult(
     int Importance,
     string Reason,
     DateTimeOffset? CreatedAt,
-    IReadOnlyList<ReferencedChunk>? ReferencedChunks = null);
+    IReadOnlyList<ReferencedChunk>? ReferencedChunks = null)
+{
+    /// <summary>The agent the memory is private to; null when every agent of the user may recall it. See <see cref="UserMemory.AgentScope"/>.</summary>
+    public string? AgentScope { get; init; }
+}
 
 /// <summary>A document chunk that a memory refers to.</summary>
 /// <param name="ChunkId">Id of the chunk in its collection.</param>
@@ -31,4 +35,11 @@ public sealed record ReferencedChunk(
     string ChunkId,
     string Content,
     string? DocumentId,
-    int? ChunkIndex);
+    int? ChunkIndex)
+{
+    /// <summary>
+    /// Collection the chunk belongs to, when the tier knows it. The memory service hands a chunk to an agent only when this names a
+    /// collection the agent may use.
+    /// </summary>
+    public Guid? CollectionId { get; init; }
+}

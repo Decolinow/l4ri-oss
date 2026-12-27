@@ -52,6 +52,31 @@ public sealed class PostgresPolicyStoresRegistrationTests
     }
 
     [Fact]
+    public void TheCatalogRegistration_BringsTheDurableSourceSettings_InEitherCallOrder()
+    {
+        foreach (var durableFirst in new[] { true, false })
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton(NpgsqlDataSource.Create(
+                "Host=127.0.0.1;Port=1;Username=u;Password=p;Database=registration_only"));
+            if (durableFirst)
+            {
+                services.AddLariPostgresRagCatalogStore();
+                services.AddLariInMemoryMemoryDefaults();
+            }
+            else
+            {
+                services.AddLariInMemoryMemoryDefaults();
+                services.AddLariPostgresRagCatalogStore();
+            }
+
+            using var provider = services.BuildServiceProvider();
+
+            Assert.IsType<PostgresRagSourceSettingsStore>(provider.GetRequiredService<IRagSourceSettingsStore>());
+        }
+    }
+
+    [Fact]
     public void StoredRecords_RoundTripThroughTheStoreSerializer()
     {
         // Same options as PostgresStoreBase.JsonOptions (protected), mirrored here to

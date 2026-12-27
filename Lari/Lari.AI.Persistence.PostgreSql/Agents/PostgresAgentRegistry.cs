@@ -9,7 +9,7 @@ namespace Lari.AI.Persistence.PostgreSql.Agents;
 /// Durable <see cref="IMutableAgentRegistry"/>. Every registered version is a row keyed by (agent, version); reads resolve the
 /// newest version visible to the tenant (its own or system-shared, empty tenant) and never touch another tenant's agents.
 /// </summary>
-public sealed class PostgresAgentRegistry : PostgresStoreBase, IMutableAgentRegistry
+public sealed class PostgresAgentRegistry : PostgresStoreBase, IMutableAgentRegistry, IAgentVersionHistory
 {
     private const string CreateTableSql = """
         CREATE TABLE IF NOT EXISTS lari_agent_versions (
@@ -68,6 +68,22 @@ public sealed class PostgresAgentRegistry : PostgresStoreBase, IMutableAgentRegi
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) agents.Add(Deserialize<AgentDefinition>(reader.GetString(0)));
         return agents.OrderByDescending(agent => agent.CreatedAt).ToArray();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<AgentDefinition>> ListVersionsAsync(
+        AgentId agentId, string tenantId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT data FROM lari_agent_versions WHERE agent_id = @agent AND (tenant_id = @tenant OR tenant_id = '') ORDER BY created_at DESC",
+            connection);
+        command.Parameters.AddWithValue("agent", agentId.Value);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        var versions = new List<AgentDefinition>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken)) versions.Add(Deserialize<AgentDefinition>(reader.GetString(0)));
+        return versions;
     }
 
     /// <inheritdoc />

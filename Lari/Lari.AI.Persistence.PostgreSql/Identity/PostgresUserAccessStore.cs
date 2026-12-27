@@ -159,6 +159,18 @@ public sealed class PostgresUserAccessStore : PostgresStoreBase, IUserAccessStor
         return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<bool> DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("DELETE FROM lari_user_accounts WHERE tenant_id = $1 AND user_id = $2", connection)
+        {
+            Parameters = { new() { Value = tenantId }, new() { Value = userId } }
+        };
+
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
     private async Task<List<UserAccessAccount>> ListAccountsAsync(
         string tenantId, CancellationToken cancellationToken)
     {

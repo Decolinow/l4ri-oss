@@ -44,4 +44,18 @@ public sealed class InMemoryRunArtifactStore : IRunArtifactStore
             if (pair.Value.CreatedAt < createdBefore && _records.TryRemove(pair.Key, out _)) removed++;
         return ValueTask.FromResult(removed);
     }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = runIds.Select(runId => runId.Value).ToHashSet();
+        var removed = 0;
+        foreach (var key in _records.Keys.Where(key => key.Tenant == tenantId && ids.Contains(key.Run)).ToArray())
+        {
+            if (_records.TryRemove(key, out _)) removed++;
+        }
+
+        return ValueTask.FromResult(removed);
+    }
 }

@@ -26,7 +26,19 @@ public enum CompactionStrategy
     /// otherwise be dropped (<c>SummarizingContextCompactor</c>). Falls back
     /// to <see cref="Extractive"/> if the model call fails or times out.
     /// </summary>
-    Summarized
+    Summarized,
+
+    /// <summary>
+    /// The provider summarizes older messages itself (Anthropic server-side compaction), so earlier signed reasoning stays
+    /// valid. A client or model without it uses <see cref="Extractive"/>.
+    /// </summary>
+    ServerCompaction,
+
+    /// <summary>
+    /// The provider clears old tool results before the model reads the request (Anthropic context editing). A client or
+    /// model without it uses <see cref="Extractive"/>.
+    /// </summary>
+    ClearToolUses
 }
 
 /// <summary>
@@ -37,7 +49,8 @@ public sealed record ContextCompactionRecorded(
     int TokensAfter,
     int DroppedMessageCount,
     CompactionStrategy Strategy,
-    bool Reactive);
+    bool Reactive,
+    bool HistorySummarized = false);
 
 /// <summary>
 /// Context-window guardrails used before every model request. The runtime
@@ -46,22 +59,116 @@ public sealed record ContextCompactionRecorded(
 /// </summary>
 public sealed record RuntimeContextOptions
 {
-    /// <summary>Context window assumed for the model, in tokens, input and reserved output together (default 12000). Resolve raises values below 256 to 256.</summary>
-    public int MaxInputTokens { get; init; } = 12_000;
-    /// <summary>Tokens kept free for the answer (default 2000). Resolve clamps it to 128 through the window minus 128, and the runtime also caps the requested output tokens to it.</summary>
-    public int ReservedOutputTokens { get; init; } = 2_000;
-    /// <summary>Share of the input budget the loaded chat history may use (default 6000, at least 128 after Resolve).</summary>
-    public int MaxHistoryTokens { get; init; } = 6_000;
-    /// <summary>Most chat history messages loaded into a run (default 50, at least 1 after Resolve).</summary>
-    public int MaxHistoryMessages { get; init; } = 50;
-    /// <summary>Size limit of the compaction summary that replaces dropped messages (default 600, at least 64 after Resolve).</summary>
-    public int MaxSummaryTokens { get; init; } = 600;
+    /// <summary>
+    /// Context window of the model, in tokens, input and reserved output together. 0 (default) takes the context length the
+    /// provider's model list reports for the model; a positive value overrides it for every model. Resolve raises values below 256 to 256.
+    /// </summary>
+    public int MaxInputTokens { get; init; }
+    /// <summary>
+    /// What an agent whose own <see cref="Lari.AI.Core.Agents.Domain.AgentDefinition.TimeContext"/> is <c>None</c> is told about the
+    /// current moment (default <c>None</c>). A host sets it so that every agent knows today's date without each definition asking.
+    /// </summary>
+    public Lari.AI.Core.Agents.Domain.AgentTimeContext DefaultTimeContext { get; init; }
+    /// <summary>Context window assumed when neither a setting nor the provider's model list says how large it is (default 32000).</summary>
+    public int UnknownModelContextTokens { get; init; } = 32_000;
+    /// <summary>
+    /// Whether the older part of a conversation is replaced by a model-written summary once the request approaches the context
+    /// window (default true). The summary is stored with the conversation and reused by later turns.
+    /// </summary>
+    public bool SummarizeHistory { get; init; } = true;
+    /// <summary>Share of the input budget at which the older part of the conversation is summarized (default 0.80).</summary>
+    public double HistorySummaryTriggerRatio { get; init; } = 0.80d;
+    /// <summary>Share of the input budget the recent turns keep verbatim when the older part is summarized (default 0.30).</summary>
+    public double HistoryKeepRatio { get; init; } = 0.30d;
+
+    /// <summary>
+    /// Share of the input budget at which the older part of the history is summarized while the turn goes on, without waiting for
+    /// it, so that a later turn finds the summary ready. Only a history past <see cref="HistorySummaryTriggerRatio"/> is
+    /// summarized while the user waits. 0 turns the early summary off.
+    /// </summary>
+    public double HistorySummaryBackgroundRatio { get; init; } = 0.65d;
+    /// <summary>Largest conversation summary, in tokens (default 2000).</summary>
+    public int HistorySummaryTokens { get; init; } = 2_000;
+    /// <summary>
+    /// Whether the history summary is written in sections ordered by importance, cutting the least important section when it
+    /// comes back over its size (default false).
+    /// </summary>
+    public bool SectionedSummaries { get; init; }
+    /// <summary>
+    /// Whether the <see cref="CompactionStrategy.Summarized"/> compaction inside a run writes its summary like the history
+    /// summary does: same instructions, time limit and size handling (default false).
+    /// </summary>
+    public bool UnifiedSummaries { get; init; }
+    /// <summary>
+    /// Most attached images sent to the model in one request, newest first (default 8). Older ones stay as references, so the
+    /// cost of a long conversation with images stays bounded. 0 sends no image.
+    /// </summary>
+    public int MaxImagesPerRequest { get; init; } = 8;
+    /// <summary>Largest attached image sent to the model, in bytes (default 5 MiB).</summary>
+    public long MaxImageBytes { get; init; } = 5 * 1024 * 1024;
+    /// <summary>
+    /// Share of the input budget that attached files and long messages may fill for a run that cannot read files (default 0.50):
+    /// their content is then part of the request, newest first.
+    /// </summary>
+    public double AttachmentContextRatio { get; init; } = 0.50d;
+    /// <summary>Longest one summarizing model call may take (default 120 seconds).</summary>
+    public TimeSpan HistorySummaryTimeout { get; init; } = TimeSpan.FromSeconds(120);
+    /// <summary>
+    /// Tokens kept free for the answer. 0 (default) sizes it from the model's window: a tenth of the window, at least 2000 and at most
+    /// 16000, so a model with a large window keeps room for a long answer. A positive value fixes it for every model without its own
+    /// profile value. Resolve clamps it to 128 through the window minus 128, and the runtime also caps the requested output tokens to it.
+    /// </summary>
+    public int ReservedOutputTokens { get; init; }
+    /// <summary>Extra cap, in tokens, on the loaded chat history. 0 (default) sets none: the context window is the only limit.</summary>
+    public int MaxHistoryTokens { get; init; }
+    /// <summary>Extra cap on the number of chat history messages of a run. 0 (default) sets none.</summary>
+    public int MaxHistoryMessages { get; init; }
+    /// <summary>Size limit of the compaction summary that replaces dropped messages (default 1500, at least 64 after Resolve).</summary>
+    public int MaxSummaryTokens { get; init; } = 1_500;
+    /// <summary>
+    /// Most model calls one compaction summary may take (default 1, at most 8). With 1, history beyond what one call reads is left
+    /// out of the summary; above 1 it is read in parts, oldest first, each call carrying the summary of the parts before it.
+    /// </summary>
+    public int MaxSummaryPasses { get; init; } = 1;
     /// <summary>Largest tool result, in characters, kept inline in the transcript (default 16000, at least 256 after Resolve); a longer result is stored by reference.</summary>
     public int MaxToolResponseCharacters { get; init; } = 16_000;
     /// <summary>Whether the model is shown every tool or only those the caller may use (default Always).</summary>
     public ToolExposureMode ToolExposureMode { get; init; } = ToolExposureMode.Always;
+    /// <summary>Fewest module and MCP tools an agent needs for <see cref="ToolExposureMode.Deferred"/> to withhold them (default 10).</summary>
+    public int DeferredToolsMinimum { get; init; } = 10;
     /// <summary>Characters per token for the heuristic token counter when the model has no profile value (default 4). Resolve clamps it to 1.5 through 8.</summary>
     public double DefaultCharactersPerToken { get; init; } = 4d;
+
+    /// <summary>
+    /// Whether the characters-per-token ratio of each model is corrected from the input tokens the provider reports, which are counted
+    /// with the model's real tokenizer. It only ever lowers the ratio (counts more tokens) below the configured one, is kept in memory
+    /// per provider and model, and starts again with the process. Defaults to <c>false</c>.
+    /// </summary>
+    public bool CalibrateFromUsage { get; init; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> _observedRatios = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Requests estimated below this many tokens are not used: the fixed overhead of a request would dominate the ratio.</summary>
+    private const int MinimumCalibrationTokens = 500;
+
+    /// <summary>
+    /// Records what one request cost: <paramref name="estimatedTokens"/> is what the heuristic counted for it with
+    /// <paramref name="charactersPerToken"/>, <paramref name="reportedTokens"/> what the provider counted. Does nothing unless
+    /// <see cref="CalibrateFromUsage"/> is on.
+    /// </summary>
+    public void RecordInputUsage(ChatClientMetadata? metadata, double charactersPerToken, long estimatedTokens, long reportedTokens)
+    {
+        if (!CalibrateFromUsage || estimatedTokens < MinimumCalibrationTokens || reportedTokens <= 0 || charactersPerToken <= 0)
+        {
+            return;
+        }
+
+        var observed = Math.Clamp(charactersPerToken * estimatedTokens / reportedTokens, 1.5d, 8d);
+        // Smoothed, so one odd request does not decide the ratio alone.
+        _observedRatios.AddOrUpdate(CalibrationKey(metadata), observed, (_, previous) => previous + (observed - previous) * 0.3d);
+    }
+
+    private static string CalibrationKey(ChatClientMetadata? metadata) => $"{metadata?.ProviderName}/{metadata?.DefaultModelId}";
 
     /// <summary>
     /// Fraction of <see cref="RuntimeContextBudget.InputTokenBudget"/> at
@@ -77,6 +184,12 @@ public sealed record RuntimeContextOptions
     /// without crossing the trigger again, so the request prefix changes once and not on every round.
     /// </summary>
     public double CompactionTargetRatio { get; init; } = 0.60d;
+
+    /// <summary>
+    /// Input tokens at which <see cref="CompactionStrategy.ServerCompaction"/> runs, at least 50,000. <c>null</c> (default) uses
+    /// the provider's 150,000, or less for a small window.
+    /// </summary>
+    public int? ServerCompactionTriggerTokens { get; init; }
 
     /// <summary>Compaction algorithm (default Extractive).</summary>
     public CompactionStrategy Strategy { get; init; } = CompactionStrategy.Extractive;
@@ -95,17 +208,36 @@ public sealed record RuntimeContextOptions
         = new Dictionary<string, RuntimeModelContextOptions>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Builds the effective budget for a chat client: the matching profile wins over these defaults, then every value is clamped to a safe range. When the target ratio is not below the trigger ratio it is set to 70 percent of the trigger. InputTokenBudget is the window minus the reserved output.</summary>
-    public RuntimeContextBudget Resolve(ChatClientMetadata? metadata)
+    public RuntimeContextBudget Resolve(ChatClientMetadata? metadata) => Resolve(metadata, catalogContextTokens: null);
+
+    /// <summary>
+    /// The same, with the context length the provider's model list reports for the model. A setting (the model's profile, then
+    /// <see cref="MaxInputTokens"/>) wins over it; without both, <see cref="UnknownModelContextTokens"/> applies.
+    /// </summary>
+    public RuntimeContextBudget Resolve(ChatClientMetadata? metadata, long? catalogContextTokens)
     {
         var profile = FindProfile(metadata);
-        var maxInputTokens = Math.Max(256, profile?.MaxInputTokens ?? MaxInputTokens);
+        var window = ConfiguredContextTokens(metadata)
+            ?? (catalogContextTokens is > 0 ? (int)Math.Min(catalogContextTokens.Value, int.MaxValue) : UnknownModelContextTokens);
+        var maxInputTokens = Math.Max(256, window);
+        var configuredReserve = profile?.ReservedOutputTokens ?? (ReservedOutputTokens > 0 ? ReservedOutputTokens : AutomaticReservedOutputTokens(maxInputTokens));
+        var inputTokenBudget = Math.Max(128, maxInputTokens - Math.Clamp(
+            configuredReserve,
+            128,
+            Math.Max(128, maxInputTokens - 128)));
+        var maxHistoryTokens = profile?.MaxHistoryTokens ?? MaxHistoryTokens;
+        var maxHistoryMessages = profile?.MaxHistoryMessages ?? MaxHistoryMessages;
         var reservedOutputTokens = Math.Clamp(
-            profile?.ReservedOutputTokens ?? ReservedOutputTokens,
+            configuredReserve,
             128,
             Math.Max(128, maxInputTokens - 128));
         var charactersPerToken = profile?.CharactersPerToken is > 0
             ? profile.CharactersPerToken.Value
             : Math.Clamp(DefaultCharactersPerToken, 1.5d, 8d);
+        if (CalibrateFromUsage && _observedRatios.TryGetValue(CalibrationKey(metadata), out var observedRatio))
+        {
+            charactersPerToken = Math.Min(charactersPerToken, observedRatio);
+        }
 
         var triggerRatio = Math.Clamp(profile?.CompactionTriggerRatio ?? CompactionTriggerRatio, 0.1d, 1d);
         var targetRatio = Math.Clamp(profile?.CompactionTargetRatio ?? CompactionTargetRatio, 0.1d, 1d);
@@ -118,16 +250,29 @@ public sealed record RuntimeContextOptions
         return new RuntimeContextBudget(
             InputTokenBudget: Math.Max(128, maxInputTokens - reservedOutputTokens),
             ReservedOutputTokens: reservedOutputTokens,
-            MaxHistoryTokens: Math.Max(128, profile?.MaxHistoryTokens ?? MaxHistoryTokens),
-            MaxHistoryMessages: Math.Max(1, profile?.MaxHistoryMessages ?? MaxHistoryMessages),
+            MaxHistoryTokens: maxHistoryTokens > 0 ? Math.Max(128, maxHistoryTokens) : inputTokenBudget,
+            MaxHistoryMessages: maxHistoryMessages > 0 ? maxHistoryMessages : int.MaxValue,
             MaxSummaryTokens: Math.Max(64, profile?.MaxSummaryTokens ?? MaxSummaryTokens),
             MaxToolResponseCharacters: Math.Max(256, profile?.MaxToolResponseCharacters ?? MaxToolResponseCharacters),
             CharactersPerToken: charactersPerToken,
             CompactionTriggerRatio: triggerRatio,
             CompactionTargetRatio: targetRatio,
             Strategy: profile?.Strategy ?? Strategy,
-            SummarizationChatClientName: profile?.SummarizationChatClientName ?? SummarizationChatClientName);
+            SummarizationChatClientName: profile?.SummarizationChatClientName ?? SummarizationChatClientName,
+            MaxSummaryPasses: Math.Clamp(MaxSummaryPasses, 1, 8),
+            ServerCompactionTriggerTokens: ServerCompactionTriggerTokens);
     }
+
+    /// <summary>The reserved output for a window when no setting fixes it: a tenth of the window, between 2000 and 16000 tokens.</summary>
+    public static int AutomaticReservedOutputTokens(int contextWindowTokens)
+        => Math.Clamp(contextWindowTokens / 10, 2_000, 16_000);
+
+    /// <summary>Whether a setting says the model can view images; null when the provider's model list decides.</summary>
+    public bool? ConfiguredImageSupport(ChatClientMetadata? metadata) => FindProfile(metadata)?.SupportsImages;
+
+    /// <summary>The context window a setting fixes for the model (its profile, then the global one); null when the model list decides.</summary>
+    public int? ConfiguredContextTokens(ChatClientMetadata? metadata)
+        => FindProfile(metadata)?.MaxInputTokens ?? (MaxInputTokens > 0 ? MaxInputTokens : null);
 
     private RuntimeModelContextOptions? FindProfile(ChatClientMetadata? metadata)
     {
@@ -172,6 +317,8 @@ public sealed record RuntimeContextOptions
 /// </summary>
 public sealed record RuntimeModelContextOptions
 {
+    /// <summary>Whether the model can view images, for a provider whose model list does not say; null leaves it to the list.</summary>
+    public bool? SupportsImages { get; init; }
     /// <summary>Override of the context window for this model; null keeps the global value.</summary>
     public int? MaxInputTokens { get; init; }
     /// <summary>Override of the reserved output tokens; null keeps the global value.</summary>
@@ -197,12 +344,12 @@ public sealed record RuntimeModelContextOptions
 }
 
 /// <summary>
-/// The effective, clamped limits for one model, produced by <see cref="RuntimeContextOptions.Resolve"/>.
+/// The effective, clamped limits for one model, produced by <see cref="RuntimeContextOptions.Resolve(Microsoft.Extensions.AI.ChatClientMetadata?, long?)"/>.
 /// </summary>
 /// <param name="InputTokenBudget">Tokens available for the request: the window minus <paramref name="ReservedOutputTokens"/>, at least 128.</param>
 /// <param name="ReservedOutputTokens">Tokens kept free for the answer; also the cap on the requested output tokens.</param>
-/// <param name="MaxHistoryTokens">Token limit of the loaded chat history.</param>
-/// <param name="MaxHistoryMessages">Message limit of the loaded chat history.</param>
+/// <param name="MaxHistoryTokens">Token limit of the loaded chat history; the input budget when no cap is set.</param>
+/// <param name="MaxHistoryMessages">Message limit of the loaded chat history; <see cref="int.MaxValue"/> when no cap is set.</param>
 /// <param name="MaxSummaryTokens">Size limit of a compaction summary.</param>
 /// <param name="MaxToolResponseCharacters">Largest tool result kept inline, in characters.</param>
 /// <param name="CharactersPerToken">Ratio used by the heuristic token counter.</param>
@@ -210,6 +357,8 @@ public sealed record RuntimeModelContextOptions
 /// <param name="CompactionTargetRatio">Share of the input budget a compaction pass shrinks to; below the trigger ratio.</param>
 /// <param name="Strategy">The compaction algorithm.</param>
 /// <param name="SummarizationChatClientName">Chat client that writes summaries for the Summarized strategy.</param>
+/// <param name="MaxSummaryPasses">Most model calls one summary may take.</param>
+/// <param name="ServerCompactionTriggerTokens">Configured trigger of server compaction; null for the default.</param>
 public sealed record RuntimeContextBudget(
     int InputTokenBudget,
     int ReservedOutputTokens,
@@ -221,7 +370,9 @@ public sealed record RuntimeContextBudget(
     double CompactionTriggerRatio = 0.85d,
     double CompactionTargetRatio = 0.60d,
     CompactionStrategy Strategy = CompactionStrategy.Extractive,
-    string? SummarizationChatClientName = null)
+    string? SummarizationChatClientName = null,
+    int MaxSummaryPasses = 1,
+    int? ServerCompactionTriggerTokens = null)
 {
     /// <summary>
     /// Builds the <see cref="ITokenCounter"/> calibrated for this budget's
@@ -267,6 +418,16 @@ public static class ContextBudgetManager
     /// is still too large.
     /// </summary>
     public const string MemoryContextMarker = "<DURABLE_MEMORY_CONTEXT>";
+
+    /// <summary>The first line of the date or time block the runtime adds for an agent with a time context.</summary>
+    public const string TimeContextMarker = "<SYSTEM_TIME_CONTEXT>";
+
+    /// <summary>Opens the block of server facts of a turn (see <c>ITurnFactsProvider</c>).</summary>
+    public const string TurnFactsMarker = "<SYSTEM_SERVER_FACTS>";
+
+    internal const string TurnFactsClosingTag = "</SYSTEM_SERVER_FACTS>";
+
+    internal const string TimeContextClosingTag = "</SYSTEM_TIME_CONTEXT>";
 
     /// <summary>
     /// Shrinks the messages to fit <paramref name="maxTokens"/>, keeping a summary of at most <paramref name="maxSummaryTokens"/> tokens for what is dropped.
@@ -634,8 +795,39 @@ public static class ContextBudgetManager
         return shortened;
     }
 
-    private static bool IsMemoryBlock(ChatMessage message)
-        => MessageText(message).StartsWith(MemoryContextMarker, StringComparison.Ordinal);
+    /// <summary>
+    /// Whether <paramref name="message"/> is the recalled-memory block: tagged with <see cref="ChatMessageKinds.RecalledMemory"/>, or
+    /// (for a block that lost its tag) the exact shape the runtime writes, which starts with <see cref="MemoryContextMarker"/>,
+    /// ends with the closing tag and holds no tool result. A tool result, or a person's text that only starts with the tag, is not one.
+    /// The time context block counts too: it is dropped the same way.
+    /// </summary>
+    public static bool IsMemoryBlock(ChatMessage message)
+    {
+        if (HasKind(message, ChatMessageKinds.RecalledMemory))
+        {
+            return true;
+        }
+
+        if (HoldsToolResult(message))
+        {
+            return false;
+        }
+
+        var text = MessageText(message);
+        return (text.StartsWith(MemoryContextMarker, StringComparison.Ordinal)
+                && text.TrimEnd().EndsWith(MemoryContextClosingTag, StringComparison.Ordinal))
+            || (text.StartsWith(TimeContextMarker, StringComparison.Ordinal)
+                && text.TrimEnd().EndsWith(TimeContextClosingTag, StringComparison.Ordinal));
+    }
+
+    private const string MemoryContextClosingTag = "</DURABLE_MEMORY_CONTEXT>";
+
+    private static bool HoldsToolResult(ChatMessage message)
+        => message.Role == ChatRole.Tool || message.Contents.Any(content => content is FunctionResultContent);
+
+    private static bool HasKind(ChatMessage message, string kind)
+        => message.AdditionalProperties?.TryGetValue(ChatMessageKinds.MetadataKey, out var value) == true
+            && string.Equals(value?.ToString(), kind, StringComparison.Ordinal);
 
     // Recalled memory is removed whole: a cut block would lose its closing tags and half a record.
     private static bool TryRemoveMemoryBlock(List<ChatMessage> result)
@@ -678,7 +870,15 @@ public static class ContextBudgetManager
     /// Estimates the tokens of the message: its text divided by <paramref name="charactersPerToken"/> plus 4, at least 1.
     /// </summary>
     public static int EstimateTokens(ChatMessage message, double charactersPerToken)
-        => Math.Max(1, EstimateTextTokens(MessageText(message), charactersPerToken) + 4);
+        => Math.Max(1, EstimateTextTokens(MessageText(message), charactersPerToken) + 4
+            + message.Contents.Count(IsImage) * EstimatedImageTokens);
+
+    /// <summary>Tokens counted for one attached image: about what a large image costs a vision model.</summary>
+    public const int EstimatedImageTokens = 1_600;
+
+    private static bool IsImage(AIContent content)
+        => content is DataContent data && data.HasTopLevelMediaType("image")
+            || content is UriContent uri && uri.HasTopLevelMediaType("image");
 
     /// <summary>Estimates the tokens of all the messages.</summary>
     public static int EstimateTokens(IEnumerable<ChatMessage> messages, double charactersPerToken)
@@ -716,7 +916,26 @@ public static class ContextBudgetManager
     /// counter and the compactor never disagree on the underlying math.
     /// </summary>
     public static int EstimateTextTokens(string text, double charactersPerToken)
-        => (int)Math.Ceiling(text.Length / Math.Clamp(charactersPerToken, 1.5d, 8d));
+    {
+        var ratio = Math.Clamp(charactersPerToken, 1.5d, 8d);
+        // Tokenizers split other scripts much finer than Latin text: about one token per Chinese, Japanese or Korean character
+        // and two characters per token for the other non-Latin alphabets.
+        var dense = 0;
+        var alphabetic = 0;
+        foreach (var character in text)
+        {
+            if (character is >= '\u3000' and <= '\u9FFF' or >= '\uAC00' and <= '\uD7AF' or >= '\uF900' and <= '\uFAFF' or >= '\uFF00' and <= '\uFFEF')
+            {
+                dense++;
+            }
+            else if (character is >= '\u0370' and <= '\u1DFF')
+            {
+                alphabetic++;
+            }
+        }
+
+        return (int)Math.Ceiling((text.Length - dense - alphabetic) / ratio + alphabetic / Math.Min(ratio, 2d) + dense);
+    }
 
     /// <summary>Returns the text parts of the message joined by line breaks.</summary>
     public static string MessageText(ChatMessage message)
@@ -727,6 +946,7 @@ public static class ContextBudgetManager
                 TextContent text => text.Text,
                 FunctionCallContent call => $"{call.Name} {JsonSerializer.Serialize(call.Arguments)}",
                 FunctionResultContent result => result.Result?.ToString() ?? string.Empty,
+                DataContent or UriContent => "[attached file]",
                 _ => content.ToString() ?? string.Empty
              }));
 
@@ -764,38 +984,72 @@ public static class ContextBudgetManager
         double charactersPerToken,
         int maxSummaryTokens)
     {
-        // The last eight dropped messages, except that an earlier summary (always first among the dropped) is kept
-        // when there is one, so what it preserved is not lost on the next pass.
-        var window = dropped.Count > 0 && IsSummary(dropped[0])
-            ? dropped.Take(1).Concat(dropped.Skip(1).TakeLast(7))
-            : dropped.TakeLast(8);
-        var body = "Preserve these excerpts:\n"
+        // The last dropped messages, except that an earlier summary (always first among the dropped) is kept
+        // when there is one, so what it preserved is not lost on the next pass. The summary size decides how many
+        // excerpts fit: the messages are taken newest first until the budget of characters is used up.
+        var budgetCharacters = Math.Max(32, (int)(Math.Max(16, maxSummaryTokens) * Math.Clamp(charactersPerToken, 1.5d, 8d)));
+        var hasEarlierSummary = dropped.Count > 0 && IsSummary(dropped[0]);
+        var candidates = hasEarlierSummary ? dropped.Skip(1).ToList() : dropped.ToList();
+        var lines = new List<string>();
+        var used = hasEarlierSummary ? Math.Min(ExcerptCharacters, budgetCharacters / 4) : 0;
+        for (var index = candidates.Count - 1; index >= 0 && lines.Count < MaxExcerptMessages; index--)
+        {
+            var line = $"- {candidates[index].Role}: {Truncate(MessageText(candidates[index]), ExcerptCharacters)}";
+            if (used + line.Length > budgetCharacters * 3 / 4 && lines.Count > 0)
+            {
+                break;
+            }
+
+            lines.Add(line);
+            used += line.Length + 1;
+        }
+
+        lines.Reverse();
+        var left = candidates.Count - lines.Count;
+        var header = hasEarlierSummary
+            ? $"{dropped.Count - 1} earlier message(s) were left out of the context after an earlier summary; the last {lines.Count} are excerpted here."
+            : $"{candidates.Count} earlier message(s) were left out of the context; the last {lines.Count} are excerpted here.";
+        var body = header + (left > 0 ? $" {left} older message(s) are not shown." : string.Empty) + "\nPreserve these excerpts:\n"
             + string.Join(
                 "\n",
-                window.Select(message => IsSummary(message)
-                    ? Truncate(StripSummaryHeader(MessageText(message)), 320)
-                    : $"- {message.Role}: {Truncate(MessageText(message), 320)}"));
+                (hasEarlierSummary ? new[] { Truncate(StripSummaryHeader(MessageText(dropped[0])), ExcerptCharacters * 2) } : [])
+                    .Concat(lines));
         return FormatCompactionSummary(body, charactersPerToken, maxSummaryTokens);
     }
 
     /// <summary>The text of an earlier summary without its marker and excerpt header, so folding it in does not nest headers.</summary>
+    private const int MaxExcerptMessages = 24;
+    private const int ExcerptCharacters = 1_000;
+
     private static string StripSummaryHeader(string summary)
     {
         var body = summary[SummaryMarker.Length..].TrimStart();
         const string ExcerptHeader = "Preserve these excerpts:";
-        return body.StartsWith(ExcerptHeader, StringComparison.Ordinal)
-            ? body[ExcerptHeader.Length..].TrimStart()
-            : body;
+        var header = body.IndexOf(ExcerptHeader, StringComparison.Ordinal);
+        return header >= 0 ? body[(header + ExcerptHeader.Length)..].TrimStart() : body;
     }
 
     /// <summary>
     /// Whether <paramref name="message"/> is a compaction summary: tagged with <see cref="ChatMessageKinds.CompactionSummary"/>,
-    /// or (after a truncation that dropped the tag) starting with <see cref="SummaryMarker"/>, whatever its role.
+    /// or (for a summary that lost its tag) text that starts with <see cref="SummaryMarker"/> as a whole word and holds no tool result.
+    /// A tool result that only starts with the same words is not a summary.
     /// </summary>
     public static bool IsSummary(ChatMessage message)
-        => (message.AdditionalProperties?.TryGetValue(ChatMessageKinds.MetadataKey, out var kind) == true
-                && string.Equals(kind?.ToString(), ChatMessageKinds.CompactionSummary, StringComparison.Ordinal))
-            || MessageText(message).StartsWith(SummaryMarker, StringComparison.Ordinal);
+    {
+        if (HasKind(message, ChatMessageKinds.CompactionSummary))
+        {
+            return true;
+        }
+
+        if (HoldsToolResult(message))
+        {
+            return false;
+        }
+
+        var text = MessageText(message);
+        return text.StartsWith(SummaryMarker, StringComparison.Ordinal)
+            && (text.Length == SummaryMarker.Length || char.IsWhiteSpace(text[SummaryMarker.Length]));
+    }
 
     /// <summary>
     /// Prefixes <paramref name="body"/> with <see cref="SummaryMarker"/> and
@@ -819,7 +1073,12 @@ public static class ContextBudgetManager
     /// </summary>
     private static ChatMessage TruncateMessage(ChatMessage message, int remainingTokens, double charactersPerToken)
     {
-        var allowance = Math.Max(0, (int)(remainingTokens * charactersPerToken));
+        // A message in a dense script holds fewer characters per token than the ratio, so its character allowance is smaller.
+        var whole = MessageText(message);
+        var perToken = whole.Any(character => character >= '\u0370')
+            ? Math.Min(charactersPerToken, (double)whole.Length / Math.Max(1, EstimateTextTokens(whole, charactersPerToken)))
+            : charactersPerToken;
+        var allowance = Math.Max(0, (int)(remainingTokens * perToken));
         if (message.Contents.All(content => content is TextContent))
         {
             return new ChatMessage(message.Role, Truncate(MessageText(message), allowance))

@@ -29,7 +29,7 @@ test('the same input and date produce byte-identical output', () => {
   assert.equal(fs.readFileSync(a, 'utf8'), fs.readFileSync(b, 'utf8'));
 });
 
-test('only asOf changes between two dates', () => {
+test('only the asOf dates change between two dates', () => {
   const a = temp();
   const b = temp();
   run(a, '--as-of', '2026-11-24');
@@ -38,7 +38,11 @@ test('only asOf changes between two dates', () => {
   const second = JSON.parse(fs.readFileSync(b, 'utf8'));
   assert.equal(first.asOf, '2026-11-24');
   assert.equal(second.asOf, '2026-12-01');
+  const unverified = second.entries.filter((entry) => entry.status === 'unverified');
+  assert.ok(unverified.length > 0);
+  assert.ok(unverified.every((entry) => entry.asOf === '2026-12-01'));
   second.asOf = first.asOf;
+  for (const entry of unverified) entry.asOf = '2026-11-24';
   assert.deepEqual(first, second);
 });
 

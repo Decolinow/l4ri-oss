@@ -25,6 +25,7 @@ public static class InMemoryMemoryDefaultsExtensions
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IKeywordRetrievalBackend, InMemoryKeywordRetrievalBackend>());
         services.TryAddSingleton<IRagImportSettingsStore, InMemoryRagImportSettingsStore>();
+        services.TryAddSingleton<IRagSourceSettingsStore, InMemoryRagSourceSettingsStore>();
 
         return services;
     }

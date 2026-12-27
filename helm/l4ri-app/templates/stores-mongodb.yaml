@@ -142,6 +142,7 @@ spec:
       annotations:
         checksum/mongodb-tls: {{ include "l4ri-app.mongodb.tlsChecksum" . }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -195,13 +196,13 @@ spec:
           ports:
             - name: mongodb
               containerPort: 27017
-          # An authenticated ping; mongosh reads the password from the container environment, not the command line.
+          # An authenticated ping; the script reads the password from the environment, so it is in no command line.
           startupProbe:
             exec:
               command:
                 - /bin/sh
                 - -c
-                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} --eval 'db.getSiblingDB("admin").auth("root",process.env.MONGO_INITDB_ROOT_PASSWORD); db.adminCommand({ping:1}).ok' | grep -q 1
             periodSeconds: 5
             timeoutSeconds: 10
             failureThreshold: 60
@@ -210,7 +211,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} --eval 'db.getSiblingDB("admin").auth("root",process.env.MONGO_INITDB_ROOT_PASSWORD); db.adminCommand({ping:1}).ok' | grep -q 1
             periodSeconds: 10
             timeoutSeconds: 10
             failureThreshold: 6
@@ -219,7 +220,7 @@ spec:
               command:
                 - /bin/sh
                 - -c
-                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} -u root -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval 'db.adminCommand({ping:1}).ok' | grep -q 1
+                - HOME=/tmp mongosh --quiet {{ if $tlsEnabled }}--tls --tlsCAFile /etc/mongo-tls/{{ .Values.mongodb.tls.caKey }} --host localhost{{ else }}--host 127.0.0.1{{ end }} --eval 'db.getSiblingDB("admin").auth("root",process.env.MONGO_INITDB_ROOT_PASSWORD); db.adminCommand({ping:1}).ok' | grep -q 1
             periodSeconds: 20
             timeoutSeconds: 10
             failureThreshold: 6

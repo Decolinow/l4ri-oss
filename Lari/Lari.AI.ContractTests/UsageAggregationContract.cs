@@ -169,6 +169,52 @@ public static class UsageAggregationContract
     }
 
     /// <summary>
+    /// The spend of one brand equals the fold of the rows of that brand, over every window and with open bounds: rows of another brand,
+    /// without a brand or of another tenant are left out.
+    /// </summary>
+    public static async Task LedgerReconciliationEqualsTheFoldAsync(IEmbeddingUsageStore store)
+    {
+        var tenant = $"t-{Guid.NewGuid():N}";
+        string?[] runs = ["r1", " r1 ", "r2", null, "", "  "];
+        var rows = SeedLedger(tenant)
+            .Select((row, index) => row with { RunId = runs[index % runs.Length], RootRunId = index % 4 == 0 ? runs[index / 4 % runs.Length] : null })
+            .ToArray();
+        foreach (var row in rows) await store.RecordAsync(row, Ct);
+        var from = Day0;
+        var to = Day0.AddDays(1);
+
+        var actual = await store.AggregateForReconciliationAsync(tenant, from, to, cancellationToken: Ct);
+
+        var expected = UsageReconciliationFold.FromLedger(rows.Where(row => row.Timestamp >= from && row.Timestamp < to));
+        Assert.Equal(expected, UsageReconciliationFold.Ordered(actual.Rows));
+        Assert.False(actual.Truncated);
+    }
+
+    public static async Task LedgerSumByBrandEqualsTheFoldAsync(IEmbeddingUsageStore store)
+    {
+        var tenant = $"t-{Guid.NewGuid():N}";
+        var other = $"o-{Guid.NewGuid():N}";
+        string?[] brands = ["brand-a", "brand-b", null];
+        var rows = SeedLedger(tenant).Select((row, index) => row with { BrandId = brands[index % brands.Length] }).ToArray();
+        foreach (var row in rows) await store.RecordAsync(row, Ct);
+        foreach (var row in SeedLedger(other).Take(30)) await store.RecordAsync(row with { BrandId = "brand-a" }, Ct);
+        var ofBrand = rows.Where(row => row.BrandId == "brand-a").ToArray();
+
+        foreach (var (since, until) in Windows())
+        {
+            var window = ofBrand.Where(row => row.Timestamp >= since && row.Timestamp < until);
+            Assert.Equal(
+                UsageRollupFold.SumLedger(window).OrderBy(SumKey).ToArray(),
+                (await store.SumByBrandAsync(tenant, "brand-a", since, until, Ct)).OrderBy(SumKey).ToArray());
+        }
+
+        Assert.Equal(
+            UsageRollupFold.SumLedger(ofBrand).OrderBy(SumKey).ToArray(),
+            (await store.SumByBrandAsync(tenant, "brand-a", cancellationToken: Ct)).OrderBy(SumKey).ToArray());
+        Assert.Empty(await store.SumByBrandAsync(tenant, "brand-z", cancellationToken: Ct));
+    }
+
+    /// <summary>
     /// The service tier a call was served in is stored on the row and comes back unchanged; a row without one has none. The rollups do not group by it:
     /// rows of different tiers of one agent and model are one rollup row.
     /// </summary>
@@ -250,6 +296,35 @@ public static class UsageAggregationContract
         Assert.Equal(0, await store.DeleteBeforeAsync(tenant, Day0.AddMinutes(8), 100, Ct));
         Assert.Equal(2, (await ReadAllAsync(store, tenant, null, null, 100)).Count);
         Assert.Single(await ReadAllAsync(store, other, null, null, 100));
+    }
+
+    /// <summary>A delete by id removes the listed rows of the tenant only; an unknown id, another tenant's id and an empty list delete nothing.</summary>
+    public static async Task DeleteByIdsRemovesTheListedRowsOfTheTenantAsync(IEmbeddingUsageStore ledger, IGenerationUsageStore generation)
+    {
+        var tenant = $"t-{Guid.NewGuid():N}";
+        var other = $"o-{Guid.NewGuid():N}";
+        var rows = Enumerable.Range(0, 3)
+            .Select(i => new EmbeddingUsageRecord(Guid.NewGuid(), tenant, EmbeddingUsagePurpose.ChatCompletion, 1, Timestamp: Day0.AddMinutes(i)))
+            .ToArray();
+        var foreign = new EmbeddingUsageRecord(Guid.NewGuid(), other, EmbeddingUsagePurpose.ChatCompletion, 1, Timestamp: Day0);
+        foreach (var row in rows.Append(foreign)) await ledger.RecordAsync(row, Ct);
+
+        Assert.True(ledger.SupportsDeleteByIds);
+        Assert.Equal(0, await ledger.DeleteByIdsAsync(tenant, [], Ct));
+        Assert.Equal(2, await ledger.DeleteByIdsAsync(tenant, [rows[0].Id, rows[2].Id, foreign.Id, Guid.NewGuid()], Ct));
+        Assert.Equal(rows[1].Id, Assert.Single(await ReadAllAsync(ledger, tenant, null, null, 100)).Id);
+        Assert.Single(await ReadAllAsync(ledger, other, null, null, 100));
+
+        var kept = new GenerationUsageRecord(Guid.NewGuid(), tenant, new GenerationUsageLineItem("image:per_image", "fal", 1m, 1m, 1m), Timestamp: Day0);
+        var gone = new GenerationUsageRecord(Guid.NewGuid(), tenant, new GenerationUsageLineItem("image:per_image", "fal", 1m, 1m, 1m), Timestamp: Day0);
+        var theirs = new GenerationUsageRecord(Guid.NewGuid(), other, new GenerationUsageLineItem("image:per_image", "fal", 1m, 1m, 1m), Timestamp: Day0);
+        foreach (var row in new[] { kept, gone, theirs }) await generation.RecordAsync(row, Ct);
+
+        Assert.True(generation.SupportsDeleteByIds);
+        Assert.Equal(0, await generation.DeleteByIdsAsync(tenant, [], Ct));
+        Assert.Equal(1, await generation.DeleteByIdsAsync(tenant, [gone.Id, theirs.Id], Ct));
+        Assert.Equal(kept.Id, Assert.Single(await generation.ListPageAsync(tenant, null, null, null, 100, Ct)).Id);
+        Assert.Single(await generation.ListPageAsync(other, null, null, null, 100, Ct));
     }
 
     public static async Task LedgerUpdateCostsRewritesTheCostFieldsInPlaceAsync(IEmbeddingUsageStore store)

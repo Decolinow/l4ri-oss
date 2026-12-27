@@ -22,7 +22,7 @@ public sealed class RedisFrontedBudgetReservationStoreContractTests : BudgetRese
     private BudgetHoldMirrorQueue? _queue;
 
     private RedisFrontedBudgetReservationStore NewLayer(IConnectionMultiplexer connection, InMemoryBudgetReservationStore durable, BudgetHoldMirrorQueue queue)
-        => new(connection, durable, queue, new RedisBudgetHoldLayerOptions { FlushInterval = TimeSpan.FromMilliseconds(100) });
+        => new(connection, durable, queue, new RedisBudgetHoldLayerOptions { FlushInterval = TimeSpan.FromMilliseconds(100), StoreTimeout = TimeSpan.FromSeconds(10) });
 
     protected override async Task<IBudgetReservationStore?> CreateStoreAsync()
     {
@@ -77,7 +77,7 @@ public sealed class RedisFrontedBudgetReservationStoreContractTests : BudgetRese
         var layer = Layer();
         var tenant = "tenant-" + Guid.NewGuid().ToString("N");
         var hold = Hold(tenant, 40);
-        using var mirror = new BudgetHoldMirrorService(_queue!, _durable!, new RedisBudgetHoldLayerOptions { FlushInterval = TimeSpan.FromMilliseconds(100) });
+        using var mirror = new BudgetHoldMirrorService(_queue!, _durable!, new RedisBudgetHoldLayerOptions { FlushInterval = TimeSpan.FromMilliseconds(100), StoreTimeout = TimeSpan.FromSeconds(10) });
         await mirror.StartAsync(Ct);
         try
         {

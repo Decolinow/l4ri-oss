@@ -11,6 +11,8 @@ namespace Lari.AI.Core.Billing.Domain;
 /// <param name="Currency">ISO 4217 currency code. Defaults to USD.</param>
 /// <param name="Tiers">Higher rates that apply when the prompt reaches a threshold; <c>null</c> for none.</param>
 /// <param name="PricePer1MCacheWrite1h">Price of cache writes with the one-hour lifetime; <c>null</c> prices those tokens at the cache-write rate.</param>
+/// <param name="EffectiveFrom">The first day this price applies; <c>null</c> when it has applied since before the catalog recorded dates.</param>
+/// <param name="EarlierPrices">The prices this one replaced, each with its own <paramref name="EffectiveFrom"/>; <c>null</c> when the price never changed. See <see cref="AtDate"/>.</param>
 /// <param name="ServiceTierPrices">The complete price of the same model per non-default service tier (priority, flex, reserved), keyed by tier name. A tier missing here has no known price; see <see cref="ForServiceTier"/>.</param>
 public sealed record ModelPricing(
     string ModelName,
@@ -24,8 +26,25 @@ public sealed record ModelPricing(
     decimal? PricePer1MCacheWrite1h = null,
     // The full price of the same model per non-default service tier (priority, flex, reserved), keyed by tier name.
     // A tier missing here has no known price: see ForServiceTier.
-    IReadOnlyDictionary<string, ModelPricing>? ServiceTierPrices = null)
+    IReadOnlyDictionary<string, ModelPricing>? ServiceTierPrices = null,
+    DateOnly? EffectiveFrom = null,
+    IReadOnlyList<ModelPricing>? EarlierPrices = null)
 {
+    /// <summary>
+    /// The price that applied on <paramref name="day"/>: the version with the latest <see cref="EffectiveFrom"/> that is not after the day.
+    /// A day before every dated version gets the oldest version; a price without history is returned as it is.
+    /// </summary>
+    public ModelPricing AtDate(DateOnly day)
+    {
+        if (EarlierPrices is not { Count: > 0 }) return this;
+        var versions = new List<ModelPricing>(EarlierPrices.Count + 1) { this };
+        versions.AddRange(EarlierPrices);
+        var ordered = versions.OrderByDescending(version => version.EffectiveFrom ?? DateOnly.MinValue).ToList();
+        var match = ordered.FirstOrDefault(version => (version.EffectiveFrom ?? DateOnly.MinValue) <= day) ?? ordered[^1];
+        // The version the caller gets is a plain price; the history stays on the current one.
+        return match;
+    }
+
     /// <summary>
     /// The price that applies to a call the provider served in <paramref name="serviceTier"/>: this price for the default
     /// tier (a null or empty tier is the default), the tier's own price when one is known, and <c>null</c> otherwise.

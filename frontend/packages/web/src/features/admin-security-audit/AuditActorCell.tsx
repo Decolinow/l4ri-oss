@@ -4,6 +4,7 @@ import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import type { SecurityAuditEntry } from '../../types';
 import type { UserLabelSource } from '../../utils/userLabels';
 import { describeAuditActor } from './auditActor';
+import { t } from '../../i18n';
 
 /** The Actor cell: who did it, cut with an ellipsis (the tooltip has the rest), and a copy button when the text stands in for an id. */
 export function AuditActorCell({ entry, users }: { entry: SecurityAuditEntry; users?: readonly UserLabelSource[] | null }) {
@@ -36,12 +37,12 @@ export function AuditActorCell({ entry, users }: { entry: SecurityAuditEntry; us
     <span className="audit-actor">
       <Tooltip title={label.tooltip ?? label.text}>{text}</Tooltip>
       {label.copyValue ? (
-        <Tooltip title={copied ? 'Copied' : 'Copy the user id'}>
+        <Tooltip title={copied ? t('Copied') : t('Copy the user id')}>
           <Button
             type="text"
             size="small"
-            aria-label="Copy the user id"
-            icon={copied ? <CheckOutlined /> : <CopyOutlined />}
+            aria-label={t('Copy the user id')}
+            icon={copied ? <CheckOutlined aria-hidden /> : <CopyOutlined aria-hidden />}
             onClick={(event) => { event.stopPropagation(); void copy(); }}
           />
         </Tooltip>

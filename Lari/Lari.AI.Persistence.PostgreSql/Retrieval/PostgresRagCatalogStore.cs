@@ -174,6 +174,28 @@ public sealed class PostgresRagCatalogStore : PostgresStoreBase, IRagCatalogStor
     }
 
     /// <inheritdoc />
+    /// <remarks>The text of the document and of the version it replaces is emptied by the database, so it is not sent.</remarks>
+    public async ValueTask<IReadOnlyList<RagDocumentRecord>> ListDocumentSummariesAsync(
+        Guid collectionId, string tenantId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(SummaryListSql, connection);
+        command.Parameters.AddWithValue("collection", collectionId);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        return await ReadDocumentsAsync(command, cancellationToken);
+    }
+
+    internal const string SummaryListSql = """
+        SELECT CASE WHEN jsonb_typeof(data->'PreviousVersion') = 'object'
+                    THEN jsonb_set(jsonb_set(data, '{Content}', '""'), '{PreviousVersion,Content}', '""')
+                    ELSE jsonb_set(data, '{Content}', '""') END AS data,
+               claimed_by, claim_expires_at, chunks_done
+        FROM lari_rag_documents
+        WHERE collection_id = @collection AND tenant_id = @tenant
+        ORDER BY updated_at DESC, document_id
+        """;
+
+    /// <inheritdoc />
     /// <remarks>An <c>INSERT ... ON CONFLICT (document_id) DO UPDATE</c> that only applies when the stored row has the same tenant. A second document with the same content hash in the same collection is refused by a unique index.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
     /// <exception cref="UnauthorizedAccessException">A document with the same id belongs to another tenant.</exception>
@@ -222,8 +244,9 @@ public sealed class PostgresRagCatalogStore : PostgresStoreBase, IRagCatalogStor
         {
             // Another writer stored the same content in this collection first: name the document that holds it.
             await using var lookup = new NpgsqlCommand(
-                $"SELECT {DocumentColumns} FROM lari_rag_documents WHERE collection_id = @collection AND content_hash = @hash AND document_id <> @id",
+                DuplicateContentSql,
                 connection);
+            lookup.Parameters.AddWithValue("tenant", document.TenantId);
             lookup.Parameters.AddWithValue("collection", document.CollectionId);
             lookup.Parameters.AddWithValue("hash", hash);
             lookup.Parameters.AddWithValue("id", document.Id);
@@ -236,6 +259,9 @@ public sealed class PostgresRagCatalogStore : PostgresStoreBase, IRagCatalogStor
             throw new RagDuplicateDocumentException(document.CollectionId, hash, other.Id, other.Title, other.Status);
         }
     }
+
+    internal static string DuplicateContentSql =>
+        $"SELECT {DocumentColumns} FROM lari_rag_documents WHERE tenant_id = @tenant AND collection_id = @collection AND content_hash = @hash AND document_id <> @id";
 
     private const string ContentHashIndexName = "ux_lari_rag_documents_collection_hash";
 

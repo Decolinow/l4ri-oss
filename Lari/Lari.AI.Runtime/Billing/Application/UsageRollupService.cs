@@ -2,6 +2,7 @@ using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Shared.Concurrency;
+using Lari.AI.Runtime.Shared.Concurrency;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -168,26 +169,50 @@ public sealed class UsageRollupService : BackgroundService
 
         await using (handle)
         {
-            var result = await RollTenantAsync(tenantId, cancellationToken);
-            if (_retention is not { IsActive: true })
+            if (handle is null)
             {
-                return result;
+                return await RollAndRetainTenantAsync(tenantId, cancellationToken);
             }
 
-            // The retention runs after the rollup pass, under the same lease, and never fails the rollup pass.
-            try
+            // A tenant with a lot of data can take longer than the lease: it is renewed while the pass runs, and a pass that loses it stops.
+            UsageRollupPassResult? outcome = null;
+            var held = await DistributedLockRenewal.RunWithRenewalAsync(
+                handle,
+                _time,
+                async token => outcome = await RollAndRetainTenantAsync(tenantId, token),
+                cancellationToken);
+            if (held)
             {
-                await _retention.RunTenantAsync(tenantId, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                LariDiagnostics.RecordRollupFailure("retention");
-                _logger?.LogError(exception, "The usage retention of a tenant failed; it is tried again at the next interval.");
-                return result with { Failures = result.Failures + 1 };
+                return outcome;
             }
 
+            _logger?.LogWarning("The lease of the usage rollup of a tenant was lost while the pass ran; another replica may run it, and it stopped.");
+            LariDiagnostics.RecordRollupFailure("lease_lost");
+            return (outcome ?? new UsageRollupPassResult(1, 0, 0)) with { Failures = (outcome?.Failures ?? 0) + 1 };
+        }
+    }
+
+    private async Task<UsageRollupPassResult> RollAndRetainTenantAsync(string tenantId, CancellationToken cancellationToken)
+    {
+        var result = await RollTenantAsync(tenantId, cancellationToken);
+        if (_retention is not { IsActive: true })
+        {
             return result;
         }
+
+        // The retention runs after the rollup pass, under the same lease, and never fails the rollup pass.
+        try
+        {
+            await _retention.RunTenantAsync(tenantId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LariDiagnostics.RecordRollupFailure("retention");
+            _logger?.LogError(exception, "The usage retention of a tenant failed; it is tried again at the next interval.");
+            return result with { Failures = result.Failures + 1 };
+        }
+
+        return result;
     }
 
     private async Task<UsageRollupPassResult> RollTenantAsync(string tenantId, CancellationToken cancellationToken)

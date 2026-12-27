@@ -41,6 +41,33 @@ public interface IEmbeddingUsageStore
         CancellationToken cancellationToken = default)
         => ValueTask.FromResult<IReadOnlyList<RunCostSummary>>([]);
 
+    /// <summary>
+    /// Lists the rows of the tenant that carry <paramref name="brandId"/> (<see cref="EmbeddingUsageRecord.BrandId"/>), oldest first,
+    /// up to <paramref name="limit"/> rows, inside the inclusive <paramref name="since"/> and <paramref name="until"/> window. Rows
+    /// without a brand never match. The durable first-party stores filter in the query and compare the id as written; the in-memory
+    /// store and the default member ignore case. The default reads the window through <see cref="ListPageAsync"/> and filters in
+    /// memory, so a host store that does not override it keeps working.
+    /// </summary>
+    async ValueTask<IReadOnlyList<EmbeddingUsageRecord>> ListByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? until = null,
+        int limit = 5000,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        var matches = new List<EmbeddingUsageRecord>();
+        await foreach (var row in ReadWindowAsync(tenantId, since, until?.AddTicks(1), cancellationToken))
+        {
+            if (!string.Equals(row.BrandId, brandId, StringComparison.OrdinalIgnoreCase)) continue;
+            matches.Add(row);
+            if (matches.Count >= limit) break;
+        }
+
+        return matches;
+    }
+
     /// <summary>The most rows the default <see cref="ListPageAsync"/> reads from <see cref="ListAsync"/>.</summary>
     public const int FallbackReadLimit = 5000;
 
@@ -122,6 +149,58 @@ public interface IEmbeddingUsageStore
         return UsageRollupFold.SumLedger(rows);
     }
 
+    /// <summary>
+    /// The spend of one brand: the <see cref="SumAsync"/> totals (per user, agent and currency, without
+    /// <see cref="EmbeddingUsagePurpose.GenerationUnpriced"/>, no row limit) of only the rows that carry <paramref name="brandId"/>,
+    /// matched as <see cref="ListByBrandAsync"/> of the same store matches it. Both bounds are optional; <paramref name="since"/> is
+    /// inclusive and <paramref name="untilExclusive"/> exclusive. The first-party stores group in the database; the default folds over
+    /// <see cref="ListPageAsync"/>.
+    /// </summary>
+    async ValueTask<IReadOnlyList<UsageLedgerTotal>> SumByBrandAsync(
+        string tenantId,
+        string brandId,
+        DateTimeOffset? since = null,
+        DateTimeOffset? untilExclusive = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(brandId);
+        var rows = new List<EmbeddingUsageRecord>();
+        await foreach (var row in ReadWindowAsync(tenantId, since, untilExclusive, cancellationToken))
+        {
+            if (string.Equals(row.BrandId, brandId, StringComparison.OrdinalIgnoreCase)) rows.Add(row);
+        }
+
+        return UsageRollupFold.SumLedger(rows);
+    }
+
+    /// <summary>
+    /// The tenant's rows of the window grouped by run tree (root run, else run), purpose and currency, for the usage reconciliation.
+    /// <paramref name="since"/> is inclusive and <paramref name="untilExclusive"/> exclusive. The first-party durable stores group in the
+    /// database; the default is <see cref="UsageReconciliationFold"/> over at most <paramref name="maxRows"/> rows of <see cref="ListPageAsync"/>.
+    /// </summary>
+    async ValueTask<UsageReconciliationAggregate> AggregateForReconciliationAsync(
+        string tenantId,
+        DateTimeOffset since,
+        DateTimeOffset untilExclusive,
+        long maxRows = 5_000_000,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = new List<EmbeddingUsageRecord>();
+        var truncated = false;
+        await foreach (var row in ReadWindowAsync(tenantId, since, untilExclusive, cancellationToken))
+        {
+            if (rows.Count >= maxRows)
+            {
+                truncated = true;
+                break;
+            }
+
+            rows.Add(row);
+        }
+
+        return new UsageReconciliationAggregate(UsageReconciliationFold.FromLedger(rows), truncated);
+    }
+
     /// <summary>How many rows the tenant has per UTC day inside the window (oldest day first). The default folds over <see cref="ListPageAsync"/>.</summary>
     async ValueTask<IReadOnlyList<UsageDayCount>> CountByDayAsync(
         string tenantId,
@@ -169,6 +248,22 @@ public interface IEmbeddingUsageStore
         int limit,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException($"{GetType().Name} cannot delete ledger rows.");
+
+    /// <summary>
+    /// Whether <see cref="DeleteByIdsAsync"/> works. Raw-row retention then deletes exactly the rows it checked, so a row written while it
+    /// deletes is kept; with a store that answers <see langword="false"/> (the default) it deletes by time with <see cref="DeleteBeforeAsync"/>.
+    /// </summary>
+    bool SupportsDeleteByIds => false;
+
+    /// <summary>
+    /// Deletes the ledger rows of the tenant with these ids and returns how many were deleted; an unknown id or one of another tenant is
+    /// ignored. A store that cannot do it throws <see cref="NotSupportedException"/> and leaves <see cref="SupportsDeleteByIds"/> false.
+    /// </summary>
+    ValueTask<int> DeleteByIdsAsync(
+        string tenantId,
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"{GetType().Name} cannot delete ledger rows by id.");
 
     /// <summary>Reads the window page by page; since is inclusive and untilExclusive exclusive (either may be open).</summary>
     private async IAsyncEnumerable<EmbeddingUsageRecord> ReadWindowAsync(

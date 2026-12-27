@@ -29,12 +29,25 @@ public sealed record ToolDescriptor(
     public bool RequiresApproval { get; init; }
 
     /// <summary>
-    /// True when a call needs approval: either <see cref="RequiresApproval"/> is set, or the risk is
+    /// Statements a person must make to approve a call; <c>null</c> for a plain yes or no. A tool with a requirement always
+    /// needs approval and cannot run in the background. See <c>docs/runtime/tool-approval-attestation.md</c>.
+    /// </summary>
+    public ApprovalRequirement? ApprovalRequirement { get; init; }
+
+    /// <summary>
+    /// True when a call needs approval: either <see cref="RequiresApproval"/> or <see cref="ApprovalRequirement"/> is set, or the risk is
     /// <see cref="ToolRisk.Destructive"/> or <see cref="ToolRisk.Privileged"/>. Approval gates must use this
     /// property so that a high-risk tool cannot run unapproved because its flag was forgotten.
     /// </summary>
     public bool EffectiveRequiresApproval =>
-        RequiresApproval || Risk is ToolRisk.Destructive or ToolRisk.Privileged;
+        RequiresApproval || ApprovalRequirement is not null || Risk is ToolRisk.Destructive or ToolRisk.Privileged;
+
+    /// <summary>
+    /// True when the arguments of this tool must never be shown to an approver, not even redacted (the arguments are the secret).
+    /// Defaults to <c>false</c>: a call that waits for approval shows its redacted arguments to the people allowed to decide it,
+    /// and only the short summary otherwise.
+    /// </summary>
+    public bool HideApprovalArguments { get; init; }
 
     /// <summary>
     /// Whether a call runs inside the model turn (<see cref="ToolExecutionMode.Inline"/>, the default) or is recorded as a durable
@@ -55,6 +68,33 @@ public sealed record ToolDescriptor(
     public bool IsRetrySafe => IsIdempotent || Risk == ToolRisk.ReadOnly;
 
     /// <summary>
+    /// True for a tool the model calls repeatedly with the same arguments while it waits for something to change (job status,
+    /// queue length). Identical calls of such a tool do not count toward the run's repeated-call stop; the iteration and tool-call
+    /// limits still apply. Defaults to <c>false</c>.
+    /// </summary>
+    public bool IsPolling { get; init; }
+
+    /// <summary>
+    /// True when a call spends money outside the model usage (for example a paid image, video or voice generation).
+    /// <c>RuntimeLimits.MaxPaidToolCallsPerRun</c> caps these calls for one root run, whichever agent of the delegation tree
+    /// makes them. Defaults to <c>false</c>.
+    /// </summary>
+    public bool IsPaid { get; init; }
+
+    /// <summary>
+    /// Asks the model provider to guarantee that the arguments match the schema (Anthropic <c>strict: true</c>). Needs a closed
+    /// schema; a provider that cannot do it sends the tool without the guarantee. Defaults to <c>false</c>.
+    /// </summary>
+    public bool Strict { get; init; }
+
+    /// <summary>
+    /// Releases the tool to be called from code the model runs on the provider's servers, when the agent and the installation
+    /// allow code execution. Only a read-only tool that needs no approval, is not paid and is not <see cref="Strict"/> can be
+    /// released. Defaults to <c>false</c>.
+    /// </summary>
+    public bool AllowCodeCalls { get; init; }
+
+    /// <summary>
     /// Whether a call may run at the same time as other calls of the same turn. Defaults to <c>true</c>.
     /// </summary>
     public bool IsParallelSafe { get; init; } = true;
@@ -66,6 +106,9 @@ public sealed record ToolDescriptor(
     public IReadOnlyList<string> RequiredPermissions { get; init; } = Array.Empty<string>();
     /// <summary>Name of the module that provides the tool; <c>null</c> for a tool no module owns.</summary>
     public string? OwnerModule { get; init; }
+
+    /// <summary>True for a tool of an MCP server; <see cref="ToolExposureMode.Deferred"/> loads it on demand.</summary>
+    public bool FromMcpServer { get; init; }
 
     /// <summary>
     /// JSON Schema (object) for the arguments. When null, consumers derive a schema from <see cref="Parameters"/>.

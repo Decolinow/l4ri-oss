@@ -11,15 +11,14 @@ namespace Lari.AI.Persistence.MongoDB.Billing;
 /// Durable <see cref="IBudgetReservationStore"/> in the <c>budget_holds</c> collection: one document per tenant
 /// <c>{ _id: tenant, version, holds: [ { id, user, agent, unit, currency, amount, expiresAt } ], expireAt }</c>. The bundled MongoDB is a
 /// single node without a replica set, so there are no multi-document transactions and the check and the hold must be one document
-/// operation: <see cref="TryHoldAsync"/> reads the document, drops the expired holds, evaluates the constraints in memory with
-/// <see cref="BudgetHoldEvaluator"/> and writes with a compare-and-set on <c>version</c>; a lost race (another replica wrote first) retries the
-/// loop with jitter, at most <see cref="MaxAttempts"/> times, then throws <see cref="TimeoutException"/>. A TTL index on <c>expireAt</c> (the
-/// latest hold expiry plus five minutes) removes the documents of idle tenants.
+/// operation: <see cref="TryHoldAsync"/> is one <c>findOneAndUpdate</c> whose pipeline drops the expired holds, applies the rule of
+/// <see cref="BudgetHoldEvaluator"/> on the server and appends the hold only when it fits. The server serializes the writers of a document,
+/// so callers that compete for one tenant wait their turn instead of losing a race and retrying. A TTL index on <c>expireAt</c> (the latest
+/// hold expiry plus five minutes) removes the documents of idle tenants.
 /// </summary>
 public sealed class MongoBudgetReservationStore : IBudgetReservationStore, IMongoCollectionMigration
 {
     private const string CollectionName = "budget_holds";
-    private const int MaxAttempts = 8;
     private static readonly TimeSpan DocumentGrace = TimeSpan.FromMinutes(5);
 
     private readonly IMongoCollection<BsonDocument> _documents;
@@ -47,7 +46,7 @@ public sealed class MongoBudgetReservationStore : IBudgetReservationStore, IMong
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc/>
-    /// <remarks>Evaluates the hold against the tenant's live holds and, when accepted, stores it with a version compare-and-set. Throws <see cref="LariException"/> (<c>BudgetExceeded</c>) when the tenant already has the maximum number of live holds, and <see cref="TimeoutException"/> when the document stays contended after the retries.</remarks>
+    /// <remarks>Checks and stores the hold in one atomic update of the tenant document, however many callers compete for it. Throws <see cref="LariException"/> (<c>BudgetExceeded</c>) when the tenant already has the maximum number of live holds. Cancelling after the update was sent may leave the hold stored until it expires or is released.</remarks>
     public async ValueTask<BudgetHoldResult> TryHoldAsync(
         BudgetHold hold,
         IReadOnlyList<BudgetHoldConstraint> constraints,
@@ -57,71 +56,135 @@ public sealed class MongoBudgetReservationStore : IBudgetReservationStore, IMong
     {
         ArgumentNullException.ThrowIfNull(hold);
         ArgumentNullException.ThrowIfNull(constraints);
+        cancellationToken.ThrowIfCancellationRequested();
         var normalized = hold with { Currency = BudgetHoldEvaluator.NormalizeCurrency(hold.Unit, hold.Currency) };
-        for (var attempt = 0; attempt < MaxAttempts; attempt++)
+        var now = _clock.GetUtcNow();
+        var attempt = Guid.NewGuid().ToString("N");
+
+        var document = await _documents.FindOneAndUpdateAsync(
+            Builders<BsonDocument>.Filter.Eq("_id", normalized.TenantId),
+            Builders<BsonDocument>.Update.Pipeline(PipelineDefinition<BsonDocument, BsonDocument>.Create(
+                HoldStages(normalized, constraints, mode, minimum, now, attempt))),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After },
+            cancellationToken).ConfigureAwait(false);
+
+        // The server's decision is the one that counts: the hold is stored only when the document carries this attempt's mark, and then it is
+        // the last one. The evaluator runs on the holds the decision saw, to report the room left or the constraint that refused.
+        var stored = document.TryGetValue("write", out var mark) && mark.AsString == attempt;
+        var holds = document["holds"].AsBsonArray.Select(item => Read(normalized.TenantId, item.AsBsonDocument)).ToList();
+        var live = (stored ? holds.SkipLast(1) : holds).Where(item => item.ExpiresAt > now).ToList();
+        var result = BudgetHoldEvaluator.Evaluate(live, normalized, constraints, mode, minimum);
+        if (stored)
         {
-            var document = await _documents
-                .Find(Builders<BsonDocument>.Filter.Eq("_id", normalized.TenantId))
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            var version = document?.GetValue("version", 0L).ToInt64() ?? 0L;
-            var now = _clock.GetUtcNow();
-            var live = document is null
-                ? []
-                : document["holds"].AsBsonArray.Select(item => Read(normalized.TenantId, item.AsBsonDocument)).Where(item => item.ExpiresAt > now).ToList();
-
-            var result = BudgetHoldEvaluator.Evaluate(live, normalized, constraints, mode, minimum);
-            if (!result.Accepted)
-            {
-                return result;
-            }
-
-            if (live.Count >= _maxPerTenant)
-            {
-                throw new LariException(
-                    LariErrorCategory.BudgetExceeded,
-                    $"Too many model calls are in flight for this tenant ({_maxPerTenant} holds); the call is not sent. Try again when running calls finish.");
-            }
-
-            live.Add(normalized with { Amount = result.Granted });
-            var holds = new BsonArray(live.Select(Write));
-            var expireAt = live.Max(item => item.ExpiresAt).UtcDateTime + DocumentGrace;
-            if (await WriteAsync(normalized.TenantId, document is null, version, holds, expireAt, cancellationToken).ConfigureAwait(false))
-            {
-                return result;
-            }
-
-            await Task.Delay(Random.Shared.Next(2, 12 + attempt * 6), cancellationToken).ConfigureAwait(false);
+            return new BudgetHoldResult(true, holds[^1].Amount, null, 0m) { RoomAfter = result.RoomAfter };
         }
 
-        throw new TimeoutException("The budget hold could not be stored: the tenant's hold document stayed contended.");
+        if (result.Accepted)
+        {
+            throw new LariException(
+                LariErrorCategory.BudgetExceeded,
+                $"Too many model calls are in flight for this tenant ({_maxPerTenant} holds); the call is not sent. Try again when running calls finish.");
+        }
+
+        return result;
     }
 
-    private async Task<bool> WriteAsync(string tenantId, bool insert, long version, BsonArray holds, DateTime expireAt, CancellationToken cancellationToken)
+    // BudgetHoldEvaluator as an update pipeline. Caller strings go through $literal, so one that starts with "$" is not read as a field path.
+    // A refused hold leaves the stored holds, version and expiry as they were.
+    private IEnumerable<BsonDocument> HoldStages(
+        BudgetHold hold,
+        IReadOnlyList<BudgetHoldConstraint> constraints,
+        BudgetHoldMode mode,
+        decimal minimum,
+        DateTimeOffset now,
+        string attempt)
     {
-        if (insert)
+        var instant = new BsonDateTime(now.UtcDateTime);
+        var amount = new BsonDecimal128(hold.Amount);
+        var graceMilliseconds = (long)DocumentGrace.TotalMilliseconds;
+        var rooms = constraints
+            .Select((constraint, index) => Operator("$subtract", new BsonArray
+            {
+                new BsonDecimal128(constraint.Headroom),
+                Operator("$arrayElemAt", new BsonArray { "$_helds", index })
+            }))
+            .ToList();
+
+        BsonValue granted = amount;
+        var conditions = new BsonArray();
+        if (mode == BudgetHoldMode.Exact)
         {
-            try
-            {
-                await _documents.InsertOneAsync(
-                    new BsonDocument { { "_id", tenantId }, { "version", 1L }, { "holds", holds }, { "expireAt", new BsonDateTime(expireAt) } },
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-                return true;
-            }
-            catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
-            {
-                // Another replica created the tenant's document first: read it and decide again.
-                return false;
-            }
+            conditions.AddRange(rooms.Select(room => Operator("$lte", new BsonArray { amount, room })));
+        }
+        else if (rooms.Count > 0)
+        {
+            granted = Operator("$min", new BsonArray(rooms.Prepend<BsonValue>(amount)));
+            conditions.Add(Operator("$gte", new BsonArray { "$_granted", new BsonDecimal128(0m) }));
+            conditions.Add(Operator("$gte", new BsonArray { "$_granted", new BsonDecimal128(minimum) }));
         }
 
-        var updated = await _documents.FindOneAndUpdateAsync(
-            Builders<BsonDocument>.Filter.And(
-                Builders<BsonDocument>.Filter.Eq("_id", tenantId),
-                Builders<BsonDocument>.Filter.Eq("version", version)),
-            Builders<BsonDocument>.Update.Set("holds", holds).Set("expireAt", new BsonDateTime(expireAt)).Inc("version", 1L),
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-        return updated is not null;
+        conditions.Add(Operator("$lt", new BsonArray { Operator("$size", "$_live"), _maxPerTenant }));
+
+        yield return Set(new BsonDocument("_live", Filter(
+            Operator("$ifNull", new BsonArray { "$holds", new BsonArray() }),
+            Operator("$gt", new BsonArray { "$$hold.expiresAt", instant }))));
+        yield return Set(new BsonDocument("_helds", new BsonArray(constraints.Select(constraint => HeldFor(hold, constraint)))));
+        yield return Set(new BsonDocument("_granted", granted));
+        yield return Set(new BsonDocument("_write", Operator("$and", conditions)));
+
+        var appended = Operator("$mergeObjects", new BsonArray { Literal(Write(hold)), new BsonDocument("amount", "$_granted") });
+        yield return Set(new BsonDocument
+        {
+            { "holds", IfWritten(
+                Operator("$concatArrays", new BsonArray { "$_live", new BsonArray { appended } }),
+                Operator("$ifNull", new BsonArray { "$holds", new BsonArray() })) },
+            { "version", IfWritten(
+                Operator("$add", new BsonArray { Operator("$ifNull", new BsonArray { "$version", 0L }), 1L }),
+                Operator("$ifNull", new BsonArray { "$version", 0L })) },
+            { "write", IfWritten(Literal(attempt), Operator("$ifNull", new BsonArray { "$write", "$$REMOVE" })) }
+        });
+        yield return Set(new BsonDocument("expireAt", IfWritten(
+            Operator("$add", new BsonArray { Operator("$max", "$holds.expiresAt"), graceMilliseconds }),
+            Operator("$ifNull", new BsonArray { "$expireAt", new BsonDateTime(now.UtcDateTime + DocumentGrace) }))));
+        yield return new BsonDocument("$unset", new BsonArray { "_live", "_helds", "_granted", "_write" });
     }
+
+    private static BsonDocument HeldFor(BudgetHold hold, BudgetHoldConstraint constraint)
+    {
+        var counts = new BsonArray
+        {
+            Operator("$eq", new BsonArray { "$$hold.unit", (int)hold.Unit }),
+            Operator("$eq", new BsonArray { "$$hold.currency", Literal(hold.Currency) })
+        };
+        if (constraint.UserId is not null)
+        {
+            counts.Add(Operator("$eq", new BsonArray { "$$hold.user", Literal(constraint.UserId) }));
+        }
+
+        if (constraint.AgentId is not null)
+        {
+            counts.Add(Operator("$eq", new BsonArray { "$$hold.agent", Literal(constraint.AgentId) }));
+        }
+
+        return Operator("$sum", Operator("$map", new BsonDocument
+        {
+            { "input", Filter("$_live", Operator("$and", counts)) },
+            { "as", "hold" },
+            { "in", "$$hold.amount" }
+        }));
+    }
+
+    private static BsonDocument Operator(string name, BsonValue argument) => new(name, argument);
+
+    private static BsonDocument Literal(BsonValue value) => Operator("$literal", value);
+
+    private static BsonDocument Set(BsonDocument fields) => Operator("$set", fields);
+
+    private static BsonDocument Filter(BsonValue input, BsonValue condition)
+        => Operator("$filter", new BsonDocument { { "input", input }, { "as", "hold" }, { "cond", condition } });
+
+    private static BsonDocument IfWritten(BsonValue then, BsonValue otherwise)
+        => Operator("$cond", new BsonArray { "$_write", then, otherwise });
 
     /// <inheritdoc/>
     /// <remarks>Pulls the hold from the tenant document; releasing an unknown hold or tenant is a no-op.</remarks>

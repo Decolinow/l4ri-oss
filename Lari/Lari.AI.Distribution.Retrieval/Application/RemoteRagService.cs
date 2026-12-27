@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Distribution.Application;
@@ -17,27 +19,34 @@ namespace Lari.AI.Distribution.Retrieval.Application;
 /// dispatches over <see cref="IModuleInvocationClient"/>.
 /// Bound to one tenant for its lifetime, mirroring
 /// <c>DefaultRagService</c>'s per-tenant construction via
-/// <see cref="IRagServiceFactory"/>.
+/// <see cref="IRagServiceFactory"/>. Every call carries <c>embeddingModuleName</c> and <c>embeddingModel</c>, and the embedding
+/// calls the worker reports are recorded on <c>usageTracker</c> under <c>purposes</c> (RAG ingest and search when null).
 /// </summary>
 public sealed class RemoteRagService(
     string tenantId,
     IDistributionTenantBindingStore tenantBindingStore,
     IDistributionTargetCatalog targetCatalog,
     ITenantClaimSigner claimSigner,
-    IModuleInvocationClient invocationClient) : IRagService
+    IModuleInvocationClient invocationClient,
+    IEmbeddingUsageTracker? usageTracker = null,
+    string? embeddingModuleName = null,
+    string? embeddingModel = null,
+    EmbeddingUsagePurposes? purposes = null) : IRagService
 {
     private const string Capability = "retrieval";
     private const int SchemaVersion = 1;
+    private readonly EmbeddingUsagePurposes _purposes = purposes ?? EmbeddingUsagePurposes.Rag;
 
     /// <inheritdoc/>
     /// <remarks>Sends the documents as one <c>ingest</c> call to the tenant's retrieval worker. A write, so it is never marked idempotent and never retried. Throws <see cref="DistributionException"/> when the worker reports a failure, and <see cref="DistributionTargetNotFoundException"/> when no target can be resolved.</remarks>
     public async Task IngestAsync(
         string collectionName, IEnumerable<RagDocument> documents, CancellationToken cancellationToken = default)
     {
-        var payload = new RetrievalIngestRequestPayload(SchemaVersion, collectionName, documents.ToList());
+        var payload = new RetrievalIngestRequestPayload(
+            SchemaVersion, collectionName, documents.ToList(), embeddingModuleName, embeddingModel);
         // Ingest is a write: it is never marked idempotent, so a transient failure
         // after the worker committed cannot cause the documents to be indexed twice.
-        await InvokeAsync("ingest", payload, isIdempotent: false, cancellationToken);
+        await DispatchAsync("ingest", payload, collectionName, _purposes.Ingest, isIdempotent: false, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -63,28 +72,51 @@ public sealed class RemoteRagService(
         int limit,
         CancellationToken cancellationToken)
     {
-        var requestPayload = new RetrievalSearchRequestPayload(SchemaVersion, collectionName, query, limit, filter);
-        var response = await InvokeAsync<RetrievalSearchResponsePayload>(
-            "search", requestPayload, isIdempotent: true, cancellationToken);
-        return response.Results;
-    }
-
-    private async Task<TResponse> InvokeAsync<TResponse>(
-        string operation, object requestPayload, bool isIdempotent, CancellationToken cancellationToken)
-    {
-        var (target, response) = await DispatchAsync(operation, requestPayload, isIdempotent, cancellationToken);
-        return JsonSerializer.Deserialize<TResponse>(response.Payload.Span)
+        var requestPayload = new RetrievalSearchRequestPayload(
+            SchemaVersion, collectionName, query, limit, filter, embeddingModuleName, embeddingModel);
+        var (target, response) = await DispatchAsync(
+            "search", requestPayload, collectionName, _purposes.Search, isIdempotent: true, cancellationToken);
+        var result = JsonSerializer.Deserialize<RetrievalSearchResponsePayload>(response.Payload.Span)
             ?? throw new DistributionException(
                 DistributionErrorCode.InvalidRequest,
-                $"The '{target.Name}' worker returned an empty response for '{operation}'.");
+                $"The '{target.Name}' worker returned an empty response for 'search'.");
+        return result.Results;
     }
 
-    private async Task InvokeAsync(
-        string operation, object requestPayload, bool isIdempotent, CancellationToken cancellationToken)
-        => await DispatchAsync(operation, requestPayload, isIdempotent, cancellationToken);
+    // Both responses, and a failure that follows embedding calls, list those calls under "Usage".
+    private async Task RecordUsageAsync(
+        ModuleInvocationResponse response,
+        EmbeddingUsagePurpose purpose,
+        string collectionName,
+        CancellationToken cancellationToken)
+    {
+        if (usageTracker is null || response.Payload.IsEmpty)
+        {
+            return;
+        }
+
+        var calls = JsonSerializer.Deserialize<RetrievalIngestResponsePayload>(response.Payload.Span)?.Usage ?? [];
+        foreach (var call in calls)
+        {
+            await usageTracker.TrackAsync(
+                purpose,
+                tenantId,
+                call.Tokens,
+                moduleName: call.ModuleName,
+                model: call.Model,
+                collectionName: collectionName,
+                cancellationToken: cancellationToken,
+                isEstimated: call.IsEstimated);
+        }
+    }
 
     private async Task<(DistributionTarget Target, ModuleInvocationResponse Response)> DispatchAsync(
-        string operation, object requestPayload, bool isIdempotent, CancellationToken cancellationToken)
+        string operation,
+        object requestPayload,
+        string collectionName,
+        EmbeddingUsagePurpose purpose,
+        bool isIdempotent,
+        CancellationToken cancellationToken)
     {
         var target = await ResolveTargetAsync(cancellationToken);
         var claim = claimSigner.Sign(tenantId, Capability, operation, target.Name, target.ServiceToken);
@@ -98,6 +130,7 @@ public sealed class RemoteRagService(
             IsIdempotent: isIdempotent);
 
         var response = await invocationClient.InvokeAsync(target, request, cancellationToken);
+        await RecordUsageAsync(response, purpose, collectionName, cancellationToken);
         if (!response.Success)
         {
             throw new DistributionException(

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Lari.AI.Core.Runs.Domain;
 
 /// <summary>
@@ -63,7 +65,11 @@ public enum AgentRunEventType
     /// <summary>A tool or the run produced an artifact, such as a generated file or image.</summary>
     ArtifactProduced,
 
-    /// <summary>Terminal: the run finished with an answer.</summary>
+    /// <summary>
+    /// Terminal: the run finished with an answer. <c>data.output</c> is a copy of the last model answer clipped to 4,000
+    /// characters (<c>data.outputCharacters</c> has the full length): a client that needs the whole text reads the chat
+    /// message or the <see cref="OutputDeltaProduced"/> events, not this field.
+    /// </summary>
     RunCompleted,
 
     /// <summary>Terminal: the run failed; the message says why.</summary>
@@ -201,7 +207,54 @@ public enum AgentRunEventType
     /// <c>reason</c> is <c>binding-removed</c>, <c>skill-missing</c>, <c>skill-disabled</c>, <c>version-changed</c> or <c>owner-changed</c>.
     /// Appended last: stored values are numeric.
     /// </summary>
-    SkillRestored
+    SkillRestored,
+
+    /// <summary>
+    /// The tool of a running background action reported progress (<c>BackgroundActionProgress.ReportAsync</c>). <c>Data</c>:
+    /// <c>{ actionId, toolName, percent, message }</c>, where <c>percent</c> (0 to 100) and <c>message</c> are null when the tool gave none.
+    /// The executor publishes at most one a second for an action. Appended last: stored values are numeric. Non-terminal.
+    /// </summary>
+    BackgroundActionProgress,
+
+    /// <summary>
+    /// The run asked its user a question and waits (state waiting for input). <c>Data</c>: <c>{ toolCallId, questions, expiresAt }</c>,
+    /// each question <c>{ header, question, multiSelect, options: [{ label, description }] }</c>. Appended last: stored values are numeric.
+    /// </summary>
+    UserQuestionAsked,
+
+    /// <summary>
+    /// A pending question was answered, dismissed or expired. <c>Data</c>: <c>{ toolCallId, status }</c>; the answer text is not part of
+    /// it (it is the result of the tool call). Appended last: stored values are numeric. Non-terminal.
+    /// </summary>
+    UserQuestionAnswered,
+
+    /// <summary>
+    /// A control signal of a bus subscription, never a run event: the live stream of the run was cut or had events dropped under
+    /// pressure (a capped run stream trimmed past the subscriber, deltas shed while the bus was short of memory), so the subscriber
+    /// must reload the events it is missing from the durable event store. <c>Sequence</c> is the highest sequence that may be missing from
+    /// the live stream. It is yielded by <see cref="Ports.IRunEventBus.SubscribeAsync"/> in place of a gap, is not published, stored or
+    /// sent to clients, and a subscriber that has no event store may ignore it. Appended last: stored values are numeric.
+    /// </summary>
+    HistoryReloadRequired,
+
+    /// <summary>
+    /// A tool generated media. <c>Data</c>: <c>{ kind, provider, modelId, estimatedCost, currency }</c>, with a null cost when no price
+    /// is known. The cost is in the usage ledger and counts for budgets; it does not count against the cost ceiling of the run.
+    /// Appended last: stored values are numeric. Non-terminal.
+    /// </summary>
+    GenerationRecorded,
+
+    /// <summary>
+    /// The answer of the model is held while the safety checks read it, so nothing streams meanwhile. The text follows as one
+    /// <see cref="OutputDeltaProduced"/>.
+    /// </summary>
+    OutputCheckStarted,
+
+    /// <summary>
+    /// The final answer was reviewed against the outcome rubric of the agent. <c>Data</c>: <see cref="OutcomeReviewRecorded"/>.
+    /// Appended last: stored values are numeric. Non-terminal.
+    /// </summary>
+    OutcomeEvaluated,
 }
 
 /// <summary>One event of a run: the unit of the run stream, the run history and the live chat updates.</summary>
@@ -251,4 +304,21 @@ public sealed record AgentRunEvent(
     public long Sequence { get; init; }
     /// <summary>The structured payload; its shape depends on <see cref="Type"/> and is described on each type. Null when the message says it all.</summary>
     public object? Data { get; init; }
+
+    /// <summary>
+    /// Why the model stopped answering, as the provider reported it: <c>stop</c>, <c>length</c> (the answer was cut at an output or
+    /// context limit), <c>tool_calls</c>, <c>content_filter</c> or a value of the provider. Set on
+    /// <see cref="AgentRunEventType.UsageRecorded"/> (one per model call) and on the terminal event of a run that ends on the answer
+    /// of a model call (<see cref="AgentRunEventType.RunCompleted"/> or <see cref="AgentRunEventType.RunFailed"/>). Null elsewhere,
+    /// when the provider reported none, and on events stored before the value existed; a null value is not written to JSON.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FinishReason { get; init; }
+
+    /// <summary>
+    /// The structured cause of a <see cref="AgentRunEventType.RunFailed"/> event, next to the text in <see cref="Message"/>. Null on
+    /// other events and on events stored before the value existed; a null value is not written to JSON.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgentRunError? Error { get; init; }
 }

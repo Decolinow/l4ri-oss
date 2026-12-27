@@ -51,6 +51,11 @@ public sealed class VertexAIEmbeddingGeneratorFactory : IEmbeddingGeneratorFacto
         };
         // The application default credentials go to this endpoint, so it is checked before the client is built.
         VertexAIEndpointPolicy.Validate(options, _hostPolicy?.Value);
+        if (_clientOverride is null)
+        {
+            GoogleHostCredentials.Require((_hostPolicy?.Value ?? new GoogleVertexHostPolicy()).AllowHostCredentials, GoogleVertexHostPolicy.ConfigurationSection);
+        }
+
         return new VertexAIEmbeddingGenerator(options, _clientOverride);
     }
 }

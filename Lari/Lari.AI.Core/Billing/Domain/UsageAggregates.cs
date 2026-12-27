@@ -4,7 +4,8 @@ namespace Lari.AI.Core.Billing.Domain;
 public sealed record UsageAggregateResult(IReadOnlyList<UsageRollupRow> Rows, bool Truncated);
 
 /// <summary>Ledger totals of one tenant for one user, agent and currency (budget sums). A null user or agent is a row without one.</summary>
-public sealed record UsageLedgerTotal(string? UserId, string? AgentId, string Currency, long Tokens, decimal Cost);
+public sealed record UsageLedgerTotal(
+    string? UserId, string? AgentId, string Currency, long Tokens, decimal Cost, long CacheReadTokens = 0, long CacheWriteTokens = 0);
 
 /// <summary>How many rows a store holds for one UTC day.</summary>
 public sealed record UsageDayCount(DateOnly Day, long Rows);

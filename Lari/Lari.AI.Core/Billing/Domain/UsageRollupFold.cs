@@ -56,13 +56,14 @@ public static class UsageRollupFold
     public static IReadOnlyList<UsageLedgerTotal> SumLedger(IEnumerable<EmbeddingUsageRecord> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        var totals = new Dictionary<(string User, string Agent, string Currency), (long Tokens, decimal Cost)>();
+        var totals = new Dictionary<(string User, string Agent, string Currency), (long Tokens, decimal Cost, long CacheRead, long CacheWrite)>();
         foreach (var row in rows)
         {
             if (row.Purpose == EmbeddingUsagePurpose.GenerationUnpriced) continue;
             var key = (Normalize(row.UserId), Normalize(row.AgentId), CurrencyOf(row.Currency));
             totals.TryGetValue(key, out var current);
-            totals[key] = (current.Tokens + row.Tokens, current.Cost + (row.Cost ?? 0m));
+            totals[key] = (current.Tokens + row.Tokens, current.Cost + (row.Cost ?? 0m),
+                current.CacheRead + (row.CacheReadTokens ?? 0), current.CacheWrite + (row.CacheWriteTokens ?? 0));
         }
 
         return totals
@@ -71,7 +72,9 @@ public static class UsageRollupFold
                 entry.Key.Agent.Length == 0 ? null : entry.Key.Agent,
                 entry.Key.Currency,
                 entry.Value.Tokens,
-                entry.Value.Cost))
+                entry.Value.Cost,
+                entry.Value.CacheRead,
+                entry.Value.CacheWrite))
             .ToArray();
     }
 

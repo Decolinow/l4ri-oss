@@ -19,16 +19,23 @@ import { API_URL } from '../services/http/api';
 import { createApiFetch } from '../services/http/apiFetch';
 import { parseRetryAfter, RateLimitError } from '../services/http/retryAfter';
 import { formatDate } from '../utils/formatting';
+import { msg, t } from '../i18n';
+import { authContextObject } from './authContextObject';
 
 const TOKEN_KEY = 'lari.access_token';
 const TENANT_KEY = 'lari.tenant';
+/** When the person last used the console, shared by its tabs. */
+const ACTIVITY_KEY = 'lari.last_activity';
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 
 /** How often the profile is reloaded in the background, and the shortest gap between two reloads. */
 const ACCESS_RELOAD_INTERVAL_MS = 5 * 60 * 1000;
 const ACCESS_RELOAD_MIN_INTERVAL_MS = 5000;
+/** Coming back to the window reads the profile again only when the last read is older than this. A refused call always reads. */
+const ACCESS_FRESH_MS = 30_000;
 
-const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Sign in again.';
-const SESSION_RESTORE_FAILED_MESSAGE = 'Your previous session could not be restored. Sign in again.';
+const SESSION_EXPIRED_MESSAGE = msg('Your session has expired. Sign in again.');
+const SESSION_RESTORE_FAILED_MESSAGE = msg('Your previous session could not be restored. Sign in again.');
 
 async function fetchAuthStatus(tenantId?: string): Promise<AuthenticationStatus> {
   const query = tenantId?.trim()
@@ -36,7 +43,7 @@ async function fetchAuthStatus(tenantId?: string): Promise<AuthenticationStatus>
     : '';
   const response = await fetch(`${API_URL}/api/auth/status${query}`);
   if (!response.ok) {
-    throw new Error('Could not check access options.');
+    throw new Error(t('Could not check access options.'));
   }
   return await response.json() as AuthenticationStatus;
 }
@@ -45,10 +52,11 @@ async function fetchAuthStatus(tenantId?: string): Promise<AuthenticationStatus>
 function describeAuthError(error: Error, presentation?: AuthenticationStatus): string {
   if (error instanceof RateLimitError) {
     return error.retryAt
-      ? `Too many attempts. Please try again after ${formatDate(error.retryAt, presentation?.locale ?? undefined, 'time', presentation?.timeZone ?? undefined)}.`
+      ? t('Too many attempts. Please try again after {time}.', { time: formatDate(error.retryAt, presentation?.locale ?? undefined, 'time', presentation?.timeZone ?? undefined) })
       : error.message;
   }
-  return error.message;
+  // The server answers in English; a sentence the catalog knows is shown translated.
+  return t(error.message);
 }
 
 const emptyStatus: AuthenticationStatus = {
@@ -69,7 +77,9 @@ export interface AuthContextValue {
   authStatus: AuthenticationStatus;
   availableTenants: TenantAccess[];
   error: string | null;
-  login: (tenantId: string, identifier: string, password: string) => Promise<void>;
+  login: (tenantId: string, identifier: string, password: string, challengeToken?: string) => Promise<void>;
+  /** Set while the server asks the person to pass a human challenge before the next sign-in. */
+  humanChallenge: { siteKey: string } | null;
   mfaChallengeCode: string | null;
   verifyMfaChallenge: (code: string) => Promise<void>;
   cancelMfaChallenge: () => void;
@@ -78,15 +88,17 @@ export interface AuthContextValue {
     userName: string,
     email: string,
     displayName: string,
-    password: string
+    password: string,
+    bootstrapCode?: string
   ) => Promise<void>;
+  /** Resolves to true when the server created no session and the person has to sign in. */
   register: (
     tenantId: string,
     userName: string,
     email: string,
     displayName: string,
     password: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   startExternalLogin: (provider: 'google' | 'github', tenantId: string) => void;
   refreshAuthStatus: (tenantId?: string) => Promise<void>;
   refreshTenants: () => Promise<void>;
@@ -102,6 +114,8 @@ export interface AuthContextValue {
   adoptSession: (result: AuthenticationResult) => void;
   switchTenant: (tenantId: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Ends every session of the account in this organization, this one included. */
+  logoutAll: () => Promise<void>;
   /**
    * Ends a session the API no longer accepts. The user lands on the first-access page when the server
    * says bootstrap is required, otherwise on sign-in with a session-expired message.
@@ -110,7 +124,7 @@ export interface AuthContextValue {
   apiFetch: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+const AuthContext = authContextObject as React.Context<AuthContextValue | null>;
 
 export interface AuthProviderProps {
   children: React.ReactNode;
@@ -127,6 +141,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [availableTenants, setAvailableTenants] = useState<TenantAccess[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [mfaChallengeCode, setMfaChallengeCode] = useState<string | null>(null);
+  const [humanChallenge, setHumanChallenge] = useState<{ siteKey: string } | null>(null);
   // Read when formatting a throttled-login message, without re-creating the sign-in callbacks.
   const authStatusRef = useRef(authStatus);
   authStatusRef.current = authStatus;
@@ -163,7 +178,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         sessionStorage.removeItem(TENANT_KEY);
         setError(null);
       } else {
-        setError(SESSION_EXPIRED_MESSAGE);
+        setError(t(SESSION_EXPIRED_MESSAGE));
       }
       setMfaChallengeCode(null);
       setProfile(null);
@@ -174,6 +189,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, []);
 
+  // When the profile was last asked for or received.
+  const profileReadAt = useRef(0);
   const reloadAccessRef = useRef<() => Promise<void>>(async () => undefined);
   const expireSessionRef = useRef(expireSession);
   expireSessionRef.current = expireSession;
@@ -205,7 +222,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return;
     }
     if (!response.ok) {
-      throw new Error('Could not load available tenants.');
+      throw new Error(t('Could not load available organizations.'));
     }
 
     setAvailableTenants((await response.json()) as TenantAccess[]);
@@ -222,7 +239,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       setIsLoading(true);
       try {
         const params = new URLSearchParams(window.location.search);
-        const oauthCode = params.get('oauthCode');
+        const oauthCode = new URLSearchParams(window.location.hash.slice(1)).get('oauthCode');
         const oauthError = params.get('oauthError');
         if (oauthError) {
           setError(oauthError);
@@ -237,7 +254,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           });
           const result = await exchange.json().catch(() => ({}));
           if (!exchange.ok) {
-            throw new Error(result.message || 'Could not complete the external login.');
+            throw new Error(result.message || t('Could not complete the external login.'));
           }
           if (!cancelled) {
             applyAuthentication(result as AuthenticationResult);
@@ -252,6 +269,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // The sign-in options and the profile do not depend on each other, so they are requested together: the page
         // waits for the slower of the two, not for both in turn. (The tenants list is requested by its own effect.)
         const tenantId = sessionStorage.getItem(TENANT_KEY) || undefined;
+        if (token) profileReadAt.current = Date.now();
         const [status, response] = await Promise.all([
           fetchAuthStatus(tenantId),
           token
@@ -271,7 +289,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
               sessionStorage.removeItem(TENANT_KEY);
             } else if (!oauthError) {
               if (!cancelled) {
-                setError(response.status === 401 ? SESSION_EXPIRED_MESSAGE : SESSION_RESTORE_FAILED_MESSAGE);
+                setError(t(response.status === 401 ? SESSION_EXPIRED_MESSAGE : SESSION_RESTORE_FAILED_MESSAGE));
               }
             }
             if (!cancelled) setAccessToken(null);
@@ -282,7 +300,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setError(
             initializationError instanceof Error
               ? initializationError.message
-              : 'Could not connect to the authentication service.'
+              : t('Could not connect to the authentication service.')
           );
         }
       } finally {
@@ -306,23 +324,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (response.status === 429) {
       // Surface the throttled wait instead of a generic error.
       const retryAt = parseRetryAfter(response.headers.get('Retry-After'));
-      throw new RateLimitError('Too many attempts. Please wait before trying again.', retryAt);
+      throw new RateLimitError(t('Too many attempts. Please wait before trying again.'), retryAt);
     }
     const data = await response.json().catch(() => ({}));
+    if (data.code === 'human_challenge_required' && typeof data.siteKey === 'string') {
+      setHumanChallenge({ siteKey: data.siteKey });
+    }
     if (!response.ok) {
-      throw new Error(data.message || 'Could not complete the operation.');
+      throw new Error(data.message || t('Could not complete the operation.'));
     }
     return data;
   }, []);
 
   const login = useCallback(
-    async (tenantId: string, identifier: string, password: string) => {
+    async (tenantId: string, identifier: string, password: string, challengeToken?: string) => {
       try {
         const result = (await postAnonymous('/api/auth/login', {
           tenantId,
           identifier,
           password,
+          ...(challengeToken ? { challengeToken } : {}),
         })) as LoginResponse;
+        setHumanChallenge(null);
         if (isMfaChallenge(result)) {
           setMfaChallengeCode(result.mfaChallengeCode);
           return;
@@ -330,7 +353,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         applyAuthentication(result);
         await refreshTenants(result.accessToken).catch(() => undefined);
       } catch (loginError) {
-        setError(loginError instanceof Error ? describeAuthError(loginError, authStatusRef.current) : 'Login failed.');
+        setError(loginError instanceof Error ? describeAuthError(loginError, authStatusRef.current) : t('Login failed.'));
         throw loginError;
       }
     },
@@ -354,7 +377,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setError(
           verifyError instanceof Error
             ? describeAuthError(verifyError, authStatusRef.current)
-            : 'Invalid code or expired challenge.'
+            : t('Invalid code or expired challenge.')
         );
         throw verifyError;
       }
@@ -373,7 +396,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
       userName: string,
       email: string,
       displayName: string,
-      password: string
+      password: string,
+      bootstrapCode?: string
     ) => {
       try {
         await postAnonymous('/api/auth/bootstrap', {
@@ -382,13 +406,14 @@ export function AuthProvider({ children }: AuthProviderProps) {
           email,
           displayName,
           password,
+          ...(bootstrapCode ? { bootstrapCode } : {}),
         });
         await login(tenantId, userName, password);
       } catch (bootstrapError) {
         setError(
           bootstrapError instanceof Error
             ? bootstrapError.message
-            : 'Registration failed.'
+            : t('Registration failed.')
         );
         throw bootstrapError;
       }
@@ -412,13 +437,16 @@ export function AuthProvider({ children }: AuthProviderProps) {
           displayName,
           password,
         });
+        // A host that emails reset links does not say whether the address was new: there is no session to adopt.
+        if ((result as { signInRequired?: boolean }).signInRequired) return true;
         applyAuthentication(result as AuthenticationResult);
         await refreshTenants((result as AuthenticationResult).accessToken).catch(() => undefined);
+        return false;
       } catch (registrationError) {
         setError(
           registrationError instanceof Error
             ? registrationError.message
-            : 'Registration failed.'
+            : t('Registration failed.')
         );
         throw registrationError;
       }
@@ -452,7 +480,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(result.message || 'Could not switch tenant.');
+          throw new Error(result.message || t('Could not switch organization.'));
         }
 
         applyAuthentication(result as AuthenticationResult);
@@ -462,7 +490,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         setError(
           switchError instanceof Error
             ? switchError.message
-            : 'Could not switch tenant.'
+            : t('Could not switch organization.')
         );
         throw switchError;
       }
@@ -472,11 +500,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const refreshProfile = useCallback(async () => {
     if (!accessToken) return;
+    profileReadAt.current = Date.now();
     const response = await fetch(`${API_URL}/api/auth/me`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!response.ok) {
-      throw new Error('Could not refresh the profile.');
+      throw new Error(t('Could not refresh the profile.'));
     }
     setProfile(await response.json());
   }, [accessToken]);
@@ -488,6 +517,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // A screen that fails several calls at once asks once.
     if (now - lastAccessReload.current < ACCESS_RELOAD_MIN_INTERVAL_MS) return;
     lastAccessReload.current = now;
+    profileReadAt.current = now;
     try {
       const response = await fetch(`${API_URL}/api/auth/me`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -505,7 +535,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     if (!accessToken) return undefined;
     const reloadWhenVisible = () => {
-      if (document.visibilityState !== 'hidden') void reloadAccess();
+      if (document.visibilityState === 'hidden' || Date.now() - profileReadAt.current < ACCESS_FRESH_MS) return;
+      void reloadAccess();
     };
     window.addEventListener('focus', reloadWhenVisible);
     document.addEventListener('visibilitychange', reloadWhenVisible);
@@ -521,16 +552,60 @@ export function AuthProvider({ children }: AuthProviderProps) {
     refreshTenants().catch(() => setAvailableTenants([]));
   }, [refreshTenants]);
 
-  const logout = useCallback(async () => {
-    if (accessToken) {
-      await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
-    }
+  const clearSession = useCallback(() => {
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(TENANT_KEY);
     setProfile(null);
     setAccessToken(null);
     setAvailableTenants([]);
-  }, [accessToken, apiFetch]);
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (accessToken) {
+      await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    }
+    clearSession();
+  }, [accessToken, apiFetch, clearSession]);
+
+  const logoutAll = useCallback(async () => {
+    const response = await apiFetch('/api/auth/logout-all', { method: 'POST' });
+    if (!response.ok) {
+      throw new Error(t('Could not sign out of all devices. Try again.'));
+    }
+    clearSession();
+  }, [apiFetch, clearSession]);
+
+  // The console's own requests keep the session alive, so a person who walked away is signed out here.
+  const idleMinutes = authStatus.sessionIdleTimeoutMinutes ?? 0;
+  useEffect(() => {
+    if (!accessToken || idleMinutes <= 0) return undefined;
+    const limit = idleMinutes * 60_000;
+    let lastSeen = Date.now();
+    let ended = false;
+    window.localStorage.setItem(ACTIVITY_KEY, String(lastSeen));
+    const idleFor = () => Date.now() - Math.max(lastSeen, Number(window.localStorage.getItem(ACTIVITY_KEY)) || 0);
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      void logout().then(() => setError(t(SESSION_EXPIRED_MESSAGE)));
+    };
+    const mark = () => {
+      // The first input after a long sleep of the machine must not revive the session.
+      if (idleFor() >= limit) {
+        end();
+        return;
+      }
+      if (Date.now() - lastSeen < 10_000) return;
+      lastSeen = Date.now();
+      window.localStorage.setItem(ACTIVITY_KEY, String(lastSeen));
+    };
+    ACTIVITY_EVENTS.forEach((name) => window.addEventListener(name, mark, true));
+    const timer = window.setInterval(() => { if (idleFor() >= limit) end(); }, 30_000);
+    return () => {
+      ACTIVITY_EVENTS.forEach((name) => window.removeEventListener(name, mark, true));
+      window.clearInterval(timer);
+    };
+  }, [accessToken, idleMinutes, logout]);
 
   const value = useMemo(
     () => ({
@@ -541,6 +616,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       availableTenants,
       error,
       login,
+      humanChallenge,
       mfaChallengeCode,
       verifyMfaChallenge,
       cancelMfaChallenge,
@@ -554,6 +630,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       adoptSession: applyAuthentication,
       switchTenant,
       logout,
+      logoutAll,
       expireSession,
       apiFetch,
     }),
@@ -565,6 +642,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       availableTenants,
       error,
       login,
+      humanChallenge,
       mfaChallengeCode,
       verifyMfaChallenge,
       cancelMfaChallenge,
@@ -578,6 +656,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       applyAuthentication,
       switchTenant,
       logout,
+      logoutAll,
       expireSession,
       apiFetch,
     ]

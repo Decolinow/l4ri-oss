@@ -128,4 +128,13 @@ public sealed class MongoRunStepIdempotencyStore : IRunStepIdempotencyStore, IMo
                     && record.StepType == stepType
                     && record.StepKey == stepKey)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    public async ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        var deleted = await _records.DeleteManyAsync(
+            Builders<RunStepIdempotencyRecord>.Filter.In(record => record.RunId, runIds), cancellationToken);
+        return (int)Math.Min(deleted.DeletedCount, int.MaxValue);
+    }
 }

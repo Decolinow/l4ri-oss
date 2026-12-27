@@ -28,7 +28,9 @@ public sealed class CoreApiMongoHostCompositionTests
         "IModuleRegistry",
         "IPermissionCatalog",
         "IProviderStore",
-        "IVectorStore"
+        "IVectorStore",
+        // The original files of knowledge documents go to the configured object storage, not to the database.
+        "IRagSourceFileStore"
     ];
 
     private sealed class CompositionCaptured : Exception;

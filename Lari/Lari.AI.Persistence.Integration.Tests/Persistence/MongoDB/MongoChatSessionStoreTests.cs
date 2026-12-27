@@ -1,8 +1,10 @@
+using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Conversations.Domain;
 using Lari.AI.Persistence.MongoDB.Conversations;
 using Microsoft.Extensions.AI;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 using Xunit;
 
 namespace Lari.AI.Persistence.Integration.Tests;
@@ -43,6 +45,76 @@ public sealed class MongoChatSessionStoreTests
     private static async Task AddMessageAsync(MongoChatStore messages, Guid sessionId, string tenantId)
         => await messages.AddAsync(
             new ChatMessageRecord(Guid.NewGuid(), sessionId, ChatRole.User, T0) { Content = "one", TenantId = tenantId }, Ct);
+
+    [Fact]
+    public async Task UsageNestedByAnEarlierVersion_IsReadPerModel_AndKeepsCounting()
+    {
+        var (sessions, _, database) = await CreateStoresWithDatabaseAsync();
+        var id = Guid.NewGuid();
+        await sessions.UpsertAsync(new ChatSession(id, "tenant-a", T0, "u1"), Ct);
+
+        // The update an earlier version sent: the model id went into the field path as it is, so each dot nested one level.
+        const string path = "ModelUsage.google-gemini|gemini-3.8-flash";
+        await database.GetCollection<ChatSession>("chat_sessions").UpdateOneAsync(
+            session => session.Id == id,
+            Builders<ChatSession>.Update
+                .Inc($"{path}.Tokens.InputTokens", 10)
+                .Inc($"{path}.Tokens.OutputTokens", 20)
+                .Inc($"{path}.Cost", 0.5m)
+                .Set($"{path}.Provider", "google-gemini")
+                .Set($"{path}.ModelId", "gemini-3.8-flash"),
+            cancellationToken: Ct);
+
+        var before = Assert.Single((await sessions.GetAsync(id, "tenant-a", Ct))!.ModelUsage);
+        var after = Assert.Single((await sessions.IncrementUsageAsync(
+            id, "tenant-a", "google-gemini", "gemini-3.8-flash", new TokenUsage(1, 2), 0.25m, "USD", Ct))!.ModelUsage);
+
+        Assert.Equal("google-gemini|gemini-3.8-flash", before.Key);
+        Assert.Equal((10, 20, 0.5m), (before.Value.Tokens.InputTokens, before.Value.Tokens.OutputTokens, before.Value.Cost));
+        Assert.Equal("google-gemini|gemini-3.8-flash", after.Key);
+        Assert.Equal((11, 22, 0.75m), (after.Value.Tokens.InputTokens, after.Value.Tokens.OutputTokens, after.Value.Cost));
+    }
+
+    [Fact]
+    public async Task Delete_ThatFailsInTheMiddleOfTheTransaction_KeepsEverything_AndCanBeRepeated()
+    {
+        var (sessions, messages, database) = await CreateStoresWithDatabaseAsync();
+        var hello = await database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: Ct);
+        if (!hello.Contains("setName")) Assert.Skip("The MongoDB server has no transactions (it is not a replica set member).");
+
+        var id = Guid.NewGuid();
+        await sessions.UpsertAsync(new ChatSession(id, "tenant-a", T0, "u1"), Ct);
+        await AddMessageAsync(messages, id, "tenant-a");
+        await AddMessageAsync(messages, id, "tenant-a");
+
+        // Cancel as soon as the messages are being deleted: the steps after it cannot run, inside the same transaction.
+        using var failure = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var reached = false;
+        var settings = MongoClientSettings.FromConnectionString(IntegrationInfrastructure.MongoConnection);
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(started =>
+        {
+            if (started.CommandName == "delete" && started.Command["delete"].AsString == "chat_messages")
+            {
+                reached = true;
+                failure.Cancel();
+            }
+        });
+        using var client = new MongoClient(settings);
+        var interrupted = new MongoChatSessionStore(client.GetDatabase(database.DatabaseNamespace.DatabaseName));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await interrupted.DeleteAsync(id, "tenant-a", failure.Token));
+
+        Assert.True(reached);
+        Assert.Equal(1, await CountAsync(database, "chat_sessions"));
+        Assert.Equal(2, await CountAsync(database, "chat_messages"));
+        Assert.Equal(1, await CountAsync(database, "chat_message_counters"));
+
+        await sessions.DeleteAsync(id, "tenant-a", Ct);
+
+        Assert.Equal(0, await CountAsync(database, "chat_sessions"));
+        Assert.Equal(0, await CountAsync(database, "chat_messages"));
+        Assert.Equal(0, await CountAsync(database, "chat_message_counters"));
+    }
 
     [Fact]
     public async Task Delete_ByAnotherTenant_KeepsTheMessages()

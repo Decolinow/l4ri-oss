@@ -2,6 +2,7 @@ using Lari.AI.ContractTests;
 using Lari.AI.Core.Memory.Graph;
 using Lari.AI.Graph.Neo4j.Storage;
 using Neo4j.Driver;
+using Xunit;
 
 namespace Lari.AI.Persistence.Integration.Tests;
 
@@ -20,6 +21,29 @@ public sealed class Neo4jMemoryGraphStoreContractTests : MemoryGraphStoreContrac
 
         var store = new Neo4jMemoryGraphStore(_driver);
         return (store, store);
+    }
+
+    [Fact]
+    public async Task ALaterExtractionUpdatesTheNameAndTypeOfTheEntityNode()
+    {
+        var driver = await IntegrationInfrastructure.TryConnectNeo4jAsync();
+        await using var _ = driver!;
+        var store = new Neo4jMemoryGraphStore(driver!);
+        var tenant = NewTenant();
+        var ct = TestContext.Current.CancellationToken;
+        MemoryGraphWrite Write(string name, string type) => new(
+            tenant, "u1",
+            new MemoryGraphMemoryNode("m1", "fact", 3, DateTimeOffset.UtcNow, null, null, "s1", "r1", [], "text", "hash", "done"),
+            [new ExtractedEntity("ent-1", name, type, "key", [], new Evidence(name, 0, name.Length, GroundingKind.Exact), 0.9)],
+            [], "mg-ext/test", DateTimeOffset.UtcNow);
+
+        await store.ReplaceMemoryGraphAsync(Write("acme", "other"), ct);
+        await store.ReplaceMemoryGraphAsync(Write("Acme Ltd", "organization"), ct);
+
+        await using var session = driver!.AsyncSession();
+        var cursor = await session.RunAsync("MATCH (e:MgEntity {tenantId: $t}) RETURN e.name AS name, e.type AS type", new { t = tenant });
+        var node = await cursor.SingleAsync(ct);
+        Assert.Equal(("Acme Ltd", "organization"), (node["name"].As<string>(), node["type"].As<string>()));
     }
 
     protected override async ValueTask DisposeStoresAsync()

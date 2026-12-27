@@ -1,4 +1,5 @@
 import type { AdminAgentResponseSchema } from '../../types';
+import { t } from '../../i18n';
 
 /** Limits enforced by the server (`AgentResponseSchema.Validate`); the editor checks them first so the user sees the problem inline. */
 export const MAX_RESPONSE_SCHEMA_NAME_LENGTH = 64;
@@ -32,27 +33,27 @@ export function responseSchemaToDraft(stored: AdminAgentResponseSchema | null | 
 export function validateResponseSchemaDraft(draft: ResponseSchemaDraft | undefined): ResponseSchemaProblem | null {
   if (!draft?.enabled) return null;
   const name = draft.name.trim();
-  if (!name) return { field: 'name', message: 'Enter a name for the schema.' };
+  if (!name) return { field: 'name', message: t('Enter a name for the schema.') };
   if (name.length > MAX_RESPONSE_SCHEMA_NAME_LENGTH || !/^[A-Za-z0-9_-]+$/.test(name)) {
     return {
       field: 'name',
-      message: `Use letters, digits, "_" and "-" only, up to ${MAX_RESPONSE_SCHEMA_NAME_LENGTH} characters.`,
+      message: t('Use letters, digits, "_" and "-" only, up to {max} characters.', { max: MAX_RESPONSE_SCHEMA_NAME_LENGTH }),
     };
   }
   const text = draft.schemaText.trim();
-  if (!text) return { field: 'schema', message: 'Paste the JSON Schema document.' };
+  if (!text) return { field: 'schema', message: t('Paste the JSON Schema document.') };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : 'it cannot be parsed';
-    return { field: 'schema', message: `The schema is not valid JSON: ${reason}` };
+    const reason = error instanceof Error ? error.message : t('it cannot be parsed');
+    return { field: 'schema', message: t('The schema is not valid JSON: {reason}', { reason }) };
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { field: 'schema', message: 'The schema must be a JSON object, for example { "type": "object", ... }.' };
+    return { field: 'schema', message: t('The schema must be a JSON object, for example { "type": "object", ... }.') };
   }
   if (JSON.stringify(parsed).length > MAX_RESPONSE_SCHEMA_CHARACTERS) {
-    return { field: 'schema', message: `The schema is larger than ${MAX_RESPONSE_SCHEMA_CHARACTERS / 1024} KiB.` };
+    return { field: 'schema', message: t('The schema is larger than {max} KiB.', { max: MAX_RESPONSE_SCHEMA_CHARACTERS / 1024 }) };
   }
   return null;
 }

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Typography } from 'antd';
+import { t } from '../../i18n';
 
 /** A description longer than this many characters or lines gets a "Show more" toggle. */
 const COLLAPSE_AFTER_CHARACTERS = 200;
@@ -35,7 +36,7 @@ export function ToolDescription({ text }: { text: string | null | undefined }) {
       <Typography.Text type="secondary" className={textClass}>{plain}</Typography.Text>
       {collapsible ? (
         <Button type="link" size="small" className="lari-tool-description__toggle" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-          {expanded ? 'Show less' : 'Show more'}
+          {expanded ? t('Show less') : t('Show more')}
         </Button>
       ) : null}
     </div>

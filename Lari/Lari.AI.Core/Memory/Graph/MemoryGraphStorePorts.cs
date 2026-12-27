@@ -324,6 +324,9 @@ public interface IMemoryGraphRecall
         string tenantId, string userId, string query, int limit, CancellationToken cancellationToken);
 }
 
+/// <summary>An entity of one user and the names and aliases it was mentioned by.</summary>
+public sealed record MemoryGraphEntityName(string Id, IReadOnlyList<string> Names);
+
 /// <summary>One memory's derived graph as a store holds it: the memory facts and the entities and relations extracted from it.</summary>
 public sealed record MemoryGraphRecord(
     MemoryGraphMemoryNode Node,
@@ -340,6 +343,41 @@ public interface IMemoryGraphRecordSource
 {
     /// <summary>The newest <paramref name="limit"/> memory records of the user (tenant and user on every call).</summary>
     Task<IReadOnlyList<MemoryGraphRecord>> LoadUserAsync(string tenantId, string userId, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The record of one memory of the user, however old it is, or <c>null</c>. The default reads every record of the user;
+    /// a store overrides it with a read by id.
+    /// </summary>
+    async Task<MemoryGraphRecord?> LoadMemoryAsync(string tenantId, string userId, string memoryId, CancellationToken cancellationToken)
+        => (await LoadUserAsync(tenantId, userId, int.MaxValue, cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(record => record.Node.Id == memoryId);
+
+    /// <summary>
+    /// The entities of the user with every surface form, for matching a query against them. The default derives them from
+    /// <see cref="LoadUserAsync"/>; a store overrides it with a read of the entities alone.
+    /// </summary>
+    async Task<IReadOnlyList<MemoryGraphEntityName>> ListEntityNamesAsync(
+        string tenantId, string userId, int limit, CancellationToken cancellationToken)
+        => (await LoadUserAsync(tenantId, userId, limit, cancellationToken).ConfigureAwait(false))
+            .SelectMany(record => record.Entities)
+            .GroupBy(entity => entity.Id, StringComparer.Ordinal)
+            .Select(group => new MemoryGraphEntityName(
+                group.Key,
+                group.SelectMany(entity => entity.Aliases.Prepend(entity.Name)).Distinct(StringComparer.Ordinal).ToList()))
+            .ToList();
+
+    /// <summary>
+    /// The newest <paramref name="limit"/> memory records of the user that mention one of the entities. The default filters
+    /// <see cref="LoadUserAsync"/>; a store overrides it with a query by entity.
+    /// </summary>
+    async Task<IReadOnlyList<MemoryGraphRecord>> LoadByEntitiesAsync(
+        string tenantId, string userId, IReadOnlyCollection<string> entityIds, int limit, CancellationToken cancellationToken)
+    {
+        var wanted = entityIds.ToHashSet(StringComparer.Ordinal);
+        return (await LoadUserAsync(tenantId, userId, limit, cancellationToken).ConfigureAwait(false))
+            .Where(record => record.Entities.Any(entity => wanted.Contains(entity.Id)))
+            .ToList();
+    }
 
     /// <summary>The users of the tenant with their counts; paging as in <see cref="IMemoryGraphExplorer.ListUsersAsync"/>.</summary>
     Task<IReadOnlyList<MemoryGraphUserCount>> ListUsersAsync(

@@ -57,6 +57,21 @@ public abstract class MemoryPolicyStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpsertAsync_ThenGetAsync_RoundTripsTheScopeOfAnAgentPolicy()
+    {
+        var store = RequireStore();
+        var tenantId = NewTenantId();
+        var agentId = AgentId.Create();
+
+        await store.UpsertAsync(
+            new MemoryGovernancePolicy(tenantId, agentId, IsEnabled: true, null, DateTimeOffset.UtcNow, "admin-1") { Scope = MemoryScope.Agent },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(MemoryScope.Agent, (await store.GetAsync(tenantId, agentId, TestContext.Current.CancellationToken)).Scope);
+        Assert.Equal(MemoryScope.Shared, (await store.GetAsync(tenantId, TestContext.Current.CancellationToken)).Scope);
+    }
+
+    [Fact]
     public async Task GetAsync_ByAgentId_WhenScopedPolicyMissing_FallsBackToTenantPolicy()
     {
         var store = RequireStore();

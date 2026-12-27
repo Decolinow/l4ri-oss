@@ -1,11 +1,16 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import { ConfigProvider } from 'antd';
-import { lariControlTokens } from '../tokens/tokens';
+import { lariControlTokens, lariTouchControlTokens } from '../tokens/tokens';
 import type { LariDensityName } from '../tokens/tokens';
 
 export type LariDensityValue = LariDensityName;
 
 const LariDensityContext = createContext<LariDensityValue>('comfortable');
+
+const LariTouchContext = createContext(false);
+
+/** Internal: lets `LariThemeProvider` keep the touch heights in nested densities. */
+export const LariTouchContextProvider = LariTouchContext.Provider;
 
 /** The control density in effect for the calling subtree. */
 export function useLariDensity(): LariDensityValue {
@@ -27,10 +32,11 @@ export interface LariDensityProps {
  * and keeps the active colour theme.
  */
 export function LariDensity({ density = 'compact', children }: LariDensityProps) {
+  const touch = useContext(LariTouchContext);
   const theme = useMemo(() => ({
-    token: { ...lariControlTokens[density] },
+    token: { ...lariControlTokens[density], ...(touch ? lariTouchControlTokens : {}) },
     cssVar: { key: `lari-density-${density}` },
-  }), [density]);
+  }), [density, touch]);
 
   return (
     <LariDensityContext.Provider value={density}>

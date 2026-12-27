@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Lari.AI.Storage.Domain;
+using Lari.AI.Storage.Infrastructure;
 using Lari.AI.Storage.Local.Configuration;
 using Lari.AI.Storage.Ports;
 using Microsoft.Extensions.Options;
@@ -30,12 +31,22 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
         "CONIN$", "CONOUT$"
     };
 
+    private static readonly EnumerationOptions WalkOptions = new()
+    {
+        RecurseSubdirectories = true,
+        // Links (symbolic links, junctions) under the root are never followed.
+        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+        IgnoreInaccessible = true,
+    };
+
     private readonly string _rootPath;
+    private readonly long _maxBufferedReadBytes;
 
     /// <summary>Creates the provider over the root directory of the options.</summary>
     public LocalFileObjectStorage(IOptions<LocalStorageOptions> options)
     {
         _rootPath = Path.GetFullPath(options.Value.RootPath);
+        _maxBufferedReadBytes = options.Value.MaxBufferedReadBytes;
         Directory.CreateDirectory(_rootPath);
     }
 
@@ -45,13 +56,16 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     /// <inheritdoc />
     public async Task<string> PutAsync(StoredObject obj, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(obj.Key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(obj.Key);
 
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
-        await WriteAllBytesAtomicAsync(fullPath, obj.Content, cancellationToken);
-        await WriteSidecarAsync(fullPath, obj.FileName, obj.ContentType, cancellationToken);
+        await WriteObjectAsync(
+            fullPath,
+            (tempPath, ct) => File.WriteAllBytesAsync(tempPath, obj.Content, ct),
+            obj.FileName,
+            obj.ContentType,
+            cancellationToken).ConfigureAwait(false);
 
         return obj.Key;
     }
@@ -74,13 +88,26 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(key);
 
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
 
-        await WriteStreamAtomicAsync(fullPath, content, cancellationToken);
-        await WriteSidecarAsync(fullPath, fileName, contentType, cancellationToken);
+        await WriteObjectAsync(
+            fullPath,
+            async (tempPath, ct) =>
+            {
+                await using var tempStream = new FileStream(
+                    tempPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 81920,
+                    useAsync: true);
+                await content.CopyToAsync(tempStream, ct).ConfigureAwait(false);
+            },
+            fileName,
+            contentType,
+            cancellationToken).ConfigureAwait(false);
 
         return key;
     }
@@ -93,28 +120,37 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     /// </summary>
     public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(key);
 
-        if (!File.Exists(fullPath))
+        try
+        {
+            // One step: a file deleted between a check and the open is a missing key, not an error.
+            return Task.FromResult<Stream?>(new FileStream(
+                fullPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                bufferSize: 81920,
+                useAsync: true));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return Task.FromResult<Stream?>(null);
         }
+    }
 
-        return Task.FromResult<Stream?>(new FileStream(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            useAsync: true));
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+    {
+        ObjectStorageRanges.Validate(offset, length);
+        var stream = await OpenReadAsync(key, cancellationToken).ConfigureAwait(false);
+        return stream is null ? null : await ObjectStorageRanges.SliceAsync(stream, offset, length, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<StoredObject?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(key);
         var sidecarPath = fullPath + SidecarExtension;
 
         if (!File.Exists(fullPath))
@@ -122,7 +158,23 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
             return null;
         }
 
-        var content = await File.ReadAllBytesAsync(fullPath, cancellationToken);
+        var length = new FileInfo(fullPath).Length;
+        if (length > _maxBufferedReadBytes)
+        {
+            throw new InvalidOperationException(
+                $"Object '{key}' is {length} bytes, over the limit of {_maxBufferedReadBytes} bytes for reading it into memory; open it as a stream instead.");
+        }
+
+        byte[] content;
+        try
+        {
+            content = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
         var (fileName, contentType) = await ReadSidecarAsync(sidecarPath, cancellationToken);
 
         return new StoredObject(key, content, contentType, content.LongLength, fileName);
@@ -133,32 +185,36 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     /// </summary>
     public async Task<StoredObjectInfo?> GetInfoAsync(string key, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(key);
         if (!File.Exists(fullPath))
         {
             return null;
         }
 
         var (fileName, contentType) = await ReadSidecarAsync(fullPath + SidecarExtension, cancellationToken);
-        return new StoredObjectInfo(key, contentType, new FileInfo(fullPath).Length, fileName);
+        try
+        {
+            return new StoredObjectInfo(key, contentType, new FileInfo(fullPath).Length, fileName);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />
     public Task<bool> DeleteAsync(string key, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
+        var fullPath = ResolvePath(key);
         var sidecarPath = fullPath + SidecarExtension;
 
         var existed = File.Exists(fullPath);
         if (existed)
         {
+            // The sidecar goes first: a reader never sees metadata that outlives its object, and a put of the same key
+            // that lands in between writes a fresh sidecar of its own.
+            File.Delete(sidecarPath);
             File.Delete(fullPath);
-            if (File.Exists(sidecarPath))
-            {
-                File.Delete(sidecarPath);
-            }
         }
 
         return Task.FromResult(existed);
@@ -167,16 +223,13 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     /// <inheritdoc />
     public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken = default)
     {
-        var relativePath = ValidateKey(key);
-        var fullPath = Path.Combine(_rootPath, relativePath);
-        return Task.FromResult(File.Exists(fullPath));
+        return Task.FromResult(File.Exists(ResolvePath(key)));
     }
 
     /// <inheritdoc />
     public Task<IReadOnlyCollection<string>> ListAsync(string? prefix = null, CancellationToken cancellationToken = default)
     {
-        var keys = Directory
-            .EnumerateFiles(_rootPath, "*", SearchOption.AllDirectories)
+        var keys = EnumerateObjectFiles(prefix)
             .Where(path => !path.EndsWith(SidecarExtension, StringComparison.OrdinalIgnoreCase))
             .Where(path => !path.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase))
             .Select(path => Path.GetRelativePath(_rootPath, path).Replace('\\', '/'))
@@ -195,7 +248,7 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     {
         long files = 0, bytes = 0;
         var truncated = false;
-        foreach (var path in Directory.EnumerateFiles(_rootPath, "*", SearchOption.AllDirectories))
+        foreach (var path in EnumerateObjectFiles(prefix))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (path.EndsWith(SidecarExtension, StringComparison.OrdinalIgnoreCase) || path.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase))
@@ -235,14 +288,98 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     /// </summary>
     public Task<string?> FindAnyObjectKeyAsync(string? excludeKey = null, CancellationToken cancellationToken = default)
     {
-        var key = Directory
-            .EnumerateFiles(_rootPath, "*", SearchOption.AllDirectories)
+        var key = EnumerateObjectFiles(null)
             .Where(path => !path.EndsWith(SidecarExtension, StringComparison.OrdinalIgnoreCase))
             .Where(path => !path.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase))
             .Select(path => Path.GetRelativePath(_rootPath, path).Replace('\\', '/'))
             .Where(relative => !string.Equals(relative, excludeKey, StringComparison.Ordinal))
             .FirstOrDefault();
         return Task.FromResult(key);
+    }
+
+    /// <summary>
+    /// Validates the key and returns its full path, refusing a key whose existing path crosses a link (a symbolic link or a
+    /// junction), so nothing under the root can lead outside it.
+    /// </summary>
+    private string ResolvePath(string key)
+    {
+        var fullPath = Path.Combine(_rootPath, ValidateKey(key));
+        RefuseLinks(fullPath, key);
+        return fullPath;
+    }
+
+    private void RefuseLinks(string fullPath, string key)
+    {
+        var current = _rootPath;
+        var relative = Path.GetRelativePath(_rootPath, fullPath);
+        foreach (var segment in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (IsLink(current))
+            {
+                throw new ArgumentException($"Storage key '{key}' goes through a link, which is not followed.", nameof(key));
+            }
+        }
+
+        if (IsLink(fullPath + SidecarExtension))
+        {
+            throw new ArgumentException($"Storage key '{key}' has a link as its metadata file, which is not followed.", nameof(key));
+        }
+    }
+
+    private static bool IsLink(string path)
+    {
+        FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        return info.Exists && info.LinkTarget is not null;
+    }
+
+    /// <summary>
+    /// Enumerates the files that can match <paramref name="prefix"/>, starting at the folder the prefix names (its text up to the
+    /// last slash) instead of the whole root, never entering a link. The caller still filters by the full text of the prefix.
+    /// </summary>
+    private IEnumerable<string> EnumerateObjectFiles(string? prefix)
+    {
+        var start = _rootPath;
+        if (!string.IsNullOrEmpty(prefix))
+        {
+            var normalized = prefix.Replace('\\', '/');
+            var slash = normalized.LastIndexOf('/');
+            if (slash >= 0)
+            {
+                var folder = normalized[..slash];
+                var candidate = Path.GetFullPath(Path.Combine(_rootPath, folder.Replace('/', Path.DirectorySeparatorChar)));
+                var inside = candidate.StartsWith(_rootPath + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || string.Equals(candidate, _rootPath, StringComparison.Ordinal);
+                if (!inside || Path.IsPathRooted(folder) || !Directory.Exists(candidate))
+                {
+                    return [];
+                }
+
+                if (IsLinkChain(candidate))
+                {
+                    return [];
+                }
+
+                start = candidate;
+            }
+        }
+
+        return Directory.EnumerateFiles(start, "*", WalkOptions);
+    }
+
+    private bool IsLinkChain(string folder)
+    {
+        var current = _rootPath;
+        foreach (var segment in Path.GetRelativePath(_rootPath, folder).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (IsLink(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private string ValidateKey(string key)
@@ -294,53 +431,36 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
     }
 
     /// <summary>
-    /// Atomic write: a per-write unique temp file in the target directory, then
-    /// a move over the target. A fixed temp path was shared by all concurrent
-    /// writers, racing/breaking on Windows. On failure the temp file is
-    /// cleaned up so no phantom ".tmp" key can linger.
+    /// Writes an object and its sidecar so that a failure while the bytes are produced (a full disk, a broken source stream, a
+    /// cancellation) changes nothing: both are staged in unique temp files in the target folder first, then the sidecar is moved
+    /// over its target and the object after it. A failed move of the sidecar leaves the previous object untouched; on any failure
+    /// the temp files are removed so no phantom ".tmp" key lingers.
     /// </summary>
-    private static async Task WriteAllBytesAtomicAsync(string targetPath, byte[] content, CancellationToken cancellationToken)
+    private static async Task WriteObjectAsync(
+        string targetPath,
+        Func<string, CancellationToken, Task> stageContent,
+        string? fileName,
+        string contentType,
+        CancellationToken cancellationToken)
     {
-        var tempPath = CreateTempPath(targetPath);
+        var contentTemp = CreateTempPath(targetPath);
+        var sidecarPath = targetPath + SidecarExtension;
+        var sidecarTemp = CreateTempPath(sidecarPath);
         try
         {
-            await File.WriteAllBytesAsync(tempPath, content, cancellationToken).ConfigureAwait(false);
-            await MoveWithRetryAsync(tempPath, targetPath, cancellationToken).ConfigureAwait(false);
+            await stageContent(contentTemp, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(
+                sidecarTemp,
+                JsonSerializer.Serialize(new LocalStorageSidecar(fileName, contentType)),
+                cancellationToken).ConfigureAwait(false);
+
+            await MoveWithRetryAsync(sidecarTemp, sidecarPath, cancellationToken).ConfigureAwait(false);
+            await MoveWithRetryAsync(contentTemp, targetPath, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
-            TryDelete(tempPath);
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// Atomic streamed write: copies the caller's stream into a unique
-    /// temp file in the target directory, then moves it over the target. On any
-    /// failure (including cancellation) the temp file is cleaned up so no
-    /// phantom ".tmp" key can linger.
-    /// </summary>
-    private static async Task WriteStreamAtomicAsync(string targetPath, Stream content, CancellationToken cancellationToken)
-    {
-        var tempPath = CreateTempPath(targetPath);
-        try
-        {
-            await using (var tempStream = new FileStream(
-                tempPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 81920,
-                useAsync: true))
-            {
-                await content.CopyToAsync(tempStream, cancellationToken).ConfigureAwait(false);
-            }
-
-            await MoveWithRetryAsync(tempPath, targetPath, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            TryDelete(tempPath);
+            TryDelete(contentTemp);
+            TryDelete(sidecarTemp);
             throw;
         }
     }
@@ -374,28 +494,6 @@ public sealed class LocalFileObjectStorage : IObjectStorage, IObjectStorageStati
         }
 
         return (fileName, contentType);
-    }
-
-    private async Task WriteSidecarAsync(string fullPath, string? fileName, string contentType, CancellationToken cancellationToken)
-    {
-        var sidecarPath = fullPath + SidecarExtension;
-        var sidecarJson = JsonSerializer.Serialize(new LocalStorageSidecar(fileName, contentType));
-        await WriteAllTextAtomicAsync(sidecarPath, sidecarJson, cancellationToken);
-    }
-
-    private static async Task WriteAllTextAtomicAsync(string targetPath, string content, CancellationToken cancellationToken)
-    {
-        var tempPath = CreateTempPath(targetPath);
-        try
-        {
-            await File.WriteAllTextAsync(tempPath, content, cancellationToken).ConfigureAwait(false);
-            await MoveWithRetryAsync(tempPath, targetPath, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            TryDelete(tempPath);
-            throw;
-        }
     }
 
     private static string CreateTempPath(string targetPath)

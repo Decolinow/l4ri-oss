@@ -24,8 +24,10 @@ public sealed class GraphRetrievalBackend : IGraphRetrievalBackend
     {
         var chunks = await _graphStore.SearchAsync(tenantId, query, limit, collectionId, cancellationToken);
 
+        // The store ranks its chunks, best first, and gives no score of its own. The score falls with the position, so that a
+        // list of one chunk and a list of twenty do not fuse as if every chunk were the best of its list.
         return chunks
-            .Select(chunk =>
+            .Select((chunk, rank) =>
             {
                 var metadata = new Dictionary<string, object>
                 {
@@ -35,15 +37,20 @@ public sealed class GraphRetrievalBackend : IGraphRetrievalBackend
                 };
                 // A chunk id is "<documentId>-<chunkIndex>". The document id lets a document search keep the chunks of that
                 // document, and lets a chunk that only the graph found be cited and be told from other documents.
-                if (DocumentIdOf(chunk) is { } documentId)
+                if (!string.IsNullOrWhiteSpace(chunk.DocumentId) || DocumentIdOf(chunk) is not null)
                 {
-                    metadata[RagMetadataKeys.DocumentId] = documentId;
+                    metadata[RagMetadataKeys.DocumentId] = chunk.DocumentId ?? DocumentIdOf(chunk)!;
+                }
+
+                if (!string.IsNullOrWhiteSpace(chunk.DocumentTitle))
+                {
+                    metadata[RagMetadataKeys.Title] = chunk.DocumentTitle;
                 }
 
                 return new RankedResult(
                     chunk.Id,
                     chunk.Content,
-                    1.0, // Graph search doesn't have a natural score; use 1.0 for all matches
+                    1.0 - (double)rank / chunks.Count,
                     "graph",
                     metadata);
             })

@@ -6,6 +6,9 @@ import { LariEmptyState } from '../../design-system/components/LariEmptyState';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { AgentGlyph, TopologyGlyph } from './agentGlyphs';
 import { EXECUTION_KIND_LABELS } from './agentLabels';
+import { msg, t, tn } from '../../i18n';
+import { agentDisplayName } from '../../utils/agentName';
+import { catalogDescription } from '../admin/catalogList';
 
 export type AgentHierarchyRole = 'RootOrchestrator' | 'FirstLevel' | 'Delegator' | 'Intermediate' | 'DelegationOnly';
 
@@ -24,15 +27,15 @@ export function getAgentHierarchyRole(agent: AdminAgent): AgentHierarchyRole {
 
 /** One vocabulary for the legend and the nodes (the Agents list and the editor summary use the same function). */
 const ROLE_LABELS: Record<Exclude<AgentHierarchyRole, 'Delegator'>, string> = {
-  RootOrchestrator: 'Root orchestrator',
-  FirstLevel: 'First-level agent',
-  Intermediate: 'Delegator + specialist',
-  DelegationOnly: 'Delegation-only',
+  RootOrchestrator: msg('Root orchestrator'),
+  FirstLevel: msg('First-level agent'),
+  Intermediate: msg('Delegator + specialist'),
+  DelegationOnly: msg('Delegation-only'),
 };
 
 export function getAgentHierarchyLabel(agent: AdminAgent): string {
   const role = getAgentHierarchyRole(agent);
-  return role === 'Delegator' ? `Delegates to ${targetIdsOf(agent).length}` : ROLE_LABELS[role];
+  return role === 'Delegator' ? t('Delegates to {total}', { total: targetIdsOf(agent).length }) : t(ROLE_LABELS[role]);
 }
 
 const LEGEND_ROLES = Object.keys(ROLE_LABELS) as Array<keyof typeof ROLE_LABELS>;
@@ -46,9 +49,9 @@ const isCliAgent = (agent: AdminAgent) => Boolean(agent.executionKind) && agent.
 export function describeDelegation(agent: AdminAgent): string | null {
   const count = targetIdsOf(agent).length;
   switch (agent.delegationMode) {
-    case AgentDelegationMode.AllVisibleAgents: return 'All visible agents';
-    case AgentDelegationMode.FirstLevelAgents: return 'First-level agents';
-    default: return count > 0 ? `Explicit · ${count} target${count === 1 ? '' : 's'}` : null;
+    case AgentDelegationMode.AllVisibleAgents: return t('All visible agents');
+    case AgentDelegationMode.FirstLevelAgents: return t('First-level agents');
+    default: return count > 0 ? tn(count, 'Explicit · {count} target', 'Explicit · {count} targets') : null;
   }
 }
 
@@ -61,10 +64,6 @@ export function hasDelegations(agents: AdminAgent[]): boolean {
 export type HierarchyMarker = { kind: 'back' | 'also'; label: string };
 export type HierarchyNode = DataNode & { agent: AdminAgent; marker?: HierarchyMarker; children?: HierarchyNode[] };
 
-/** More nodes than this and the tree scrolls inside a fixed height (antd's virtual list) instead of growing the page. */
-const MAX_PLAIN_NODES = 30;
-const TREE_HEIGHT = 560;
-
 function flatten(nodes: HierarchyNode[]): HierarchyNode[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children || [])]);
 }
@@ -72,7 +71,7 @@ function flatten(nodes: HierarchyNode[]): HierarchyNode[] {
 function filterNodes(nodes: HierarchyNode[], query: string): HierarchyNode[] {
   return nodes.flatMap((node) => {
     const children = filterNodes(node.children || [], query);
-    const matches = `${node.agent.name} ${node.agent.description ?? ''}`.toLowerCase().includes(query);
+    const matches = `${node.agent.name} ${agentDisplayName(node.agent.name)} ${catalogDescription(node.agent.description)}`.toLowerCase().includes(query);
     return matches || children.length > 0 ? [{ ...node, children }] : [];
   });
 }
@@ -101,11 +100,13 @@ export function buildHierarchy(agents: AdminAgent[]): HierarchyNode[] {
     const lineage = [...ancestry, agent];
     const children = childrenOf(agent).map((child): HierarchyNode => {
       if (lineage.some((ancestor) => ancestor.id === child.id)) {
-        return marker(`back:${agent.id}:${child.id}`, child, lineage.length + 1, 'back', `Delegates back to ${child.name}`);
+        return marker(`back:${agent.id}:${child.id}`, child, lineage.length + 1, 'back', t('Delegates back to {name}', { name: agentDisplayName(child.name) }));
       }
       if (placedUnder.has(child.id)) {
         const first = placedUnder.get(child.id);
-        return marker(`also:${agent.id}:${child.id}`, child, lineage.length + 1, 'also', `${child.name} · also under ${first || 'the top level'}`);
+        return marker(`also:${agent.id}:${child.id}`, child, lineage.length + 1, 'also', first
+          ? t('{name} · also under {parent}', { name: agentDisplayName(child.name), parent: agentDisplayName(first) })
+          : t('{name} · also under the top level', { name: agentDisplayName(child.name) }));
       }
       return build(child, lineage, agent);
     });
@@ -119,17 +120,23 @@ export function buildHierarchy(agents: AdminAgent[]): HierarchyNode[] {
 
 export function AgentHierarchyTree({
   agents,
+  hiddenTests = 0,
   onSelect,
   onOpenAgents,
+  initialQuery = '',
 }: {
+  /** Opens the tree already narrowed to one agent. */
+  initialQuery?: string;
   agents: AdminAgent[];
+  /** Test agents the list leaves out; the count says how many, so it matches the list. */
+  hiddenTests?: number;
   onSelect: (agent: AdminAgent) => void;
   /** Shown as the next step of the empty states: back to the agent list, where delegation targets are edited. */
   onOpenAgents?: () => void;
 }) {
   const nodes = useMemo(() => buildHierarchy(agents), [agents]);
   const nodesByKey = useMemo(() => new Map(flatten(nodes).map((node) => [String(node.key), node])), [nodes]);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // The key of the node the tree's own keyboard cursor is on, to open it with Enter or Space.
   const activeKey = useRef<string | null>(null);
@@ -137,6 +144,7 @@ export function AgentHierarchyTree({
   const searching = query.trim().length > 0;
   const visible = useMemo(() => (searching ? filterNodes(nodes, query.trim().toLowerCase()) : nodes), [nodes, query, searching]);
   const visibleCount = useMemo(() => flatten(visible).length, [visible]);
+  const total = tn(agents.length, '{count} agent', '{count} agents');
   const parentKeys = useMemo(() => flatten(visible).filter((node) => (node.children || []).length > 0).map((node) => String(node.key)), [visible]);
   // A search shows every match with its ancestors open; otherwise only the nodes the user collapsed are closed.
   const expandedKeys = searching ? parentKeys : parentKeys.filter((key) => !collapsed.has(key));
@@ -149,32 +157,32 @@ export function AgentHierarchyTree({
 
   return (
     <Card
-      title={<Space><TopologyGlyph /> Delegation hierarchy</Space>}
-      extra={<Typography.Text type="secondary">{agents.length} agents</Typography.Text>}
-      aria-label="Delegation hierarchy"
+      title={<Space><TopologyGlyph /> {t('Delegation hierarchy')}</Space>}
+      extra={<Typography.Text type="secondary">{hiddenTests > 0 ? t('{agents} (+{count} tests)', { agents: total, count: hiddenTests }) : total}</Typography.Text>}
+      aria-label={t('Delegation hierarchy')}
     >
       <Flex vertical gap="middle">
         <Typography.Paragraph className="agent-topology__intro">
-          First-level agents can be selected by the default orchestrator. Delegation-only agents are reached through a parent agent.
+          {t('First-level agents can be selected by the default orchestrator. Delegation-only agents are reached through a parent agent.')}
         </Typography.Paragraph>
         {agents.length === 0 && (
           <LariEmptyState
-            title="No agents yet"
-            description="Agents you register appear here, with the agents they delegate to nested below them."
-            action={onOpenAgents ? { label: 'Go to Agents', onClick: onOpenAgents } : undefined}
+            title={t('No agents yet')}
+            description={t('Agents you register appear here, with the agents they delegate to nested below them.')}
+            action={onOpenAgents ? { label: t('Go to Agents'), onClick: onOpenAgents } : undefined}
           />
         )}
         {agents.length > 0 && !hasTree && (
           <LariEmptyState
-            title="No delegations yet"
-            description="No agent delegates to another one, so every agent is listed on its own. Choose delegation targets in an agent's editor to build the hierarchy."
-            action={onOpenAgents ? { label: 'Go to Agents', onClick: onOpenAgents } : undefined}
+            title={t('No delegations yet')}
+            description={t("No agent delegates to another one, so every agent is listed on its own. Choose delegation targets in an agent's editor to build the hierarchy.")}
+            action={onOpenAgents ? { label: t('Go to Agents'), onClick: onOpenAgents } : undefined}
           />
         )}
         {hasTree && (
-          <div className="agent-topology__legend" role="group" aria-label="Agent roles">
+          <div className="agent-topology__legend" role="group" aria-label={t('Agent roles')}>
             {LEGEND_ROLES.filter((role) => presentRoles.has(role)).map((role) => (
-              <Tag key={role} className={roleClass(role)}>{ROLE_LABELS[role]}</Tag>
+              <Tag key={role} className={roleClass(role)}>{t(ROLE_LABELS[role])}</Tag>
             ))}
           </div>
         )}
@@ -183,17 +191,17 @@ export function AgentHierarchyTree({
             <Input
               allowClear
               className="agent-topology__search"
-              aria-label="Search agents"
-              placeholder="Search agents"
+              aria-label={t('Search agents')}
+              placeholder={t('Search agents')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <Button disabled={searching} onClick={() => setCollapsed(new Set())}>Expand all</Button>
-            <Button disabled={searching} onClick={() => setCollapsed(new Set(parentKeys))}>Collapse all</Button>
+            <Button disabled={searching} onClick={() => setCollapsed(new Set())}>{t('Expand all')}</Button>
+            <Button disabled={searching} onClick={() => setCollapsed(new Set(parentKeys))}>{t('Collapse all')}</Button>
           </Flex>
         )}
         {agents.length > 0 && searching && visibleCount === 0 && (
-          <LariEmptyState title="No agent matches" description={`Nothing in the hierarchy matches "${query.trim()}".`} />
+          <LariEmptyState title={t('No agent matches')} description={t('Nothing in the hierarchy matches "{query}".', { query: query.trim() })} />
         )}
         {agents.length > 0 && visibleCount > 0 && (
           // The tree is one tab stop and keeps its own cursor (arrow keys); Enter and Space open the agent under the cursor,
@@ -209,14 +217,13 @@ export function AgentHierarchyTree({
           >
             <Tree
               className="agent-hierarchy-tree"
-              aria-label="Agent delegation hierarchy"
+              aria-label={t('Agent delegation hierarchy')}
               treeData={visible}
               showLine
               selectedKeys={[]}
               expandedKeys={expandedKeys}
               onExpand={(keys) => { if (!searching) setCollapsed(new Set(parentKeys.filter((key) => !keys.includes(key)))); }}
               onSelect={(_keys, info) => open(info.node.key)}
-              height={visibleCount > MAX_PLAIN_NODES ? TREE_HEIGHT : undefined}
               {...{ onActiveChange: (key: React.Key | null) => { activeKey.current = key === null ? null : String(key); } }}
               titleRender={(node) => <HierarchyNodeBody node={node as HierarchyNode} />}
             />
@@ -231,26 +238,28 @@ function HierarchyNodeBody({ node }: { node: HierarchyNode }) {
   const { agent, marker } = node;
   if (marker) {
     return (
-      <div className="agent-hierarchy-node agent-hierarchy-node--marker" title={`Open ${agent.name}`}>
+      <div className="agent-hierarchy-node agent-hierarchy-node--marker" title={t('Open {name}', { name: agentDisplayName(agent.name) })}>
         <Typography.Text type="secondary" className="agent-hierarchy-node__line">{marker.label}</Typography.Text>
       </div>
     );
   }
   const disabled = agent.isEnabled === false;
   const meta = describeDelegation(agent);
+  // The same name and description as the Agents list, so one agent never reads as two.
+  const name = agentDisplayName(agent.name);
+  const description = agent.description ? catalogDescription(agent.description) : '';
   return (
-    <div className={`agent-hierarchy-node${disabled ? ' agent-hierarchy-node--disabled' : ''}`} title={`Open ${agent.name}`}>
+    <div className={`agent-hierarchy-node${disabled ? ' agent-hierarchy-node--disabled' : ''}`} title={t('Open {name}', { name })}>
       <div className="agent-hierarchy-node__row">
         <AgentGlyph />
         <div className="agent-hierarchy-node__text">
-          <Typography.Text strong={!disabled} type={disabled ? 'secondary' : undefined} className="agent-hierarchy-node__line agent-hierarchy-node__name" title={agent.name}>{agent.name}</Typography.Text>
-          {(meta || agent.description) && (
+          <Typography.Text strong={!disabled} type={disabled ? 'secondary' : undefined} className="agent-hierarchy-node__line agent-hierarchy-node__name" title={name}>{name}</Typography.Text>
+          {(meta || description) && (
             <div className="agent-hierarchy-node__sub">
               {meta && <Typography.Text type="secondary" className="agent-hierarchy-node__meta">{meta}</Typography.Text>}
-              {/* A long description is clipped to one line; the full text stays in the tooltip. */}
-              {agent.description && (
-                <Typography.Text type="secondary" className="agent-hierarchy-node__line agent-hierarchy-node__description" title={agent.description}>
-                  {agent.description}
+              {description && (
+                <Typography.Text type="secondary" className="agent-hierarchy-node__line agent-hierarchy-node__description" title={description}>
+                  {description}
                 </Typography.Text>
               )}
             </div>
@@ -259,7 +268,7 @@ function HierarchyNodeBody({ node }: { node: HierarchyNode }) {
         <span className="agent-hierarchy-node__tags">
           <Tag className={`agent-hierarchy-node__role ${roleClass(getAgentHierarchyRole(agent))}`}>{getAgentHierarchyLabel(agent)}</Tag>
           {isCliAgent(agent) && <Tag title={EXECUTION_KIND_LABELS[agent.executionKind!] ?? agent.executionKind}>CLI</Tag>}
-          {disabled && <LariStatusTag status="Disabled" />}
+          {disabled && <LariStatusTag status="Disabled" labels={{ Disabled: t('Disabled') }} />}
         </span>
       </div>
     </div>

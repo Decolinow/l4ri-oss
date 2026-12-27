@@ -40,4 +40,22 @@ public sealed class GoogleMediaFactoryRequiredParameterTests
 
         Assert.Throws<ArgumentException>(() => new GoogleImagenGenerationClientFactory(new NoHttpClientFactory()).CreateClient("google-media", config));
     }
+
+    [Fact]
+    public void PollingAndDownloadValuesAreCappedAtTheDeclaredMaximum()
+    {
+        var options = Lari.AI.Providers.Google.Media.GoogleImagenGenerationClientFactory.BuildOptions(new Dictionary<string, string>
+        {
+            ["ProjectId"] = "project",
+            ["TimeoutSeconds"] = int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["PollIntervalSeconds"] = "86400",
+            ["MaxPollAttempts"] = "1000000000",
+            ["MaxDownloadBytes"] = long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        });
+
+        Assert.Equal(3600, options.TimeoutSeconds);
+        Assert.Equal(60, options.PollIntervalSeconds);
+        Assert.Equal(720, options.MaxPollAttempts);
+        Assert.Equal(2L * 1024 * 1024 * 1024, options.MaxDownloadBytes);
+    }
 }

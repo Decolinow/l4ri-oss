@@ -29,7 +29,8 @@ public sealed class ServiceTierCostTests
         ServiceTierPrices: new Dictionary<string, ModelPricing>
         {
             ["priority"] = new("model-x", 1_750_000m, 3_500_000m),
-            ["flex"] = new("model-x", 500_000m, 1_000_000m)
+            ["flex"] = new("model-x", 500_000m, 1_000_000m),
+            ["batch"] = new("model-x", 500_000m, 1_000_000m)
         });
 
     private static readonly UsageDetails Usage = new() { InputTokenCount = 10, OutputTokenCount = 5 };
@@ -205,7 +206,25 @@ public sealed class ServiceTierCostTests
         Assert.Equal(35m, row.Cost);
     }
 
-    private static async Task<EmbeddingUsageRecord> RunAsync(InMemoryEmbeddingUsageStore ledger, string? tier, CancellationTokenSource? cancel = null)
+    [Fact]
+    public async Task ACallServedInABatchIsBilledAtTheBatchPriceAndStoresTheTier()
+    {
+        var row = await RunAsync(new InMemoryEmbeddingUsageStore(), "batch", batch: true);
+
+        Assert.Equal("batch", row.ServiceTier);
+        Assert.Equal(10m, row.Cost); // 10 in * 0.5 + 5 out * 1
+    }
+
+    [Fact]
+    public async Task ABatchMarkerTheProviderIgnoredDoesNotLowerThePrice()
+    {
+        var row = await RunAsync(new InMemoryEmbeddingUsageStore(), null, batch: true);
+
+        Assert.Null(row.ServiceTier);
+        Assert.Equal(20m, row.Cost);
+    }
+
+    private static async Task<EmbeddingUsageRecord> RunAsync(InMemoryEmbeddingUsageStore ledger, string? tier, CancellationTokenSource? cancel = null, bool batch = false)
     {
         var sessionStore = new InMemoryChatStore();
         var registry = new InMemoryAgentRegistry();
@@ -225,7 +244,7 @@ public sealed class ServiceTierCostTests
         try
         {
             await runtime.RunAsync(
-                    new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", SessionId = sessionId.ToString(), UserId = "user-1" },
+                    new AgentRunRequest(agent.Id, "Hello") { TenantId = "tenant-1", SessionId = sessionId.ToString(), UserId = "user-1", BatchProcessing = batch },
                     cancellationToken: cancel?.Token ?? Ct)
                 .ToListAsync(cancellationToken: CancellationToken.None);
         }

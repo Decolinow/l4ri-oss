@@ -71,7 +71,7 @@ export function GraphDetailPanel({
           <h3 className="lari-graph-detail__title" title={title}>{title}</h3>
           {subtitle ? <div className="lari-graph-detail__subtitle">{subtitle}</div> : null}
         </div>
-        <Button type="text" icon={<CloseOutlined />} aria-label={labels.close} onClick={onClose} />
+        <Button type="text" icon={<CloseOutlined aria-hidden />} aria-label={labels.close} onClick={onClose} />
       </header>
       <div className="lari-graph-detail__body" ref={bodyRef}>
         <GraphDetailSection title={labels.properties}>
@@ -108,7 +108,7 @@ export function GraphDetailPanel({
                   const relation = connection.edge.label || edgeKindOf(connection.edge);
                   return (
                     <li key={connection.edge.id} className="lari-graph-detail__connection">
-                      <span className="lari-graph-detail__direction" aria-hidden="true">{connection.direction === 'out' ? <ArrowRightOutlined /> : <ArrowLeftOutlined />}</span>
+                      <span className="lari-graph-detail__direction" aria-hidden="true">{connection.direction === 'out' ? <ArrowRightOutlined aria-hidden /> : <ArrowLeftOutlined aria-hidden />}</span>
                       <button type="button" className="lari-graph-detail__relation" onClick={() => onSelectEdge(connection.edge.id)} title={relation}>
                         <span className="lari-graph-sr-only">{connection.direction === 'out' ? labels.outgoing : labels.incoming} </span>
                         {relation}

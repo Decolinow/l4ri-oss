@@ -31,6 +31,22 @@ public sealed class InMemoryGenerationUsageStore : IGenerationUsageStore
     }
 
     /// <inheritdoc />
+    public async ValueTask<bool> ReplaceUnpricedAsync(
+        string tenantId, Guid unpricedId, IReadOnlyList<GenerationUsageRecord> replacements, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_records.TryGetValue(unpricedId, out var existing)
+            || !existing.Unpriced
+            || !string.Equals(existing.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        foreach (var replacement in replacements) await RecordAsync(replacement, cancellationToken);
+        return _records.TryRemove(unpricedId, out _);
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<GenerationUsageRecord>> ListAsync(
         string tenantId,
         string? userId = null,
@@ -137,6 +153,19 @@ public sealed class InMemoryGenerationUsageStore : IGenerationUsageStore
             .Take(Math.Max(0, limit))
             .ToArray();
         return ValueTask.FromResult(doomed.Count(record => _records.TryRemove(record.Id, out _)));
+    }
+
+    /// <inheritdoc />
+    public bool SupportsDeleteByIds => true;
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByIdsAsync(string tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var deleted = ids.Count(id => _records.TryGetValue(id, out var record)
+            && string.Equals(record.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+            && _records.TryRemove(id, out _));
+        return ValueTask.FromResult(deleted);
     }
 
     private IEnumerable<GenerationUsageRecord> InWindow(string tenantId, DateTimeOffset since, DateTimeOffset untilExclusive)

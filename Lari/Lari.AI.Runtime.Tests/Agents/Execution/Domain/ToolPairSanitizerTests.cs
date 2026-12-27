@@ -13,6 +13,17 @@ public sealed class ToolPairSanitizerTests
         new(ChatRole.Tool, ids.Select(id => (AIContent)new FunctionResultContent(id, "ok")).ToList());
 
     [Fact]
+    public void Sanitize_SaysACallStillWaitingForApprovalWasNotInterrupted()
+    {
+        var input = new List<ChatMessage> { new(ChatRole.User, "go"), Call("c1"), new(ChatRole.User, "and?") };
+
+        var output = ToolPairSanitizer.Sanitize(input, new HashSet<string> { "c1" });
+
+        var result = Assert.Single(output[2].Contents.OfType<FunctionResultContent>());
+        Assert.Equal(ToolPairSanitizer.AwaitingApprovalResult, result.Result);
+    }
+
+    [Fact]
     public void Sanitize_DropsAToolMessageWithNoPrecedingCall()
     {
         var input = new List<ChatMessage>

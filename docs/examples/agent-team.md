@@ -8,6 +8,7 @@ This example shows a team of agents without a router of your own. The built-in o
 
 - [Default orchestration](../runtime/default-agent-orchestration.md): `AddLariAgentOrchestration`, `DefaultAgentOptions.CreateCore`, `InitializeLariCoreHostAsync` and the first-level routing catalog.
 - [Multi-agent delegation](../runtime/execution-loop.md#multi-agent-delegation): `DelegationTargets`, the `delegate_to_<name>` tools, child runs linked by `RootRunId` and `ParentRunId`, `DelegationStarted` and `DelegationCompleted`.
+- [Copies and continuation](../runtime/execution-loop.md#copies-and-continuation): the `researcher` agent sends a copy of itself to read and then continues that copy.
 - Limits: `RuntimeLimits.MaxDelegationDepth` and `MaxChildAgents`.
 - [Skills](../skills/index.md): three `SKILL.md` files from `data/skills/`, `search_skills`, `read_skill`, and the tools a skill adds on the next turn.
 - The [prompt catalog](../prompts/index.md): a nested `${{prompt:...}}` reference and a prompt cycle.
@@ -66,7 +67,7 @@ Mode: offline
 
 == Step 1: The team
 agent         delegates to        skills              needs role
-------------  ------------------  ------------------  -------------
+------------  ------------------  ------------------  ----------
 DefaultAgent  first-level agents  6 built-in skills   -
 triage        billing, shipping   team.triage-rubric  -
 billing       -                   team.refund-policy  Operator
@@ -79,7 +80,7 @@ system prompt of triage as sent (nested prompt reference expanded, skill index a
   [agent:triage] You split requests. Ground every answer in the evidence you were given.
   Do not invent facts. If the evidence does not contain the answer, say that it is missing. Your skills:
   - team.triage-rubric: Use when a request must be split between billing and shipping.
-  Authorized shared knowledge collections for this specialist: support-faq. Prefer the collection that best matches the request, and use focused document follow-up when a broad result is not enough.
+  Authorized shared knowledge collections for this specialist: support-faq. Prefer the collection that best matches the request, and use focused document follow-up when a broad result is not enough. Answer from the excerpts a knowledge search returns and name the source (title and page when given) you used. When the excerpts do not contain the answer, say so instead of answering from memory.
 first-level agents in the orchestrator's routing catalog:
   - triage - Splits a request between billing and shipping.; capabilities: classify_request
 a prompt cycle (team.loop-a and team.loop-b reference each other): run ended with RunFailed: Prompt expansion cycle detected at 'team.loop-a'.
@@ -125,7 +126,14 @@ ping delegates in a cycle (ping, pong, ping):
   pong: Delegation to agent '<agent>' rejected: would create a delegation cycle.
   the parent run: RunCompleted
 
-== Step 7: Limits
+== Step 7: A copy of the agent, then the same copy continued
+delegation tree:
+  run-1 researcher (root)
+    run-2 researcher (parent run-1, root run-1)
+    run-3 researcher (parent run-1, root run-1)
+tools that ran: track_parcel:PARCEL-9 (once: the continued copy kept what it had read)
+
+== Step 8: Limits
 MaxDelegationDepth = 1: the orchestrator may delegate to triage (depth 1) but triage may not delegate further:
 delegation tree:
   run-1 DefaultAgent (root)
@@ -144,6 +152,7 @@ How to read it:
 
 - **The tree.** The orchestrator delegates to `triage` (the only first-level agent), and `triage` delegates to `billing` and `shipping`. Each child has its own run linked to its parent and to the root. Events of the whole tree arrive on the root run's stream; the runtime copies a child's events onto its parent's stream with `SourceRunId` set.
 - **Refusals.** A target that is not in `DelegationTargets` is not offered as a tool, so the model's call ends in `ToolAuthorizationDenied`. A self-target and a cycle are offered but refused when the delegation starts, with the message "would create a delegation cycle". In every case the calling run continues and completes.
+- **A copy of the agent.** `researcher` delegates to a copy of itself and then continues that same copy with a follow-up; the copy keeps what it had read, so `track_parcel` runs once.
 - **Limits.** With `MaxDelegationDepth` 1 the second level is refused; with `MaxChildAgents` 1 the second child is refused.
 - **Access.** `billing` requires the role `Operator` (the name of the built-in `operator` access profile; the sample gives that profile to the staff user). For `visitor-1` the tool `delegate_to_billing` is not offered to `triage`, and the model's attempt to call it is refused. The orchestrator's catalog never lists `billing` for either user, because it is not a first-level agent; the filtering shows in what `triage` is offered.
 - **Skills and the prompt cache.** The listing above is sorted for reading. The sample also records the tool list in the order the runtime sent it (`ToolSnapshotChatClient.OrderedSnapshots`) and checks the claim of [skills and the prompt cache](../skills/prompt-caching.md): tools already offered keep their position and the skill's tools are appended at the end, so the request prefix is unchanged up to the new tool. What that means for a real cache (one miss on the call that sees the new list, reads again after it, one miss per skill read in a conversation) depends on the provider and on `PromptCaching`; the scripted model has no cache, so the sample proves the ordering and measures no hit ratio. The real-provider measurement (`skills.mid-conversation-cache`) is described under [how to measure it](../skills/prompt-caching.md#how-to-measure-it).

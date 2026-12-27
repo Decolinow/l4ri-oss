@@ -75,6 +75,7 @@ spec:
       annotations:
         checksum/config: {{ .Files.Get "files/observability/tempo.yaml" | sha256sum }}
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

@@ -27,5 +27,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The example workflows of the documentation are tested as they are published. -->
+    <None Include="..\..\docs\providers\comfyui\*.json" Link="Examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

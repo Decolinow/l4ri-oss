@@ -67,4 +67,31 @@ public sealed class BudgetsControllerStatusTests
         budgets.Verify(service => service.GetStatusAsync(
             It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task Status_OfASharedBudget_WithoutUsageRead_HidesTheAmounts()
+    {
+        var budgets = new Mock<IBudgetService>();
+        budgets.Setup(service => service.GetStatusAsync("tenant-a", "user-1", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BudgetStatus(new LariBudget(Guid.NewGuid(), "tenant-a", Limit: 1000), 857.3m, false));
+
+        var result = Assert.IsType<OkObjectResult>(await CreateController(budgets).Status(null, Ct));
+        var json = System.Text.Json.JsonSerializer.Serialize(result.Value);
+
+        Assert.DoesNotContain("857", json);
+        Assert.DoesNotContain("1000", json);
+        Assert.Contains("\"usagePercentage\":0.85", json);
+    }
+
+    [Fact]
+    public async Task Status_OfTheCallersOwnBudget_KeepsTheAmounts()
+    {
+        var budgets = new Mock<IBudgetService>();
+        var own = new BudgetStatus(new LariBudget(Guid.NewGuid(), "tenant-a", "user-1", Limit: 100), 85, false);
+        budgets.Setup(service => service.GetStatusAsync("tenant-a", "user-1", null, It.IsAny<CancellationToken>())).ReturnsAsync(own);
+
+        var result = Assert.IsType<OkObjectResult>(await CreateController(budgets).Status(null, Ct));
+
+        Assert.Same(own, result.Value);
+    }
 }

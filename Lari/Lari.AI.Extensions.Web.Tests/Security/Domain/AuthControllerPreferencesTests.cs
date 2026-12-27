@@ -66,6 +66,19 @@ public sealed class AuthControllerPreferencesTests
     }
 
     [Fact]
+    public async Task Put_KeepsTheWhatsAppChoicesItDoesNotName()
+    {
+        var store = new InMemoryUserPreferencesStore();
+        await Create(store).PutPreferences(Request(("theme", "dark"), ("whatsappNoticeDigest", "off")), Ct);
+
+        await Create(store).PutPreferences(Request(("density", "compact")), Ct);
+
+        var saved = (await store.GetAsync("tenant-1", "user-1", Ct))!.Values;
+        Assert.Equal("off", saved["whatsappNoticeDigest"]);
+        Assert.False(saved.ContainsKey("theme"));
+    }
+
+    [Fact]
     public async Task Put_IsKeyedByTheCallerAndTheirTenant()
     {
         var store = new InMemoryUserPreferencesStore();

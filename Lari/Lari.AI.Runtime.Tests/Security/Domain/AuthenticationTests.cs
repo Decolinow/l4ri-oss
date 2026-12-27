@@ -2,6 +2,7 @@ using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Identity.Authentication;
 using Lari.AI.Core.Identity.Configuration;
 using Lari.AI.Core.Identity.Domain;
+using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Runtime.Identity.Authentication;
@@ -252,6 +253,84 @@ public sealed class AuthenticationTests
         Assert.NotNull(session);
         Assert.Equal(created.UserId, session.Profile.UserId);
         Assert.Single(await users.ListProfilesAsync("tenant-1", cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    private static PasswordAuthenticationService WithRules(Action<LariAuthenticationOptions> configure)
+    {
+        var options = new LariAuthenticationOptions();
+        configure(options);
+        return new PasswordAuthenticationService(
+            new InMemoryUserAccessStore(),
+            new InMemoryAuthenticationSessionStore(),
+            new InMemoryLoginAttemptStore(),
+            authenticationOptions: Microsoft.Extensions.Options.Options.Create(options));
+    }
+
+    [Fact]
+    public async Task ASessionLastsAsLongAsTheConfiguredLifetimeAndTwelveHoursByDefault()
+    {
+        var shortLived = WithRules(options => options.SessionLifetimeMinutes = 30);
+        var byDefault = WithRules(_ => { });
+        foreach (var service in new[] { shortLived, byDefault })
+        {
+            await service.RegisterAsync(
+                new RegisterUserCommand("tenant-1", "alice@example.com", "A", "StrongPass!123"),
+                cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        var before = DateTimeOffset.UtcNow;
+        var shortSession = (await shortLived.AuthenticateAsync("tenant-1", "alice@example.com", "StrongPass!123", cancellationToken: TestContext.Current.CancellationToken))!.Session!;
+        var defaultSession = (await byDefault.AuthenticateAsync("tenant-1", "alice@example.com", "StrongPass!123", cancellationToken: TestContext.Current.CancellationToken))!.Session!;
+
+        Assert.InRange(shortSession.ExpiresAt - before, TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(31));
+        Assert.InRange(defaultSession.ExpiresAt - before, TimeSpan.FromHours(11.9), TimeSpan.FromHours(12.1));
+    }
+
+    [Fact]
+    public async Task AMinimumPasswordLengthAboveEightIsEnforcedWhenRegisteringAndChangingThePassword()
+    {
+        var service = WithRules(options => options.MinimumPasswordLength = 12);
+
+        await Assert.ThrowsAsync<ArgumentException>(async () => await service.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "alice@example.com", "A", "Short!1234"),
+            cancellationToken: TestContext.Current.CancellationToken));
+        var profile = await service.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "alice@example.com", "A", "LongEnough!1234"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        var change = await service.ChangePasswordAsync(
+            "tenant-1", profile.UserId, "LongEnough!1234", "Short!1234", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(PasswordChangeFailure.PolicyViolation, change.Failure);
+        Assert.Contains("at least 12 characters", change.Message);
+    }
+
+    [Fact]
+    public async Task TheLockoutStartsAfterTheConfiguredNumberOfFailures()
+    {
+        var service = WithRules(options => options.MaxFailedSignIns = 2);
+        await service.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "alice@example.com", "A", "StrongPass!123"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Null(await service.AuthenticateAsync("tenant-1", "alice@example.com", "wrong-password", cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        Assert.Null(await service.AuthenticateAsync("tenant-1", "alice@example.com", "StrongPass!123", cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(nameof(LariAuthenticationOptions.SessionLifetimeMinutes), 0)]
+    [InlineData(nameof(LariAuthenticationOptions.MinimumPasswordLength), 7)]
+    [InlineData(nameof(LariAuthenticationOptions.MaxFailedSignIns), 0)]
+    [InlineData(nameof(LariAuthenticationOptions.LockoutMinutes), 0)]
+    public void AnOutOfRangeRuleIsRefusedAtStartAndNamesTheSetting(string setting, int value)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => WithRules(options =>
+            typeof(LariAuthenticationOptions).GetProperty(setting)!.SetValue(options, value)));
+
+        Assert.Contains($"Lari:Authentication:{setting}", error.Message);
     }
 
     [Fact]
@@ -545,7 +624,7 @@ public sealed class AuthenticationTests
         var confirmation = await authentication.ConfirmMfaEnrollmentAsync(
             "tenant-1",
             profile.UserId,
-            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), cancellationToken: TestContext.Current.CancellationToken);
+            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(confirmation);
         Assert.Equal(8, confirmation.RecoveryCodes.Count);
 
@@ -588,7 +667,7 @@ public sealed class AuthenticationTests
                 "StrongPass!123"), cancellationToken: TestContext.Current.CancellationToken);
         var enrollment = await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, cancellationToken: TestContext.Current.CancellationToken);
         await authentication.ConfirmMfaEnrollmentAsync(
-            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), cancellationToken: TestContext.Current.CancellationToken);
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), cancellationToken: TestContext.Current.CancellationToken);
 
         var loginOutcome = await authentication.AuthenticateAsync(
             "tenant-1", "mfa-lockout@example.com", "StrongPass!123", cancellationToken: TestContext.Current.CancellationToken);
@@ -610,6 +689,86 @@ public sealed class AuthenticationTests
         Assert.Null(lockedOutResult);
     }
 
+    // Many password steps and then all codes at once: each call must count before its code is checked.
+    [Fact]
+    public async Task Mfa_GuessesSentAtOnceOverManyChallenges_StayWithinTheAccountLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var audit = new InMemorySecurityAuditStore();
+        var authentication = new PasswordAuthenticationService(
+            new InMemoryUserAccessStore(),
+            new InMemoryAuthenticationSessionStore(),
+            encryption: CreateEncryption(),
+            auditStore: audit,
+            loginAttempts: new SlowLoginAttemptStore());
+        var profile = await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "mfa-burst@example.com", "MFA Burst User", "StrongPass!123"), ct);
+        var enrollment = await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct);
+        await authentication.ConfirmMfaEnrollmentAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), ct);
+        var challenges = new List<string>();
+        for (var index = 0; index < 30; index++)
+        {
+            var login = await authentication.AuthenticateAsync("tenant-1", "mfa-burst@example.com", "StrongPass!123", ct);
+            challenges.Add(login!.MfaChallengeCode!);
+        }
+
+        await Task.WhenAll(challenges.Select(challenge => authentication.VerifyMfaChallengeAsync(challenge, "not-a-code", ct).AsTask()));
+
+        var checkedCodes = (await audit.ListAsync("tenant-1", null, 200, ct))
+            .Count(entry => entry.Action is SecurityAuditAction.MfaChallengeFailed or SecurityAuditAction.AccountLockedOut);
+        Assert.InRange(checkedCodes, 1, 10);
+    }
+
+    // Two replicas share the attempt store; the same code sent to both at once signs in only once.
+    [Fact]
+    public async Task Mfa_TheSameTotpCodeSignsInOnlyOnce_AcrossReplicas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var users = new InMemoryUserAccessStore();
+        var sessions = new InMemoryAuthenticationSessionStore();
+        var challenges = new InMemoryExternalSignInCodeStore();
+        var attempts = new InMemoryLoginAttemptStore();
+        var encryption = CreateEncryption();
+        var memberships = new Lari.AI.Runtime.Identity.Infrastructure.InMemory.InMemoryTenantMembershipStore();
+        PasswordAuthenticationService Replica() => new(
+            users, sessions, loginAttempts: attempts, mfaChallenges: challenges, encryption: encryption, memberships: memberships);
+        var first = Replica();
+        var second = Replica();
+        var profile = await first.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "replay-user@example.com", "Replay User", "StrongPass!123"), ct);
+        var enrollment = await first.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct);
+        await first.ConfirmMfaEnrollmentAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), ct);
+        var one = await first.AuthenticateAsync("tenant-1", "replay-user@example.com", "StrongPass!123", cancellationToken: ct);
+        var two = await second.AuthenticateAsync("tenant-1", "replay-user@example.com", "StrongPass!123", cancellationToken: ct);
+        var code = Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow);
+
+        var results = await Task.WhenAll(
+            first.VerifyMfaChallengeAsync(one!.MfaChallengeCode!, code, ct).AsTask(),
+            second.VerifyMfaChallengeAsync(two!.MfaChallengeCode!, code, ct).AsTask());
+
+        Assert.Single(results, session => session is not null);
+        Assert.False(await second.DisableMfaAsync("tenant-1", profile.UserId, code, ct));
+    }
+
+    private sealed class SlowLoginAttemptStore : ILoginAttemptStore
+    {
+        private readonly InMemoryLoginAttemptStore _inner = new();
+
+        public async ValueTask<LoginAttemptState?> GetAsync(string key, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(20, cancellationToken);
+            return await _inner.GetAsync(key, cancellationToken);
+        }
+
+        public ValueTask SetAsync(string key, LoginAttemptState state, CancellationToken cancellationToken = default)
+            => _inner.SetAsync(key, state, cancellationToken);
+
+        public ValueTask ResetAsync(string key, CancellationToken cancellationToken = default)
+            => _inner.ResetAsync(key, cancellationToken);
+    }
+
     [Fact]
     public async Task Mfa_RecoveryCode_IsSingleUse()
     {
@@ -628,7 +787,7 @@ public sealed class AuthenticationTests
         var confirmation = await authentication.ConfirmMfaEnrollmentAsync(
             "tenant-1",
             profile.UserId,
-            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), cancellationToken: TestContext.Current.CancellationToken);
+            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), cancellationToken: TestContext.Current.CancellationToken);
         var recoveryCode = confirmation!.RecoveryCodes[0];
 
         var firstLogin = await authentication.AuthenticateAsync(
@@ -662,7 +821,7 @@ public sealed class AuthenticationTests
         await authentication.ConfirmMfaEnrollmentAsync(
             "tenant-1",
             profile.UserId,
-            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), cancellationToken: TestContext.Current.CancellationToken);
+            Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), cancellationToken: TestContext.Current.CancellationToken);
 
         var rejectedDisable = await authentication.DisableMfaAsync(
             "tenant-1", profile.UserId, "000000", cancellationToken: TestContext.Current.CancellationToken);
@@ -679,6 +838,76 @@ public sealed class AuthenticationTests
         Assert.NotNull(loginOutcome);
         Assert.NotNull(loginOutcome.Session);
         Assert.Null(loginOutcome.MfaChallengeCode);
+    }
+
+    [Fact]
+    public async Task Mfa_DisableIsLockedAfterTooManyWrongCodes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var authentication = new PasswordAuthenticationService(
+            new InMemoryUserAccessStore(),
+            new InMemoryAuthenticationSessionStore(),
+            encryption: CreateEncryption());
+        var profile = await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "brute-user@example.com", "Brute User", "StrongPass!123"), ct);
+        var enrollment = await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct);
+        await authentication.ConfirmMfaEnrollmentAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), ct);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.False(await authentication.DisableMfaAsync("tenant-1", profile.UserId, "not-a-code", ct));
+        }
+
+        Assert.False(await authentication.DisableMfaAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), ct));
+    }
+
+    [Fact]
+    public async Task Mfa_AnEnabledFactorCannotBeReplacedWithOnlyASession()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var authentication = new PasswordAuthenticationService(
+            new InMemoryUserAccessStore(),
+            new InMemoryAuthenticationSessionStore(),
+            encryption: CreateEncryption());
+        var profile = await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "replace-user@example.com", "Replace User", "StrongPass!123"), ct);
+        var enrollment = await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct);
+        await authentication.ConfirmMfaEnrollmentAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), ct);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct));
+    }
+
+    [Fact]
+    public async Task Mfa_GuessesAreCountedAcrossChallengesOfOneAccount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var authentication = new PasswordAuthenticationService(
+            new InMemoryUserAccessStore(),
+            new InMemoryAuthenticationSessionStore(),
+            encryption: CreateEncryption());
+        var profile = await authentication.RegisterAsync(
+            new RegisterUserCommand("tenant-1", "guess-user@example.com", "Guess User", "StrongPass!123"), ct);
+        var enrollment = await authentication.BeginMfaEnrollmentAsync("tenant-1", profile.UserId, ct);
+        await authentication.ConfirmMfaEnrollmentAsync(
+            "tenant-1", profile.UserId, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow.AddSeconds(-30)), ct);
+
+        // Two challenges of five wrong codes each: a new password step does not start the count again.
+        for (var challenge = 0; challenge < 2; challenge++)
+        {
+            var login = await authentication.AuthenticateAsync("tenant-1", "guess-user@example.com", "StrongPass!123", cancellationToken: ct);
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                Assert.Null(await authentication.VerifyMfaChallengeAsync(login!.MfaChallengeCode!, "not-a-code", ct));
+            }
+        }
+
+        var last = await authentication.AuthenticateAsync("tenant-1", "guess-user@example.com", "StrongPass!123", cancellationToken: ct);
+        Assert.Null(await authentication.VerifyMfaChallengeAsync(
+            last!.MfaChallengeCode!, Totp.ComputeCode(enrollment.Secret, DateTimeOffset.UtcNow), ct));
     }
 
     [Fact]

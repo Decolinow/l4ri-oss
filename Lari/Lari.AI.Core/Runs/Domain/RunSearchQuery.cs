@@ -77,6 +77,9 @@ public sealed record RunSearchQuery(string TenantId)
     /// <summary>Only the runs resolved to this model (<see cref="AgentRun.ResolvedModelId"/>, ordinal).</summary>
     public string? Model { get; init; }
 
+    /// <summary>Only the runs pinned to this brand (<see cref="AgentRun.BrandId"/>, ordinal).</summary>
+    public string? BrandId { get; init; }
+
     /// <summary>True (the default) lists delegated child runs as well as top-level runs; false lists top-level runs only.</summary>
     public bool IncludeChildren { get; init; } = true;
 
@@ -108,6 +111,7 @@ public sealed record RunSearchQuery(string TenantId)
     public bool HasNarrowingFilter =>
         OwnerUserId is not null || AgentId is not null || AgentNameFilter is not null || StateFilter is not null || CreatedFrom is not null
         || CreatedTo is not null || TextFilter is not null || SessionId is not null || Provider is not null || Model is not null
+        || BrandId is not null
         || !IncludeChildren;
 
     /// <summary>
@@ -208,6 +212,7 @@ public static class RunSearchRules
         if (query.SessionId is { } session && !string.Equals(run.SessionId, session, StringComparison.Ordinal)) return false;
         if (query.Provider is { } provider && !string.Equals(run.ResolvedChatClientName, provider, StringComparison.Ordinal)) return false;
         if (query.Model is { } model && !string.Equals(run.ResolvedModelId, model, StringComparison.Ordinal)) return false;
+        if (query.BrandId is { } brand && !string.Equals(run.BrandId, brand, StringComparison.Ordinal)) return false;
         if (!query.IncludeChildren && run.ParentRunId is not null) return false;
         return true;
     }

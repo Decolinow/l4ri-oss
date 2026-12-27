@@ -34,6 +34,22 @@ public sealed class HeyGenAssetUploadTests
     }
 
     [Fact]
+    public async Task TheUploadCarriesAKeyDerivedFromTheRequestKeyAndNoKeyWithoutOne()
+    {
+        var withKey = Handler();
+        var withoutKey = Handler();
+        var request = new TalkingAvatarGenerationRequest(
+            Image: [1, 2, 3], ImageContentType: "image/png", AudioUri: SignedAudio);
+
+        await Client(withKey).SubmitAsync(request, "attempt-1", TestContext.Current.CancellationToken);
+        await Client(withoutKey).SubmitAsync(request, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("attempt-1:upload-image", withKey.Requests[0].Header("Idempotency-Key"));
+        Assert.Equal("attempt-1", withKey.Requests[1].Header("Idempotency-Key"));
+        Assert.Null(withoutKey.Requests[0].Header("Idempotency-Key"));
+    }
+
+    [Fact]
     public async Task AudioBytesAreUploadedAndSentAsAudioAssetId()
     {
         var handler = Handler();

@@ -5,6 +5,7 @@ import ModulesPanel from './ModulesPanel';
 import StatusOverview, { useSystemStatusData } from './StatusOverview';
 import { SupportReportButton } from './SupportReportButton';
 import StorageHealthPanel from './StorageHealthPanel';
+import { t } from '../../i18n';
 
 /** The tabs of System status; the address keeps the choice as `?view=`. */
 export type SystemStatusViewId = 'status' | 'services' | 'operations' | 'storage' | 'modules';
@@ -29,6 +30,9 @@ export default function SystemStatusPanel({
   view: controlledView,
   onViewChange,
   moduleCategory,
+  onOpenBudgets,
+  onOpenPricing,
+  canConfigure = true,
 }: {
   agents: AdminAgent[];
   budgets: AdminBudget[];
@@ -42,10 +46,16 @@ export default function SystemStatusPanel({
   onViewChange?: (view: SystemStatusViewId, category?: string) => void;
   /** The module category the Modules tab is filtered on (address `?category=`). */
   moduleCategory?: string;
+  /** Opens the Budgets screen, for the "No limit for agent runs" warning of the Status view. */
+  onOpenBudgets?: () => void;
+  onOpenPricing?: () => void;
+  /** False without the configure permission: the module API refuses that person, so the Modules tab is not offered. */
+  canConfigure?: boolean;
 }) {
   const [ownView, setOwnView] = useState<SystemStatusViewId>('status');
   const [ownCategory, setOwnCategory] = useState('');
-  const view = controlledView ?? ownView;
+  const requestedView = controlledView ?? ownView;
+  const view = requestedView === 'modules' && !canConfigure ? 'status' : requestedView;
   const category = moduleCategory ?? ownCategory;
 
   const changeView = useCallback((next: SystemStatusViewId, nextCategory?: string) => {
@@ -63,8 +73,10 @@ export default function SystemStatusPanel({
       budgets={budgets}
       ragCollections={ragCollections}
       users={users}
-      onOpenModules={(nextCategory) => changeView('modules', nextCategory)}
+      onOpenModules={canConfigure ? (nextCategory) => changeView('modules', nextCategory) : undefined}
       onOpenStorage={() => changeView('storage')}
+      onOpenBudgets={onOpenBudgets}
+      onOpenPricing={onOpenPricing}
     />
   );
 
@@ -74,25 +86,25 @@ export default function SystemStatusPanel({
       keepMounted
       level="secondary"
       extra={<SupportReportButton />}
-      ariaLabel="System status views"
+      ariaLabel={t('System status views')}
       activeId={view}
       onChange={(id) => changeView(id as SystemStatusViewId)}
       tabs={[
         {
           id: 'status',
-          label: 'Status',
+          label: t('Status'),
           children: overview('status'),
         },
-        { id: 'services', label: 'Services', children: overview('services') },
-        { id: 'operations', label: 'Operations', children: overview('operations') },
+        { id: 'services', label: t('Services'), children: overview('services') },
+        { id: 'operations', label: t('Operations'), children: overview('operations') },
         {
           id: 'storage',
-          label: 'Storage and health',
+          label: t('Storage and health'),
           children: <StorageHealthPanel />,
         },
-        {
+        ...(canConfigure ? [{
           id: 'modules',
-          label: 'Modules',
+          label: t('Modules'),
           count: modules.length,
           children: (
             <ModulesPanel
@@ -103,7 +115,7 @@ export default function SystemStatusPanel({
               onCategoryChange={(next) => changeView('modules', next)}
             />
           ),
-        },
+        }] : []),
       ]}
     />
   );

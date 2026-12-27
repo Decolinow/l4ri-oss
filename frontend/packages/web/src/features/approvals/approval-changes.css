@@ -1,0 +1,23 @@
+.lari-approval-changes {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  overflow-wrap: anywhere;
+}
+
+.lari-approval-changes caption {
+  text-align: left;
+  font-weight: 600;
+}
+
+.lari-approval-changes th,
+.lari-approval-changes td {
+  text-align: left;
+  vertical-align: top;
+  padding: 4px 8px 4px 0;
+  white-space: pre-wrap;
+}
+
+.lari-approval-request {
+  overflow-wrap: anywhere;
+}

@@ -1,3 +1,4 @@
+using Lari.AI.Channels.WhatsApp.Simulator;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Lari.AI.Channels.Ports;
@@ -9,6 +10,8 @@ using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
+using Lari.AI.Core.Runs.Domain;
+using Lari.AI.Runtime.Tools.BuiltIn;
 using Lari.AI.Runtime.Tools.Infrastructure.InMemory;
 using Lari.Samples.Common;
 using Microsoft.AspNetCore.Builder;
@@ -118,6 +121,7 @@ public sealed class BotHarness : IAsyncDisposable
             ["Modules:whatsapp:DebounceWindowSeconds"] = "2",
             ["Modules:whatsapp:AgentRunTimeoutSeconds"] = AgentRunTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Modules:whatsapp:HandoffCommands"] = "atendente,falar com humano",
+            ["Modules:whatsapp:UserQuestionsEnabled"] = "true",
             // The Graph address and its policy: a loopback http address is accepted only when the operator
             // opts in and lists the host by its exact name.
             ["Modules:whatsapp:GraphApiBaseUrl"] = graph.BaseAddress.ToString(),
@@ -143,8 +147,10 @@ public sealed class BotHarness : IAsyncDisposable
         await app.Services.EnableSampleModulesAsync();
         var tools = app.Services.GetRequiredService<InMemoryToolRegistry>();
         await tools.RegisterAsync(new FaqTools(FaqTools.LoadFaq()), cancellationToken: cancellationToken);
+        await tools.RegisterAsync(new UserQuestionTools(), cancellationToken: cancellationToken);
         var faqTool = (await tools.ListAsync(ToolQuery.All, cancellationToken)).First(tool => tool.Name == "lookup_faq");
         var agent = SupportBotAgent.Create(faqTool, SampleHostDefaults.ChatClientName, "support-bot-model");
+        agent = agent with { Tools = [faqTool, UserQuestionTool.Descriptor] };
         await app.Services.GetRequiredService<IMutableAgentRegistry>().RegisterAsync(agent, cancellationToken);
         // The options read this when the host starts.
         app.Configuration["Modules:whatsapp:RouterAgentId"] = agent.Id.Value.ToString();

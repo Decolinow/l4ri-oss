@@ -72,6 +72,25 @@ public sealed class RedisFirstLoginAttemptStore : ILoginAttemptStore
 
     /// <inheritdoc/>
     /// <remarks>Same fallback as <see cref="GetAsync"/>.</remarks>
+    public async ValueTask<LoginAttemptIncrement> IncrementAsync(
+        string key,
+        int maxAttempts,
+        TimeSpan lockoutDuration,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _redis().IncrementAsync(key, maxAttempts, lockoutDuration, cancellationToken);
+        }
+        catch (Exception exception) when (IsRedisFailure(exception, cancellationToken))
+        {
+            RedisDiagnostics.LoginAttemptsFallback.Add(1, new KeyValuePair<string, object?>("operation", "increment"));
+            return await _durable.IncrementAsync(key, maxAttempts, lockoutDuration, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Same fallback as <see cref="GetAsync"/>.</remarks>
     public async ValueTask ResetAsync(string key, CancellationToken cancellationToken = default)
     {
         try

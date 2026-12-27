@@ -510,6 +510,7 @@ public sealed class MemoryEmbeddingReindexService(
         }
 
         failure?.Throw();
+        await writer.DeleteTenantGenerationAsync(tenantId, generation, cancellationToken);
     }
 
     // ---- state writes ------------------------------------------------------------------------------------------------------

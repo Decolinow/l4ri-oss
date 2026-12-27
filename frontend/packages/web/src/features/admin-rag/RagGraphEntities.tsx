@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import { Alert, Button, Card, Col, Descriptions, Flex, Input, Row, Select, Table, Tag, Tooltip, Typography } from 'antd';
 import { LariLoader } from '../../design-system/components/LariLoader';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { LariMetricCard } from '../../design-system/components/LariMetricCard';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
 import { LariErrorState } from '../../design-system/components/LariErrorState';
-import { LariTable } from '../../design-system/components/LariTable';
-import { LARI_TABLE_SCROLL_PROPS } from '../../design-system/components/LariDataTable';
+import { LARI_TABLE_SCROLL_PROPS, LariDataTable } from '../../design-system/components/LariDataTable';
 import { RagEntityNeighborhood } from './RagEntityNeighborhood';
 import { GraphEmptyState, GRAPH_DOCS_URL } from './GraphEmptyState';
 import type { GraphEntityDetail, GraphEntitySummary, GraphSummary } from './graphLayout';
+import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
 
 const PAGE_SIZE = 25;
 /** The result list scrolls inside its own box, so 25 rows do not make the page two thousand pixels long. */
@@ -45,7 +47,7 @@ export default function RagGraphEntities({
   onOpenRagDocument?: (collectionId: string, documentId: string, chunkIndex?: number) => void;
 }) {
   const requestJson = useApiRequest();
-  const { formatNumber } = useFormatters();
+  const { formatNumber } = useAdminFormatters();
 
   const [summary, setSummary] = useState<GraphSummary | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
@@ -68,19 +70,19 @@ export default function RagGraphEntities({
   /** A new search takes `query` and `searchType`; a page of the current search (`append`) reuses the submitted ones. */
   const search = useCallback(async (append: boolean, offset = 0, query = '', searchType?: string) => {
     if (!append) submitted.current = { query: query.trim(), type: searchType };
-    const { query: q, type: t } = submitted.current;
+    const { query: q, type: entityType } = submitted.current;
     const ticket = ++searchTicket.current;
     setIsSearching(true);
     try {
       const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
       if (q) params.set('q', q);
-      if (t) params.set('type', t);
+      if (entityType) params.set('type', entityType);
       const page = await requestJson(`/api/admin/graph/entities?${params.toString()}`) as SearchResponse;
       if (ticket !== searchTicket.current) return;
       setResults((current) => (append ? [...current, ...page.items] : page.items));
       setHasMore(page.hasMore === true);
     } catch (error) {
-      if (ticket === searchTicket.current) onError(error instanceof Error ? error.message : 'Could not search the graph.');
+      if (ticket === searchTicket.current) onError(error instanceof Error ? error.message : t('Could not search the graph.'));
     } finally {
       if (ticket === searchTicket.current) setIsSearching(false);
     }
@@ -116,7 +118,7 @@ export default function RagGraphEntities({
     } catch (error) {
       if (ticket !== openTicket.current) return;
       setDetail(null);
-      onError(error instanceof Error ? error.message : 'Could not open the entity.');
+      onError(error instanceof Error ? error.message : t('Could not open the entity.'));
     } finally {
       if (ticket === openTicket.current) setIsOpening(false);
     }
@@ -141,14 +143,14 @@ export default function RagGraphEntities({
     else void open(id);
   }, [onSelectEntity, open]);
 
-  if (failure) return <LariErrorState error={failure} subject="Graph" retry={() => void loadSummary()} />;
-  if (isLoading) return <LariLoader variant="page" label="Loading graph" />;
+  if (failure) return <LariErrorState error={failure} subject={t('Graph')} retry={() => void loadSummary()} />;
+  if (isLoading) return <LariLoader variant="page" label={t('Loading graph')} />;
 
   if (!summary || summary.entities === 0) {
     return (
       <Flex vertical gap="middle">
         <GraphEmptyState documents={summary?.documents} chunks={summary?.chunks} />
-        <Flex justify="center"><Button icon={<ReloadOutlined />} onClick={() => void loadSummary()}>Check again</Button></Flex>
+        <Flex justify="center"><Button icon={<ReloadOutlined aria-hidden />} onClick={() => void loadSummary()}>{t('Check again')}</Button></Flex>
       </Flex>
     );
   }
@@ -156,12 +158,12 @@ export default function RagGraphEntities({
   return (
     <Flex vertical gap="large">
       <Row gutter={[16, 16]}>
-        <Col xs={12} md={6}><LariMetricCard title="Entities" value={formatNumber(summary.entities)} /></Col>
-        <Col xs={12} md={6}><LariMetricCard title="Relationships" value={formatNumber(summary.relationships)} /></Col>
-        <Col xs={12} md={6}><LariMetricCard title="Documents" value={formatNumber(summary.documents)} /></Col>
-        <Col xs={12} md={6}><LariMetricCard title="Chunks" value={formatNumber(summary.chunks)} /></Col>
+        <Col xs={12} md={6}><LariMetricCard title={t('Entities')} value={formatNumber(summary.entities)} /></Col>
+        <Col xs={12} md={6}><LariMetricCard title={t('Relationships')} value={formatNumber(summary.relationships)} /></Col>
+        <Col xs={12} md={6}><LariMetricCard title={t('Documents')} value={formatNumber(summary.documents)} /></Col>
+        <Col xs={12} md={6}><LariMetricCard title={t('Chunks')} value={formatNumber(summary.chunks)} /></Col>
       </Row>
-      <div className="graph-type-chips" role="group" aria-label="Entities by type">
+      <div className="graph-type-chips" role="group" aria-label={t('Entities by type')}>
         {summary.entityTypes.map((item) => {
           const isActive = Boolean(item.type) && item.type === type;
           return (
@@ -174,7 +176,7 @@ export default function RagGraphEntities({
               disabled={!item.type}
               onClick={() => setType(isActive ? undefined : item.type)}
             >
-              {item.type || 'No type'} ({formatNumber(item.count)})
+              {item.type || t('No type')} ({formatNumber(item.count)})
             </Button>
           );
         })}
@@ -188,8 +190,8 @@ export default function RagGraphEntities({
                 value={text}
                 onChange={(event) => setText(event.target.value)}
                 onSearch={(value) => void search(false, 0, value, type)}
-                placeholder="Search entities by name"
-                aria-label="Search entities by name"
+                placeholder={t('Search entities by name')}
+                aria-label={t('Search entities by name')}
                 maxLength={100}
                 allowClear
               />
@@ -197,8 +199,8 @@ export default function RagGraphEntities({
                 value={type}
                 onChange={(value) => setType(value || undefined)}
                 options={summary.entityTypes.filter((item) => item.type).map((item) => ({ value: item.type, label: item.type }))}
-                placeholder="Any type"
-                aria-label="Filter by entity type"
+                placeholder={t('Any type')}
+                aria-label={t('Filter by entity type')}
                 allowClear
               />
             </div>
@@ -212,7 +214,7 @@ export default function RagGraphEntities({
               loading={isSearching}
               dataSource={results}
               pagination={false}
-              locale={{ emptyText: 'No entity matches this search.' }}
+              locale={{ emptyText: t('No entity matches this search.') }}
               onRow={(row) => ({
                 onClick: () => choose(row.id),
                 className: row.id === selectedId ? 'lari-data-table__row--active lari-data-table__row--selectable' : 'lari-data-table__row--selectable',
@@ -226,86 +228,95 @@ export default function RagGraphEntities({
                 },
               })}
               columns={[
-                { title: 'Entity', dataIndex: 'name', ellipsis: true, sorter: (a, b) => a.name.localeCompare(b.name) },
-                { title: 'Type', dataIndex: 'type', width: 120, render: (value: string) => value || '—', sorter: (a, b) => a.type.localeCompare(b.type) },
-                { title: 'Mentions', dataIndex: 'mentions', width: 100, align: 'right', sorter: (a, b) => a.mentions - b.mentions },
+                { title: t('Entity'), dataIndex: 'name', ellipsis: true, sorter: (a, b) => a.name.localeCompare(b.name) },
+                { title: t('Type'), dataIndex: 'type', width: 120, render: (value: string) => value || '—', sorter: (a, b) => a.type.localeCompare(b.type) },
+                { title: t('Mentions'), dataIndex: 'mentions', width: 100, align: 'right', sorter: (a, b) => a.mentions - b.mentions },
               ]}
             />
             {hasMore && (
-              <Button onClick={() => void search(true, results.length)} loading={isSearching}>Load more</Button>
+              <Button onClick={() => void search(true, results.length)} loading={isSearching}>{t('Load more')}</Button>
             )}
           </Flex>
         </Col>
 
         <Col xs={24} lg={14}>
           {isOpening ? (
-            <LariLoader variant="page" label="Loading entity" />
+            <LariLoader variant="page" label={t('Loading entity')} />
           ) : !detail ? (
-            <LariEmptyState description="Select an entity to see its neighbors and the chunks that mention it." />
+            <LariEmptyState description={t('Select an entity to see its neighbors and the chunks that mention it.')} />
           ) : (
-            <Card title={detail.entity.name} extra={<Tag>{detail.entity.type || 'No type'}</Tag>}>
+            <Card title={detail.entity.name} extra={<Tag>{detail.entity.type || t('No type')}</Tag>}>
               <Flex vertical gap="large">
                 <Descriptions size="small" column={2}>
-                  <Descriptions.Item label="Mentions">{formatNumber(detail.entity.mentions)}</Descriptions.Item>
-                  <Descriptions.Item label="Neighbors">{formatNumber(detail.totalNeighbors)}</Descriptions.Item>
-                  <Descriptions.Item label="Normalized name">{detail.entity.normalizedName}</Descriptions.Item>
-                  <Descriptions.Item label="Id"><Typography.Text code copyable>{detail.entity.id}</Typography.Text></Descriptions.Item>
+                  <Descriptions.Item label={t('Mentions')}>{formatNumber(detail.entity.mentions)}</Descriptions.Item>
+                  <Descriptions.Item label={t('Neighbors')}>{formatNumber(detail.totalNeighbors)}</Descriptions.Item>
+                  <Descriptions.Item label={t('Normalized name')}>{detail.entity.normalizedName}</Descriptions.Item>
                 </Descriptions>
+                <LariTechnicalDetails>
+                  <Flex gap="small" align="center" wrap>
+                    <span>{t('Id')}</span>
+                    <Typography.Text code copyable>{detail.entity.id}</Typography.Text>
+                  </Flex>
+                </LariTechnicalDetails>
 
                 {detail.truncated && (
-                  <Alert type="warning" showIcon title="The counts stop at 1000: this entity has more neighbors or chunks than shown." />
+                  <Alert type="warning" showIcon title={t('The counts stop at 1000: this entity has more neighbors or chunks than shown.')} />
                 )}
 
                 {detail.neighbors.length > 0 && <RagEntityNeighborhood detail={detail} onSelect={choose} />}
 
-                <Typography.Title level={5} className="lari-u-margin-0">Neighbors</Typography.Title>
-                <LariTable<GraphEntityDetail['neighbors'][number]>
-                  size="small"
-                  rowKey={(row) => row.entity.id}
-                  dataSource={detail.neighbors}
-                  pagination={{ pageSize: DETAIL_PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
-                  locale={{ emptyText: 'No other entity is mentioned in the same chunks.' }}
+                <LariSectionTitle className="lari-u-margin-0">{t('Neighbors')}</LariSectionTitle>
+                <LariDataTable<GraphEntityDetail['neighbors'][number]>
+                  layout="table"
+                  aria-label={t('Neighbors')}
+                  items={detail.neighbors}
+                  getKey={(row) => row.entity.id}
+                  itemNoun={t('neighbors')}
+                  itemNounSingular={t('neighbor')}
+                  emptyState={<LariEmptyState>{t('No other entity is mentioned in the same chunks.')}</LariEmptyState>}
                   columns={[
                     {
-                      title: 'Entity',
+                      header: t('Entity'),
                       key: 'name',
-                      sorter: (a, b) => a.entity.name.localeCompare(b.entity.name),
-                      render: (_value, row) => (
-                        <Button type="link" className="lari-u-padding-0" onClick={() => choose(row.entity.id)} aria-label={`Open ${row.entity.name}`}>{row.entity.name}</Button>
+                      sortValue: (row) => row.entity.name.toLowerCase(),
+                      render: (row) => (
+                        <Button type="link" className="lari-u-padding-0" onClick={() => choose(row.entity.id)} aria-label={t('Open {name}', { name: row.entity.name })}>{row.entity.name}</Button>
                       ),
                     },
-                    { title: 'Type', key: 'type', width: 120, render: (_value, row) => row.entity.type || '—' },
-                    { title: 'Shared chunks', dataIndex: 'sharedChunks', width: 130, align: 'right', sorter: (a, b) => a.sharedChunks - b.sharedChunks },
+                    { header: t('Type'), key: 'type', render: (row) => row.entity.type || '—' },
+                    { header: t('Shared chunks'), key: 'sharedChunks', kind: 'number', sortValue: (row) => row.sharedChunks, render: (row) => row.sharedChunks },
                   ]}
                 />
                 {detail.totalNeighbors > detail.neighbors.length && (
-                  <Alert type="info" showIcon title={`Showing the ${detail.neighbors.length} strongest of ${detail.totalNeighbors} neighbors.`} />
+                  <Alert type="info" showIcon title={t('Showing the {shown} strongest of {total} neighbors.', { shown: detail.neighbors.length, total: detail.totalNeighbors })} />
                 )}
 
-                <Typography.Title level={5} className="lari-u-margin-0">Sources</Typography.Title>
-                <LariTable<GraphEntityDetail['sources'][number]>
-                  size="small"
-                  rowKey="chunkId"
-                  dataSource={detail.sources}
-                  pagination={{ pageSize: DETAIL_PAGE_SIZE, hideOnSinglePage: true, showSizeChanger: false }}
-                  locale={{ emptyText: 'No chunk mentions this entity.' }}
+                <LariSectionTitle className="lari-u-margin-0">{t('Sources')}</LariSectionTitle>
+                <LariDataTable<GraphEntityDetail['sources'][number]>
+                  layout="table"
+                  aria-label={t('Sources')}
+                  items={detail.sources}
+                  getKey={(row) => row.chunkId}
+                  itemNoun={t('chunks')}
+                  itemNounSingular={t('chunk')}
+                  emptyState={<LariEmptyState>{t('No chunk mentions this entity.')}</LariEmptyState>}
                   columns={[
-                    { title: 'Document', dataIndex: 'documentTitle', width: 180, ellipsis: true, render: (value?: string | null) => value || '—' },
-                    { title: 'Chunk', dataIndex: 'chunkIndex', width: 80, align: 'right' },
-                    { title: 'Excerpt', dataIndex: 'excerpt', render: (value?: string | null) => value ? <Tooltip title={value}><span className="lari-cell-excerpt">{value}</span></Tooltip> : '—' },
+                    { header: t('Document'), key: 'documentTitle', render: (row) => row.documentTitle || '—' },
+                    { header: t('Chunk'), key: 'chunkIndex', kind: 'number', render: (row) => row.chunkIndex },
+                    { header: t('Excerpt'), key: 'excerpt', render: (row) => row.excerpt ? <Tooltip title={row.excerpt}><span className="lari-cell-excerpt">{row.excerpt}</span></Tooltip> : '—' },
                     ...(onOpenRagDocument ? [{
-                      title: 'RAG',
+                      header: t('RAG'),
                       key: 'rag',
-                      width: 120,
-                      render: (_value: unknown, row: GraphEntityDetail['sources'][number]) => (
+                      kind: 'actions' as const,
+                      render: (row: GraphEntityDetail['sources'][number]) => (
                         row.collectionId && row.documentId ? (
                           <Button
                             type="link"
                             className="lari-u-padding-0"
-                            aria-label={`Open chunk ${row.chunkIndex} of ${row.documentTitle || 'the document'} on the RAG screen`}
+                            aria-label={t('Open chunk {index} of {title} on the RAG screen', { index: row.chunkIndex, title: row.documentTitle || t('the document') })}
                             onClick={() => onOpenRagDocument(row.collectionId!, row.documentId!, row.chunkIndex)}
                           >
-                            Open in RAG
+                            {t('Open in RAG')}
                           </Button>
                         ) : '—'
                       ),
@@ -313,7 +324,7 @@ export default function RagGraphEntities({
                   ]}
                 />
                 {detail.totalSources > detail.sources.length && (
-                  <Alert type="info" showIcon title={`Showing ${detail.sources.length} of ${detail.totalSources} chunks.`} />
+                  <Alert type="info" showIcon title={t('Showing {shown} of {total} chunks.', { shown: detail.sources.length, total: detail.totalSources })} />
                 )}
               </Flex>
             </Card>

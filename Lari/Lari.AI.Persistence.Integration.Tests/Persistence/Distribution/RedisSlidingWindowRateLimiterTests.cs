@@ -142,4 +142,22 @@ public sealed class RedisSlidingWindowRateLimiterTests : IAsyncLifetime
 
         Assert.False(await Redis.GetDatabase().KeyExistsAsync(key));
     }
+
+    [Fact]
+    public async Task TheStatisticsCountTheLeasesRedisAnswered_AndTheCircuitStaysClosed()
+    {
+        var circuit = new RedisRateLimiterCircuit();
+        using var limiter = new RedisSlidingWindowRateLimiter(
+            Redis.GetDatabase(), "it-policy", UniquePartition(), 2, TimeSpan.FromMinutes(1), 4, timeout: TimeSpan.FromSeconds(5), circuit: circuit);
+
+        using (var first = await limiter.AcquireAsync(1, Ct)) { Assert.True(first.IsAcquired); }
+        using (var second = await limiter.AcquireAsync(1, Ct)) { Assert.True(second.IsAcquired); }
+        using (var third = await limiter.AcquireAsync(1, Ct)) { Assert.False(third.IsAcquired); }
+
+        var statistics = limiter.GetStatistics();
+        Assert.NotNull(statistics);
+        Assert.Equal(2, statistics.TotalSuccessfulLeases);
+        Assert.Equal(1, statistics.TotalFailedLeases);
+        Assert.False(circuit.IsOpen);
+    }
 }

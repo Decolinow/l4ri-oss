@@ -14,7 +14,6 @@ flowchart LR
     RET --> QD
     RETB --> QD
     RET -->|"QueryControlPlane"| CP
-    MEM -->|"QueryControlPlane"| CP
 ```
 
 Each process has a project README: the [control plane host](../../Lari/Lari.Samples.ControlPlaneHost/README.md), the [Retrieval worker](../../Lari/Lari.Samples.RetrievalModuleWorker/README.md), the [Memory worker](../../Lari/Lari.Samples.MemoryModuleWorker/README.md) and the [console client](../../Lari/Lari.Samples.DistributedConsoleClient/README.md).
@@ -52,7 +51,7 @@ The console client can also be run directly after building the solution:
 dotnet run --no-build --project Lari/Lari.Samples.DistributedConsoleClient -- --base-url http://localhost:15080
 ```
 
-The client reads `--base-url` (or `LARI_CONTROL_PLANE_URL`, default `http://localhost:15080`), `--tenant` (or `LARI_TENANT_ID`, default `tenant-a`) and `--collection` (or `LARI_COLLECTION`, default `<tenant>-docs`); `--allow-insecure` skips certificate validation for a local TLS demo and must not be used elsewhere.
+The client reads `--base-url` (or `LARI_CONTROL_PLANE_URL`, default `http://localhost:15080`), `--tenant` (or `LARI_TENANT_ID`, default `tenant-a`) and `--collection` (or `LARI_COLLECTION`, default `<tenant>-docs`); `--allow-insecure` skips certificate validation for a local TLS demo and must not be used elsewhere. A Retrieval worker accepts only the collections the control plane lists for the tenant (the seeded one is `<tenant>-docs`), so another name is refused.
 
 It reports the seeded tenant overview, ingests three deterministic documents, searches the vector store and ranks synthetic memory results.
 

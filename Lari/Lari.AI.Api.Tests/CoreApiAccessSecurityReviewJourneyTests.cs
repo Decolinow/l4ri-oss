@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Lari.AI.Core.Identity.PersonalTokens;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Lari.AI.Core.Identity.Domain;
@@ -51,6 +53,73 @@ public sealed class CoreApiAccessSecurityReviewJourneyTests
             new { isActive = true, profileIds = new[] { BuiltInAccessProfiles.ViewerId }, version },
             Ct);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task OnlyADeactivatedOtherUserIsDeleted()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var host = await CoreApiTestTenant.CreateAsync(factory);
+        var (member, userId) = await CreateUserAsync(factory, host.Client, "leaver", [BuiltInAccessProfiles.ViewerId]);
+        using var _member = member;
+
+        using var active = await host.Client.DeleteAsync($"/api/admin/users/{userId}", Ct);
+        Assert.Equal(HttpStatusCode.Conflict, active.StatusCode);
+        Assert.Equal("user_active", await CodeOf(active));
+
+        using var deactivate = await host.Client.PutAsJsonAsync(
+            $"/api/admin/users/{userId}", new { isActive = false, profileIds = new[] { BuiltInAccessProfiles.ViewerId } }, Ct);
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        using var deleted = await host.Client.DeleteAsync($"/api/admin/users/{userId}", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        var users = await host.Client.GetFromJsonAsync<JsonElement>("/api/admin/users", Ct);
+        Assert.DoesNotContain(users.EnumerateArray(), user => user.GetProperty("userId").GetString() == userId);
+        using var again = await host.Client.DeleteAsync($"/api/admin/users/{userId}", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeletingWithEraseDataErasesOnlyWhenTheDeletionIsAccepted()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var host = await CoreApiTestTenant.CreateAsync(factory);
+        var (member, userId) = await CreateUserAsync(factory, host.Client, "eraser", [BuiltInAccessProfiles.ViewerId]);
+        using var _member = member;
+
+        using var active = await host.Client.DeleteAsync($"/api/admin/users/{userId}?eraseData=true", Ct);
+        Assert.Equal("user_active", await CodeOf(active));
+
+        using var deactivate = await host.Client.PutAsJsonAsync(
+            $"/api/admin/users/{userId}", new { isActive = false, profileIds = new[] { BuiltInAccessProfiles.ViewerId } }, Ct);
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        using var deleted = await host.Client.DeleteAsync($"/api/admin/users/{userId}?eraseData=true", Ct);
+        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        var body = await deleted.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(0, body.GetProperty("conversationsDeleted").GetInt32());
+        Assert.NotEqual(0, body.GetProperty("notReached").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task DeletingByAnIdOfAnotherCaseStillRevokesTheTokensOfTheStoredId()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var host = await CoreApiTestTenant.CreateAsync(factory);
+        var (member, userId) = await CreateUserAsync(factory, host.Client, "cased", [BuiltInAccessProfiles.ViewerId]);
+        using var _member = member;
+        using var deactivate = await host.Client.PutAsJsonAsync(
+            $"/api/admin/users/{userId}", new { isActive = false, profileIds = new[] { BuiltInAccessProfiles.ViewerId } }, Ct);
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        var tokens = factory.Services.GetRequiredService<IPersonalAccessTokenStore>();
+        var id = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        await tokens.CreateAsync(
+            new PersonalAccessToken(id, host.TenantId, userId, "ci", "prefix", "hash", [LariPermissions.RunsExecute], now, now.AddDays(1)), Ct);
+
+        using var deleted = await host.Client.DeleteAsync($"/api/admin/users/{userId.ToUpperInvariant()}", Ct);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.NotNull((await tokens.GetAsync(host.TenantId, id, Ct))!.RevokedAt);
     }
 
     [Fact]

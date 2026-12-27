@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import AccessProfilesPanel from '../../../../dist/features/admin-access-profiles/AccessProfilesPanel.js';
 import { resetAccessCatalogCache } from '../../../../dist/features/admin-access-profiles/useAccessCatalog.js';
 import { administrator, auditor, catalogue, createApiMock, profileList, viewer } from './fixtures';
+import { testsVisibility } from '../../../../dist/utils/showTests.js';
 
 const authMocks = vi.hoisted(() => ({ apiFetch: vi.fn(), profile: null as any }));
 
@@ -54,6 +55,9 @@ describe('list', () => {
   });
 
   test('searches by name and description', async () => {
+    // The search box appears from ten rows on.
+    const filler = Array.from({ length: 7 }, (_, i) => ({ ...auditor, id: `apf_filler${i}`, name: `Filler ${i}`, description: '' }));
+    install({ 'GET /api/admin/access-profiles': () => ({ ...profileList, items: [...profileList.items, ...filler] }) });
     renderPanel();
     await screen.findByText('Auditor');
     fireEvent.change(screen.getByRole('searchbox', { name: /search access profiles/i }), { target: { value: 'audit log' } });
@@ -102,7 +106,7 @@ describe('editor', () => {
 
   test('does not offer the host-level permissions as checkboxes', async () => {
     const dialog = await openAuditor();
-    expect(within(dialog).queryByRole('checkbox', { name: /Manage tenants/ })).toBeNull();
+    expect(within(dialog).queryByRole('checkbox', { name: /Manage organizations/ })).toBeNull();
     expect(within(dialog).queryByRole('checkbox', { name: /View platform status/ })).toBeNull();
   });
 
@@ -166,7 +170,7 @@ describe('editor', () => {
   test('keeps a permission the host does not list and marks it unknown', async () => {
     install({ 'GET /api/admin/access-profiles': () => ({ ...profileList, items: [administrator, viewer, { ...auditor, permissions: ['lari.audit.read', 'lari.old.thing'] }] }) });
     const dialog = await openAuditor();
-    expect(within(dialog).getByText('Unknown to this host')).toBeInTheDocument();
+    expect(within(dialog).getByText('Unknown to this server')).toBeInTheDocument();
   });
 
   test('shows who uses the profile', async () => {
@@ -216,7 +220,7 @@ describe('editor', () => {
   });
 
   test('warns when the review would take access from the signed-in person', async () => {
-    authMocks.profile = { userId: 'me', roles: ['Viewer'], permissions: [], profileIds: ['apf_auditor'], tenantId: 't' };
+    authMocks.profile = { userId: 'me', roles: ['Viewer'], permissions: ['lari.profiles.manage'], profileIds: ['apf_auditor'], tenantId: 't' };
     const dialog = await openAuditor();
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Read the audit log/ }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Review changes$/ }));
@@ -245,6 +249,21 @@ describe('editor', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reload' }));
     expect(await within(dialog).findByText(/They added Manage agents/)).toBeInTheDocument();
     expect(within(dialog).getByRole('checkbox', { name: /Run agents/ })).toBeChecked();
+  });
+
+  test('names the permission in words when the edit would take it from its last holder', async () => {
+    install({
+      'PUT /api/admin/access-profiles/apf_auditor': () => [409, {
+        message: "The permission 'lari.secrets.manage' is grant-restricted and this profile carries its last active holder: assign it to another user first.",
+        code: 'last_restricted_holder',
+        permission: 'lari.secrets.manage',
+      }],
+    });
+    const dialog = await openAuditor();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Run agents/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Review changes$/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save changes$/ }));
+    expect(await within(dialog).findByText(/"Manage secrets" can be granted only by a person who holds it.*Assign it to another user first\./)).toBeInTheDocument();
   });
 
   test.each([
@@ -301,4 +320,16 @@ describe('delete', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Access profile “Auditor” deleted.'));
   });
+});
+
+test('profiles of tests are listed only on request', async () => {
+  testsVisibility.set(false);
+  install({ 'GET /api/admin/access-profiles': () => ({ ...profileList, items: [...profileList.items, { ...auditor, id: 'apf_qa', name: 'qa_profile' }] }) });
+  renderPanel();
+
+  await screen.findByText('Auditor');
+  expect(screen.queryByText('qa_profile')).toBeNull();
+  fireEvent.click(screen.getByRole('switch', { name: /Show tests/ }));
+  expect(await screen.findByText('qa_profile')).toBeInTheDocument();
+  testsVisibility.set(false);
 });

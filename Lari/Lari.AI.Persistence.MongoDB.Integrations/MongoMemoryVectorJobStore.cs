@@ -140,6 +140,12 @@ public sealed class MongoMemoryVectorJobStore : IMemoryVectorJobStore, IMongoCol
         string tenantId, string? userId, IReadOnlyCollection<MemoryVectorJobState>? states, int? generation, int limit, int offset,
         CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return [];
+        }
+
         var filter = ScopeFilter(tenantId, userId, generation);
         if (states is { Count: > 0 })
         {
@@ -173,6 +179,12 @@ public sealed class MongoMemoryVectorJobStore : IMemoryVectorJobStore, IMongoCol
     public async ValueTask<int> RequeueAsync(
         string tenantId, IReadOnlyCollection<string>? jobIds, int limit, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        // The driver reads a limit of 0 as no limit at all.
+        if (limit <= 0)
+        {
+            return 0;
+        }
+
         var filters = Builders<JobDocument>.Filter;
         var filter = filters.Eq(j => j.TenantId, tenantId) & filters.In(j => j.State, Retryable);
         if (jobIds is not null)

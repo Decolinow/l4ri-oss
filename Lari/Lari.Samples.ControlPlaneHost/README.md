@@ -17,6 +17,7 @@ dotnet run --project Lari/Lari.Samples.ControlPlaneHost
 | `ConnectionStrings:Mongo` | empty | A connection string switches the catalogs to MongoDB; empty keeps in-memory stores. |
 | `ConnectionStrings:Qdrant` | empty | A Qdrant address switches the vector store to Qdrant; empty keeps the in-memory store, which a second process cannot share. |
 | `Distribution:SeedTenants` | `tenant-a`, `tenant-b` | Tenants seeded at start-up with their Retrieval and Memory configuration. |
+| `Distribution:SeedRagCollections:{tenantId}` | `<tenantId>-docs` | Name of the RAG collection seeded for a tenant. The Retrieval workers refuse a collection the control plane does not list. |
 | `Modules:distribution-target-*` | loopback endpoints and public placeholder tokens | The worker targets (`retrieval` `cluster-a` and `cluster-b`, `memory` `cluster-a`). The checked-in tokens are placeholders for local use only. |
 
 Environment form of a setting: `ConnectionStrings__Qdrant`.

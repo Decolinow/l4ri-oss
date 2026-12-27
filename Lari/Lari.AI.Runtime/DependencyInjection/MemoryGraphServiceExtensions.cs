@@ -68,7 +68,8 @@ public static class MemoryGraphServiceExtensions
             vocabulary,
             provider.GetService<IModelCallUsageRecorder>(),
             provider.GetService<ILogger<GroundedMemoryGraphExtractor>>(),
-            provider.GetRequiredService<IMemoryGraphSettingsResolver>()));
+            provider.GetRequiredService<IMemoryGraphSettingsResolver>(),
+            provider.GetService<Lari.AI.Core.Prompts.Ports.IPromptCatalog>()));
         services.TryAddSingleton<IMemoryGraphSaveHook>(provider => new MemoryGraphSaveHook(
             provider.GetRequiredService<IMemoryGraphJobQueue>(),
             provider.GetRequiredService<IMemoryGraphExtractor>(),
@@ -81,7 +82,8 @@ public static class MemoryGraphServiceExtensions
             provider.GetRequiredService<IMemoryService>(),
             provider.GetRequiredService<IMemoryGraphStoreResolver>(),
             options,
-            provider.GetService<ILogger<MemoryGraphExtractionService>>()));
+            provider.GetService<ILogger<MemoryGraphExtractionService>>(),
+            tenants: provider.GetService<ITenantStore>()));
         services.AddSingleton<IHostedService>(provider => new MemoryGraphReconciliationService(
             provider.GetRequiredService<IMemoryGraphJobStore>(),
             provider.GetRequiredService<IMemoryGraphStoreResolver>(),

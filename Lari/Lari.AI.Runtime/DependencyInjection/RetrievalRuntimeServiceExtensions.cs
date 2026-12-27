@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Runtime.Modules.Application;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Agents.Ports;
@@ -49,7 +50,8 @@ public static class RetrievalRuntimeServiceExtensions
         bool enableHyDE = false,
         bool allowProcessLocalKeywordIndex = false,
         RagIngestionOptions? ingestionOptions = null,
-        string? defaultEmbeddingModuleName = null)
+        string? defaultEmbeddingModuleName = null,
+        TimeSpan? queryEmbeddingCacheLifetime = null)
     {
         ingestionOptions ??= new RagIngestionOptions();
         services.TryAddSingleton(ingestionOptions);
@@ -75,7 +77,8 @@ public static class RetrievalRuntimeServiceExtensions
                 provider.GetService<IEmbeddingGeneratorProvider>(),
                 provider.GetService<IEmbeddingUsageTracker>(),
                 defaultEmbeddingModuleName,
-                provider.GetService<Microsoft.Extensions.Logging.ILogger<DefaultRagServiceFactory>>()));
+                provider.GetService<Microsoft.Extensions.Logging.ILogger<DefaultRagServiceFactory>>(),
+                queryEmbeddingCacheLifetime: queryEmbeddingCacheLifetime));
 
         // The embedding profile of each tenant's vector tier: the recorded active profile, else the tenant policy, else the host default.
         services.TryAddSingleton<IMemoryEmbeddingStateStore, InMemoryMemoryEmbeddingStateStore>();
@@ -136,6 +139,10 @@ public static class RetrievalRuntimeServiceExtensions
                 provider.GetService<ILogger<RagInspectionService>>()));
 
         services.TryAddSingleton<IModuleDerivedSearchConfigProvider, ModuleDerivedSearchConfigProvider>();
+        services.TryAddSingleton(provider => new EmbeddingDimensionProbe(
+            provider.GetRequiredService<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(),
+            provider.GetService<Lari.AI.Core.Providers.Ports.IEmbeddingGeneratorProvider>(),
+            defaultEmbeddingModuleName));
         services.TryAddSingleton<IRagSearchConfigResolver>(provider =>
             new DefaultRagSearchConfigResolver(
                 provider.GetRequiredService<IModuleDerivedSearchConfigProvider>(),
@@ -147,7 +154,8 @@ public static class RetrievalRuntimeServiceExtensions
                 ? new HybridRetrievalComponentFactory(
                     chatClients,
                     provider.GetService<ILoggerFactory>(),
-                    provider.GetService<IModelCallUsageRecorder>())
+                    provider.GetService<IModelCallUsageRecorder>(),
+                    provider.GetService<IDefaultAgentProviderResolver>())
                 : new HybridRetrievalComponentFactory(
                     (Microsoft.Extensions.AI.IChatClient?)null,
                     provider.GetService<ILoggerFactory>(),
@@ -157,9 +165,22 @@ public static class RetrievalRuntimeServiceExtensions
         if (enableHyDE)
         {
             services.TryAddSingleton<IQueryExpander>(provider =>
-                provider.GetService<IChatClientProvider>()?.GetClient() is { } chat
-                    ? new HydeQueryExpander(chat, provider.GetService<IModelCallUsageRecorder>())
-                    : null!);
+            {
+                if (provider.GetService<IChatClientProvider>() is not { } clients)
+                {
+                    return null!;
+                }
+
+                var usage = provider.GetService<IModelCallUsageRecorder>();
+                if (clients.GetClient() is { } chat)
+                {
+                    return new HydeQueryExpander(chat, clients, usage);
+                }
+
+                return provider.GetService<IDefaultAgentProviderResolver>() is { } defaults
+                    ? new HydeQueryExpander(clients, defaults, usage)
+                    : null!;
+            });
         }
 
         services.TryAddSingleton<IRagManagementService>(provider =>
@@ -201,7 +222,9 @@ public static class RetrievalRuntimeServiceExtensions
                 ingestionOptions: provider.GetRequiredService<RagIngestionOptions>(),
                 timeProvider: provider.GetService<TimeProvider>(),
                 ingestionSignal: provider.GetRequiredService<RagIngestionSignal>(),
-                usageRecorder: provider.GetService<IModelCallUsageRecorder>());
+                usageRecorder: provider.GetService<IModelCallUsageRecorder>(),
+                sourceSettings: provider.GetService<IRagSourceSettingsStore>(),
+                sourceFiles: provider.GetService<IRagSourceFileStore>());
         });
 
         // Resumes documents a crash or a transient failure left Processing. Opt-out with
@@ -242,7 +265,8 @@ public static class RetrievalRuntimeServiceExtensions
                 provider.GetRequiredService<IChatClientProvider>(),
                 moduleName: null,
                 timeout: llmDescriptionTimeout ?? TimeSpan.FromSeconds(20),
-                usageTracker: provider.GetService<IEmbeddingUsageTracker>()));
+                usageTracker: provider.GetService<IEmbeddingUsageTracker>(),
+                budgetGate: provider.GetService<IModelCallUsageRecorder>()));
         services.TryAddSingleton<IRagDocumentPreviewService, DefaultRagDocumentPreviewService>();
 
         return services;

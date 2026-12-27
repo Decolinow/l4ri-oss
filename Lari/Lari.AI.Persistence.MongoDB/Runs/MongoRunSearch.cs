@@ -35,6 +35,7 @@ internal static class MongoRunSearch
         if (query.SessionId is { } session) all.Add(filters.Eq(run => run.SessionId, session));
         if (query.Provider is { } provider) all.Add(filters.Eq(run => run.ResolvedChatClientName, provider));
         if (query.Model is { } model) all.Add(filters.Eq(run => run.ResolvedModelId, model));
+        if (query.BrandId is { } brand) all.Add(filters.Eq(run => run.BrandId, brand));
         if (!query.IncludeChildren) all.Add(filters.Eq(run => run.ParentRunId, null));
         return filters.And(all);
     }

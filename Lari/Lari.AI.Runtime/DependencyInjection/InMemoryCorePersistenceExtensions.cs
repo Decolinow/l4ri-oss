@@ -33,6 +33,7 @@ public static class InMemoryCorePersistenceExtensions
         services.TryAddSingleton<IExternalSignInCodeStore, InMemoryExternalSignInCodeStore>();
         services.TryAddSingleton<ILoginAttemptStore, InMemoryLoginAttemptStore>();
         services.TryAddSingleton<ISecurityAuditStore, InMemorySecurityAuditStore>();
+        services.TryAddSingleton<Lari.AI.Core.Tools.Ports.IProblemReportStore, Lari.AI.Runtime.Tools.Infrastructure.InMemory.InMemoryProblemReportStore>();
 
         services.TryAddSingleton<IBudgetStore, InMemoryBudgetStore>();
         services.TryAddSingleton<IEmbeddingUsageStore, InMemoryEmbeddingUsageStore>();

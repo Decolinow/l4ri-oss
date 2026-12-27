@@ -22,7 +22,7 @@ public sealed class AnthropicErrorMappingTests
         { 400, "error.400.spend-limit.json", LariErrorCategory.ProviderQuotaExceeded, false, "invalid_request_error", null },
         { 401, "error.401.json", LariErrorCategory.Unauthorized, false, "authentication_error", null },
         { 402, "error.402.billing.json", LariErrorCategory.ProviderQuotaExceeded, false, "billing_error", null },
-        { 404, "error.404.model.json", LariErrorCategory.ModelUnavailable, true, "not_found_error", "model_not_found" },
+        { 404, "error.404.model.json", LariErrorCategory.ModelUnavailable, false, "not_found_error", "model_not_found" },
         { 413, "error.413.json", LariErrorCategory.ContextLimitExceeded, false, "request_too_large", null },
         { 429, "error.429.rate-limit.json", LariErrorCategory.RateLimited, true, "rate_limit_error", null },
         { 429, "error.429.spend-cap.json", LariErrorCategory.ProviderQuotaExceeded, false, "rate_limit_error", "enforced_spend_limit_reached" },
@@ -58,9 +58,25 @@ public sealed class AnthropicErrorMappingTests
         Assert.Equal(code, error.Data["anthropic.error_code"]);
         Assert.NotNull(error.Data["anthropic.error_message"]);
         Assert.StartsWith($"Anthropic API returned HTTP {status} ({type}), request id {RequestId}.", error.Message);
-        // Only a rejected request (invalid_request_error) explains itself in the message.
-        if (category == LariErrorCategory.InvalidRequest) Assert.Contains((string)error.Data["anthropic.error_message"]!, error.Message);
+        // Only a rejected request (invalid_request_error) explains itself; an unknown model is named from the request.
+        if (code == "model_not_found") Assert.EndsWith("Anthropic does not know the model 'claude-haiku-5-5'.", error.Message);
+        else if (category == LariErrorCategory.InvalidRequest) Assert.Contains((string)error.Data["anthropic.error_message"]!, error.Message);
         else Assert.Equal($"Anthropic API returned HTTP {status} ({type}), request id {RequestId}.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("prompt is too long: 208310 tokens > 200000 maximum")]
+    [InlineData("input length and `max_tokens` exceed context limit: 188240 + 21333 > 204798, decrease input length or `max_tokens` and try again")]
+    public async Task AnOversizedPromptIsAContextLimitFailureThatKeepsTheProviderText(string message)
+    {
+        var body = $$$"""{"type":"error","error":{"type":"invalid_request_error","message":"{{{message}}}"},"request_id":"{{{RequestId}}}"}""";
+        using var client = Client(new FakeHttpMessageHandler(_ => Response(400, body)));
+
+        var error = await Assert.ThrowsAsync<LariException>(() => Ask(client));
+
+        Assert.Equal(LariErrorCategory.ContextLimitExceeded, error.Category);
+        Assert.False(error.IsRetryable);
+        Assert.Contains(message, error.Message);
     }
 
     [Fact]

@@ -1,0 +1,259 @@
+/* ---- Chat: code blocks in answers ------------------------------------------------------------------------------ */
+
+.message-code {
+  position: relative;
+}
+
+.message-code__copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 10px;
+  color: var(--ant-color-text);
+  font-size: var(--font-size-caption);
+  background: var(--ant-color-bg-container);
+  border: 1px solid var(--ant-color-border);
+  border-radius: var(--ant-border-radius);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.message-code:hover .message-code__copy,
+.message-code__copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .message-code__copy {
+    opacity: 1;
+  }
+}
+
+/* The one filled action of a row that waits for a decision keeps the labelled spacing and the table target size. */
+.lari-row-actions__button--filled.ant-btn {
+  font-weight: 600;
+}
+
+/* ---- Command palette (Ctrl+K) ------------------------------------------------------------------------------- */
+
+.command-palette__list {
+  max-height: 340px;
+  margin: var(--lari-space-2) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.command-palette__item {
+  display: flex;
+  flex-direction: column;
+  min-height: 44px;
+  padding: var(--lari-space-2) var(--lari-space-3);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.command-palette__item--active {
+  background: var(--ant-color-primary-bg);
+}
+
+.command-palette__hint {
+  font-size: var(--font-size-caption);
+}
+
+.command-palette__empty {
+  padding: var(--lari-space-3);
+  color: var(--ant-color-text-secondary);
+}
+
+/* What a screen puts in the top bar (see the header slot of the shell) takes the room left of the account controls. */
+.frontend-app-shell__header-slot {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.frontend-app-shell__bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* !important: beats the minimum width antd and the hosts give the select. */
+  .frontend-app-shell__header-slot .ant-select {
+    min-width: 0 !important;
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .frontend-app-shell__header-slot .ant-avatar,
+  .frontend-app-shell__header-slot .ant-flex > .ant-btn {
+    display: none;
+  }
+
+  .frontend-app-shell__header-slot > .ant-flex,
+  .frontend-app-shell__header-slot .lari-header-slot-content {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The room the bar takes: the page ends above it, and what sticks to the bottom of the window stands on it. */
+  :root:has(.frontend-app-shell--bar) {
+    --lari-bottom-bar-height: calc(56px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: var(--lari-bottom-bar-height);
+  }
+
+  .frontend-app-shell--bar .frontend-app-shell__body {
+    padding-bottom: var(--lari-bottom-bar-height);
+  }
+
+  .frontend-app-shell__bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: flex;
+    height: var(--lari-bottom-bar-height);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--white);
+    border-top: 1px solid var(--ant-color-border-secondary, var(--line));
+  }
+
+  .frontend-app-shell__bar-entry {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 4px;
+    font: inherit;
+    font-size: var(--lari-font-1);
+    color: var(--ink-900);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .frontend-app-shell__bar-entry[aria-current='page'] {
+    color: var(--ant-color-primary, #4f46e5);
+    font-weight: 600;
+  }
+
+  .frontend-app-shell__bar-entry .lari-nav-badge {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 8px);
+  }
+}
+
+/* On a phone the four starting points stay above the composer: a smaller greeting, and cards that show their title only (choosing
+   one writes its whole text in the composer). */
+
+/* Phone controls the earlier touch blocks miss: the chat's menu open and close buttons, the dialog close and the one-line approval reason. */
+@media (pointer: coarse), (max-width: 768px) {
+  .icon-button.menu-button,
+  .icon-button.sidebar__close,
+  .ant-modal .ant-modal-close {
+    width: var(--lari-touch-target, 44px);
+    height: var(--lari-touch-target, 44px);
+  }
+
+  /* The 44 px close button reaches into the header: a long dialog title wraps before it. */
+  .ant-modal .ant-modal-close ~ .ant-modal-header .ant-modal-title {
+    padding-inline-end: 40px;
+  }
+
+  .lari-approval-bar textarea {
+    min-height: var(--lari-touch-target, 44px);
+  }
+}
+
+/* The actions of a message (edit, ask again, rate, view trace) are tap targets on a phone. */
+@media (pointer: coarse), (max-width: 768px) {
+
+  /* A name cut with an ellipsis keeps its whole width in a table with automatic layout: on a phone it wraps, so the table fits. */
+  .lari-dt-table .lari-cell-clamp {
+    max-width: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+.two-factor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.two-factor > p {
+  margin: 0;
+}
+
+.two-factor__qr {
+  max-width: 100%;
+}
+
+.two-factor__secret {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.two-factor__codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-plan-request > summary,
+[data-testid='plan-write-tools'] summary {
+  cursor: pointer;
+}
+
+.lari-plan-approve.ant-btn {
+  height: auto;
+  min-height: var(--ant-control-height, 32px);
+  white-space: normal;
+}
+
+/* On a phone the decision stays in reach, above the bottom bar, while the plan is read. */
+@media (max-width: 575px) {
+  [data-testid='plan-review'] > .lari-plan-decide {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--lari-bottom-bar-height, 0px);
+    z-index: 10;
+    padding: 12px 16px;
+    background: var(--ant-color-bg-container, #fff);
+    border-top: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  }
+
+  [data-testid='plan-review'] {
+    padding-bottom: 120px;
+  }
+}
+
+/* A side panel never runs past the screen: a sliver of the page stays to close it by. */
+.ant-drawer-right > .ant-drawer-content-wrapper,
+.ant-drawer-left > .ant-drawer-content-wrapper {
+  max-width: calc(100vw - 16px);
+}
+
+@media (max-width: 600px) {
+
+  .approval {
+    padding: 8px;
+  }
+}

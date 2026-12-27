@@ -60,6 +60,20 @@ public abstract class CliApprovalStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Get_ReturnsTheRecordOfTheTenant_WithExpiryApplied()
+    {
+        if (_store is null) return;
+        var record = await Request();
+
+        Assert.Equal(record.Id, (await Store.GetAsync(record.Id, "t", Ct))!.Id);
+        Assert.Null(await Store.GetAsync(record.Id, "other", Ct));
+        Assert.Null(await Store.GetAsync(Guid.NewGuid(), "t", Ct));
+
+        Clock.Advance(Ttl + TimeSpan.FromSeconds(1));
+        Assert.Equal(CliApprovalState.Expired, (await Store.GetAsync(record.Id, "t", Ct))!.State);
+    }
+
+    [Fact]
     public async Task ConcurrentRequests_NeverCreateTwoLiveRecords()
     {
         if (_store is null) return;

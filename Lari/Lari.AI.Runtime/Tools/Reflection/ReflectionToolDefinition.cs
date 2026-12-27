@@ -19,8 +19,13 @@ internal sealed record ReflectionToolDefinition(
     public string? Annotation { get; init; }
     public ToolRisk Risk { get; init; } = ToolRisk.ReadOnly;
     public bool RequiresApproval { get; init; }
+    public ApprovalRequirement? ApprovalRequirement { get; init; }
     public ToolExecutionMode ExecutionMode { get; init; } = ToolExecutionMode.Inline;
     public bool IsIdempotent { get; init; }
+    public bool IsPolling { get; init; }
+    public bool HideApprovalArguments { get; init; }
+    public bool Strict { get; init; }
+    public bool AllowCodeCalls { get; init; }
     public IReadOnlyList<string> RequiredRoles { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> RequiredPermissions { get; init; } = Array.Empty<string>();
     public string? OwnerModule { get; init; }

@@ -28,7 +28,7 @@ public sealed class UnconfiguredEmbeddingGenerator : IEmbeddingGenerator<string,
         throw new InvalidOperationException(
             "No embedding generator is configured. Set Modules:openrouter:ApiKey to use the " +
             "default OpenRouter embedding provider, or enable a specific embedding module " +
-            "(zai/google/amazon) and select it on the RAG collection.");
+            "(google-gemini/google/amazon/zai/pollinations) and select it on the RAG collection.");
     }
 
     /// <inheritdoc />

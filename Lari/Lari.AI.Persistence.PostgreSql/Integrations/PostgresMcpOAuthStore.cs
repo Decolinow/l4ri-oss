@@ -29,6 +29,12 @@ public sealed class PostgresMcpOAuthStore : PostgresStoreBase, IMcpOAuthStore
         );
         CREATE INDEX IF NOT EXISTS ix_lari_mcp_oauth_attempts_server ON lari_mcp_oauth_attempts (tenant_id, server_id);
         CREATE INDEX IF NOT EXISTS ix_lari_mcp_oauth_attempts_expires ON lari_mcp_oauth_attempts (expires_at);
+        CREATE TABLE IF NOT EXISTS lari_mcp_oauth_registrations (
+            tenant_id TEXT NOT NULL,
+            server_id UUID NOT NULL,
+            until_at TIMESTAMPTZ NOT NULL,
+            PRIMARY KEY (tenant_id, server_id)
+        );
         """;
 
     /// <summary>Creates the store over the given data source; the <c>lari_mcp_oauth_connections</c> and <c>lari_mcp_oauth_attempts</c> tables are created on first use.</summary>
@@ -130,7 +136,7 @@ public sealed class PostgresMcpOAuthStore : PostgresStoreBase, IMcpOAuthStore
     }
 
     /// <inheritdoc />
-    /// <remarks>One transaction: deletes the earlier attempts of the same tenant and server (whatever the subject), then upserts the attempt by tenant and state hash.</remarks>
+    /// <remarks>One transaction: deletes the earlier attempts of the same tenant and server of the same subject, then upserts the attempt by tenant and state hash.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="attempt"/> is <c>null</c>.</exception>
     public async ValueTask SaveAttemptAsync(McpOAuthAttempt attempt, CancellationToken cancellationToken = default)
     {
@@ -138,10 +144,12 @@ public sealed class PostgresMcpOAuthStore : PostgresStoreBase, IMcpOAuthStore
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var clear = new NpgsqlCommand(
-            "DELETE FROM lari_mcp_oauth_attempts WHERE tenant_id = @tenant AND server_id = @server", connection, transaction))
+            "DELETE FROM lari_mcp_oauth_attempts WHERE tenant_id = @tenant AND server_id = @server AND COALESCE(data->>'Subject', '') = @subject",
+            connection, transaction))
         {
             clear.Parameters.AddWithValue("tenant", attempt.TenantId);
             clear.Parameters.AddWithValue("server", attempt.ServerId);
+            clear.Parameters.AddWithValue("subject", attempt.Subject ?? string.Empty);
             await clear.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -178,10 +186,37 @@ public sealed class PostgresMcpOAuthStore : PostgresStoreBase, IMcpOAuthStore
     }
 
     /// <inheritdoc />
+    /// <remarks>One conditional upsert: a row whose spacing has not passed makes the statement return no row.</remarks>
+    public async ValueTask<bool> TryClaimRegistrationAsync(
+        string tenantId, Guid serverId, DateTimeOffset now, TimeSpan spacing, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO lari_mcp_oauth_registrations (tenant_id, server_id, until_at) VALUES (@tenant, @server, @until)
+            ON CONFLICT (tenant_id, server_id) DO UPDATE SET until_at = EXCLUDED.until_at
+            WHERE lari_mcp_oauth_registrations.until_at <= @now
+            RETURNING 1
+            """,
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("server", serverId);
+        command.Parameters.Add(PostgresSql.Timestamp("until", now + spacing));
+        command.Parameters.Add(PostgresSql.Timestamp("now", now));
+        return await command.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
+    /// <inheritdoc />
     /// <remarks>Deletes attempts whose expiry is not after <paramref name="now"/> in every tenant.</remarks>
     public async ValueTask<int> DeleteExpiredAttemptsAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using (var claims = new NpgsqlCommand("DELETE FROM lari_mcp_oauth_registrations WHERE until_at <= @now", connection))
+        {
+            claims.Parameters.Add(PostgresSql.Timestamp("now", now));
+            await claims.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using var command = new NpgsqlCommand("DELETE FROM lari_mcp_oauth_attempts WHERE expires_at <= @now", connection);
         command.Parameters.Add(PostgresSql.Timestamp("now", now));
         return await command.ExecuteNonQueryAsync(cancellationToken);

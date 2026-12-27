@@ -1,5 +1,8 @@
 using Lari.AI.Channels.Domain;
 using Lari.AI.Channels.Ports;
+using Lari.AI.Channels.WhatsApp.Configuration;
+using Lari.AI.Core.ChannelSettings;
+using Microsoft.Extensions.Options;
 using Lari.AI.Channels.WhatsApp.Infrastructure;
 
 namespace Lari.AI.Channels.WhatsApp.Application;
@@ -15,6 +18,9 @@ namespace Lari.AI.Channels.WhatsApp.Application;
 public sealed class WhatsAppChannelOutboundSender : IChannelOutboundAdapter
 {
     private readonly WhatsAppCloudApiClient _client;
+    private readonly WhatsAppTenantSettingsService? _settings;
+    private readonly WhatsAppSpendGuard? _spendGuard;
+    private readonly string? _consoleBaseUrl;
 
     /// <summary>Always the single channel <c>whatsapp</c>.</summary>
     public IReadOnlySet<string> SupportedChannels { get; } =
@@ -22,29 +28,111 @@ public sealed class WhatsAppChannelOutboundSender : IChannelOutboundAdapter
 
     /// <summary>Creates the sender over the Graph API client.</summary>
     /// <param name="client">The WhatsApp Cloud API client used for every send.</param>
-    public WhatsAppChannelOutboundSender(WhatsAppCloudApiClient client)
+    /// <param name="settings">Saved configuration per tenant; when it holds the sending number, its credentials are used.</param>
+    /// <param name="spendGuard">Meters and caps every message not already reserved by the caller.</param>
+    /// <param name="options">Says where the console is, for the links of a text.</param>
+    public WhatsAppChannelOutboundSender(
+        WhatsAppCloudApiClient client,
+        WhatsAppTenantSettingsService? settings = null,
+        WhatsAppSpendGuard? spendGuard = null,
+        IOptions<WhatsAppOptions>? options = null)
     {
+        _consoleBaseUrl = options?.Value.ConsoleBaseUrl;
         _client = client;
+        _settings = settings;
+        _spendGuard = spendGuard;
     }
 
+    /// <summary>Error code of a message held by the spend limits; it was not sent.</summary>
+    public const string SpendHoldErrorCode = "whatsapp_spend_hold";
+
     /// <summary>
-    /// Sends one message, choosing the content kind in this order: interactive buttons, template, first attachment as media, then plain text.
+    /// Sends one message, choosing the content kind in this order: reply buttons, list, link button, template, first attachment as media, then plain text.
     /// </summary>
     /// <remarks>
-    /// Validation problems (no body text, a button count outside 1 to 3, an unsupported media type, a Graph response without a message id) and
+    /// Validation problems (no body text, an interactive message over a limit of <see cref="WhatsAppInteractiveLimits"/>, an unsupported media type, a Graph response without a message id) and
     /// <see cref="WhatsAppCloudApiException"/> responses are returned as failed results, not thrown. HTTP 429 and 5xx are marked retryable;
     /// other statuses are terminal. Other exceptions (for example network errors) propagate to the caller.
+    /// A message without <see cref="OutboundChannelMessage.SpendReserved"/> is reserved against the monthly spend first
+    /// and fails with <see cref="SpendHoldErrorCode"/> when held.
     /// </remarks>
     public async Task<OutboundSendResult> SendAsync(
         OutboundChannelMessage message,
         CancellationToken cancellationToken)
     {
+        // Every message leaves through here, also the ones that skip the inbox worker (prompts, notices).
+        if (message.Text is { Length: > 0 } text)
+        {
+            message = message with { Text = WhatsAppLinks.ForPhone(text, _consoleBaseUrl) };
+        }
+
+        var account = _settings is null
+            ? null
+            : await _settings.FindSavedAccountAsync(message.ChannelAccountId, cancellationToken);
+        if (_spendGuard is null || message.SpendReserved)
+        {
+            return await DeliverAsync(message, account, cancellationToken);
+        }
+
+        var id = Guid.CreateVersion7();
+        var tenantId = message.TenantId ?? account?.TenantId ?? "default";
+        if (await _spendGuard.TryReserveDirectAsync(id, tenantId, message, cancellationToken) is { } held)
+        {
+            return OutboundSendResult.Failure(SpendHoldErrorCode, held);
+        }
+
+        // An exception leaves the reservation: the provider may have accepted the message.
+        var result = await DeliverAsync(message, account, cancellationToken);
+        if (result.IsSuccess)
+        {
+            await _spendGuard.AcceptedAsync(id, result.ExternalMessageId);
+        }
+        else
+        {
+            await _spendGuard.ReleaseAsync(id);
+        }
+
+        return result;
+    }
+
+    private async Task<OutboundSendResult> DeliverAsync(
+        OutboundChannelMessage message,
+        WhatsAppAccount? account,
+        CancellationToken cancellationToken)
+    {
+        if (account is not null)
+        {
+            if (account.Mode == WhatsAppMode.Off || string.IsNullOrEmpty(account.AccessToken))
+            {
+                return OutboundSendResult.Failure(null, "WhatsApp is off or has no access token for this number.");
+            }
+
+            return await new WhatsAppChannelOutboundSender(_client.For(account))
+                .DeliverAsync(message, account: null, cancellationToken);
+        }
+
         if (message.InteractiveButtons is { Count: > 0 } buttons)
         {
             return await SendInteractiveAsync(
-                message,
-                buttons,
-                cancellationToken);
+                WhatsAppInteractiveLimits.CheckButtons(message.Text, buttons),
+                () => _client.SendInteractiveAsync(
+                    message.ExternalConversationId, message.Text, buttons, message.ReplyToExternalMessageId, cancellationToken));
+        }
+
+        if (message.InteractiveList is { } list)
+        {
+            return await SendInteractiveAsync(
+                WhatsAppInteractiveLimits.CheckList(message.Text, list),
+                () => _client.SendListAsync(
+                    message.ExternalConversationId, message.Text, list, message.ReplyToExternalMessageId, cancellationToken));
+        }
+
+        if (message.InteractiveLink is { } link)
+        {
+            return await SendInteractiveAsync(
+                WhatsAppInteractiveLimits.CheckLink(message.Text, link),
+                () => _client.SendLinkAsync(
+                    message.ExternalConversationId, message.Text, link, message.ReplyToExternalMessageId, cancellationToken));
         }
 
         if (!string.IsNullOrWhiteSpace(message.TemplateName))
@@ -86,33 +174,18 @@ public sealed class WhatsAppChannelOutboundSender : IChannelOutboundAdapter
         }
     }
 
-    private async Task<OutboundSendResult> SendInteractiveAsync(
-        OutboundChannelMessage message,
-        IReadOnlyCollection<ChannelInteractiveButton> buttons,
-        CancellationToken cancellationToken)
+    private static async Task<OutboundSendResult> SendInteractiveAsync(
+        string? problem,
+        Func<Task<WhatsAppSendResponse>> send)
     {
-        if (string.IsNullOrWhiteSpace(message.Text))
+        if (problem is not null)
         {
-            return OutboundSendResult.Failure(
-                null,
-                "Interactive messages require body text.");
-        }
-
-        if (buttons.Count is < 1 or > 3)
-        {
-            return OutboundSendResult.Failure(
-                null,
-                "Interactive messages require 1 to 3 buttons.");
+            return OutboundSendResult.Failure(null, problem);
         }
 
         try
         {
-            var response = await _client.SendInteractiveAsync(
-                message.ExternalConversationId,
-                message.Text,
-                buttons,
-                message.ReplyToExternalMessageId,
-                cancellationToken);
+            var response = await send();
 
             var externalId = response.Messages?.FirstOrDefault()?.Id;
             return externalId is null

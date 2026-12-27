@@ -26,22 +26,45 @@ public static class Totp
     /// Returns whether <paramref name="code"/> is the current code for <paramref name="secret"/>, accepting one step before and after for clock drift. <paramref name="at"/> defaults to now (UTC). A code that is not exactly 6 digits is rejected.
     /// </summary>
     public static bool ValidateCode(string secret, string code, DateTimeOffset? at = null)
+        => MatchStep(secret, code, at) is not null;
+
+    /// <summary>
+    /// Like <see cref="ValidateCode"/>, but returns the number of the 30-second step the code belongs to, or <c>null</c> when it
+    /// matches none. A caller that signs someone in records the step (see <see cref="UsedStepKey"/>) so the code works only once.
+    /// </summary>
+    public static long? MatchStep(string secret, string code, DateTimeOffset? at = null)
     {
         if (string.IsNullOrWhiteSpace(code) || code.Length != Digits || !code.All(char.IsDigit))
         {
-            return false;
+            return null;
         }
 
         var now = at ?? DateTimeOffset.UtcNow;
         for (var drift = -1; drift <= 1; drift++)
         {
-            if (ComputeCode(secret, now.Add(Step * drift)) == code)
+            var time = now.Add(Step * drift);
+            if (System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                    System.Text.Encoding.UTF8.GetBytes(ComputeCode(secret, time)), System.Text.Encoding.UTF8.GetBytes(code)))
             {
-                return true;
+                return time.ToUnixTimeSeconds() / (long)Step.TotalSeconds;
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /// <summary>How long a used step must be remembered: longer than a code stays acceptable.</summary>
+    public static readonly TimeSpan UsedStepLifetime = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// The key under which a used code is recorded, atomically and shared by every replica, with
+    /// <see cref="Lari.AI.Core.Identity.Ports.ILoginAttemptStore.IncrementAsync"/> and a limit of one. It names the account, a digest of the secret (a new
+    /// secret starts clean) and the step.
+    /// </summary>
+    public static string UsedStepKey(string tenantId, string userId, string secret, long step)
+    {
+        var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret));
+        return $"totp-used:{tenantId.Trim().ToLowerInvariant()}:{userId}:{Convert.ToHexString(digest, 0, 8)}:{step}";
     }
 
     /// <summary>

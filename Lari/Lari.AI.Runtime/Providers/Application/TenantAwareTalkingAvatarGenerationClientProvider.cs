@@ -66,12 +66,12 @@ public sealed class TenantAwareTalkingAvatarGenerationClientProvider(
             return null;
         }
 
-        return _cache.GetOrCreate(tenantId, moduleName, config, () => WrapForCost(Lari.AI.Runtime.Modules.Application.ModuleConfigurationGuard.Create(descriptor, moduleName, config, () => factory.CreateClient(moduleName, config)), tenantId));
+        return _cache.GetOrCreate(tenantId, moduleName, config, () => WrapForCost(Lari.AI.Runtime.Modules.Application.ModuleConfigurationGuard.Create(descriptor, moduleName, config, () => factory.CreateClient(moduleName, config)), tenantId, moduleName, config));
     }
 
     /// <summary>Wraps the client so its successful calls are costed and recorded; the raw client when recording is off.</summary>
-    private ITalkingAvatarGenerationClient WrapForCost(ITalkingAvatarGenerationClient client, string tenantId)
-        => usageCapture is null ? client : GenerationCostRecording.Wrap(client, usageCapture, tenantId, logger);
+    private ITalkingAvatarGenerationClient WrapForCost(ITalkingAvatarGenerationClient client, string tenantId, string moduleName, IReadOnlyDictionary<string, string> config)
+        => usageCapture is null ? client : GenerationCostRecording.Wrap(client, usageCapture, tenantId, logger, moduleName, GenerationCostRecording.ConfiguredModel(config, "avatar"));
 
     /// <summary>Disposes every client this provider built (host shutdown), after the clients replaced earlier were disposed on their grace period.</summary>
     public ValueTask DisposeAsync() => _cache.DisposeAsync();

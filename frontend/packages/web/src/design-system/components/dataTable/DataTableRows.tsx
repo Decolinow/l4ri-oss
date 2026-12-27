@@ -1,15 +1,52 @@
 import { Button } from 'antd';
 import { DownOutlined } from '@ant-design/icons';
-import { Fragment, KeyboardEvent, ReactNode, useId, useState } from 'react';
+import { Fragment, KeyboardEvent, ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { LariRowActions } from '../LariRowActions';
 import { isEmptyContent, type ResolvedColumn } from './columnPlan';
 import type { LariDataTableColumn, RowContext } from './types';
+import { t } from '../../../i18n';
 
 type Resolved<T> = ResolvedColumn<LariDataTableColumn<T>>;
 
-/** A cell value as one line of the record row or of a detail list: text wraps, nothing is cut with an ellipsis. */
+/** Elements that show or name something without holding any text. */
+const WORDLESS_CONTENT = [
+  'img', 'svg', 'canvas', 'video', 'audio', 'iframe', 'input', 'select', 'textarea', 'button', 'a[href]', 'hr', 'progress', 'meter',
+  '[role]:not([role="presentation"]):not([role="none"])', '[aria-label]', '[title]', '.ant-badge-status-dot', '.ant-badge-dot',
+].join(',');
+
+function drawsSomething(node: Node): boolean {
+  if (node.nodeType === Node.COMMENT_NODE) return false;
+  if (node.textContent?.trim()) return true;
+  return node instanceof Element && (node.matches(WORDLESS_CONTENT) || node.querySelector(WORDLESS_CONTENT) !== null);
+}
+
+/**
+ * A cell value as one line of the record row or of a detail list: text wraps, nothing is cut with an ellipsis. A value that
+ * renders nothing to see (an empty element, a component that returns null) shows a dash. The rendered DOM decides, because the
+ * React element alone does not say what it draws.
+ */
 export function FieldValue({ children }: { children: ReactNode }) {
-  return <span className="lari-dt-value">{children}</span>;
+  const valueRef = useRef<HTMLSpanElement>(null);
+  const dashRef = useRef<HTMLSpanElement>(null);
+  const [blank, setBlank] = useState(false);
+
+  useLayoutEffect(() => {
+    const value = valueRef.current;
+    if (!value) return undefined;
+    const check = () => setBlank(!Array.from(value.childNodes).some((node) => node !== dashRef.current && drawsSomething(node)));
+    check();
+    // A child may fill or empty itself later without this component rendering again.
+    const observer = new MutationObserver(check);
+    observer.observe(value, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <span ref={valueRef} className="lari-dt-value">
+      {children}
+      {blank ? <span ref={dashRef} className="lari-dt-value__blank">—</span> : null}
+    </span>
+  );
 }
 
 /** The title of a row: a link or a button that opens the entity, or plain text when nothing opens. */
@@ -18,7 +55,21 @@ export function RowTitle<T>({ item, ctx, fallback }: { item: T; ctx: RowContext<
   const open = ctx.open;
 
   if (titleConfig) {
-    const control = titleConfig.href ? (
+    const onOpen = titleConfig.onOpen;
+    const control = titleConfig.href && onOpen ? (
+      <a
+        className="lari-dt-title__control lari-dt-title__control--row"
+        href={titleConfig.href}
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          open?.(item);
+          onOpen();
+        }}
+      >
+        {titleConfig.text}
+      </a>
+    ) : titleConfig.href ? (
       <a className="lari-dt-title__control" href={titleConfig.href}>{titleConfig.text}</a>
     ) : (open || titleConfig.onOpen) ? (
       <button
@@ -123,7 +174,7 @@ export interface RowsProps<T> {
   columns: readonly Resolved<T>[];
   ctx: RowContext<T>;
   ariaLabel?: string;
-  group?: { get: (item: T) => string; label: (key: string) => string };
+  group?: { get: (item: T) => string; label: (key: string) => string; collapsible?: boolean };
   /** Number of rows per group over the whole filtered set (for the group header). */
   groupCounts?: ReadonlyMap<string, number>;
 }
@@ -131,9 +182,12 @@ export interface RowsProps<T> {
 /** Layout A: the record row. A title, a status, label/value fields and the actions, in one separated list. */
 export function DataTableRows<T>({ rows, columns, ctx, ariaLabel, group, groupCounts }: RowsProps<T>) {
   const toggles = useRowToggle();
+  const groups = useRowToggle();
   const titleColumn = columns.find((entry) => entry.role === 'title');
   const statusColumns = columns.filter((entry) => entry.role === 'status');
-  const metaColumns = columns.filter((entry) => entry.role === 'meta');
+  // A column that says nothing on any row only costs width, so it is left out of the whole list.
+  const metaColumns = columns.filter((entry) => entry.role === 'meta'
+    && (rows.length === 0 || rows.some((item) => !isEmptyContent(entry.column.render(item)))));
   const detailColumns = columns.filter((entry) => entry.role === 'detail');
   const actionColumns = columns.filter((entry) => entry.role === 'actions');
 
@@ -151,15 +205,36 @@ export function DataTableRows<T>({ rows, columns, ctx, ariaLabel, group, groupCo
   let lastGroup: string | undefined;
   return (
     <ul className={listClass} aria-label={ariaLabel}>
+      {metaColumns.length > 0 && rows.length > 0 ? (
+        /*
+         * The column names, once, for a list wide enough to read as a table (the stylesheet shows it there and hides the label
+         * of each field). The text is drawn from data-label, and each field keeps its own label for assistive technology.
+         */
+        <li className="lari-dt-head" aria-hidden="true">
+          <span className="lari-dt-head__title" data-label={titleColumn?.column.header ?? ''} />
+          <span className="lari-dt-head__meta">
+            {metaColumns.map((entry) => <span key={entry.column.key ?? entry.column.header} data-label={entry.column.header} />)}
+          </span>
+        </li>
+      ) : null}
       {rows.map((item) => {
         const key = ctx.keyOf(item);
         const groupKey = group?.get(item);
         const header = group && groupKey !== undefined && groupKey !== lastGroup ? (
           <li key={`group-${groupKey}`} role="presentation" className="lari-dt-group">
-            {group.label(groupKey)} <span className="lari-dt-group__count">{groupCounts?.get(groupKey) ?? ''}</span>
+            {group.collapsible ? (
+              <button type="button" className="lari-dt-group__toggle" aria-expanded={!groups.open.has(groupKey)} onClick={() => groups.toggle(groupKey)}>
+                <DownOutlined aria-hidden className={groups.open.has(groupKey) ? 'lari-dt-toggle__icon lari-dt-toggle__icon--closed' : 'lari-dt-toggle__icon'} />
+                {group.label(groupKey)} <span className="lari-dt-group__count">{groupCounts?.get(groupKey) ?? ''}</span>
+              </button>
+            ) : (
+              <>{group.label(groupKey)} <span className="lari-dt-group__count">{groupCounts?.get(groupKey) ?? ''}</span></>
+            )}
           </li>
         ) : null;
         lastGroup = groupKey;
+        // For groups the toggle set holds the closed ones.
+        if (group?.collapsible && groupKey !== undefined && groups.open.has(groupKey)) return <Fragment key={key}>{header}</Fragment>;
 
         const meta = metaColumns.map((entry) => ({ entry, content: entry.column.render(item) }));
         const extra = ctx.expandedRow?.(item);
@@ -205,11 +280,13 @@ export function DataTableRows<T>({ rows, columns, ctx, ariaLabel, group, groupCo
                     type="text"
                     size="small"
                     className="lari-dt-toggle"
-                    icon={<DownOutlined className={expanded ? 'lari-dt-toggle__icon lari-dt-toggle__icon--open' : 'lari-dt-toggle__icon'} />}
+                    icon={<DownOutlined aria-hidden className={expanded ? 'lari-dt-toggle__icon lari-dt-toggle__icon--open' : 'lari-dt-toggle__icon'} />}
                     aria-expanded={expanded}
                     aria-controls={expanded ? moreId : undefined}
-                    aria-label={`${expanded ? 'Hide' : 'Show'} details${name ? ` of ${name}` : ''}`}
-                    title={expanded ? 'Hide details' : 'Show details'}
+                    aria-label={name
+  ? (expanded ? t('Hide details of {name}', { name }) : t('Show details of {name}', { name }))
+  : (expanded ? t('Hide details') : t('Show details'))}
+                    title={expanded ? t('Hide details') : t('Show details')}
                     onClick={() => toggles.toggle(key)}
                   />
                 ) : null}

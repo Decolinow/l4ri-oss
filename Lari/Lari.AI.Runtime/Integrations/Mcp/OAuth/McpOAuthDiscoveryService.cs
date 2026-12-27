@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -18,7 +17,8 @@ public sealed record McpOAuthDiscovery(
     IReadOnlyList<string> Scopes,
     bool RefreshExpected,
     bool IssuerParameterSupported,
-    string TokenAuthMethodForSecret)
+    string TokenAuthMethodForSecret,
+    bool ClientMetadataDocumentSupported = false)
 {
     /// <summary>Host of the issuer.</summary>
     public string IssuerHost => new Uri(Issuer).Host;
@@ -75,12 +75,13 @@ public static class McpOAuthUris
 public sealed class McpOAuthDiscoveryService : IDisposable
 {
     private static readonly TimeSpan MaxCache = TimeSpan.FromMinutes(10);
+    private const int MaxCacheEntries = 512;
 
     private readonly McpRemoteClientFactory _remote;
     private readonly McpOAuthHttpClient _authHttp;
     private readonly McpOAuthHttpClient _originHttp;
     private readonly TimeProvider _clock;
-    private readonly ConcurrentDictionary<string, (JsonObject Json, DateTimeOffset Expires)> _cache = new(StringComparer.Ordinal);
+    private readonly ExpiringCache<JsonObject> _cache = new(MaxCacheEntries);
 
     /// <summary>Creates the service from the remote client factory and the OAuth HTTP client.</summary>
     public McpOAuthDiscoveryService(McpRemoteClientFactory remote, McpOAuthHttpClient authHttp, TimeProvider? clock = null)
@@ -143,7 +144,8 @@ public sealed class McpOAuthDiscoveryService : IDisposable
             scopes,
             grants.Contains("refresh_token"),
             metadata.Json["authorization_response_iss_parameter_supported"]?.GetValueKind() == System.Text.Json.JsonValueKind.True,
-            secretMethod);
+            secretMethod,
+            metadata.Json["client_id_metadata_document_supported"]?.GetValueKind() == System.Text.Json.JsonValueKind.True);
     }
 
     private async Task<McpOAuthChallenge> ProbeAsync(McpServerRecord server, Uri serverUri, CancellationToken cancellationToken)
@@ -353,9 +355,9 @@ public sealed class McpOAuthDiscoveryService : IDisposable
     private async Task<JsonObject> FetchMetadataAsync(string url, Uri? mcpServerUri, CancellationToken cancellationToken)
     {
         var now = _clock.GetUtcNow();
-        if (_cache.TryGetValue(url, out var cached) && cached.Expires > now)
+        if (_cache.TryGet(url, now, out var cached))
         {
-            return (JsonObject)cached.Json.DeepClone();
+            return (JsonObject)cached.DeepClone();
         }
 
         Uri validated;
@@ -389,7 +391,7 @@ public sealed class McpOAuthDiscoveryService : IDisposable
         var ttl = response.MaxAge is { } maxAge && maxAge < MaxCache ? maxAge : MaxCache;
         if (ttl > TimeSpan.Zero)
         {
-            _cache[url] = ((JsonObject)response.Json.DeepClone(), now + ttl);
+            _cache.Set(url, (JsonObject)response.Json.DeepClone(), now + ttl, now);
         }
 
         return response.Json;

@@ -5,6 +5,7 @@ import { LariBadgeCount } from '../../design-system/components/LariBadgeCount';
 import { AgentNameList } from './AgentNameList';
 import { delegationSentence, type AgentEditorSummaryModel } from './agentEditorModel';
 import './agentEditor.css';
+import { t } from '../../i18n';
 
 type Panel = 'targets' | 'parents' | 'help';
 
@@ -41,27 +42,27 @@ export function AgentEditorSummary({ model }: { model: AgentEditorSummaryModel }
   return (
     <section
       className={`agent-editor__summary agent-editor__summary--${model.origin}`}
-      aria-label="About this agent"
+      aria-label={t('About this agent')}
     >
       <p className="agent-editor__summary-line">
         {model.origin === 'host' && <LockOutlined className="agent-editor__summary-icon" aria-hidden="true" />}
         <strong className="agent-editor__summary-lead">{model.heading}</strong>
-        {model.customized && <>, customized for this tenant</>}
+        {model.customized && <>{t(', customized for this organization')}</>}
         {meta.map((part) => <span key={part}>{' · '}{part}</span>)}
       </p>
       <div className="agent-editor__summary-actions">
-        {model.targets.length > 0 && disclosure('targets', 'Show delegation targets', model.targets.length)}
-        {model.parents.length > 0 && disclosure('parents', 'Show delegated by', model.parents.length)}
-        {model.help.length > 0 && disclosure('help', 'What does this mean?')}
+        {model.targets.length > 0 && disclosure('targets', t('Show delegation targets'), model.targets.length)}
+        {model.parents.length > 0 && disclosure('parents', t('Show delegated by'), model.parents.length)}
+        {model.help.length > 0 && disclosure('help', t('What does this mean?'))}
       </div>
       {open.targets && model.targets.length > 0 && (
         <div id={`${baseId}-targets`} className="agent-editor__summary-panel">
-          <AgentNameList items={model.targets} noun="delegation targets" initiallyExpanded />
+          <AgentNameList items={model.targets} noun={t('delegation targets')} initiallyExpanded />
         </div>
       )}
       {open.parents && model.parents.length > 0 && (
         <div id={`${baseId}-parents`} className="agent-editor__summary-panel">
-          <AgentNameList items={model.parents} noun="delegating agents" initiallyExpanded />
+          <AgentNameList items={model.parents} noun={t('delegating agents')} initiallyExpanded />
         </div>
       )}
       {open.help && model.help.length > 0 && (
@@ -73,11 +74,11 @@ export function AgentEditorSummary({ model }: { model: AgentEditorSummaryModel }
   );
 }
 
-/** "from host" marker of a field the host owns (the name of a host-defined agent): a lock and a tag, not only a grey box. */
+/** "from server" marker of a field the host owns (the name of a host-defined agent): a lock and a tag, not only a grey box. */
 export function FromHostTag() {
   return (
     <Tag className="agent-editor__host-tag" icon={<LockOutlined aria-hidden="true" />}>
-      from host
+      {t('from server')}
     </Tag>
   );
 }

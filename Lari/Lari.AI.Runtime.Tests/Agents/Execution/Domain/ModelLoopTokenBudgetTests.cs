@@ -28,14 +28,16 @@ public sealed class ModelLoopTokenBudgetTests
     private const int ScriptedToolTurns = 200;
 
     // Golden digests of every request the scripted model receives (messages and
-    // the runtime events, in order). They were captured from the loop before the
-    // per-message token cache was introduced and must not change afterwards.
+    // the runtime events, in order). Recaptured when ToolCallRequested began naming
+    // its tools in the trace; they must not change from per-message token caching.
     // The compacted digest was recaptured three times: when the newest tool round stopped being dropped whole under a
     // budget, when compaction summaries stopped piling up (the loop it pins used to send the model one summary per pass
     // and no recent round at all), and when the summary became a user message and a pass began to compact to a lower
-    // target than its trigger.
-    private const string WithinBudgetDigest = "F061D152613F51091D8E7A73A6049A2B9C7A4BDA1CB239149F94BB69751B92FD";
-    private const string CompactedDigest = "D549286442034E312DD392C0F1F37BCFF2AAAD08D8274E1EC60B9B2BEDCF0E26";
+    // target than its trigger, and when the extractive summary began to say how many messages it replaced and to keep more excerpts.
+    // Both were recaptured when a single requested tool began to be traced as "1 tool call", and again when a model call whose
+    // provider reports no usage (this scripted model) began to produce a usage event with an estimate of its tokens.
+    private const string WithinBudgetDigest = "BFACB26C536145E70FA787546B41F15514C69515E00236A94814E6631C596014";
+    private const string CompactedDigest = "A3454E5FBF3971EB0C02506E1299D9850D801E24DE1737F099DFAC26E81C7B99";
 
     [Fact]
     public async Task ModelLoop_LongToolLoopWithinBudget_SendsIdenticalMessagesToModel()

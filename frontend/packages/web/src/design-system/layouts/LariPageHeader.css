@@ -1,0 +1,116 @@
+.lari-page-header__title-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lari-page-header__more.ant-btn {
+  display: none;
+}
+
+/*
+ * A phone: the header is the title and its main action, so the content starts near the top. The description sits behind the
+ * information icon beside the title; the primary action, the "More actions" icon and a status tag stay on the title row at their
+ * own width, and the secondary actions take the row under it.
+ */
+@media (max-width: 575px) {
+  .lari-page-header .lari-page-header__breadcrumb--short {
+    display: none;
+  }
+
+  /* A deeper trail repeats the title and takes two lines: only the level above stays, as "‹ level". */
+  .lari-page-header .lari-page-header__breadcrumb--up li:not(:has(.lari-page-header__up)) {
+    display: none;
+  }
+
+  .lari-page-header .lari-page-header__breadcrumb--up .lari-page-header__up::before {
+    content: '‹';
+    margin-inline-end: 6px;
+  }
+
+  .lari-page-header .lari-page-header__heading h1.lari-page-header__title.ant-typography {
+    font-size: var(--ant-font-size-heading-4, 20px);
+  }
+
+  .lari-page-header .lari-page-header__heading .lari-page-header__subtitle:not(.lari-page-header__subtitle--open) {
+    display: none;
+  }
+
+  .lari-page-header .lari-page-header__title-line .lari-page-header__more.ant-btn {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--lari-touch-target, 44px);
+    min-height: var(--lari-touch-target, 44px);
+  }
+
+  .lari-page-header .lari-page-header__row {
+    align-items: center;
+    gap: 8px;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__heading {
+    flex: 1 1 0;
+    min-width: 8rem;
+  }
+
+  /* The actions box gives its controls to the title row, where each one is placed by its role. */
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions {
+    display: contents;
+  }
+
+  /* Secondary buttons share the row under the title; a group the caller wrapped its own buttons in takes that whole row. */
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > * {
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .ant-btn {
+    flex: 1 1 9rem;
+  }
+
+  /* A long label wraps inside its button instead of running out of it. */
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions .ant-btn {
+    height: auto;
+    min-height: var(--lari-touch-target, 44px);
+    white-space: normal;
+  }
+
+  /* The break between the title row and the secondary actions, drawn only when there are some. */
+  .lari-page-header .lari-page-header__row:has(> .lari-page-header__actions > :not(.lari-page-header__primary, .ant-btn-icon-only, .ant-tag))::after {
+    content: '';
+    order: 2;
+    flex: 0 0 100%;
+    height: 0;
+    margin-block-start: -8px;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .lari-page-header__primary,
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .ant-btn-icon-only,
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .ant-tag {
+    order: 1;
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 50%;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .lari-page-header__primary {
+    display: block;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .lari-page-header__primary > .ant-btn {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--lari-touch-target, 44px);
+    white-space: normal;
+    text-align: start;
+  }
+
+  .lari-page-header .lari-page-header__row > .lari-page-header__actions > .ant-btn-icon-only {
+    min-width: var(--lari-touch-target, 44px);
+  }
+}

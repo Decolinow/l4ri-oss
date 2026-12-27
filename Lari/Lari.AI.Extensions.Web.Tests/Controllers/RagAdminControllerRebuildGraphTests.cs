@@ -74,6 +74,46 @@ public sealed class RagAdminControllerRebuildGraphTests
     }
 
     [Fact]
+    public async Task CheckVectors_ReportsTheDocumentsThatMissVectorsAndAsksOnlyForTheCallersTenant()
+    {
+        var collectionId = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var management = new Mock<IRagManagementService>();
+        management
+            .Setup(service => service.CheckVectorsAsync(collectionId, "tenant-a", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RagVectorCheck(collectionId, 3, [missing]));
+        var controller = CreateController(management.Object);
+
+        var ok = Assert.IsType<OkObjectResult>(await controller.CheckVectors(collectionId, Ct));
+
+        var body = JsonSerializer.SerializeToElement(ok.Value);
+        Assert.Equal(3, body.GetProperty("documentsChecked").GetInt32());
+        Assert.False(body.GetProperty("complete").GetBoolean());
+        Assert.Equal(missing, body.GetProperty("documentsMissingVectors")[0].GetGuid());
+    }
+
+    [Fact]
+    public async Task ReindexCollection_AnswersTheCountsAndNotFoundForAnUnknownCollection()
+    {
+        var collectionId = Guid.NewGuid();
+        var management = new Mock<IRagManagementService>();
+        management
+            .Setup(service => service.ReindexCollectionAsync(collectionId, "tenant-a", false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RagReindexResult(collectionId, 4, 4, 3, [Guid.NewGuid()]));
+        management
+            .Setup(service => service.ReindexCollectionAsync(It.Is<Guid>(id => id != collectionId), "tenant-a", It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RagReindexResult?)null);
+        var controller = CreateController(management.Object);
+
+        var ok = Assert.IsType<OkObjectResult>(await controller.ReindexCollection(collectionId, missingOnly: false, Ct));
+        var body = JsonSerializer.SerializeToElement(ok.Value);
+        Assert.Equal(4, body.GetProperty("requeued").GetInt32());
+        Assert.Equal(3, body.GetProperty("ready").GetInt32());
+        Assert.Equal(1, body.GetProperty("failed").GetArrayLength());
+        Assert.IsType<NotFoundResult>(await controller.ReindexCollection(Guid.NewGuid(), cancellationToken: Ct));
+    }
+
+    [Fact]
     public async Task RebuildGraph_WhenTheManagementServiceCannotRebuild_AnswersBadRequest()
     {
         var management = new Mock<IRagManagementService>();

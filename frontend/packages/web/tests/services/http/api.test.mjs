@@ -70,7 +70,7 @@ describe('ApiRequestError and errorCause', () => {
     assert.equal(cause(500), 'unavailable');
     assert.equal(cause(503), 'unavailable');
     assert.equal(cause(400), 'unknown');
-    assert.equal(cause(409), 'unknown');
+    assert.equal(cause(409), 'conflict');
   });
 
   it('detects a disabled module from the problem code or module name', async () => {

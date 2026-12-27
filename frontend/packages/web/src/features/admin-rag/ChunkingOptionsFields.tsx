@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../../i18n';
 import {
   LariFormField as FormField,
   LariFormGrid as FormGrid,
@@ -22,20 +23,20 @@ export function ChunkingOptionsFields({
 }) {
   return (
     <FormGrid columns={2}>
-      <FormField label="Chunking strategy" span={2}>
+      <FormField label={t('Chunking strategy')} span={2}>
         <FormSelect
-          aria-label="Chunking strategy"
+          aria-label={t('Chunking strategy')}
           value={value.strategy}
           onChange={(event) => onChange({
             strategy: event.target.value as ChunkingStrategyKind,
           })}
         >
-          <option value="MarkdownAware">Markdown aware</option>
-          <option value="RecursiveCharacter">Recursive character</option>
-          <option value="SemanticSimilarity">Semantic similarity</option>
+          <option value="MarkdownAware">{t('Markdown aware')}</option>
+          <option value="RecursiveCharacter">{t('Recursive character')}</option>
+          <option value="SemanticSimilarity">{t('Semantic similarity')}</option>
         </FormSelect>
       </FormField>
-      <FormField label="Max tokens per chunk">
+      <FormField label={t('Max tokens per chunk')}>
         <Input
           type="number"
           min={1}
@@ -45,7 +46,7 @@ export function ChunkingOptionsFields({
           })}
         />
       </FormField>
-      <FormField label="Overlap tokens" hint="Tokens shared between neighboring chunks.">
+      <FormField label={t('Overlap tokens')} hint={t('Tokens shared between neighboring chunks.')}>
         <Input
           type="number"
           min={0}
@@ -56,7 +57,7 @@ export function ChunkingOptionsFields({
         />
       </FormField>
       {value.strategy === 'SemanticSimilarity' && (
-        <FormField label="Semantic breakpoint percentile" hint="From 0 to 1." span={2}>
+        <FormField label={t('Semantic breakpoint percentile')} hint={t('From 0 to 1.')} span={2}>
           <Input
             type="number"
             min={0}

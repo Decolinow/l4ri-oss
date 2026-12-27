@@ -9,6 +9,8 @@ using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Lari.AI.Runtime.Identity.Application;
+using Microsoft.Extensions.Configuration;
 
 namespace Lari.AI.Runtime.Identity.Authentication;
 
@@ -16,23 +18,31 @@ namespace Lari.AI.Runtime.Identity.Authentication;
 /// The default <see cref="ILariAuthenticationService"/>: local password accounts with PBKDF2 hashes, opaque session tokens and TOTP second
 /// factor, plus linking of externally verified identities.
 /// <para>
-/// Defaults: passwords of at least 8 characters, 120000 PBKDF2 iterations, sessions of 12 hours, a lockout of 15 minutes after 5 failed
-/// sign-ins per tenant and identifier, MFA challenges of 5 minutes with 5 attempts, 8 recovery codes. Every password check runs the same
+/// Defaults: passwords of 10 to 256 characters that differ from the email and the username and are not in the built-in list of common ones, 600000 PBKDF2 iterations (a hash made with fewer is replaced at the next sign-in), sessions of 12 hours that end after 60 minutes without use, a lockout of 15 minutes after 5 failed
+/// sign-ins per tenant and identifier (session length, minimum password length, failed sign-ins and lockout are set in <see cref="LariAuthenticationOptions"/>), MFA challenges of 5 minutes with 5 attempts, 8 recovery codes. Every password check runs the same
 /// key derivation, also for unknown identifiers, so timing does not reveal which identifiers exist. An external sign-in is linked to an
 /// existing local account only when that account has no password, because local registration does not verify the email.
 /// </para>
 /// </summary>
 public sealed partial class PasswordAuthenticationService : ILariAuthenticationService
 {
-    private const int PasswordIterations = 120_000;
-    private const int MinPasswordLength = 8;
+    private const int PasswordIterations = 600_000;
+    private const int MaxPasswordLength = 256;
+    private const int MaxAuditTextLength = 256;
     private const int MaxDisplayNameLength = 80;
-    private const int MaxFailedLoginAttempts = 5;
     private const int MaxFailedMfaAttempts = 5;
+    // Wrong codes counted over every challenge of an account, so a new password step does not buy new guesses.
+    private const int MaxFailedMfaAttemptsPerAccount = 10;
     private const int RecoveryCodeCount = 8;
     private const string MfaIssuer = "LARI";
-    private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(12);
-    private static readonly TimeSpan LoginLockoutDuration = TimeSpan.FromMinutes(15);
+    private readonly TimeSpan _sessionLifetime;
+    private readonly TimeSpan _loginLockoutDuration;
+    private readonly TimeSpan _idleTimeout;
+    private readonly bool _requireMfaForAdministrators;
+    // A session in use is written again at most this often, and always several times within a shorter idle limit.
+    private static readonly TimeSpan MaxSessionRefreshStep = TimeSpan.FromMinutes(5);
+    private readonly int _minPasswordLength;
+    private readonly int _maxFailedLoginAttempts;
     private static readonly TimeSpan MfaChallengeLifetime = TimeSpan.FromMinutes(5);
     private readonly IUserAccessStore _users;
     private readonly IAuthenticationSessionStore _sessions;
@@ -43,6 +53,7 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
     private readonly ISecurityAuditStore? _auditStore;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IEffectiveAccessResolver _accessResolver;
+    private readonly IConfiguration? _configuration;
     private readonly SemaphoreSlim[] _attemptGates = CreateAttemptGates();
 
     // Decoy material for identifiers without a local password. The verifier is never
@@ -61,8 +72,19 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         ISecurityAuditStore? auditStore = null,
         ITenantMembershipStore? memberships = null,
         IPasswordHasher? passwordHasher = null,
-        IEffectiveAccessResolver? accessResolver = null)
+        IEffectiveAccessResolver? accessResolver = null,
+        IConfiguration? configuration = null,
+        Microsoft.Extensions.Options.IOptions<LariAuthenticationOptions>? authenticationOptions = null)
     {
+        var rules = authenticationOptions?.Value ?? new LariAuthenticationOptions();
+        rules.Validate();
+        _sessionLifetime = TimeSpan.FromMinutes(rules.SessionLifetimeMinutes);
+        _loginLockoutDuration = TimeSpan.FromMinutes(rules.LockoutMinutes);
+        _minPasswordLength = rules.MinimumPasswordLength;
+        _maxFailedLoginAttempts = rules.MaxFailedSignIns;
+        _idleTimeout = TimeSpan.FromMinutes(rules.IdleTimeoutMinutes);
+        _requireMfaForAdministrators = rules.RequireMfaForAdministrators;
+        _configuration = configuration;
         _users = users;
         _sessions = sessions;
         _loginAttempts = loginAttempts ?? new InMemoryLoginAttemptStore();
@@ -87,11 +109,23 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         CancellationToken cancellationToken = default)
     {
         command.Validate();
+        if (command.Password.Length < _minPasswordLength)
+        {
+            throw new ArgumentException($"Tenant, email, name, and a password of at least {_minPasswordLength} characters are required.");
+        }
 
         var tenantId = NormalizeTenant(command.TenantId);
         var email = NormalizeEmail(command.Email);
         var userName = NormalizeUserName(command.UserName ?? email.Split('@')[0]);
         ValidateUserName(userName);
+        if (PasswordProblem(command.Password, email, userName) is { } problem)
+        {
+            throw new ArgumentException(problem);
+        }
+
+        // Derived before the lookups, so a taken email costs the same time as a new one.
+        var salt = RandomNumberGenerator.GetBytes(32);
+        var passwordHash = _passwordHasher.Hash(command.Password, salt, PasswordIterations);
 
         if (await _users.GetByEmailAsync(tenantId, email, cancellationToken) is not null)
         {
@@ -104,8 +138,6 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         }
 
         var now = DateTimeOffset.UtcNow;
-        var salt = RandomNumberGenerator.GetBytes(32);
-        var passwordHash = _passwordHasher.Hash(command.Password, salt, PasswordIterations);
         var profile = new UserAccessProfile(
             Guid.CreateVersion7().ToString(),
             tenantId,
@@ -155,11 +187,60 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         => LariDiagnostics.AuthLoginCounter.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     /// <inheritdoc />
-    public async ValueTask<LoginOutcome?> AuthenticateAsync(
+    public ValueTask<LoginOutcome?> AuthenticateAsync(
         string tenantId,
         string identifier,
         string password,
         CancellationToken cancellationToken = default)
+        => AuthenticatePasswordAsync(tenantId, identifier, password, humanVerified: false, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<LoginOutcome?> AuthenticateHumanAsync(
+        string tenantId,
+        string identifier,
+        string password,
+        CancellationToken cancellationToken = default)
+        => AuthenticatePasswordAsync(tenantId, identifier, password, humanVerified: true, cancellationToken);
+
+    /// <inheritdoc />
+    public async ValueTask<bool> NeedsHumanChallengeAsync(
+        string tenantId,
+        string identifier,
+        int afterFailures,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(tenantId) || string.IsNullOrWhiteSpace(identifier))
+        {
+            return false;
+        }
+
+        var normalizedTenant = NormalizeTenant(tenantId);
+        var account = await FindByIdentifierAsync(normalizedTenant, identifier, cancellationToken);
+        var state = await _loginAttempts.GetAsync(SignInAttemptKey(normalizedTenant, identifier, account), cancellationToken);
+        return state is not null
+            && (state.FailureCount >= afterFailures || state.LockedUntil > DateTimeOffset.UtcNow);
+    }
+
+    private async ValueTask<UserAccessAccount?> FindByIdentifierAsync(
+        string tenantId,
+        string identifier,
+        CancellationToken cancellationToken)
+        => await _users.GetByEmailAsync(tenantId, NormalizeEmail(identifier), cancellationToken)
+            ?? await _users.GetByUserNameAsync(tenantId, NormalizeUserName(identifier), cancellationToken);
+
+    // Keyed by the account when there is one, so its email and its username share one counter.
+    private static string SignInAttemptKey(string tenantId, string identifier, UserAccessAccount? account)
+        => account is null
+            ? LoginAttemptKey(tenantId, identifier)
+            : AccountAttemptKey(tenantId, account.Profile.UserId);
+
+    // humanVerified: the caller passed a challenge, so a locked counter does not refuse them and a stranger cannot lock them out.
+    private async ValueTask<LoginOutcome?> AuthenticatePasswordAsync(
+        string tenantId,
+        string identifier,
+        string password,
+        bool humanVerified,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(tenantId)
             || string.IsNullOrWhiteSpace(identifier)
@@ -169,23 +250,16 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         }
 
         var normalizedTenant = NormalizeTenant(tenantId);
-        var attemptKey = LoginAttemptKey(normalizedTenant, identifier);
+        var account = await FindByIdentifierAsync(normalizedTenant, identifier, cancellationToken);
+        var attemptKey = SignInAttemptKey(normalizedTenant, identifier, account);
         var attemptState = await _loginAttempts.GetAsync(attemptKey, cancellationToken);
-        if (attemptState?.LockedUntil is { } lockedUntil
+        if (!humanVerified
+            && attemptState?.LockedUntil is { } lockedUntil
             && lockedUntil > DateTimeOffset.UtcNow)
         {
             RecordLogin("locked");
             return null;
         }
-
-        var account = await _users.GetByEmailAsync(
-            normalizedTenant,
-            NormalizeEmail(identifier),
-            cancellationToken)
-            ?? await _users.GetByUserNameAsync(
-                normalizedTenant,
-                NormalizeUserName(identifier),
-                cancellationToken);
 
         // Always run the same key derivation, including for unknown identifiers and
         // accounts without a local password, so response timing does not reveal
@@ -219,15 +293,21 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
 
         if (!passwordMatches)
         {
-            // Track failures per (tenant, identifier) so unlimited password
+            // A hash with fewer iterations is verified faster than the decoy: spend the difference.
+            if (hasLocalPassword && account!.PasswordIterations < PasswordIterations)
+            {
+                _passwordHasher.Hash(password, DecoyPasswordSalt, PasswordIterations - account.PasswordIterations);
+            }
+
+            // Track failures per account (or per typed identifier when there is none) so unlimited password
             // guessing is no longer possible, regardless of whether the
             // identifier matched an existing account (a nonexistent account
             // and a wrong password must look the same to the caller).
             var (failedState, alreadyLocked) = await RecordFailedAttemptAsync(
                 attemptKey,
-                MaxFailedLoginAttempts,
+                _maxFailedLoginAttempts,
                 cancellationToken);
-            if (alreadyLocked)
+            if (alreadyLocked && !humanVerified)
             {
                 // Concurrent guesses that raced past the initial check are rejected
                 // without moving the counter past the threshold.
@@ -252,8 +332,20 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
 
         RecordLogin("success");
         await _loginAttempts.ResetAsync(attemptKey, cancellationToken);
+        if (account!.PasswordIterations < PasswordIterations)
+        {
+            var newSalt = RandomNumberGenerator.GetBytes(32);
+            account = account with
+            {
+                PasswordHash = Convert.ToBase64String(_passwordHasher.Hash(password, newSalt, PasswordIterations)),
+                PasswordSalt = Convert.ToBase64String(newSalt),
+                PasswordIterations = PasswordIterations
+            };
+            await _users.UpsertAsync(account, cancellationToken);
+        }
+
         await AuditAsync(
-            account!.Profile.TenantId,
+            account.Profile.TenantId,
             account.Profile.UserId,
             identifier,
             SecurityAuditAction.LoginSucceeded,
@@ -265,7 +357,7 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             var challengeCode = CreateOpaqueToken();
             await _mfaChallenges.SetAsync(
                 new ExternalSignInCode(
-                    HashToken(challengeCode),
+                    MfaChallengeCodeKey(challengeCode),
                     account.Profile.TenantId,
                     account.Profile.UserId,
                     DateTimeOffset.UtcNow.Add(MfaChallengeLifetime)),
@@ -303,7 +395,7 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         }
 
         var challenge = await _mfaChallenges.RedeemAsync(
-            HashToken(mfaChallengeCode),
+            MfaChallengeCodeKey(mfaChallengeCode),
             cancellationToken);
         if (challenge is null)
         {
@@ -319,7 +411,16 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             return null;
         }
 
-        var (updatedAccount, verified) = VerifyMfaCode(account, code);
+        var accountKey = $"mfa-account:{challenge.TenantId}:{challenge.UserId}";
+        // Counted before the code is checked, and cleared by a match: codes sent at once over many challenges each take one of the
+        // account's tries.
+        var (_, accountLocked) = await RecordFailedAttemptAsync(accountKey, MaxFailedMfaAttemptsPerAccount, cancellationToken);
+        if (accountLocked)
+        {
+            return null;
+        }
+
+        var (updatedAccount, verified) = await VerifyMfaCodeAsync(account, code, cancellationToken);
         if (!verified)
         {
             // The store only exposes a destructive redeem, so put the
@@ -352,6 +453,7 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         }
 
         await _loginAttempts.ResetAsync(attemptKey, cancellationToken);
+        await _loginAttempts.ResetAsync(accountKey, cancellationToken);
         if (updatedAccount is not null)
         {
             // A recovery code was consumed: persist its removal before
@@ -392,6 +494,11 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         var normalizedTenant = NormalizeTenant(tenantId);
         var account = await _users.GetByIdAsync(normalizedTenant, userId, cancellationToken)
             ?? throw new KeyNotFoundException("User not found.");
+        if (account.MfaEnabled)
+        {
+            // Replacing the factor would take only a session; disabling asks for a current code.
+            throw new InvalidOperationException("MFA is already enabled. Disable it with a current code before enrolling again.");
+        }
 
         var secret = Totp.GenerateSecret();
         var (cipherText, iv) = _encryption.Encrypt(secret);
@@ -434,11 +541,25 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         var pendingSecret = _encryption.Decrypt(
             account.PendingMfaSecret.CipherText,
             account.PendingMfaSecret.Iv);
-        if (!Totp.ValidateCode(pendingSecret, code))
+        if (Totp.MatchStep(pendingSecret, code) is not { } step)
         {
+            // Replacing a working factor: too many wrong codes drop the pending secret, so it cannot be guessed at leisure.
+            if (account.MfaEnabled)
+            {
+                var (state, alreadyLocked) = await RecordFailedAttemptAsync(
+                    $"mfa-replace:{normalizedTenant}:{userId}", MaxFailedMfaAttempts, cancellationToken);
+                if (alreadyLocked || state?.LockedUntil is not null)
+                {
+                    await _users.UpsertAsync(account with { PendingMfaSecret = null }, cancellationToken);
+                }
+            }
+
             return null;
         }
 
+        // The confirming code is spent, so it does not also sign in.
+        await _loginAttempts.IncrementAsync(
+            Totp.UsedStepKey(account.Profile.TenantId, account.Profile.UserId, pendingSecret, step), 1, Totp.UsedStepLifetime, cancellationToken);
         var recoveryCodes = GenerateRecoveryCodes();
         await _users.UpsertAsync(
             account with
@@ -474,16 +595,13 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             return false;
         }
 
-        var (_, verified) = VerifyMfaCode(account, code);
-        if (!verified)
+        if (await GetMembershipProfileAsync(account, cancellationToken) is { MfaRequired: true })
         {
-            await AuditAsync(
-                normalizedTenant,
-                userId,
-                account.Profile.Email,
-                SecurityAuditAction.MfaChallengeFailed,
-                "Invalid code on MFA disable attempt.",
-                cancellationToken);
+            return false;
+        }
+
+        if (await VerifyCurrentMfaCodeAsync(normalizedTenant, account, code, cancellationToken) is null)
+        {
             return false;
         }
 
@@ -506,21 +624,111 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         return true;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<MfaEnrollmentResult?> BeginMfaReplacementAsync(
+        string tenantId,
+        string userId,
+        string code,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedTenant = NormalizeTenant(tenantId);
+        var account = await _users.GetByIdAsync(normalizedTenant, userId, cancellationToken);
+        if (_encryption is null || account is null || !account.MfaEnabled || account.MfaSecret is null)
+        {
+            return null;
+        }
+
+        if (await VerifyCurrentMfaCodeAsync(normalizedTenant, account, code, cancellationToken) is not { } verified)
+        {
+            return null;
+        }
+
+        // The current factor stays in use until the new one is confirmed.
+        await _loginAttempts.ResetAsync($"mfa-replace:{normalizedTenant}:{userId}", cancellationToken);
+        var secret = Totp.GenerateSecret();
+        var (cipherText, iv) = _encryption.Encrypt(secret);
+        await _users.UpsertAsync(
+            verified with { PendingMfaSecret = new EncryptedValue(cipherText, iv) },
+            cancellationToken);
+        await AuditAsync(
+            normalizedTenant,
+            userId,
+            account.Profile.Email,
+            SecurityAuditAction.MfaEnrollmentStarted,
+            "MFA device replacement started.",
+            cancellationToken);
+
+        return new MfaEnrollmentResult(
+            secret,
+            Totp.BuildOtpAuthUri(secret, account.Profile.Email, MfaIssuer));
+    }
+
+    // The account to save after a valid current code (a used recovery code removed), or null for a wrong or locked out one.
+    private async ValueTask<UserAccessAccount?> VerifyCurrentMfaCodeAsync(
+        string tenantId,
+        UserAccessAccount account,
+        string code,
+        CancellationToken cancellationToken)
+    {
+        var userId = account.Profile.UserId;
+        // Keyed by the account, so a stolen session cannot guess codes until the factor is gone.
+        var attemptKey = $"mfa-disable:{tenantId}:{userId}";
+        var attemptState = await _loginAttempts.GetAsync(attemptKey, cancellationToken);
+        if (attemptState?.LockedUntil is { } lockedUntil && lockedUntil > DateTimeOffset.UtcNow)
+        {
+            return null;
+        }
+
+        var (updated, verified) = await VerifyMfaCodeAsync(account, code, cancellationToken);
+        if (!verified)
+        {
+            var (failedState, alreadyLocked) = await RecordFailedAttemptAsync(attemptKey, MaxFailedMfaAttempts, cancellationToken);
+            if (!alreadyLocked)
+            {
+                var lockedOut = failedState!.LockedUntil is not null;
+                await AuditAsync(
+                    tenantId,
+                    userId,
+                    account.Profile.Email,
+                    lockedOut ? SecurityAuditAction.AccountLockedOut : SecurityAuditAction.MfaChallengeFailed,
+                    lockedOut
+                        ? $"MFA change locked out after {failedState.FailureCount} failed attempts."
+                        : "Invalid code on MFA change attempt.",
+                    cancellationToken);
+            }
+
+            return null;
+        }
+
+        await _loginAttempts.ResetAsync(attemptKey, cancellationToken);
+        return updated ?? account;
+    }
+
     /// <summary>
     /// Checks <paramref name="code"/> against the account's active TOTP
     /// secret, then its recovery codes. Returns the account with the
     /// matched recovery code removed when one was used (the caller is
     /// responsible for persisting it), or <see langword="null"/> for that
-    /// element when a TOTP code matched directly (nothing to persist).
+    /// element when a TOTP code matched directly (nothing to persist). A TOTP
+    /// code is accepted once: its step is claimed in the attempt store, so a
+    /// replay is refused on every replica that shares it.
     /// </summary>
-    private (UserAccessAccount? UpdatedAccount, bool Verified) VerifyMfaCode(UserAccessAccount account, string code)
+    private async ValueTask<(UserAccessAccount? UpdatedAccount, bool Verified)> VerifyMfaCodeAsync(
+        UserAccessAccount account,
+        string code,
+        CancellationToken cancellationToken)
     {
         if (account.MfaSecret is not null)
         {
             var secret = _encryption!.Decrypt(account.MfaSecret.CipherText, account.MfaSecret.Iv);
-            if (Totp.ValidateCode(secret, code))
+            if (Totp.MatchStep(secret, code) is { } step)
             {
-                return (null, true);
+                var claim = await _loginAttempts.IncrementAsync(
+                    Totp.UsedStepKey(account.Profile.TenantId, account.Profile.UserId, secret, step),
+                    1,
+                    Totp.UsedStepLifetime,
+                    cancellationToken);
+                return (null, !claim.AlreadyLocked);
             }
         }
 
@@ -561,15 +769,20 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             return;
         }
 
+        var client = SecurityAuditOrigin.Current;
         await _auditStore.RecordAsync(
             new SecurityAuditEntry(
                 Guid.CreateVersion7(),
                 tenantId,
                 userId,
-                identifier,
+                AuditText(identifier),
                 action,
                 detail,
-                DateTimeOffset.UtcNow),
+                DateTimeOffset.UtcNow)
+            {
+                SourceIp = client?.SourceIp,
+                UserAgent = client?.UserAgent is { Length: > 0 } agent ? AuditText(agent) : null
+            },
             cancellationToken);
     }
 
@@ -749,14 +962,15 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         }
 
         var accessToken = CreateOpaqueToken();
-        var expiresAt = DateTimeOffset.UtcNow.Add(SessionLifetime);
+        var now = DateTimeOffset.UtcNow;
+        var expiresAt = now.Add(_sessionLifetime);
         await _sessions.SetAsync(
             new AuthenticationSession(
                 HashToken(accessToken),
                 profile.UserId,
                 profile.TenantId,
-                DateTimeOffset.UtcNow,
-                expiresAt),
+                now,
+                SessionEnd(now, now)),
             cancellationToken);
         return new AuthenticationResult(accessToken, expiresAt, profile);
     }
@@ -781,9 +995,28 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             session.TenantId,
             session.UserId,
             cancellationToken);
-        return account is null
+        var profile = account is null
             ? null
             : await GetMembershipProfileAsync(account, cancellationToken);
+        if (profile is not null && _idleTimeout > TimeSpan.Zero)
+        {
+            var end = SessionEnd(session.CreatedAt, DateTimeOffset.UtcNow);
+            var step = TimeSpan.FromTicks(Math.Min(MaxSessionRefreshStep.Ticks, _idleTimeout.Ticks / 4));
+            if ((end - session.ExpiresAt).Duration() > step)
+            {
+                // Only a session that still exists is moved, so this never brings a revoked one back.
+                await _sessions.TouchAsync(session.TokenHash, end, cancellationToken);
+            }
+        }
+
+        return profile;
+    }
+
+    // The idle limit counts from now; the lifetime counts from the sign-in and is never passed.
+    private DateTimeOffset SessionEnd(DateTimeOffset createdAt, DateTimeOffset now)
+    {
+        var absolute = createdAt.Add(_sessionLifetime);
+        return _idleTimeout > TimeSpan.Zero && now.Add(_idleTimeout) < absolute ? now.Add(_idleTimeout) : absolute;
     }
 
     /// <inheritdoc />
@@ -881,7 +1114,7 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         if (!CryptographicOperations.FixedTimeEquals(candidate, Convert.FromBase64String(account.PasswordHash)))
         {
             var (failedState, alreadyLocked) = await RecordFailedAttemptAsync(
-                attemptKey, MaxFailedLoginAttempts, cancellationToken);
+                attemptKey, _maxFailedLoginAttempts, cancellationToken);
             await AuditAsync(normalizedTenant, userId, userId, SecurityAuditAction.PasswordChangeFailed,
                 "The current password was wrong.", cancellationToken);
             return new PasswordChangeResult(null, PasswordChangeFailure.InvalidCurrentPassword,
@@ -890,12 +1123,12 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
                     : "The current password is not correct.");
         }
 
-        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinPasswordLength)
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < _minPasswordLength)
         {
             await AuditAsync(normalizedTenant, userId, userId, SecurityAuditAction.PasswordChangeFailed,
                 "The new password does not meet the policy.", cancellationToken);
             return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation,
-                $"The new password must have at least {MinPasswordLength} characters.");
+                $"The new password must have at least {_minPasswordLength} characters.");
         }
 
         if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
@@ -904,6 +1137,13 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
                 "The new password is the same as the current one.", cancellationToken);
             return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation,
                 "The new password must be different from the current one.");
+        }
+
+        if (PasswordProblem(newPassword, account.Profile.Email, account.Profile.UserName) is { } problem)
+        {
+            await AuditAsync(normalizedTenant, userId, userId, SecurityAuditAction.PasswordChangeFailed,
+                "The new password does not meet the policy.", cancellationToken);
+            return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation, problem);
         }
 
         await _loginAttempts.ResetAsync(attemptKey, cancellationToken);
@@ -925,6 +1165,159 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         await AuditAsync(normalizedTenant, userId, userId, SecurityAuditAction.PasswordChanged,
             "Password changed; the other sessions were revoked.", cancellationToken);
         return new PasswordChangeResult(session, null);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<PasswordResetTicket?> CreatePasswordResetAsync(
+        string tenantId,
+        string userId,
+        string issuedBy,
+        TimeSpan lifetime,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedTenant = NormalizeTenant(tenantId);
+        var account = await _users.GetByIdAsync(normalizedTenant, userId, cancellationToken);
+        if (account is null || !account.Profile.IsActive || string.IsNullOrWhiteSpace(account.PasswordHash))
+        {
+            return null;
+        }
+
+        var token = CreateOpaqueToken();
+        var expiresAt = DateTimeOffset.UtcNow + lifetime;
+        // A new link revokes the one issued before. The marker is what makes a token valid: without it, or when it names another
+        // token, the reset is refused.
+        var currentKey = PasswordResetCurrentKey(normalizedTenant, account.Profile.UserId);
+        if (await _mfaChallenges.RedeemAsync(currentKey, cancellationToken) is { } previous)
+        {
+            await _mfaChallenges.RedeemAsync(previous.UserId, cancellationToken);
+        }
+
+        // The hash of the current password travels with the code: a token dies when the password changes by any other way.
+        await _mfaChallenges.SetAsync(
+            new ExternalSignInCode(
+                PasswordResetCodeKey(token), normalizedTenant, $"{HashToken(account.PasswordHash)}:{account.Profile.UserId}", expiresAt),
+            cancellationToken);
+        await _mfaChallenges.SetAsync(
+            new ExternalSignInCode(currentKey, normalizedTenant, PasswordResetCodeKey(token), expiresAt),
+            cancellationToken);
+        await AuditAsync(normalizedTenant, issuedBy, account.Profile.UserId, SecurityAuditAction.PasswordResetIssued,
+            "A password reset token was issued.", cancellationToken);
+        return new PasswordResetTicket(token, expiresAt);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<PasswordChangeResult> ResetPasswordAsync(
+        string tenantId,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedTenant = NormalizeTenant(tenantId);
+        // Checked before the token is spent, so a short password can be typed again.
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < _minPasswordLength)
+        {
+            return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation,
+                $"The new password must have at least {_minPasswordLength} characters.");
+        }
+
+        if (newPassword.Length > MaxPasswordLength)
+        {
+            return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation,
+                $"The new password must have at most {MaxPasswordLength} characters.");
+        }
+
+        var invalid = new PasswordChangeResult(null, PasswordChangeFailure.InvalidCurrentPassword,
+            "The reset token is not valid or has expired.");
+        if (string.IsNullOrWhiteSpace(token)
+            || await _mfaChallenges.RedeemAsync(PasswordResetCodeKey(token), cancellationToken) is not { } code
+            || !string.Equals(code.TenantId, normalizedTenant, StringComparison.Ordinal))
+        {
+            return invalid;
+        }
+
+        var parts = code.UserId.Split(':', 2);
+        var account = parts.Length == 2 ? await _users.GetByIdAsync(normalizedTenant, parts[1], cancellationToken) : null;
+        if (account is null || !account.Profile.IsActive || account.PasswordHash is null || HashToken(account.PasswordHash) != parts[0])
+        {
+            return invalid;
+        }
+
+        if (PasswordProblem(newPassword, account.Profile.Email, account.Profile.UserName) is { } problem)
+        {
+            // The token was spent to learn whose password this is: put it back so another password can be typed.
+            await _mfaChallenges.SetAsync(code, cancellationToken);
+            return new PasswordChangeResult(null, PasswordChangeFailure.PolicyViolation, problem);
+        }
+
+        if (await _mfaChallenges.RedeemAsync(PasswordResetCurrentKey(normalizedTenant, account.Profile.UserId), cancellationToken) is not { } current)
+        {
+            return invalid;
+        }
+
+        if (current.UserId != PasswordResetCodeKey(token))
+        {
+            // Another link is the current one: it stays usable.
+            await _mfaChallenges.SetAsync(current, cancellationToken);
+            return invalid;
+        }
+
+        var salt = RandomNumberGenerator.GetBytes(32);
+        var hash = _passwordHasher.Hash(newPassword, salt, PasswordIterations);
+        await _users.UpsertAsync(
+            account with
+            {
+                PasswordHash = Convert.ToBase64String(hash),
+                PasswordSalt = Convert.ToBase64String(salt),
+                PasswordIterations = PasswordIterations,
+                Profile = account.Profile with { UpdatedAt = DateTimeOffset.UtcNow }
+            },
+            cancellationToken);
+        var userId = account.Profile.UserId;
+        await _sessions.RevokeForUserTenantAsync(userId, normalizedTenant, cancellationToken);
+        // A locked-out owner signs in with the new password right away.
+        await _loginAttempts.ResetAsync(AccountAttemptKey(normalizedTenant, userId), cancellationToken);
+
+        await _loginAttempts.ResetAsync($"pwd:{normalizedTenant}:{userId}", cancellationToken);
+        await AuditAsync(normalizedTenant, userId, userId, SecurityAuditAction.PasswordReset,
+            "Password set with a reset token; the sessions were revoked.", cancellationToken);
+        return new PasswordChangeResult(null, null);
+    }
+
+    // External sign-in codes, MFA challenges and reset tokens share one store. Each kind has its own prefix, so a code of one kind
+    // can never be redeemed as another: redeeming hashes what the caller sent and adds the prefix of the expected kind.
+    private static string PasswordResetCodeKey(string token) => "password-reset:" + HashToken(token);
+
+    // One per account: names the only reset token that works.
+    private static string PasswordResetCurrentKey(string tenantId, string userId) => "password-reset-current:" + HashToken($"{tenantId}:{userId}");
+
+    private static string MfaChallengeCodeKey(string code) => "mfa-challenge:" + HashToken(code);
+
+    /// <summary>The key of an external sign-in code in <see cref="IExternalSignInCodeStore"/>.</summary>
+    public static string ExternalSignInCodeKey(string code) => "external:" + HashToken(code);
+
+    private static string AccountAttemptKey(string tenantId, string userId) => $"login-account:{tenantId}:{userId}";
+
+    private static string? PasswordProblem(string password, string? email, string? userName)
+    {
+        if (password.Length > MaxPasswordLength)
+        {
+            return $"The password must have at most {MaxPasswordLength} characters.";
+        }
+
+        if (string.Equals(password, email, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(password, userName, StringComparison.OrdinalIgnoreCase))
+        {
+            return "The password must not be the email or the username.";
+        }
+
+        return CommonPasswords.Contains(password) ? "This password is too common. Choose another one." : null;
+    }
+
+    // What a caller typed (identifier, user agent) is cut and stripped of control characters before it is recorded.
+    private static string AuditText(string value)
+    {
+        var clean = new string(value.Where(character => !char.IsControl(character)).Take(MaxAuditTextLength).ToArray());
+        return clean;
     }
 
     /// <inheritdoc />
@@ -961,10 +1354,18 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
             ? null
             : account.Profile with
             {
+                MfaEnabled = account.MfaEnabled,
+                MfaRequired = _requireMfaForAdministrators
+                    && _encryption is not null
+                    && !string.IsNullOrWhiteSpace(account.PasswordHash)
+                    && !ServiceAccounts.Read(_configuration).Contains(account.Profile.UserId)
+                    && (access.ProfileIds.Contains(BuiltInAccessProfiles.AdministratorId, StringComparer.OrdinalIgnoreCase)
+                        || access.Permissions.Contains(LariPermissions.TenantsManage, StringComparer.Ordinal)),
                 Roles = access.Roles,
                 Permissions = access.Permissions,
                 ProfileIds = access.ProfileIds,
-                Profiles = access.Profiles
+                Profiles = access.Profiles,
+                IsServiceAccount = ServiceAccounts.Read(_configuration).Contains(account.Profile.UserId)
             };
     }
 
@@ -1003,10 +1404,9 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
     }
 
     /// <summary>
-    /// Records one failed guess for <paramref name="attemptKey"/>. The read-modify-write runs
-    /// under a per-key gate so parallel guesses each observe the previous increment. Returns
-    /// <c>alreadyLocked</c> when the key was locked by a concurrent guess, in which case the
-    /// counter is left unchanged.
+    /// Records one failed guess for <paramref name="attemptKey"/>. The store counts atomically, across replicas; the per-key
+    /// gate also serializes a store that keeps the default read-then-write increment. Returns <c>alreadyLocked</c> when the key
+    /// was locked by a concurrent guess, in which case the counter is left unchanged.
     /// </summary>
     private async ValueTask<(LoginAttemptState? State, bool AlreadyLocked)> RecordFailedAttemptAsync(
         string attemptKey,
@@ -1017,20 +1417,8 @@ public sealed partial class PasswordAuthenticationService : ILariAuthenticationS
         await gate.WaitAsync(cancellationToken);
         try
         {
-            var current = await _loginAttempts.GetAsync(attemptKey, cancellationToken);
-            var now = DateTimeOffset.UtcNow;
-            if (current?.LockedUntil is { } lockedUntil && lockedUntil > now)
-            {
-                return (current, true);
-            }
-
-            var failureCount = (current?.FailureCount ?? 0) + 1;
-            var lockedUntilNow = failureCount >= maxAttempts
-                ? now.Add(LoginLockoutDuration)
-                : (DateTimeOffset?)null;
-            var state = new LoginAttemptState(failureCount, lockedUntilNow);
-            await _loginAttempts.SetAsync(attemptKey, state, cancellationToken);
-            return (state, false);
+            var result = await _loginAttempts.IncrementAsync(attemptKey, maxAttempts, _loginLockoutDuration, cancellationToken);
+            return (result.State, result.AlreadyLocked);
         }
         finally
         {

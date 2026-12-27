@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from 'react';
-import type { FrontendContext, RegisteredAdminPermissionGroup } from './frontendContracts';
+import type { FrontendContext, LariChatOptions, LariNavigationOptions, RegisteredAdminPermissionGroup } from './frontendContracts';
 import type { FrontendModuleRegistry } from './frontendModuleRegistry';
 
 export interface FrontendHostState {
@@ -12,6 +12,10 @@ export interface FrontendHostState {
    * Undefined when the host set none: the root address then opens the chat, as before.
    */
   homePath?: string;
+  /** The host's navigation menu options (`LariApplication` `navigation`). */
+  navigation?: LariNavigationOptions;
+  /** The host's chat options (`LariApplication` `chat`). */
+  chat?: LariChatOptions;
 }
 
 const FrontendHostContext = createContext<FrontendHostState | null>(null);

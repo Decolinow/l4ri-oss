@@ -4,6 +4,7 @@ import {
   compareSortValues,
   planColumns,
   resolveColumns,
+  tableFits,
   tierFor,
 } from '../../../../../dist/design-system/components/dataTable/columnPlan.js';
 
@@ -131,5 +132,28 @@ describe('tierFor and compareSortValues', () => {
     expect(compareSortValues(2, undefined)).toBeGreaterThan(0);
     expect(compareSortValues(2, 10)).toBeLessThan(0);
     expect(compareSortValues('b', 'a')).toBeGreaterThan(0);
+  });
+});
+
+describe('tableFits', () => {
+  const wide = resolveColumns([
+    col('Case'),
+    col('Status', { kind: 'status' }),
+    col('Amount', { kind: 'money', priority: 1 }),
+    col('Exposure', { kind: 'money', priority: 1 }),
+    col('Opened', { kind: 'date', priority: 1 }),
+  ]);
+
+  test('a table whose priority 1 columns exceed the container does not fit', () => {
+    // The other priority 1 columns need 96 + 112 + 112 + 112 = 432, the actions and the toggle 136, and the title keeps 120.
+    expect(tableFits(wide, 349, 136)).toBe(false);
+    expect(tableFits(wide, 687, 136)).toBe(false);
+    expect(tableFits(wide, 688, 136)).toBe(true);
+  });
+
+  test('lower priority columns do not count, they move to the row detail', () => {
+    const plan = resolveColumns([col('Case'), col('Amount', { kind: 'money', priority: 1 }), col('Opened', { kind: 'date' }), col('Notes')]);
+    expect(tableFits(plan, 120 + 112 + 44, 44)).toBe(true);
+    expect(tableFits(plan, 120 + 112 + 43, 44)).toBe(false);
   });
 });

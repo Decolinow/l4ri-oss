@@ -72,6 +72,15 @@ public sealed class InMemoryAgentRunEventStore : IAgentRunEventStore
     }
 
     /// <inheritdoc />
+    public async ValueTask AppendBatchAsync(IReadOnlyList<AgentRunEvent> runEvents, CancellationToken cancellationToken = default)
+    {
+        foreach (var runEvent in runEvents)
+        {
+            await AppendAsync(runEvent, cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
     public ValueTask<long> GetLastSequenceAsync(AgentRunId runId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -120,6 +129,32 @@ public sealed class InMemoryAgentRunEventStore : IAgentRunEventStore
     }
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionNewestAsync(
+        string sessionId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (limit <= 0 || !_rootRunsBySession.TryGetValue(sessionId, out var rootRunIds))
+            {
+                return ValueTask.FromResult<IReadOnlyList<AgentRunEvent>>([]);
+            }
+
+            IReadOnlyList<AgentRunEvent> result = rootRunIds
+                .Where(_eventsByRootRun.ContainsKey)
+                .SelectMany(id => _eventsByRootRun[id].Where(evt => evt.RunId.Value == id))
+                .OrderByDescending(evt => evt.Timestamp)
+                .ThenByDescending(evt => evt.Sequence)
+                .Take(limit)
+                .Reverse()
+                .ToArray();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyList<AgentRunEvent>> GetBySessionAsync(
         string sessionId,
         int limit = 5_000,
@@ -146,6 +181,140 @@ public sealed class InMemoryAgentRunEventStore : IAgentRunEventStore
                 .ToArray();
             return ValueTask.FromResult(result);
         }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            var removed = 0;
+            foreach (var runId in runIds)
+            {
+                if (_eventsByRootRun.TryGetValue(runId.Value, out var events)
+                    && events.Any(evt => string.Equals(evt.TenantId, tenantId, StringComparison.Ordinal)))
+                {
+                    removed += RemoveRootRun(runId.Value, events);
+                }
+            }
+
+            return ValueTask.FromResult(removed);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (!_rootRunsBySession.TryGetValue(sessionId, out var rootRunIds))
+            {
+                return ValueTask.FromResult(0);
+            }
+
+            var removed = 0;
+            var kept = new HashSet<Guid>();
+            foreach (var rootRunId in rootRunIds)
+            {
+                if (!_eventsByRootRun.TryGetValue(rootRunId, out var events))
+                {
+                    continue;
+                }
+
+                if (!events.Any(evt => string.Equals(evt.TenantId, tenantId, StringComparison.Ordinal)))
+                {
+                    kept.Add(rootRunId);
+                    continue;
+                }
+
+                removed += RemoveRootRun(rootRunId, events);
+            }
+
+            if (kept.Count == 0)
+            {
+                _rootRunsBySession.Remove(sessionId);
+            }
+            else
+            {
+                _rootRunsBySession[sessionId] = kept;
+            }
+
+            return ValueTask.FromResult(removed);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            var removed = 0;
+            foreach (var (rootRunId, events) in _eventsByRootRun.ToArray())
+            {
+                if (removed >= batchSize)
+                {
+                    break;
+                }
+
+                // A root run's history is removed whole, once its newest event is older than the cutoff.
+                if (events.Count > 0 && events.Max(evt => evt.Timestamp) < cutoff)
+                {
+                    removed += RemoveRootRun(rootRunId, events);
+                }
+            }
+
+            return ValueTask.FromResult(removed);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            var removed = 0;
+            foreach (var (rootRunId, events) in _eventsByRootRun.ToArray())
+            {
+                if (removed >= batchSize)
+                {
+                    break;
+                }
+
+                if (events.Count > 0 && events.All(evt => evt.TenantId == tenantId) && events.Max(evt => evt.Timestamp) < cutoff)
+                {
+                    removed += RemoveRootRun(rootRunId, events);
+                }
+            }
+
+            return ValueTask.FromResult(removed);
+        }
+    }
+
+    /// <summary>Must be called under _gate. Forgets one root run and its events.</summary>
+    private int RemoveRootRun(Guid rootRunId, List<AgentRunEvent> events)
+    {
+        _eventsByRootRun.Remove(rootRunId);
+        foreach (var runEvent in events)
+        {
+            _eventIds.Remove(runEvent.EventId);
+        }
+
+        foreach (var key in _rootRunIdByAnyRunId.Where(pair => pair.Value == rootRunId).Select(pair => pair.Key).ToArray())
+        {
+            _rootRunIdByAnyRunId.Remove(key);
+        }
+
+        foreach (var runs in _rootRunsBySession.Values)
+        {
+            runs.Remove(rootRunId);
+        }
+
+        return events.Count;
     }
 
     /// <summary>Must be called under _gate. Evicts the oldest root run's full event history.</summary>

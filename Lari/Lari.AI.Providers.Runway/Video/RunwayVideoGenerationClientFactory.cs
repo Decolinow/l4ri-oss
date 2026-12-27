@@ -46,6 +46,7 @@ public sealed class RunwayVideoGenerationClientFactory(
             Model = Value(config, "Model", RunwayOptions.DefaultModel),
             ApiVersion = Value(config, "ApiVersion", RunwayOptions.DefaultApiVersion),
             TimeoutSeconds = Positive(config, "TimeoutSeconds", 900),
+            DownloadTimeoutSeconds = Positive(config, "DownloadTimeoutSeconds", 300),
             PollIntervalSeconds = Positive(config, "PollIntervalSeconds", 5),
             MaxPollAttempts = Positive(config, "MaxPollAttempts", 180),
             // The host operator owns the list; the tenant value can only narrow it.

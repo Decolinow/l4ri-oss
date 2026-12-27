@@ -71,7 +71,7 @@ public sealed class FalErrorTests
     }
 
     [Fact]
-    public async Task ASubmitThatKeepsFailingWith503IsRetriedThreeTimesThenThrows()
+    public async Task ASubmitAnswered503IsNotRepeatedBecauseItMayAlreadyBeQueued()
     {
         var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero));
 
@@ -79,7 +79,45 @@ public sealed class FalErrorTests
             () => Client(handler).SubmitAsync(Request(), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(FalErrorCategory.Unavailable, exception.Category);
+        Assert.True(exception.IsOutcomeUnknown);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task AStatusCheckThatKeepsFailingWith503IsRetriedThreeTimesThenThrows()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero));
+
+        var exception = await Assert.ThrowsAsync<FalException>(
+            () => Client(handler).GetStatusAsync(StoredHandle(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(FalErrorCategory.Unavailable, exception.Category);
         Assert.Equal(4, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheCapFailsAtOnceWithoutWaiting()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)));
+
+        var exception = await Assert.ThrowsAsync<FalException>(
+            () => Client(handler).SubmitAsync(Request(), cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(FalErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ARetryAfterAboveTheConfiguredCapFailsAtOnce()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(10)));
+
+        var exception = await Assert.ThrowsAsync<FalException>(
+            () => Client(handler, new Lari.AI.Providers.Fal.Configuration.FalOptions { ApiKey = "secret", MaxRetryAfterSeconds = 5 })
+                .SubmitAsync(Request(), cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(FalErrorCategory.RateLimited, exception.Category);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

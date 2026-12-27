@@ -67,6 +67,25 @@ public sealed class PostgresChatMessageStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GetBefore_ReturnsThePreviousPageOldestFirstScopedToTheSessionAndTenant()
+    {
+        if (_dataSource is null) return;
+        var store = new PostgresChatMessageStore(_dataSource);
+        var session = Guid.NewGuid();
+        for (var i = 0; i < 5; i++)
+            await store.AddAsync(new ChatMessageRecord(Guid.NewGuid(), session, ChatRole.User, T0.AddMinutes(i)) { Content = $"m{i}", TenantId = "tenant-a" }, Ct);
+        await store.AddAsync(new ChatMessageRecord(Guid.NewGuid(), Guid.NewGuid(), ChatRole.User, T0) { Content = "other", TenantId = "tenant-a" }, Ct);
+        var newest = (await store.GetHistoryAsync(session, "tenant-a", 2, Ct))[0];
+
+        var previous = await store.GetBeforeAsync(session, "tenant-a", newest.Sequence, 2, Ct);
+
+        Assert.Equal(["m1", "m2"], previous.Select(m => m.Content));
+        Assert.Equal(["m0"], (await store.GetBeforeAsync(session, "tenant-a", previous[0].Sequence, 2, Ct)).Select(m => m.Content));
+        Assert.Empty(await store.GetBeforeAsync(session, "tenant-b", newest.Sequence, 2, Ct));
+        Assert.Empty(await store.GetBeforeAsync(session, "tenant-a", newest.Sequence, 0, Ct));
+    }
+
+    [Fact]
     public async Task History_IsScopedToTheTenant()
     {
         if (_dataSource is null) return;

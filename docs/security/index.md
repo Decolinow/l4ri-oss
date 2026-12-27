@@ -10,11 +10,18 @@ Lari.AI enforces security at multiple layers: network, authentication, authoriza
 
 > To report a vulnerability, use the [Lari.AI repository's security advisory form](https://github.com/Decolinow/l4ri-oss/security/advisories/new).
 
+## Input and output guardrails
+
+Layered checks on model input, output, tool calls and retrieved content, off by default: [guardrails](guardrails.md).
+
 ## SSRF Protection
 
 ### `OutboundHttpPolicy`
 
-Managed HTTP API tools and the `fetch_url_content` local tool share a single `HttpClient` protected by `OutboundHttpPolicy`:
+Managed HTTP API tools and the `fetch_url_content` local tool call through `OutboundHttpClients`
+(`Lari.AI.Runtime.Security`), whose clients are protected by `OutboundHttpPolicy`. The type is separate from `HttpClient` on
+purpose: a client registered by a host, or by any `AddHttpClient` call, cannot take its place.
+`OutboundHttpClients.FromUnguarded` replaces it with a client that has no check (tests and offline hosts only).
 
 - **No auto-redirect:** `AllowAutoRedirect = false` prevents following redirects into internal targets.
   Managed API tools never follow redirects (they carry operator credentials). `fetch_url_content` follows up to five redirects by hand, through the same client, so each hop is validated.
@@ -24,11 +31,35 @@ Managed HTTP API tools and the `fetch_url_content` local tool share a single `Ht
   - Link-local (`169.254.0.0/16`, including `169.254.169.254` metadata endpoint)
   - Carrier-grade NAT (`100.64.0.0/10`)
   - IPv6 unique-local (`fc00::/7`) and site-local
+  - The Azure platform address `168.63.129.16`
   - IETF protocol assignments and documentation ranges (`192.0.0.0/24`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), benchmarking (`198.18.0.0/15`)
   - Multicast and reserved (`224.0.0.0/4`, `240.0.0.0/4`, which includes the broadcast address)
   - IPv6 multicast (`ff00::/8`) and documentation (`2001:db8::/32`)
-  - NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`): the embedded IPv4 address is checked against the same list
-- **DNS-rebind safe:** Validation occurs at socket connect time, not just DNS lookup, closing the TOCTOU gap.
+  - IPv4-mapped, IPv4-compatible, NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`), Teredo and ISATAP addresses: the embedded IPv4 address is checked against the same list
+  - Local-use NAT64 (`64:ff9b:1::/48`)
+- **DNS-rebind safe:** The name is resolved once, at socket connect time, every address it returns is checked, and only those addresses are tried.
+- **No shared state:** cookies are off and the ambient proxy is ignored.
+
+### Internal targets of API tools
+
+An API tool that must call a service of the same network (a search engine or another service of the cluster) needs the
+operator to name its host:
+
+```json
+{ "Lari": { "Runtime": { "OutboundHttp": { "AllowedPrivateHosts": [ "searxng.tools.svc.cluster.local" ] } } } }
+```
+
+The list takes exact host names or IP literals (an indexed list or a comma-separated value). A listed host may resolve to a
+loopback, private, carrier-grade NAT or unique-local address. Link-local, cloud metadata, unspecified and multicast
+addresses stay blocked. The list applies to managed API tools only, never to `fetch_url_content`, whose address comes from
+the model. Providers with their own operator list (ComfyUI `PrivateHostNames`, MCP `AllowedHosts`) are unaffected.
+
+### Addresses named by a provider
+
+Downloads of generated media, the TikTok upload URL, the WhatsApp media URL and the Pollinations result URL come from a
+remote response. Those connections refuse a private, link-local or metadata destination; the TikTok and WhatsApp clients
+still accept the origin the operator configured. These handlers use the host's ambient proxy when there is one, and the
+destination rule then belongs to the proxy.
 
 ### API tool path arguments
 
@@ -72,18 +103,18 @@ Every setting below is read from host configuration, never from a tenant, and a 
 | AWS Bedrock | `Providers:Bedrock:AllowedEndpointHosts` | `amazonaws.com`, `amazonaws.com.cn` | same |
 | fal | `Providers:Fal:DownloadHostAllowlist`, `AllowPrivateDestinations` | `fal.media`; `false` | [fal](../providers/fal.md) |
 | HeyGen | `Providers:HeyGen:DownloadHostAllowlist`, `AllowPrivateDestinations` | `heygen.ai`; `false` | [HeyGen](../providers/heygen.md) |
-| ComfyUI | `Providers:ComfyUi:AllowedBaseUrls`, `AllowedClassTypes`, `AllowedCheckpoints` | none (a pinned module `BaseUrl` is allowed); a fixed list of core node types; none | [ComfyUI](../providers/comfyui.md#host-policy-operator-only) |
+| ComfyUI | `Providers:ComfyUi:AllowedBaseUrls`, `PrivateHostNames`, `AllowedClassTypes`, `AllowedCheckpoints`, `AllowedDiffusionModels`, `AllowedTextEncoders`, `AllowedVaes`, `AllowedLoras` | none (a pinned module `BaseUrl` is allowed); none (plain http to an in-cluster name is refused until its exact name is listed); a fixed list of core node types; each model-file category empty | [ComfyUI](../providers/comfyui.md#host-policy-operator-only) |
 | VoiceStudio | `Providers:VoiceStudio:AllowedBaseHosts`, `AllowInsecureLoopback` | empty: every address is refused; `false` | [VoiceStudio](../providers/voicestudio.md#operator-host-policy) |
 | WhatsApp Graph API | `Providers:WhatsApp:AllowedBaseHosts`, `AllowInsecureLoopback` | `graph.facebook.com`; `false` | [WhatsApp](../channels/whatsapp.md#graph-api-address-policy) |
-| Command hooks | `Runtime:Hooks:CommandHookTenants` (no `Lari:` prefix): tenants that may author and run host-command hooks | empty: none | [Hooks](../runtime/hooks-and-placeholders.md#authoring-hooks-through-the-admin-api) |
+| Command hooks | `Runtime:Hooks:CommandHookTenants` (no `Lari:` prefix): tenants that may author and run host-command hooks; `InheritHostEnvironmentTenants`, `ScratchRoot`, `MaxConcurrentCommandsPerTenant`, `MaxCommandOutputBytes`: how a command runs | empty: none; empty (minimal environment); `lari-hooks` in the temp folder, 2, 16 MiB | [Hooks](../runtime/hooks-and-placeholders.md#authoring-hooks-through-the-admin-api) |
 | CLI agents | `Runtime:CliAgents:Enabled` (no `Lari:` prefix): whether CLI agent execution exists | `false` | [CLI agents](../runtime/cli-agents.md) |
 
-Outbound calls of managed API tools and `fetch_url_content` have no host list: they use the connect-time address check described under [`OutboundHttpPolicy`](#outboundhttppolicy).
+Outbound calls of managed API tools and `fetch_url_content` need no host list for public destinations: they use the connect-time address check described under [`OutboundHttpPolicy`](#outboundhttppolicy). Internal targets of API tools are the exception the operator lists in `Lari:Runtime:OutboundHttp:AllowedPrivateHosts` ([below](#internal-targets-of-api-tools)).
 
 ### Response Bounding
 
 - `NetworkTools.FetchUrlContentAsync` (`fetch_url_content`) requests headers only (`ResponseHeadersRead`) and reads the body in 8 KB chunks up to 1 MB (`MaxResponseBytes`), then appends a truncation marker. The read is cancellable.
-- `ManagedToolInvoker.ReadBoundedContentAsync` reads the response stream in 8 KB chunks up to a 256,000-byte hard cap before decoding.
+- `ManagedToolInvoker.ReadBoundedContentAsync` reads the response stream in 8 KB chunks up to a hard cap (4 MiB by default, `Lari:Runtime:ApiTools:MaxResponseBytes`) before decoding; a body over the cap is marked `truncated` in the result.
 - `MaxLengthLimitingStream` wraps streaming response bodies in both `OpenRouterChatClient` and `ZAIChatClient`, capping total stream size at 50 MB to prevent unbounded memory growth from malformed SSE responses.
 
 ## Log and telemetry hygiene
@@ -107,7 +138,7 @@ Applied to `DocxParser` (always, `.docx` is ZIP-based) and by `ExcelParser` when
 
 ### Password Storage
 
-The current `PasswordAuthenticationService` uses PBKDF2-SHA256 with a random 32-byte per-user salt and 120,000 iterations. That iteration count is fixed in the implementation, not bound to a host option. Passwords must be at least 8 characters.
+The current `PasswordAuthenticationService` uses PBKDF2-SHA256 with a random 32-byte per-user salt and 600,000 iterations (a hash made with fewer is replaced at the next successful sign-in). That iteration count is fixed in the implementation, not bound to a host option. Passwords must be at least 10 characters, at most 256, different from the email and the username, and not in the built-in list of common passwords. Sessions end after 12 hours, or after 60 minutes without use.
 
 ### Session Tokens
 
@@ -144,7 +175,8 @@ External authentication (Google, GitHub) follows a secure handoff:
 
 Password logins can be strengthened with a second factor (RFC 6238 TOTP — compatible with any standard authenticator app). External provider logins (Google/GitHub) do not go through this challenge: the provider's own verification is treated as the strong factor.
 
-- **Enrollment:** `POST /api/auth/mfa/enroll` (authenticated) generates a secret and `otpauth://` URI for a QR code, stored as a *pending* secret (`UserAccessAccount.PendingMfaSecret`) — an abandoned enrollment never activates MFA. `POST /api/auth/mfa/enroll/confirm` with a valid code promotes it to the active secret, sets `MfaEnabled = true`, and returns 8 single-use recovery codes shown exactly once.
+- **Guesses:** wrong codes are limited per challenge (5) and per account across challenges (10), then refused for the lockout time.
+- **Enrollment:** `POST /api/auth/mfa/enroll` (authenticated; `409` while MFA is enabled, disable it first) generates a secret and `otpauth://` URI for a QR code, stored as a *pending* secret (`UserAccessAccount.PendingMfaSecret`) — an abandoned enrollment never activates MFA. `POST /api/auth/mfa/enroll/confirm` with a valid code promotes it to the active secret, sets `MfaEnabled = true`, and returns 8 single-use recovery codes shown exactly once.
 - **Login challenge:** when `MfaEnabled` is true, `POST /api/auth/login` returns `{ mfaRequired: true, mfaChallengeCode }` instead of a session after the password is verified. `POST /api/auth/mfa/verify` redeems the challenge with a TOTP or recovery code and issues the session. A wrong code does not consume the challenge — only a match does — so a mistyped digit doesn't force a full re-login within the challenge's 5-minute window.
 - **Disable:** `POST /api/auth/mfa/disable` requires a valid TOTP or recovery code even though the caller already holds a session, so a hijacked session token alone cannot turn MFA off.
 - **Secret storage:** the TOTP secret is always encrypted at rest via `ISecretEncryptionService` (AES-256) — never stored in plaintext.
@@ -153,6 +185,31 @@ Password logins can be strengthened with a second factor (RFC 6238 TOTP — comp
 ### Security Audit Trail
 
 `ISecurityAuditStore` records authentication-relevant events (login success/failure, account lockout, MFA enrollment/enable/disable, MFA challenge success/failure, recovery code use, external login linking) with implementations mirroring `IMemoryAuditStore`: `InMemorySecurityAuditStore`, `MongoSecurityAuditStore`, and `PostgresSecurityAuditStore`. Entries deliberately exclude sensitive values (passwords, TOTP codes, recovery codes, tokens) — only human-readable context. Queryable via `GET /api/admin/security-audit` (Administrator role).
+
+## Content-Security-Policy
+
+The API host sends no `Content-Security-Policy` header unless the operator asks for one: set `SecurityHeaders:ContentSecurityPolicy` (environment variable `SecurityHeaders__ContentSecurityPolicy`) to the whole policy on one line. It is added to every response that does not set its own policy (the sandboxed user media keeps `sandbox; default-src 'none'`). A value with a control character stops the host at startup.
+
+A policy that fits the web console served from the same origin as the API:
+
+```text
+default-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; connect-src 'self'; base-uri 'self'; object-src 'none'
+```
+
+`img-src 'self' data:` lets the console show its own images and inline `data:` thumbnails and nothing from another site; `form-action 'self'` and `frame-ancestors 'none'` stop a form from posting away and the console from being framed; `connect-src 'self'` limits fetches, streams and WebSockets to the same origin. When the console is served from another origin than the API (`Frontend:BaseUrl`), the policy belongs on the host that serves the console, with that origin of the API added to `connect-src`. Try the policy with the browser console open before relying on it: a page that loads a font, a script or an image from another host needs that host added.
+
+## Memory written after untrusted tool output (decision pending)
+
+A tool result (a fetched page, a file, an MCP answer) is untrusted text, and an agent that can call `save_memory` may be induced by it to store an instruction that is read back in later runs. Two mitigations are proposed; neither is implemented, and the choice is the owner's:
+
+1. **Approval policy.** A tenant policy that requires a person's approval for `save_memory` in a run where an untrusted tool result has already entered the conversation (per tenant, off by default). It keeps the memory tool for agents that read only trusted input and costs one approval per write after untrusted output.
+2. **Host allowlist for `fetch_url_content`.** A tenant list of hosts the tool may fetch, so that untrusted pages come only from sources the operator named. It removes the largest source of untrusted text without touching the memory tool, and does not cover other tools that return untrusted content.
+
+The two can be combined. This note changes no behaviour.
+
+## Personal access tokens and outbound webhooks
+
+A personal access token never carries more than its owner holds now, carries no role, expires, is stored only as a SHA-256 hash and cannot reach the account routes (password, second factor) or create tokens; see [Personal access tokens](../api/index.md#personal-access-tokens-apimetokens). Outbound webhooks send only to public https addresses: the address is checked when it is saved and the connected address is checked again at every delivery, with redirects not followed, by the same policy as the other outbound calls (see [SSRF Protection](#ssrf-protection)). Each delivery is signed with HMAC-SHA256 over the timestamp and the body, with a secret per webhook that is stored encrypted and shown once; see [Webhooks](../api/index.md#admin--webhooks-apiadminwebhooks).
 
 ## Memory Graph Data
 
@@ -193,7 +250,8 @@ Distributed calls carry a short-lived HMAC tenant claim bound to one target. Eac
 ### Tool exposure and delegated-agent access
 
 Tool metadata and tool execution are separate security decisions. The runtime
-supports `Runtime:Tools:ExposureMode=Always` and `PermittedOnly`. `Always`
+supports `Runtime:Tools:ExposureMode=Always`, `PermittedOnly` and `Deferred`
+(`Deferred` filters like `PermittedOnly`). `Always`
 keeps tenant/module-visible tools in the model metadata for compatibility, but
 the authorization check is repeated immediately before execution; a denied
 call returns a deterministic tool-result text and the implementation is not
@@ -225,6 +283,25 @@ an active profile; at least one required role and at least one required profile
 must match within their respective lists, and `Administrator` bypasses those
 agent-level requirements.
 
+### Arguments shown to an approver
+
+A person who decides a tool call sees the redacted arguments, not only a short summary: the `ApprovalRequested` event, `GET /api/lari/approvals/pending` and the pending background actions carry an `arguments` object in the shape the tool receives. Sensitive field names are masked at any depth, credentials inside text are replaced, values and the whole object are size-capped and a cut is flagged (see [the execution loop](../runtime/execution-loop.md)). They are returned only inside the scope that may decide the call (the run's owner or a tenant administrator, never another tenant), and are never written to logs or telemetry. A tool whose arguments are secret as a whole sets `HideApprovalArguments` and shows the summary only.
+
+### Approving your own privileged request
+
+The person who asked for a privileged call normally cannot approve it, and is told that another person has to (`requiresAnotherPerson` in the approval lists). One exception covers a tenant with a single approver. It applies only when all of these hold:
+
+- the person is the only active user of the tenant with `lari.tools.privileged`, and holds it;
+- an [authenticator (TOTP)](#multi-factor-authentication-totp) is enrolled on the account;
+- the tenant does not require a second person (`Lari:ToolApprovals:SecondPersonTenants`);
+- the decision is taken by a person signed in, not with a personal access token.
+
+The person types a fresh code and a reason, on the To approve screen, on the chat card or for a background action. A code works once; five wrong codes lock this step for 15 minutes. Approvals and wrong codes are audited. `GET` `sole-approver` on the approvals inbox tells a client whether the signed-in person qualifies.
+
+### Previews before deciding
+
+A host or module can register an `IApprovalPreviewSource` for its tools. It shows the approver what a call would make or touch (subject, brand, version, script, length), read from the store under the reader's own access rules, never from the model. The chat card, the approvals screen and approval by reply use it. No approval is decided blind: a request with no preview that names its target only by id has to be opened before it can be approved.
+
 ### Risk Levels
 
 | Risk | Approval Required | Description |
@@ -251,16 +328,16 @@ Access comes from access profiles: a user holds up to 10 per tenant and the effe
 
 The permissions and their routes are listed in the [administration guide](../administration/index.md#permission-model). Highlights:
 
-- `lari.runs.execute` runs agents and chat; `lari.runs.read_all` lists every user's runs (each list is audited as `RunHistoryListed`); `lari.runs.manage_all` approves, rejects, resumes, cancels and subscribes to runs owned by someone else and acts on unassigned runs; `lari.memories.manage_all` reads and deletes other users' memories.
-- `lari.tools.execute` is used by tools that declare it in `RequiredPermissions`; it is not a global requirement on every tool call. `lari.tools.privileged` is used by tools that declare it and is required to approve a call whose live descriptor has `Risk == Privileged` through the API or hub (an `administrator` has it too). An unresolved descriptor is also treated as privileged for approval. Rejecting a call does not need the permission. `lari.tools.files.write` and `lari.tools.files.manage` gate the built-in file tools.
-- Admin areas have a permission each: `lari.profiles.manage`, `lari.agents.manage`, `lari.system.configure`, `lari.knowledge.manage`, `lari.integrations.manage`, `lari.audit.read`, `lari.billing.manage`, `lari.usage.read`, `lari.secrets.manage` and `lari.status.view`.
+- `lari.runs.execute` runs agents and chat; `lari.runs.read_all` lists every user's runs (each list is audited as `RunHistoryListed`); `lari.runs.manage_all` approves, rejects, resumes, cancels and subscribes to runs owned by someone else and acts on unassigned runs; `lari.memories.manage_all` reads and deletes other users' memories; `lari.media.manage_all` lists and deletes other users' media (never their content), each use audited.
+- `lari.tools.execute` is used by tools that declare it in `RequiredPermissions`; it is not a global requirement on every tool call. `lari.tools.privileged` is used by tools that declare it and is required to approve a call whose live descriptor has `Risk == Privileged` through the API or hub (an `administrator` has it too). An unresolved descriptor is also treated as privileged for approval. Rejecting a call does not need the permission. The built-in tools that read the workspace, the host or the network (`read_file`, `grep_search`, `find_in_file`, `get_file_info`, `list_directory`, `fetch_url_content`, `get_system_information`, `get_environment_variable`) require `lari.tools.execute`, which `Viewer` does not hold, and so do the workspace operations of a CLI agent (`workspace_read_file`, `workspace_list_dir`, `workspace_write_file`, `workspace_run_command`; `workspace_write_file` and `workspace_run_command` also require `lari.tools.files.write`); a tool an administrator registers (managed API or MCP) requires what its record lists, which is `lari.tools.execute` unless other permissions were chosen: opening it to every caller, chat-only users included, takes an explicit empty list (`noPermissionRequired` on the record), and a tool stored with an empty list by an earlier version reads as requiring `lari.tools.execute`; `lari.tools.files.write` and `lari.tools.files.manage` additionally gate the tools that change files.
+- Admin areas have a permission each: `lari.profiles.manage`, `lari.agents.manage`, `lari.system.configure`, `lari.knowledge.manage`, `lari.integrations.manage`, `lari.audit.read`, `lari.billing.manage`, `lari.usage.read`, `lari.secrets.manage`, `lari.channels.manage` and `lari.status.view`.
 - `lari.tenants.manage` and `lari.platform.view` are host-level and can be handed on only by a caller that already holds them.
 
 ### Preventing privilege escalation
 
-The routes that change access check the change against the caller's own effective permissions (`AccessGrantRules`): a profile can be assigned, put in the registration defaults or created and edited only when every permission in it is one the caller holds (`403 grant_not_allowed`), a caller cannot edit or delete a profile stronger than themselves (`403 profile_more_powerful`), change their own access (`400 cannot_change_own_access`) or remove the last active administrator (`409 last_administrator`, serialized with a per-tenant semaphore and, when the host registers `IDistributedLockService`, a distributed lock). A tenant administrator therefore cannot create an account with `lari.tenants.manage` and use it to change another tenant's prices or manage tenants. An `administrator` may also grant tool-defined permissions, except those a module declares grant-restricted: those can be granted only by a caller who holds them (`403 grant_not_allowed`, `reason: "restricted_grant"`; editing or deleting a profile that contains one is `403 profile_more_powerful`), and the built-in `administrator` profile never contains one. This restricts granting only: a module must guard its own endpoints with `LariModuleAccessPolicy.HasExplicitPermission` to keep an administrator out, and the tool-authorization path (`DefaultAuthorizationService`) still lets an administrator pass every tool's required permissions, a restricted one included. Self-registration and external sign-in never hand out `administrator` or a host-level permission. The request types are closed: an unknown member such as `roles` is a `400`. Refusals and changes are audited (`AccessGrantRefused`, with a `reason` of `not_held` or `restricted_grant` (and `AccessProfileCreated` and `AccessProfileUpdated` list the grant-restricted ids that were granted); `UserAccessChanged`, `AccessProfileCreated`, `AccessProfileUpdated`, `AccessProfileDeleted`). Details: [Granting access](../administration/index.md#granting-access-delegated-administration).
+The routes that change access check the change against the caller's own effective permissions (`AccessGrantRules`): a profile can be assigned, put in the registration defaults or created and edited only when every permission in it is one the caller holds (`403 grant_not_allowed`), a caller cannot edit or delete a profile stronger than themselves (`403 profile_more_powerful`), change their own access (`400 cannot_change_own_access`) or remove the last active administrator (`409 last_administrator`, serialized with a per-tenant semaphore and, when the host registers `IDistributedLockService`, a distributed lock). A tenant administrator therefore cannot create an account with `lari.tenants.manage` and use it to change another tenant's prices or manage tenants. An `administrator` may also grant tool-defined permissions, except those a module declares grant-restricted: those can be granted only by a caller who holds them (`403 grant_not_allowed`, `reason: "restricted_grant"`; editing or deleting a profile that contains one is `403 profile_more_powerful`), and the built-in `administrator` profile never contains one. This restricts granting only: a module must guard its own endpoints with `LariModuleAccessPolicy.HasExplicitPermission` to keep an administrator out, and the tool-authorization path (`DefaultAuthorizationService`) no longer lets the administrator shortcut cover a restricted id: a tool that requires a grant-restricted permission passes only for a user whose profiles list it explicitly (the permission catalogue of the tenant says which ids are restricted). A change that would leave a restricted permission without an active holder is refused with `409 last_restricted_holder`: unassigning or deactivating its last holder, or removing the permission from the profile that carries its last holder. Self-registration and external sign-in never hand out `administrator` or a host-level permission. The request types are closed: an unknown member such as `roles` is a `400`. Refusals and changes are audited (`AccessGrantRefused`, with a `reason` of `not_held` or `restricted_grant` (and `AccessProfileCreated` and `AccessProfileUpdated` list the grant-restricted ids that were granted); `UserAccessChanged`, `AccessProfileCreated`, `AccessProfileUpdated`, `AccessProfileDeleted`). Details: [Granting access](../administration/index.md#granting-access-delegated-administration).
 
-**Secrets reachable through an integration.** Managing integrations (`lari.integrations.manage`) or the system (`lari.system.configure`) does not by itself let the holder read a tenant secret, but pointing an integration that carries a secret at an endpoint they choose does: the secret is sent there when the integration is called. So `lari.secrets.manage` is also required to (1) bind an existing secret to an API tool or MCP server (authentication from a secret, a secret environment variable, the OAuth client secret), (2) change where an API tool or MCP server that carries a secret connects (endpoint, URL, command, arguments, working directory, environment), (3) test an API tool or discover the tools of an MCP server that carries a secret, and (4) change the endpoint or base URL parameter of a provider module that has credentials (`PUT /api/admin/modules/{name}/parameters/{parameterName}`). The refusal is `403 permission_required` naming `lari.secrets.manage`. Integration work that involves no secret, clearing a binding and editing a tool without changing its secret or endpoint stay possible with the integration permission alone.
+**Secrets reachable through an integration.** Managing integrations (`lari.integrations.manage`) or the system (`lari.system.configure`) does not by itself let the holder read a tenant secret, but pointing an integration that carries a secret at an endpoint they choose does: the secret is sent there when the integration is called. So `lari.secrets.manage` is also required to (1) bind an existing secret to an API tool or MCP server (authentication from a secret, a secret environment variable, the OAuth client secret), (2) change where an API tool or MCP server that carries a secret connects (endpoint, URL, command, arguments, working directory, environment), (3) test an API tool or discover the tools of an MCP server that carries a secret, and (4) change the endpoint or base URL parameter of a provider module that has credentials (`PUT /api/admin/modules/{name}/parameters/{parameterName}`). The refusal is `403 permission_required` naming `lari.secrets.manage`. Integration work that involves no secret, clearing a binding and editing a tool without changing its secret or endpoint stay possible with the integration permission alone. A `${{secret:key}}` placeholder counts as such a secret: saving an API tool or MCP server whose endpoint, header, body, command, arguments, working directory or environment holds one (new, or with a changed destination) needs `lari.secrets.manage`, as does changing the endpoint of a tool that still stores a raw credential header, and saving an agent system prompt or a catalogue prompt that holds a new or edited reference (the model receives the value).
 
 **Live connections.** A SignalR run subscription is re-authorized like the connection: when the access of a tenant changes (here or on another replica) every subscription is re-checked, and one whose user no longer holds `lari.runs.manage_all` (and is not the owner of the run) ends with "Run not found or access denied." Without the access cache (`Mode=off`) the same check runs every 30 seconds while a subscription exists, and a long subscription re-checks itself every 50 events.
 
@@ -295,7 +372,7 @@ bounded fallback excerpt.
 
 Encryption uses AES-GCM (authenticated, tamper-evident). Values written before that change (AES-CBC, no authentication tag) remain readable through a legacy decrypt path distinguished by IV/nonce length, and are transparently re-encrypted under AES-GCM the next time they are written — there is no separate bulk re-encryption job.
 
-Encryption is versioned (`AesEncryptionService`). New values are written with a key derived by HKDF-SHA256 from `LARI_ENCRYPTION_KEY` (info `lari-secret-v2`) and carry the nonce as `v2:` followed by the base64 nonce, for example `v2:AAAA...`; the prefix contains no `.`, so the stored shape `iv.encryptedValue` of module parameters still splits on its first `.`. Values without the prefix (AES-GCM and AES-CBC written before versioning, keyed by one SHA-256 of the configured string) stay readable and are upgraded to `v2:` the next time they are saved. Hosts or tools that decode the nonce as plain base64 must strip the `v2:` prefix first. The configured key itself is unchanged, so this does not by itself rotate it; a rotation still needs every stored value re-saved. `ISecretEncryptionService` is unchanged, and no key, nonce with its ciphertext or decrypted value is ever logged.
+Encryption is versioned (`AesEncryptionService`). New values are written with a key derived by HKDF-SHA256 from `LARI_ENCRYPTION_KEY` (info `lari-secret-v2`) and carry the nonce as `v3:{keyId}:` followed by the base64 nonce, where the key id is a short hash of the key; the prefix contains no `.`, so the stored shape `iv.encryptedValue` of module parameters still splits on its first `.`. Values with a `v2:` prefix, or none (AES-GCM and AES-CBC written before versioning, keyed by one SHA-256 of the configured string), stay readable and are upgraded the next time they are saved. Hosts or tools that decode the nonce as plain base64 must strip the prefix first. To rotate the key, list the retired one in `LARI_ENCRYPTION_PREVIOUS_KEYS` and re-encrypt the stored values: see [Rotating the encryption key](../operations/index.md#rotating-the-encryption-key). `ISecretEncryptionService` is unchanged, and no key, nonce with its ciphertext or decrypted value is ever logged.
 
 Module parameters marked secret fail closed: a stored value that cannot be decrypted, or that is plaintext, is refused with an error naming the module and parameter (never the value), is counted by the `lari.secrets.refused` metric, and is never sent to a provider. `ModuleSecretMigration.ReencryptPlaintextAsync` encrypts existing plaintext values once; `Secrets:AllowPlaintextSecrets` (default `false`) is a temporary opt-in for hosts that still hold plaintext. See [Modules](../modules/index.md).
 
@@ -408,7 +485,7 @@ A credential of an API tool or an MCP server is stored as a reference to a tenan
 
 - `MaxLengthLimitingStream` caps streaming response bodies at 50 MB in both provider clients.
 - Single-file parse/upload/preview endpoints enforce `[RequestSizeLimit(25 MiB)]`; batch RAG import has a 300 MiB request limit plus per-file and batch-count settings.
-- `ManagedToolInvoker.ReadBoundedContentAsync` reads API tool responses in bounded chunks up to 256 KB.
+- `ManagedToolInvoker.ReadBoundedContentAsync` reads API tool responses in bounded chunks up to 4 MiB by default (`Lari:Runtime:ApiTools:MaxResponseBytes`).
 - `StdioMcpClient` reads a server's output in bounded lines: a line longer than 8 MB (8,388,608 characters) fails every pending request with a message containing "exceeded" and stops the server process. Writes are serialised and honour the caller's cancellation token, so a server that stops reading its input cannot block a call past its timeout. Diagnostics (a server that exits on its own, a line it writes to its standard error) go to the supplied `ILogger` at warning level, or to the host's standard error when no logger is supplied; the end of the output stream that follows the client's own `Dispose` is expected and is not reported (it is a debug entry on the logger, nothing on standard error).
 
 ## Concurrency Safety

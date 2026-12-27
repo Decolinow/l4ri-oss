@@ -7,6 +7,7 @@ using Qdrant.Client;
 using StackExchange.Redis;
 using System.Net;
 using System.Text.RegularExpressions;
+using Xunit;
 
 namespace Lari.AI.Persistence.Integration.Tests;
 
@@ -26,6 +27,7 @@ internal static class IntegrationInfrastructure
     private static int? _qdrantPort;
     private static string? _neo4jUri;
     private static string? _neo4jPassword;
+    private static bool _dockerUnavailable;
 
     public static string MongoConnection =>
         _mongoConnection
@@ -166,6 +168,18 @@ internal static class IntegrationInfrastructure
         }
     }
 
+    /// <summary>Records that no container could be started, so skip reasons can say why.</summary>
+    public static void ReportDockerUnavailable() => _dockerUnavailable = true;
+
+    internal static string DescribeMissingService(string service, string variables, bool dockerUnavailable) =>
+        dockerUnavailable
+            ? $"{service} is not available: Docker is not available to start a container. Start Docker or set {variables}."
+            : $"{service} is not configured: set {variables}.";
+
+    // Skips the calling test: returning null here let tests that only check for it pass without running.
+    private static void SkipNotConfigured(string service, string variables)
+        => Assert.Skip(DescribeMissingService(service, variables, _dockerUnavailable));
+
     public static void UseMongo(string connectionString) => _mongoConnection = connectionString;
 
     public static void UseRedis(string connectionString) => _redisConnection = connectionString;
@@ -188,6 +202,7 @@ internal static class IntegrationInfrastructure
     {
         if (!IsMongoConfigured)
         {
+            SkipNotConfigured("MongoDB", "LARI_TEST_MONGO");
             return null;
         }
 
@@ -264,6 +279,11 @@ internal static class IntegrationInfrastructure
     {
         if (!IsRedisConfigured)
         {
+            if (failOnUnavailable)
+            {
+                SkipNotConfigured("Redis", "LARI_TEST_REDIS");
+            }
+
             return null;
         }
 
@@ -299,6 +319,11 @@ internal static class IntegrationInfrastructure
     {
         if (!IsPostgresConfigured)
         {
+            if (failOnUnavailable)
+            {
+                SkipNotConfigured("PostgreSQL", "LARI_TEST_POSTGRES");
+            }
+
             return null;
         }
 
@@ -328,6 +353,11 @@ internal static class IntegrationInfrastructure
     {
         if (!IsQdrantConfigured)
         {
+            if (failOnUnavailable)
+            {
+                SkipNotConfigured("Qdrant", "LARI_TEST_QDRANT_HOST and LARI_TEST_QDRANT_PORT");
+            }
+
             return null;
         }
 
@@ -353,6 +383,11 @@ internal static class IntegrationInfrastructure
     {
         if (!IsNeo4jConfigured)
         {
+            if (failOnUnavailable)
+            {
+                SkipNotConfigured("Neo4j", "LARI_TEST_NEO4J and LARI_TEST_NEO4J_PASSWORD");
+            }
+
             return null;
         }
 

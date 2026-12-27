@@ -138,6 +138,9 @@ public sealed class UsageRepricingTests
         Assert.Equal("2026-04-01", detail.RootElement.GetProperty("since").GetString());
         Assert.Equal("2026-04-09", detail.RootElement.GetProperty("until").GetString());
         Assert.Equal((2, 1, 1), (detail.RootElement.GetProperty("rows").GetInt32(), detail.RootElement.GetProperty("changed").GetInt32(), detail.RootElement.GetProperty("days").GetInt32()));
+        // The cost the row had before is not kept in the row any more, so the entry keeps the money before and after, per currency.
+        var total = Assert.Single(detail.RootElement.GetProperty("totals").EnumerateArray());
+        Assert.Equal(("USD", 1m, 10m), (total.GetProperty("currency").GetString(), total.GetProperty("costBefore").GetDecimal(), total.GetProperty("costAfter").GetDecimal()));
     }
 
     [Fact]

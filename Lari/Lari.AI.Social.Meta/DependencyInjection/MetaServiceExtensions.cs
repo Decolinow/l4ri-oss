@@ -48,6 +48,9 @@ public static class MetaServiceExtensions
                 ModuleParameterDefinition.HostOnly("ReelUploadTimeoutSeconds", "Reel upload timeout", "Time limit of the Reel binary upload. Read from host configuration at start.", "600", ModuleParameterType.Int, 1, 3600, "seconds"),
                 ModuleParameterDefinition.HostOnly("PhotoUploadTimeoutSeconds", "Photo upload timeout", "Time limit of the photo binary upload. Read from host configuration at start.", "120", ModuleParameterType.Int, 1, 3600, "seconds"),
                 ModuleParameterDefinition.HostOnly("MaxPhotoUploadBytes", "Max photo upload size", "Host-side safety cap on the size of a photo uploaded as binary (a host default, not a Meta limit). Read from host configuration at start.", "20971520", ModuleParameterType.Int, 1, 1073741824, "bytes"),
+                new ModuleParameterDefinition("VideoUploadViaFileUrl", "Video upload by URL", "Ask Facebook to fetch a public file URL instead of streaming the bytes of a long video post.", false, false, "false") { Type = ModuleParameterType.Bool },
+                ModuleParameterDefinition.HostOnly("VideoUploadTimeoutSeconds", "Video upload timeout", "Time limit of the long video binary upload. Read from host configuration at start.", "600", ModuleParameterType.Int, 1, 3600, "seconds"),
+                ModuleParameterDefinition.HostOnly("MaxVideoUploadBytes", "Max video upload size", "Host-side safety cap on the size of a long video uploaded as binary in one request (a host default, not a confirmed Meta limit). Read from host configuration at start.", "1073741824", ModuleParameterType.Int, 1, 1073741824, "bytes"),
                 ModuleParameterDefinition.HostOnly("ReelSessionLifetimeHours", "Reel session lifetime", "Hours the Reel upload session is remembered for a retry. Read from host configuration at start.", "23", ModuleParameterType.Int, 1, 168, "hours")
             ]
         });
@@ -68,6 +71,9 @@ public static class MetaServiceExtensions
                 options.PhotoUploadMode = ParsePhotoUploadMode(Read(config, "PhotoUploadMode", "META_PHOTO_UPLOAD_MODE")) ?? options.PhotoUploadMode;
                 options.MaxPhotoUploadBytes = OptionValues.ParseLong(Read(config, "MaxPhotoUploadBytes", "META_MAX_PHOTO_UPLOAD_BYTES")) ?? options.MaxPhotoUploadBytes;
                 options.PhotoUploadTimeoutSeconds = OptionValues.ParseInt(Read(config, "PhotoUploadTimeoutSeconds", "META_PHOTO_UPLOAD_TIMEOUT_SECONDS")) ?? options.PhotoUploadTimeoutSeconds;
+                options.VideoUploadViaFileUrl = OptionValues.ParseBool(Read(config, "VideoUploadViaFileUrl", "META_VIDEO_UPLOAD_VIA_FILE_URL")) ?? options.VideoUploadViaFileUrl;
+                options.MaxVideoUploadBytes = OptionValues.ParseLong(Read(config, "MaxVideoUploadBytes", "META_MAX_VIDEO_UPLOAD_BYTES")) ?? options.MaxVideoUploadBytes;
+                options.VideoUploadTimeoutSeconds = OptionValues.ParseInt(Read(config, "VideoUploadTimeoutSeconds", "META_VIDEO_UPLOAD_TIMEOUT_SECONDS")) ?? options.VideoUploadTimeoutSeconds;
                 options.ReelSessionLifetimeHours = OptionValues.ParseInt(Read(config, "ReelSessionLifetimeHours", "META_REEL_SESSION_LIFETIME_HOURS")) ?? options.ReelSessionLifetimeHours;
             });
 

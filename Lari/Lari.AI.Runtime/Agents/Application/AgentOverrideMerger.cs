@@ -43,14 +43,37 @@ public static class AgentOverrideMerger
         Plain<string?>("providerConnectionId", a => a.ProviderConnectionId, (a, v) => a with { ProviderConnectionId = v }),
         Plain("chatClientName", a => a.ChatClientName, (a, v) => a with { ChatClientName = v }),
         Plain("modelId", a => a.ModelId, (a, v) => a with { ModelId = v }),
+        Plain("fallbackModels", a => a.FallbackModels.ToList(), (a, v) => a with { FallbackModels = v }),
         Plain<float?>("temperature", a => a.Temperature, (a, v) => a with { Temperature = v }),
         Plain<float?>("topP", a => a.TopP, (a, v) => a with { TopP = v }),
         Plain<int?>("topK", a => a.TopK, (a, v) => a with { TopK = v }),
         Plain<int?>("maxOutputTokens", a => a.MaxOutputTokens, (a, v) => a with { MaxOutputTokens = v }),
+        Plain<int?>("maxIterations", a => a.MaxIterations, (a, v) => a with { MaxIterations = v }),
+        Plain<int?>("maxToolCalls", a => a.MaxToolCalls, (a, v) => a with { MaxToolCalls = v }),
+        Plain<int?>("maxRunSeconds", a => a.MaxRunSeconds, (a, v) => a with { MaxRunSeconds = v }),
+        Plain<decimal?>("maxRunCostUsd", a => a.MaxRunCostUsd, (a, v) => a with { MaxRunCostUsd = v }),
+        Plain<int?>("maxDelegationDepth", a => a.MaxDelegationDepth, (a, v) => a with { MaxDelegationDepth = v }),
+        Plain<int?>("maxToolSeconds", a => a.MaxToolSeconds, (a, v) => a with { MaxToolSeconds = v }),
+        Plain<List<AgentToolLimit>?>(
+            "toolLimits",
+            a => a.ToolLimits is { Count: > 0 } ? a.ToolLimits.ToList() : null,
+            (a, v) => a with { ToolLimits = v }),
         Plain<AgentResponseSchema?>("responseSchema", a => a.ResponseSchema, (a, v) => a with { ResponseSchema = v }),
         Plain("isEnabled", a => a.IsEnabled, (a, v) => a with { IsEnabled = v }),
+        Plain("replyLanguage", a => a.ReplyLanguage, (a, v) => a with { ReplyLanguage = v }),
+        Plain("disabledChannels", a => a.DisabledChannels.ToList(), (a, v) => a with { DisabledChannels = v }),
         Plain<ReasoningEffort?>("reasoningEffort", a => a.ReasoningEffort, (a, v) => a with { ReasoningEffort = v }),
         Plain<ReasoningOutput?>("reasoningOutput", a => a.ReasoningOutput, (a, v) => a with { ReasoningOutput = v }),
+        Plain("timeContext", a => a.TimeContext, (a, v) => a with { TimeContext = v }),
+        Plain("allowCodeExecution", a => a.AllowCodeExecution, (a, v) => a with { AllowCodeExecution = v }),
+        Plain<int?>("taskBudgetTokens", a => a.TaskBudgetTokens, (a, v) => a with { TaskBudgetTokens = v }),
+        Plain<AgentOutcome?>("outcome", a => a.Outcome, (a, v) => a with { Outcome = v }),
+        Plain("allowPlans", a => a.AllowPlans, (a, v) => a with { AllowPlans = v }),
+        Plain("allowSelfDelegation", a => a.AllowSelfDelegation, (a, v) => a with { AllowSelfDelegation = v }),
+        Plain("allowDelegationContinuation", a => a.AllowDelegationContinuation, (a, v) => a with { AllowDelegationContinuation = v }),
+        Plain("allowProblemReports", a => a.AllowProblemReports, (a, v) => a with { AllowProblemReports = v }),
+        Plain("selfDelegationModels", a => a.SelfDelegationModels.ToList(), (a, v) => a with { SelfDelegationModels = v }),
+        Plain<ToolExposureMode?>("toolExposureMode", a => a.ToolExposureMode, (a, v) => a with { ToolExposureMode = v }),
         Plain<Dictionary<string, string>?>(
             "providerOptions",
             a => a.ProviderOptions is { Count: > 0 } ? new Dictionary<string, string>(a.ProviderOptions) : null,
@@ -162,7 +185,7 @@ public static class AgentOverrideMerger
     }
 
     private static string SkillSignature(AgentSkillBinding binding)
-        => $"{binding.SkillKey.ToLowerInvariant()}|{binding.IsEnabled}|{string.Join(',', (binding.ToolOverride ?? []).Select(tool => tool.ToLowerInvariant()))}";
+        => $"{binding.SkillKey.ToLowerInvariant()}|{binding.IsEnabled}|{binding.PreActivated}|{string.Join(',', (binding.ToolOverride ?? []).Select(tool => tool.ToLowerInvariant()))}";
 
     /// <summary>Version id of the effective agent: stable for one (host version, override revision) pair.</summary>
     public static AgentVersionId EffectiveVersionId(AgentVersionId hostVersion, int revision)

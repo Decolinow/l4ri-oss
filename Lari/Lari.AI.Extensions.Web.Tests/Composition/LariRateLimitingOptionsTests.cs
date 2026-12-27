@@ -14,6 +14,7 @@ public sealed class LariRateLimitingOptionsTests
         Assert.True(options.Enabled);
         Assert.Equal(30, options.RunsPermitPerMinute);
         Assert.Equal(10, options.AuthPermitPerMinute);
+        Assert.Equal(10, options.AuthPermitPerIdentifier);
         Assert.Equal(120, options.MemoryGraphPermitPerMinute);
         Assert.Equal(6, options.MemoryGraphWritePermitPerMinute);
     }

@@ -534,6 +534,7 @@ public sealed class CliPlanFactoryTests : IDisposable
         Assert.Equal("https://gateway.example.test", plan.Environment["ANTHROPIC_BASE_URL"]);
         Assert.Equal("1", plan.Environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]);
         Assert.Equal("1", plan.Environment["DISABLE_TELEMETRY"]);
+        Assert.Equal("1", plan.Environment["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]);
         await plan.Cleanup!();
     }
 

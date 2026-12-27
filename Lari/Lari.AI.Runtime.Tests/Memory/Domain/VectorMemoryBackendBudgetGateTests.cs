@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Tests.Memory.Vector;
 ﻿using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Memory.Domain;
@@ -35,7 +36,7 @@ public sealed class VectorMemoryBackendBudgetGateTests
     {
         var rag = new Mock<IRagService>();
         var recorder = new BlockingRecorder();
-        var backend = new VectorMemoryBackend(new Mock<IVectorStore>().Object, rag.Object, 8, budgetGate: recorder);
+        var backend = new VectorMemoryBackend(VectorStoreMocks.WithCollections().Object, rag.Object, 8, budgetGate: recorder);
 
         var deferred = await Assert.ThrowsAsync<Lari.AI.Runtime.Memory.Vector.MemoryVectorWriteDeferredException>(() => backend.SaveAsync(Memory(), Ct));
 
@@ -49,7 +50,7 @@ public sealed class VectorMemoryBackendBudgetGateTests
     {
         var rag = new Mock<IRagService>();
         var recorder = new BlockingRecorder();
-        var backend = new VectorMemoryBackend(new Mock<IVectorStore>().Object, rag.Object, 8, budgetGate: recorder);
+        var backend = new VectorMemoryBackend(VectorStoreMocks.WithCollections().Object, rag.Object, 8, budgetGate: recorder);
 
         var results = await backend.SearchAsync("t1", "u1", "email preference", null, 5, Ct);
 

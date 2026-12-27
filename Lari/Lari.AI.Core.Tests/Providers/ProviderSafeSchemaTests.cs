@@ -54,6 +54,18 @@ public sealed class ProviderSafeSchemaTests
     }
 
     [Fact]
+    public void AnthropicRewritesNullableAsANullBranch()
+    {
+        var result = Anthropic("""{"type":"object","properties":{"a":{"type":"string","nullable":true},"b":{"type":"string","nullable":false},"nullable":{"type":"boolean"}}}""");
+
+        var properties = result.GetProperty("properties");
+        Assert.Equal("null", properties.GetProperty("a").GetProperty("anyOf")[1].GetProperty("type").GetString());
+        Assert.Equal("string", properties.GetProperty("a").GetProperty("anyOf")[0].GetProperty("type").GetString());
+        Assert.False(properties.GetProperty("b").TryGetProperty("nullable", out _));
+        Assert.True(properties.TryGetProperty("nullable", out _));
+    }
+
+    [Fact]
     public void APropertyNamedLikeAKeywordIsKept()
     {
         var result = Anthropic("""{"type":"object","properties":{"minimum":{"type":"integer"},"maxLength":{"type":"string"}},"required":["minimum"]}""");

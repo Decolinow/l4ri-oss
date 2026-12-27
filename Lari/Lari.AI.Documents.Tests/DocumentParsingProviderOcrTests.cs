@@ -216,9 +216,38 @@ public class DocumentParsingProviderOcrTests
         Assert.Equal(1, ocr.Calls);
     }
 
+    [Fact]
+    public async Task ParseAsync_WhenTheImageHasNoText_AddsNoOcrMarker()
+    {
+        var ocr = new CountingOcrService { Text = "   " };
+
+        var content = await ParseAsync(CreateProvider(ocr, null), "tenant-a");
+
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.DoesNotContain("[OCR from", content.Text);
+        Assert.Equal("Body text", content.Text.Trim());
+        Assert.Equal(1, ocr.Calls);
+    }
+
+    [Fact]
+    public async Task ParseAsync_WhenTheOcrEngineFailsOnAnImage_KeepsTheDocumentAndMarksItPartial()
+    {
+        var ocr = new CountingOcrService { Failure = new InvalidOperationException("engine down") };
+
+        var content = await ParseAsync(CreateProvider(ocr, null), "tenant-a");
+
+        Assert.Contains("Body text", content.Text);
+        Assert.DoesNotContain(OcrHeader, content.Text);
+        Assert.Equal("partial", content.Metadata!["ocr"]);
+    }
+
     private sealed class CountingOcrService : IOcrService
     {
         private int _calls;
+
+        public string Text { get; init; } = "recognised text";
+
+        public Exception? Failure { get; init; }
 
         public int Calls => _calls;
 
@@ -228,7 +257,7 @@ public class DocumentParsingProviderOcrTests
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _calls);
-            return Task.FromResult("recognised text");
+            return Failure is null ? Task.FromResult(Text) : Task.FromException<string>(Failure);
         }
     }
 

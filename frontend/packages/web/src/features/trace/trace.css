@@ -1,0 +1,280 @@
+/* ---- round 2: runs-audit-usage ---- */
+/*
+ * Runs, run trace, security audit and usage analytics (src/features/trace, admin-security-audit, admin-usage-analytics, and the
+ * shared audit-trail panel). Plain CSS, tokens only, light and dark through the theme variables, no font size under 12px.
+ * The lead merges this fragment into App.css.
+ */
+
+/* ---- Runs list --------------------------------------------------------------------------------------------------- */
+
+/* One row of filters: search takes the room, the selects and the period share the rest. */
+/* The breakpoints follow the width of the filters' own container (the page, not the window), so a docked sidebar does not squeeze the selects. */
+.run-history-filters {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.run-history-filter-row {
+  grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(9.5rem, 1fr)) auto;
+  align-items: end;
+}
+
+/* Too narrow for one line: the search takes a full line, the selects share the next with at least 10 rem each, and the button follows. */
+@container (max-width: 879px) {
+  .run-history-filter-row {
+    grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
+  }
+
+  .run-history-filter-row > .run-history-filter-row__search,
+  .run-history-filter-row > .run-history-filter-row__range {
+    grid-column: 1 / -1;
+  }
+
+  .run-history-filter-row__more {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A phone: every control is a full-width line. */
+@container (max-width: 479px) {
+  .run-history-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A selected state ("Completed") stays on one line in the narrow select instead of breaking into "Complete / d". */
+.run-history-filter-row .ant-select-selection-item,
+.run-history-filter-row .lari-status-tag.ant-tag {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.run-history-filter-row__search {
+  min-width: 0;
+}
+
+.run-history-filter-row__range {
+  min-width: 0;
+}
+
+.run-history-filter-row__more {
+  display: flex;
+  align-items: center;
+}
+
+.run-history-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  padding-top: var(--lari-space-3);
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.run-history-more__toggle {
+  display: flex;
+  align-items: center;
+}
+
+.run-history-row:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
+}
+
+.run-history-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Run trace --------------------------------------------------------------------------------------------------- */
+
+/* The figures of the whole run, in one strip above the timeline. */
+.trace-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-2) var(--lari-space-5);
+  margin: 0;
+  padding: var(--lari-space-3) var(--lari-space-4);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+  background: var(--ant-color-bg-container);
+}
+
+.trace-summary__fact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.trace-summary__fact dt {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.trace-summary__fact dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.trace-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.trace-node__steps {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The date of the events under it, once. */
+.trace-date-separator {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-3);
+  padding: var(--lari-space-3) 0 var(--lari-space-1);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+.trace-date-separator::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+/* One event is one line; nothing but the edge says how it went. */
+.trace-event {
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  border-left: 3px solid transparent;
+}
+
+.trace-event--warning {
+  border-left-color: var(--ant-color-warning);
+}
+
+.trace-event--danger {
+  border-left-color: var(--ant-color-error);
+  background: var(--ant-color-error-bg);
+}
+
+.trace-event__line {
+  display: flex;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-height: 36px;
+  padding: var(--lari-space-1) var(--lari-space-2);
+}
+
+.trace-event__line--toggle {
+  cursor: pointer;
+}
+
+.trace-event__line--toggle:hover {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.trace-event__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--ant-color-text-secondary);
+}
+
+.trace-event--success .trace-event__icon {
+  color: var(--ant-color-success);
+}
+
+.trace-event--warning .trace-event__icon {
+  color: var(--ant-color-warning);
+}
+
+.trace-event--danger .trace-event__icon {
+  color: var(--ant-color-error);
+}
+
+.trace-event__title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-event .lari-status-tag,
+.trace-event .ant-tag {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-caption);
+}
+
+.trace-event__summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trace-event__duration,
+.trace-event__time {
+  flex: none;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-event__toggle,
+.trace-event__toggle-slot {
+  flex: none;
+  width: 24px;
+}
+
+.trace-event__body {
+  padding: var(--lari-space-2) var(--lari-space-3) var(--lari-space-3) calc(var(--lari-space-2) + 22px);
+}
+
+.trace-event__chip {
+  margin-bottom: var(--lari-space-2);
+}
+
+.trace-delegation-section {
+  margin-top: var(--lari-space-3);
+}
+
+@media (max-width: 640px) {
+  .trace-event__line {
+    flex-wrap: wrap;
+  }
+
+  .trace-event__summary {
+    flex-basis: 100%;
+    order: 5;
+  }
+
+  /* The name of the step (and of its tool) is read whole, on as many lines as it needs. */
+  .trace-event__title {
+    flex: 1 1 60%;
+    max-width: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+
+.run-history-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+}
+
+.run-history-reason__text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

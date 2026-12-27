@@ -42,6 +42,21 @@ public sealed class GoogleMediaOptions
     /// <summary>The largest Veo output, in bytes, that is downloaded from Cloud Storage by default (512 MB).</summary>
     public const long DefaultMaxDownloadBytes = 512L * 1024 * 1024;
 
-    /// <summary>The largest Veo output, in bytes, that the client downloads from Cloud Storage.</summary>
+    /// <summary>Highest <see cref="TimeoutSeconds"/> of the module configuration: one hour.</summary>
+    public const int MaxTimeoutSeconds = 3600;
+
+    /// <summary>Highest <see cref="PollIntervalSeconds"/> of the module configuration.</summary>
+    public const int MaxPollIntervalSeconds = 60;
+
+    /// <summary>Highest <see cref="MaxPollAttempts"/> of the module configuration.</summary>
+    public const int MaxPollAttemptsLimit = 720;
+
+    /// <summary>Highest <see cref="MaxDownloadBytes"/> of the module configuration: 2 GiB.</summary>
+    public const long MaxDownloadBytesLimit = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>The largest Veo output, in bytes, that the client downloads from Cloud Storage. An inline video in the operation answer is held to the same size (as base64).</summary>
     public long MaxDownloadBytes { get; set; } = DefaultMaxDownloadBytes;
+
+    /// <summary>The largest Imagen answer, in bytes, that the client reads (the images travel inline as base64). Default 100,000,000.</summary>
+    public long MaxImageResponseBytes { get; set; } = 100_000_000;
 }

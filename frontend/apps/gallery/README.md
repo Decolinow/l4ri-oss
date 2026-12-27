@@ -45,7 +45,11 @@ node scripts/capture.mjs <outDir> --chrome "C:\Program Files\Google\Chrome\Appli
 - `tokens.json`, the defined and resolved tokens plus computed body styles for both themes;
 - `summary.json`, with console errors, failed requests and horizontal overflow per section.
 
-`--only a,b` limits the sections, `--port <n>` changes the local server port (default 4173), `--skip-build` reuses an existing `dist/`, and `--strict` also exits non-zero on console errors or mobile overflow (the script always exits non-zero when a section fails to capture). The images are CI artifacts for comparing rounds; no baselines are committed.
+`--only a,b` limits the sections, `--port <n>` changes the local server port (default 4173), `--skip-build` reuses an existing `dist/`, and `--strict` also exits non-zero on console errors or mobile overflow (the script always exits non-zero when a section fails to capture). 
+
+## Approved images
+
+CI runs `node scripts/compare.mjs <outDir>` after the capture and fails when a section differs from its image in `baselines/` (dark and light desktop, light mobile), has none, or was removed. The new images are written to `<outDir>/changed/`, inside the `design-system-gallery` artifact, with the layout of `baselines/`. To approve a change, copy them over `baselines/` and commit, or run `node scripts/compare.mjs <outDir> --update` on a Linux capture and review the image diff. Capture on Linux with the Chromium of `playwright-core`, as CI does: other systems draw fonts differently.
 
 ## Demo data
 

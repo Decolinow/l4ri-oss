@@ -44,6 +44,14 @@ public sealed class AgentTeamSampleTests(TeamRunFixture run) : IClassFixture<Tea
     }
 
     [Fact(Timeout = 120000)]
+    public void A_copy_is_continued_without_running_its_tool_again()
+    {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
+        Assert.Equal("track_parcel:PARCEL-9", Result.Notes["researchTools"]);
+        Assert.Equal("researcher,researcher,researcher", Result.Notes["researchTree"]);
+    }
+
+    [Fact(Timeout = 120000)]
     public void Delegation_events_carry_the_root_and_parent_run_ids()
     {
         TestContext.Current.CancellationToken.ThrowIfCancellationRequested();

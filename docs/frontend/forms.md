@@ -11,7 +11,7 @@ A form screen is built from five shared pieces in `frontend/packages/web/src/des
 | `LariFormField` | One field: the label row above the control, the control, then the hint or the error. It wires the label (`for`/`id`), `aria-describedby` (hint and error), `aria-invalid` and `aria-required`, and draws the required mark. |
 | `LariFormToggleField` | A checkbox or a switch as a field: the same label row above, the control in a box as tall as an input, an optional hint. Use it instead of a bare checkbox when the control sits in a grid next to inputs and selects. |
 | `LariFormGrid` | The columns. `columns` 1 to 4 are fixed counts (4 falls to 2 columns at 992 px and below, 3 falls to 2 at 768 px, every count falls to 1 at 576 px); `columns="auto"` fits as many columns of at least 13 rem as the container holds (a dialog gets 2 or 3, a phone 1). Fields top-align, so a hint under one field never moves its neighbour. `span` makes a field wider; in an `auto` grid a span is a full row. |
-| `LariFormSection` | A titled group. `variant="card"` frames it with one padding, border and surface (the option cards of a dialog). |
+| `LariFormSection` | A titled group. `variant="card"` frames it with one padding, border and surface (the option cards of a dialog). Its title is a level-2 heading, one level deeper inside a titled `LariAdminCard` or section; `headingLevel` (2 to 5) sets it. The level never changes the size. |
 | `LariFormFooter` | The action row. The start slot (a switch, a destructive action) is on the left, the actions on the right. The reason the primary action is blocked (`blockedReason`, built with `describeMissingFields`) sits left of the buttons and moves above them below 576 px; the buttons stay right-aligned. |
 
 The controls that go inside a field are `LariFormInput`, `LariFormSelect`, `LariFormNumber` (numeric input; its `onChange` receives the number or `null`), `LariFormTextarea`, `LariMultiSelect` and the antd date pickers. They share two classes:
@@ -53,8 +53,6 @@ The pass covered every feature folder. "Fixed" means changed in this pass; "no c
 | Placeholders, Prompts, Skills, Secrets, Storage preferences, Context, Regional settings | `admin-placeholders`, `admin-prompts`, `admin-skills`, `admin-secrets`, `admin-storage`, `admin-context`, `admin-settings/RegionalSettingsCard.tsx` | Grids, fields and footers shared. | No change. |
 | Security audit, Usage analytics, Pricing filters, Approvals | `admin-security-audit`, `admin-usage-analytics`, `admin-pricing/PricingPanel.tsx`, `approvals` | Filter bars and inline switches, not grid forms. | No change. |
 | Chat composer options | `pages/ChatPage/LariChat.tsx`, `features/chat/ComposerInput.tsx` | The composer and its option popover are not a field grid. | No change; not part of this pass. |
-| System status: Modules configure dialog (provider and module parameters), status cards | `admin-status/*` | Owned by another change in progress. | Not touched. |
-| Graph explorer (Entities mode of the RAG Graph tab) | `admin-rag/RagGraphEntities.tsx` | Search field and type select; owned by another change in progress. | Not touched. |
 
 ## Verification
 
@@ -62,14 +60,3 @@ The pass covered every feature folder. "Fixed" means changed in this pass; "no c
 - `tests/ui/design-system/formLayoutCss.test.ts` reads `App.css` and pins the control-height token, the auto grid, the multi-select minimum width, the breakpoints and the footer rules, and fails if a retired input selector returns.
 - `tests/ui/features/formLayoutRegression.test.tsx` opens the API tool dialog, the MCP server form and its tool card, the agent editor and the budget dialog and asserts one grid, one label row per field, the same control classes, labels, hints announced through `aria-describedby`, required marks and the footer structure.
 - jsdom has no layout engine, so the pixel result (heights, widths, wrapping) was checked in a real browser with the design-system gallery: the section "Lari: Form system" has an options-row example (`apps/gallery/src/forms.tsx`), captured in both themes at 390, 768 and 1280 px with `node scripts/capture.mjs <outDir>` (see the [gallery README](../../frontend/apps/gallery/README.md)).
-
-## Screenshots to retake
-
-The gallery is captured on the live community stack with the [screenshot harness](../../scripts/screenshots/README.md) (`docs/frontend/screenshots.md` is generated from it). The redesigned forms now appear as follows:
-
-- Integrations API tool dialog: options row and policy in image 94, activity label and execution in 43 (the authentication dialog, 44, is kept: the live stack has no secret to list); MCP server forms in 45 to 47 and 95.
-- The Agents editor: governance in 92, response schema in 19, hooks in 20 (opened empty: the live agents have no hook).
-- The RAG document editor in 87, the Import documents dialog in 88 and the chunk drawer in 86.
-- Users edit dialog in 96, Tenants access tab in 63, Settings initial access in 51, Budgets edit dialog in 97.
-- Sign-in, light and dark, in 2 and 3. Still to take: the registration, first-administrator (image 1 is the earlier one) and MFA screens in the dark theme.
-- A dialog footer with a "Required: ..." reason: the Add tenant dialog, image 62.

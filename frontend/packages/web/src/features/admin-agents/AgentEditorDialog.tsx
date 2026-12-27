@@ -2,6 +2,8 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useDialogTabWrap, useRestoreFocus } from '../../design-system/hooks/useDialogFocus';
 import './agentEditor.css';
+import { LariHeadingLevelContext } from '../../design-system/components/LariSectionTitle';
+import { t } from '../../i18n';
 
 export interface AgentEditorSectionLink {
   id: string;
@@ -30,7 +32,7 @@ export function AgentEditorDialog({
       onCancel={onClose}
       width={1040}
       footer={footer ?? (
-        <Button type="primary" onClick={onClose}>Close</Button>
+        <Button type="primary" onClick={onClose}>{t('Close')}</Button>
       )}
       className="agent-editor-modal"
       classNames={{ body: 'agent-editor__body' }}
@@ -99,7 +101,7 @@ export function AgentEditorNav({ sections }: { sections: AgentEditorSectionLink[
   };
 
   return (
-    <nav ref={navRef} className="agent-editor__nav" aria-label="Editor sections">
+    <nav ref={navRef} className="agent-editor__nav" aria-label={t('Editor sections')}>
       <ul>
         {sections.map((section) => (
           <li key={section.id}>
@@ -122,17 +124,20 @@ export function AgentEditorNav({ sections }: { sections: AgentEditorSectionLink[
 export function AgentEditorGroup({
   id,
   title,
+  hidden = false,
   children,
 }: {
   id: string;
+  /** A group of another step of the New agent dialog: kept mounted, not shown. */
+  hidden?: boolean;
   /** Heading of a group with several sections; omit it when the group is one section that carries its own title. */
   title?: string;
   children: ReactNode;
 }) {
   return (
-    <div id={id} className="agent-editor__group">
-      {title && <h3 className="agent-editor__group-title">{title}</h3>}
-      {children}
+    <div id={id} className="agent-editor__group" hidden={hidden}>
+      {title && <h2 className="agent-editor__group-title">{title}</h2>}
+      <LariHeadingLevelContext.Provider value={title ? 3 : 2}>{children}</LariHeadingLevelContext.Provider>
     </div>
   );
 }

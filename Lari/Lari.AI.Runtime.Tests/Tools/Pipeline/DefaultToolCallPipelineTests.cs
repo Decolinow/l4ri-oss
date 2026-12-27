@@ -53,7 +53,8 @@ public sealed class DefaultToolCallPipelineTests
         ToolAuthorizationDecision? decision = null,
         RecordingInvoker? invoker = null,
         RuntimeLimits? limits = null,
-        IToolOutputMaterializer? materializer = null)
+        IToolOutputMaterializer? materializer = null,
+        IToolCallLimiter? limiter = null)
     {
         invoker ??= new RecordingInvoker();
         var registry = new Mock<IToolRegistry>();
@@ -81,7 +82,8 @@ public sealed class DefaultToolCallPipelineTests
                 authorization.Object,
                 steps,
                 materializer ?? new DefaultToolOutputMaterializer(),
-                limits ?? RuntimeLimits.Default)
+                limits ?? RuntimeLimits.Default,
+                limiter: limiter)
         };
     }
 
@@ -198,6 +200,38 @@ public sealed class DefaultToolCallPipelineTests
     }
 
     [Fact]
+    public async Task Prepare_APersonsOwnChange_AsksForTheSameToolAgain()
+    {
+        var harness = CreateHarness(Lookup with { RequiresApproval = true });
+        var request = Request();
+        var own = request with
+        {
+            Invocation = request.Invocation with { UserId = "ana" },
+            Approval = new ToolCallApproval(false, "call it Spring", "ana")
+        };
+
+        var prepared = await harness.Pipeline.PrepareAsync(own, Ct);
+
+        Assert.Contains("call 'lookup' again with the same arguments, changing only what was asked", prepared.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Prepare_APersonsOwnNo_IsNotToldAsAReview()
+    {
+        var harness = CreateHarness(Lookup with { RequiresApproval = true });
+        var request = Request();
+        var own = request with
+        {
+            Invocation = request.Invocation with { UserId = "ana" },
+            Approval = new ToolCallApproval(false, null, "ana")
+        };
+
+        var prepared = await harness.Pipeline.PrepareAsync(own, Ct);
+
+        Assert.Contains("no safety or security check stopped it", prepared.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Prepare_ApprovedDecision_SetsApprovalGrantedAndApprovedBy()
     {
         var harness = CreateHarness(Lookup with { Risk = ToolRisk.Destructive });
@@ -250,6 +284,23 @@ public sealed class DefaultToolCallPipelineTests
         Assert.True(result.Result.IsError);
         Assert.Equal("Error: boom", result.Result.Response);
         Assert.Single(harness.Invoker.Calls);
+    }
+
+    [Fact]
+    public async Task Invoke_Throws_RedactsSecretsInTheFailureTextTheModelAndTheHistoryReceive()
+    {
+        var invoker = new RecordingInvoker((_, _) =>
+            throw new InvalidOperationException("failed Bearer abcdefgh12345 sk-abcdefgh1234 password=hunter2hunter2"));
+        var harness = CreateHarness(Lookup, invoker: invoker);
+        var prepared = await harness.Pipeline.PrepareAsync(Request(), Ct);
+
+        var result = await harness.Pipeline.InvokeAsync(prepared, Ct);
+
+        Assert.True(result.Result.IsError);
+        Assert.StartsWith("Error: failed", result.Result.Response, StringComparison.Ordinal);
+        Assert.DoesNotContain("abcdefgh12345", result.Result.Response, StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-abcdefgh1234", result.Result.Response, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2hunter2", result.Result.Response, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -323,6 +374,7 @@ public sealed class DefaultToolCallPipelineTests
 
         Assert.Equal(ToolErrorCodes.Timeout, result.Result.ErrorCode);
         Assert.True(result.Result.IsRetryable);
+        Assert.Equal("Error: The tool timed out: it did not answer within 0.1 seconds.", result.Result.Response);
     }
 
     private static RecordingInvoker Slow() => new(async (_, token) =>
@@ -412,6 +464,43 @@ public sealed class DefaultToolCallPipelineTests
         Assert.Single(harness.Invoker.Calls);
         gate.SetResult();
         Assert.Equal(ToolCallStatus.Completed, (await first).Status);
+    }
+
+    private sealed class ScriptedLimiter(bool grant) : IToolCallLimiter
+    {
+        public List<(string Tenant, string Tool)> Asked { get; } = [];
+
+        public int Released { get; private set; }
+
+        public ValueTask<ToolCallPermit> TryEnterAsync(string tenantId, ToolDescriptor descriptor, CancellationToken cancellationToken = default)
+        {
+            Asked.Add((tenantId, descriptor.Name));
+            return ValueTask.FromResult(grant
+                ? ToolCallPermit.Granted(() =>
+                {
+                    Released++;
+                    return ValueTask.CompletedTask;
+                })
+                : ToolCallPermit.Refused(ToolCallPermit.RateReason));
+        }
+    }
+
+    [Fact]
+    public async Task AnInjectedLimiter_DecidesTheCall_AndItsPermitIsReleasedWhenTheCallEnds()
+    {
+        var refusing = new ScriptedLimiter(grant: false);
+        var refused = CreateHarness(Lookup, limiter: refusing);
+        var granting = new ScriptedLimiter(grant: true);
+        var granted = CreateHarness(Lookup, limiter: granting);
+
+        var refusedResult = await refused.Pipeline.InvokeAsync(await refused.Pipeline.PrepareAsync(Request(), Ct), Ct);
+        var grantedResult = await granted.Pipeline.InvokeAsync(await granted.Pipeline.PrepareAsync(Request(), Ct), Ct);
+
+        Assert.Equal(ToolCallStatus.Limited, refusedResult.Status);
+        Assert.Empty(refused.Invoker.Calls);
+        Assert.Equal([("tenant-a", "lookup")], refusing.Asked);
+        Assert.Equal(ToolCallStatus.Completed, grantedResult.Status);
+        Assert.Equal(1, granting.Released);
     }
 
     [Fact]

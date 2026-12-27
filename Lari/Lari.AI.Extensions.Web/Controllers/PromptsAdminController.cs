@@ -61,6 +61,11 @@ public sealed class PromptsAdminController(IPromptCatalog catalog) : ControllerB
             return Conflict(new { message = $"A prompt '{key}' already exists in this tenant." });
         }
 
+        if (SecretBindingGuard.RequiresSecretsPermission(request.Content, existing: null) && !SecretBindingGuard.MaySeeSecrets(User))
+        {
+            return AccessResponses.PermissionRequired(LariPermissions.SecretsManage, "A prompt that reads a tenant secret also requires it, because the model receives the value and can repeat it.");
+        }
+
         try
         {
             var prompt = ToDefinition(key, request, version: 1);
@@ -77,7 +82,7 @@ public sealed class PromptsAdminController(IPromptCatalog catalog) : ControllerB
     /// <param name="key">Prompt key; the key in the body is ignored.</param>
     /// <param name="request">The new content and metadata.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>200 with the prompt; 404 when the tenant has no prompt with that key (a shared prompt cannot be edited here); 400 <c>{ message }</c> when the catalogue rejects the definition.</returns>
+    /// <returns>200 with the prompt; 404 when the tenant has no prompt with that key (a shared prompt cannot be edited here); 409 <c>{ message, currentVersion }</c> when <c>expectedVersion</c> is set and is not the stored version; 400 <c>{ message }</c> when the catalogue rejects the definition.</returns>
     [HttpPut("{key}")]
     public async Task<IActionResult> Update(
         string key,
@@ -92,6 +97,20 @@ public sealed class PromptsAdminController(IPromptCatalog catalog) : ControllerB
         if (existing is null)
         {
             return NotFound();
+        }
+
+        if (request.ExpectedVersion is { } expected && expected != existing.Version)
+        {
+            return Conflict(new
+            {
+                message = $"The prompt '{existing.Key}' is at version {existing.Version}, not {expected}: it changed since you read it. Read it again and apply your change to the current text.",
+                currentVersion = existing.Version,
+            });
+        }
+
+        if (SecretBindingGuard.RequiresSecretsPermission(request.Content, existing.Content) && !SecretBindingGuard.MaySeeSecrets(User))
+        {
+            return AccessResponses.PermissionRequired(LariPermissions.SecretsManage, "A prompt that reads a tenant secret also requires it, because the model receives the value and can repeat it.");
         }
 
         try
@@ -176,6 +195,7 @@ public sealed class PromptsAdminController(IPromptCatalog catalog) : ControllerB
 /// <param name="OwnerModule">Owning module, lower-cased; defaults to <c>prompts</c>.</param>
 /// <param name="Tags">Tags; blanks are dropped, the rest trimmed, lower-cased and de-duplicated.</param>
 /// <param name="IsEnabled">Whether the prompt is active; defaults to <c>true</c>.</param>
+/// <param name="ExpectedVersion">Update only: the version the editor read. When set and the stored version differs, the update is refused with 409, so two people editing the same prompt cannot silently overwrite each other. Omit it to skip the check.</param>
 public sealed record SavePromptRequest(
     string? Key,
     string? DisplayName,
@@ -183,4 +203,5 @@ public sealed record SavePromptRequest(
     string? Content,
     string? OwnerModule,
     IReadOnlyList<string>? Tags,
-    bool IsEnabled = true);
+    bool IsEnabled = true,
+    int? ExpectedVersion = null);

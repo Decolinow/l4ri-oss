@@ -43,9 +43,26 @@ spec:
   {{- if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
-  {{- with .Values.api.strategy }}
+  {{- /* A rolling update starts the new pod while the old one still holds its volume: on a second node a ReadWriteOnce claim cannot be
+      attached there (a ReadWriteOncePod claim not even on the same node) and the rollout never ends. The old pod stops first instead.
+      rollingUpdate: null removes the defaults an earlier RollingUpdate left on the live Deployment, which Recreate refuses. */}}
+  {{- $recreate := false }}
+  {{- range $volume := list .Values.api.storage.persistence .Values.api.workspace.persistence }}
+    {{- $modes := $volume.accessModes | default list }}
+    {{- if $volume.existingClaim }}
+      {{- $modes = list ($volume.existingClaimAccessMode | default "") }}
+    {{- end }}
+    {{- if and $volume.enabled (not (has "ReadWriteMany" $modes)) (or (has "ReadWriteOncePod" $modes) (and (has "ReadWriteOnce" $modes) (not $volume.singleNodeCluster))) }}
+      {{- $recreate = true }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.api.strategy }}
   strategy:
-    {{- toYaml . | nindent 4 }}
+    {{- toYaml .Values.api.strategy | nindent 4 }}
+  {{- else if $recreate }}
+  strategy:
+    type: Recreate
+    rollingUpdate: null
   {{- end }}
   selector:
     matchLabels:
@@ -59,7 +76,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: api
       annotations:
-        checksum/config: {{ toJson (dict "config" .Values.api.config "environment" .Values.api.environment "observability" .Values.observability.stack "scrapePort" (include "l4ri-app.obs.scrapePort" .)) | sha256sum }}
+        checksum/config: {{ include (print $.Template.BasePath "/api-configmap.yaml") . | sha256sum }}
         checksum/secrets-ref: {{ toJson (dict "secretName" $secretName "rolloutNonce" .Values.api.secrets.rolloutNonce) | sha256sum }}
         checksum/extensions-ref: {{ toJson (dict "envNames" $extraEnvNames "envFrom" .Values.api.extraEnvFrom "rolloutNonce" .Values.api.extensionRolloutNonce) | sha256sum }}
         {{- if include "l4ri-app.mongodb.internal" . }}
@@ -82,8 +99,14 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.api.serviceAccountName }}
-      serviceAccountName: {{ . | quote }}
+      {{- if .Values.api.serviceAccountName }}
+      serviceAccountName: {{ .Values.api.serviceAccountName | quote }}
+      {{- else }}
+      # Nothing here calls the Kubernetes API; name a ServiceAccount to have its token mounted.
+      automountServiceAccountToken: false
+      {{- end }}
+      {{- with .Values.api.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ int . }}
       {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -351,6 +374,11 @@ spec:
               mountPath: /etc/lari/mongo-tls
               readOnly: true
             {{- end }}
+            {{- if .Values.mongodb.backup.apiStatus.enabled }}
+            - name: mongodb-backups
+              mountPath: /var/lib/lari/backups
+              readOnly: true
+            {{- end }}
             {{- with .Values.api.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -391,6 +419,12 @@ spec:
         {{- end }}
         {{- if include "l4ri-app.mongodb.tlsEnabled" . }}
         {{- include "l4ri-app.mongodb.caVolume" . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.mongodb.backup.apiStatus.enabled }}
+        - name: mongodb-backups
+          persistentVolumeClaim:
+            claimName: {{ .Values.mongodb.backup.persistence.existingClaim | quote }}
+            readOnly: true
         {{- end }}
         {{- with .Values.api.extraVolumes }}
         {{- tpl (toYaml .) $ | nindent 8 }}

@@ -94,6 +94,10 @@ public sealed class PrefixedObjectStorage : IObjectStorage
         => _inner.OpenReadAsync(Full(StorageKeyValidator.Validate(key)), cancellationToken);
 
     /// <inheritdoc />
+    public Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+        => _inner.OpenReadAsync(Full(StorageKeyValidator.Validate(key)), offset, length, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<StoredObjectInfo?> GetInfoAsync(string key, CancellationToken cancellationToken = default)
     {
         var logical = StorageKeyValidator.Validate(key);

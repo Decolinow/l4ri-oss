@@ -256,6 +256,20 @@ public sealed class GeminiSpeechClientTests
         Assert.NotNull(result.Content);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task A5xxIsAnUnknownOutcomeAndTheSpeechIsSentOnce(HttpStatusCode status)
+    {
+        var handler = Script(_ => HttpResponses.Status(status), Ok(Answer(Pcm)));
+
+        var exception = await Assert.ThrowsAsync<GeminiException>(() => Client(handler).SynthesizeAsync(Request(), Token));
+
+        Assert.True(exception.IsOutcomeUnknown);
+        Assert.False(exception.IsRetryable);
+        Assert.Single(handler.Requests);
+    }
+
     [Fact]
     public async Task ATimeoutAfterTheRequestWasSentIsAnUnknownOutcomeAndNeverReplayed()
     {
@@ -403,5 +417,23 @@ public sealed class GeminiSpeechClientTests
         Assert.Contains("DefaultVoiceId", names);
         Assert.Contains("SpeechTimeoutSeconds", names);
         Assert.DoesNotContain(descriptor.Parameters, p => p.Name != "ApiKey" && p.IsSecret);
+    }
+
+    [Fact]
+    public void SpeechIsOffUntilTheHostRegistersTheMediaModule()
+    {
+        var chatOnly = new ServiceCollection();
+        chatOnly.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        chatOnly.AddLogging();
+        chatOnly.AddGoogleGeminiChat();
+        using var chatProvider = chatOnly.BuildServiceProvider();
+        Assert.Empty(chatProvider.GetServices<ISpeechSynthesisClientFactory>());
+
+        var both = new ServiceCollection();
+        both.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        both.AddLogging();
+        both.AddGoogleGemini();
+        using var bothProvider = both.BuildServiceProvider();
+        Assert.Single(bothProvider.GetServices<ISpeechSynthesisClientFactory>());
     }
 }

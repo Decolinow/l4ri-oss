@@ -30,16 +30,16 @@ The export works **per closed UTC day and dataset**, not with a timestamp cursor
 - the day state was deleted: the administrator's [repricing](../core/billing-and-pricing.md#usage-analytics) deletes the export state of every day whose costs it changed, so the next run writes those days again;
 - the schema version differs, or the run is forced.
 
-Writing a day again overwrites the same deterministic file names, deletes leftover `part-*` files of the earlier version and then writes the manifest with the next version. The state of a day is saved last and holds the rows actually written, so a row that arrives while the day is being read makes the next run export the day again. A failure in the middle of a day leaves no state for that day; the run ends for the tenant and the next run resumes, and the final file set equals an uninterrupted run. A day with no rows of a dataset writes no file for it.
+Writing a day again writes new parts whose names carry the next manifest version (`part-v2-000001.parquet`), so it never overwrites a file the manifest in force lists; it then writes the manifest with that version and deletes the parts that are no longer listed (the earlier version's parts, and any file a failed run left) only after the manifest is stored. A reader that holds the old manifest keeps finding every part it lists until the new manifest replaces it, and a failure before the manifest leaves the day as it was. The names are still deterministic for one version: a retry of a failed run reuses the same version and the same names. The state of a day is saved last and holds the rows actually written, so a row that arrives while the day is being read makes the next run export the day again. A failure in the middle of a day leaves no state for that day; the run ends for the tenant and the next run resumes, and the final file set equals an uninterrupted run. A day with no rows of a dataset writes no file for it. **Late rows on a purged day.** Once the raw-row retention has deleted the rows of a day (the day is before the tenant's `RawPurgedBefore`), a ledger or generation row that shows up on it later is not exported: the raw read of that day would hold only that row, and writing the day again would replace the full file with it. The day keeps its exported files and manifest, the run logs a warning with the number of rows found and the number exported, and a forced run does the same.
 
 ## Layout
 
 The keys are logical keys; `<prefix>` is `Billing:Export:Prefix` (default `usage`).
 
 ```
-<prefix>/v1/dataset=ledger/date=2026-11-25/part-000001.parquet
-<prefix>/v1/dataset=generation/date=2026-11-25/part-000001.parquet
-<prefix>/v1/dataset=rollup/date=2026-11-25/part-000001.parquet
+<prefix>/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet
+<prefix>/v1/dataset=generation/date=2026-11-25/part-v1-000001.parquet
+<prefix>/v1/dataset=rollup/date=2026-11-25/part-v1-000001.parquet
 <prefix>/v1/_manifest/date=2026-11-25.json
 ```
 
@@ -47,14 +47,14 @@ The folders follow the Hive convention (`dataset=` and `date=`), so DuckDB, Spar
 
 The schema version is in the path (`v1`). Inside a version only new nullable columns are added; a renamed, removed or re-typed column starts `v2` in a new path and the `v1` path stays in place. The exporter writes the current version only. Every file carries the key-value metadata `lari.schema_version`, `lari.dataset`, `lari.tenant_id`, `lari.day`, `lari.exported_at`, `lari.row_count` (the rows of that file) and `lari.user_key_algorithm` (`hmac-sha256-hex`).
 
-**The manifest** of a day is written last. A consumer that needs a consistent day reads the manifest first and the parts it lists; a consumer that globs the folders sees new parts as soon as they are written, which for one day is eventually consistent.
+**The manifest** of a day is written last, and the parts it lists are never overwritten (a later version has other names). A consumer that needs a consistent day reads the manifest first and the parts it lists; a consumer that globs the folders can see the parts of two versions of a day for a short time (new parts before the manifest, old parts until they are deleted after it), so it should glob through the manifest, or take the highest `part-v<N>-` of the day.
 
 ```json
 {
   "schema": 1, "tenantId": "t1", "date": "2026-11-25", "version": 3, "exportedAt": "2026-11-26T02:31:05Z",
   "reason": "late-rows", "userKeyAlgorithm": "hmac-sha256-hex",
   "datasets": { "ledger": { "rows": 11204, "parts": [ {
-      "key": "usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet", "rows": 11204, "bytes": 912345,
+      "key": "usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet", "rows": 11204, "bytes": 912345,
       "minTimestamp": "2026-11-25T00:00:00.012Z", "maxTimestamp": "2026-11-25T23:59:58.901Z" } ] } }
 }
 ```
@@ -67,7 +67,7 @@ The schema version is in the path (`v1`). Inside a version only new nullable col
 
 | Dataset | Columns |
 | --- | --- |
-| `ledger` | `tenant_id` string R; `id` string R; `timestamp` timestamp R; `purpose` string R (the enum name); `user_key` string O; `session_id`, `run_id`, `root_run_id`, `agent_id` string O; `provider` string O (the provider of the priced model); `executor` string O; `model` string O; `collection` string O; `tokens` int64 R; `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_1h_tokens`, `reasoning_tokens` int64 O; `cost` decimal O; `currency` string O; `repriced_at` timestamp O; `is_estimated`, `is_partial`, `usage_unavailable` boolean R |
+| `ledger` | `tenant_id` string R; `id` string R; `timestamp` timestamp R; `purpose` string R (the enum name); `user_key` string O; `session_id`, `run_id`, `root_run_id`, `agent_id` string O; `provider` string O (the provider of the priced model); `executor` string O; `model` string O; `collection` string O; `tokens` int64 R; `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_1h_tokens`, `reasoning_tokens` int64 O; `cost` decimal O; `currency` string O; `repriced_at` timestamp O; `is_estimated`, `is_partial`, `usage_unavailable` boolean R; `service_tier` string O (the tier the provider served the call in: `priority`, `flex`, `reserved`, `default`; null when it reported none, and absent from files written before this column) |
 | `generation` | `tenant_id` string R; `id` string R; `timestamp` timestamp R; `user_key` string O; `session_id`, `run_id`, `agent_id` string O; `operation` string R (full, for example `image:per_image`); `kind` string R (before the first colon); `unit` string O (after it); `provider` string R; `model_id` string O; `units`, `unit_cost` decimal R; `total_cost` decimal O (null when the call could not be priced: an unknown cost is never exported as zero); `currency` string R (`USD` when the row has none); `unpriced` boolean R (an unpriced row has `operation` equal to its kind, no `unit`, and zero units) |
 | `rollup` | `tenant_id` string R; `day` date R; `kind` string R (`Ledger`, `Generation`, `SessionsStarted`); `user_key` string O; `agent_id`, `provider`, `model`, `executor`, `operation`, `currency` string O; `purpose` string O (the enum name); `calls`, `tokens`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_1h_tokens`, `reasoning_tokens`, `unpriced_calls`, `unavailable_calls`, `estimated_calls`, `partial_calls`, `sessions` int64 R; `cost`, `units` decimal R; `rolled_at` timestamp R; `schema_version` int32 R |
 

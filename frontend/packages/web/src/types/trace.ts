@@ -12,6 +12,7 @@ export type TraceStepOutcome =
   | 'failure'
   | 'cancelled'
   | 'awaiting-approval'
+  | 'awaiting-input'
   | 'denied'
   | 'budget-alert'
   | 'budget-exceeded'
@@ -47,7 +48,7 @@ export interface RunTrace {
   parentRunId?: string;
   tenantId?: string;
   steps: TraceStep[];
-  state: 'idle' | 'loading' | 'streaming' | 'awaiting-approval' | 'completed' | 'failed' | 'cancelled' | 'finished';
+  state: 'idle' | 'loading' | 'streaming' | 'awaiting-approval' | 'awaiting-input' | 'completed' | 'failed' | 'cancelled' | 'finished';
   lastSequence: number;
 }
 
@@ -58,6 +59,8 @@ export const EVENT_TYPE_OUTCOME: Record<AgentRunEventType, TraceStepOutcome> = {
   [AgentRunEventType.ContextAssemblyStarted]: 'progress',
   [AgentRunEventType.RetrievalCompleted]: 'success',
   [AgentRunEventType.ModelRequestStarted]: 'progress',
+  [AgentRunEventType.OutputCheckStarted]: 'progress',
+  [AgentRunEventType.OutcomeEvaluated]: 'info',
   [AgentRunEventType.OutputDeltaProduced]: 'progress',
   [AgentRunEventType.ReasoningDeltaProduced]: 'progress',
   [AgentRunEventType.ToolCallRequested]: 'progress',
@@ -90,10 +93,14 @@ export const EVENT_TYPE_OUTCOME: Record<AgentRunEventType, TraceStepOutcome> = {
   [AgentRunEventType.BackgroundActionFailed]: 'failure',
   [AgentRunEventType.BackgroundActionCancelled]: 'cancelled',
   [AgentRunEventType.BackgroundActionExpired]: 'info',
+  [AgentRunEventType.BackgroundActionProgress]: 'progress',
   // A hook that fails only skips: it is a warning, never a failure of the run.
   [AgentRunEventType.HookStarted]: 'info',
   [AgentRunEventType.HookCompleted]: 'success',
   [AgentRunEventType.HookFailed]: 'warning',
   [AgentRunEventType.ApprovalDecided]: 'info',
   [AgentRunEventType.SkillRestored]: 'skill',
+  [AgentRunEventType.GenerationRecorded]: 'info',
+  [AgentRunEventType.UserQuestionAsked]: 'awaiting-input',
+  [AgentRunEventType.UserQuestionAnswered]: 'info',
 };

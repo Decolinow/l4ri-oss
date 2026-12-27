@@ -1,16 +1,48 @@
 import React, { useMemo, useState } from 'react';
-import { Flex, Input, InputNumber, Select, Switch, Typography } from 'antd';
+import { Button, Flex, Input, Select, Switch, Typography } from 'antd';
 import { LariComboSelect } from '../../design-system/components/LariComboSelect';
 import type { ModuleModelOption, ModuleParameterDefinition, ModuleParameterType } from '../../types';
+import { t } from '../../i18n';
+import { LariNumberInput } from '../../design-system/components/LariNumberInput';
 
 const CUSTOM_MODEL = '__custom-model__';
 const URL_PROTOCOLS = ['http:', 'https:', 'ws:', 'wss:'];
+
+/** What the server answers for a secret that has a value; the value itself is never sent. */
+const SAVED_SECRET = '****';
+/** The draft of a saved secret the person chose to remove. */
+const REMOVE_SECRET = '\u0000remove';
+
+/**
+ * The value to send for a parameter, or null when there is nothing to save. A saved secret whose replacement was left empty
+ * is kept: only "Remove" clears it.
+ */
+export function moduleParameterChange(parameter: ModuleParameterDefinition, draft: string): string | null {
+  if (parameter.isHostPinned || draft === (parameter.value ?? '')) return null;
+  if (parameter.isSecret && parameter.value === SAVED_SECRET) {
+    if (draft === REMOVE_SECRET) return '';
+    if (draft === '') return null;
+  }
+  return draft;
+}
 
 /** Where the model list of a catalog-backed parameter stands. */
 export type ModelOptionsState =
   | { status: 'loading' }
   | { status: 'unavailable' }
   | { status: 'ready'; models: ModuleModelOption[] };
+
+/** The model lists of a dialog by the kind they were asked for; the default list of the module has no entry here. */
+export type ModelOptionsByKind = Record<string, ModelOptionsState>;
+
+/** Reads the model list a parameter shows: the list of its kind when it names one, else the default list of the module. */
+export function modelOptionsFor(
+  parameter: ModuleParameterDefinition,
+  defaults: ModelOptionsState | undefined,
+  byKind: ModelOptionsByKind | undefined,
+): ModelOptionsState | undefined {
+  return parameter.modelKind ? byKind?.[parameter.modelKind] : defaults;
+}
 
 /** The type a parameter is rendered with: the declared one, or free text for an API that declares none. */
 export function effectiveParameterType(parameter: ModuleParameterDefinition): ModuleParameterType | undefined {
@@ -34,8 +66,10 @@ function matchesPattern(parameter: ModuleParameterDefinition, text: string): boo
 }
 
 function patternMessage(parameter: ModuleParameterDefinition): string {
-  const allowed = parameter.allowedValues?.length ? ` or one of: ${parameter.allowedValues.map((option) => option.value).join(', ')}` : '';
-  return `${parameter.displayName} must use the format ${parameter.formatHint ?? parameter.validationPattern}${allowed}.`;
+  const values = { name: parameter.displayName, format: String(parameter.formatHint ?? parameter.validationPattern) };
+  return parameter.allowedValues?.length
+    ? t('{name} must use the format {format} or one of: {options}.', { ...values, options: parameter.allowedValues.map((option) => option.value).join(', ') })
+    : t('{name} must use the format {format}.', values);
 }
 
 function isAllowedUrl(value: string): boolean {
@@ -57,26 +91,28 @@ export function validateModuleParameter(parameter: ModuleParameterDefinition, va
   if (!text || parameter.isHostPinned || parameter.typeInferred) return null;
   switch (effectiveParameterType(parameter)) {
     case 'bool':
-      return text.toLowerCase() === 'true' || text.toLowerCase() === 'false' ? null : `${parameter.displayName} must be on or off.`;
+      return text.toLowerCase() === 'true' || text.toLowerCase() === 'false' ? null : t('{name} must be on or off.', { name: parameter.displayName });
     case 'int':
     case 'decimal': {
       const number = Number(text);
       if (!Number.isFinite(number) || (parameter.type === 'int' && !Number.isInteger(number))) {
-        return `${parameter.displayName} must be ${parameter.type === 'int' ? 'a whole number' : 'a number'}.`;
+        return parameter.type === 'int'
+          ? t('{name} must be a whole number.', { name: parameter.displayName })
+          : t('{name} must be a number.', { name: parameter.displayName });
       }
-      if (parameter.min != null && number < parameter.min) return `${parameter.displayName} must be at least ${parameter.min}.`;
-      if (parameter.max != null && number > parameter.max) return `${parameter.displayName} must be at most ${parameter.max}.`;
+      if (parameter.min != null && number < parameter.min) return t('{name} must be at least {min}.', { name: parameter.displayName, min: parameter.min });
+      if (parameter.max != null && number > parameter.max) return t('{name} must be at most {max}.', { name: parameter.displayName, max: parameter.max });
       return null;
     }
     case 'enum':
       if (!parameter.allowedValues?.length) return null;
       if (parameter.allowedValues.some((option) => option.value.toLowerCase() === text.toLowerCase())) return null;
       if (parameter.allowCustomValue) return matchesPattern(parameter, text) ? null : patternMessage(parameter);
-      return `${parameter.displayName} must be one of: ${parameter.allowedValues.map((option) => option.value).join(', ')}.`;
+      return t('{name} must be one of: {options}.', { name: parameter.displayName, options: parameter.allowedValues.map((option) => option.value).join(', ') });
     case 'string':
       return matchesPattern(parameter, text) ? null : patternMessage(parameter);
     case 'url':
-      return isAllowedUrl(text) ? null : `${parameter.displayName} must be an absolute http or https URL.`;
+      return isAllowedUrl(text) ? null : t('{name} must be an absolute http or https URL.', { name: parameter.displayName });
     default:
       return null;
   }
@@ -90,7 +126,7 @@ function legacyInputType(parameter: ModuleParameterDefinition): 'password' | 'ur
 }
 
 function modelLabel(model: ModuleModelOption): string {
-  const deprecated = model.lifecycle && /deprecat|retir/i.test(model.lifecycle) ? ' (deprecated)' : '';
+  const deprecated = model.lifecycle && /deprecat|retir/i.test(model.lifecycle) ? ` ${t('(deprecated)')}` : '';
   return model.name && model.name !== model.id ? `${model.name} (${model.id})${deprecated}` : `${model.id}${deprecated}`;
 }
 
@@ -120,14 +156,14 @@ function ModelCatalogField({
       onChange={onChange}
       options={comboOptions}
       allowCustom={parameter.allowCustomValue !== false}
-      customLabel="Custom model id…"
-      customPlaceholder="Enter the model id"
-      customAriaLabel={`${parameter.displayName} (custom model id)`}
-      emptyHint="The model list is not available yet. Enable the module and save its credentials, then reopen this dialog to choose from the provider's models, or type a model id."
+      customLabel={t('Custom model id…')}
+      customPlaceholder={t('Enter the model id')}
+      customAriaLabel={t('{name} (custom model id)', { name: parameter.displayName })}
+      emptyHint={t("The model list is not available yet. Enable the module and save its credentials, then reopen this dialog to choose from the provider's models, or type a model id.")}
       loading={!options || options.status === 'loading'}
       allowClear={!parameter.isRequired}
       required={parameter.isRequired && !parameter.isHostPinned}
-      placeholder={parameter.defaultValue ?? 'Select a model'}
+      placeholder={parameter.defaultValue ?? t('Select a model')}
       disabled={disabled}
       autoFocus={autoFocus}
     />
@@ -157,14 +193,15 @@ export function ModuleParameterField({
   disabled,
   autoFocus,
   modelOptions,
-}: FieldProps & { modelOptions?: ModelOptionsState }) {
+  modelOptionsByKind,
+}: FieldProps & { modelOptions?: ModelOptionsState; modelOptionsByKind?: ModelOptionsByKind }) {
   const type = effectiveParameterType(parameter);
   if (parameter.isHostPinned) {
     // A value the host owns is shown, not offered for editing: no field, no placeholder, and a secret never shows its value.
     const hasValue = value.trim() !== '';
     const text = parameter.isSecret
-      ? (hasValue ? 'Set (hidden)' : 'Not set')
-      : (hasValue ? `${value}${parameter.unit ? ` ${parameter.unit}` : ''}` : 'Not set');
+      ? (hasValue ? t('Set (hidden)') : t('Not set'))
+      : (hasValue ? `${value}${parameter.unit ? ` ${parameter.unit}` : ''}` : t('Not set'));
     return <output id={inputId} className="lari-readonly-value">{text}</output>;
   }
   const isLocked = disabled;
@@ -172,9 +209,30 @@ export function ModuleParameterField({
   const error = validateModuleParameter(parameter, value);
   const common = { parameter, inputId, value, onChange, disabled: isLocked, autoFocus };
 
+  const hasSavedSecret = parameter.isSecret && parameter.value === SAVED_SECRET;
+  // A saved secret is never put in a field: typing there would add to the mask and save that as the key.
+  if (hasSavedSecret && (value === SAVED_SECRET || value === REMOVE_SECRET)) {
+    const removing = value === REMOVE_SECRET;
+    return (
+      <Flex gap={8} align="center" wrap>
+        <output id={inputId} className="lari-readonly-value">{removing ? t('Removed when you save') : t('Saved (hidden)')}</output>
+        {removing ? (
+          <Button size="small" disabled={disabled} onClick={() => onChange(SAVED_SECRET)}>{t('Keep it')}</Button>
+        ) : (
+          <>
+            <Button size="small" disabled={disabled} aria-label={t('Replace {name}', { name: parameter.displayName })} onClick={() => onChange('')}>{t('Replace')}</Button>
+            {!parameter.isRequired && (
+              <Button size="small" type="text" danger disabled={disabled} aria-label={t('Remove {name}', { name: parameter.displayName })} onClick={() => onChange(REMOVE_SECRET)}>{t('Remove')}</Button>
+            )}
+          </>
+        )}
+      </Flex>
+    );
+  }
+
   let control: React.ReactNode;
   if (parameter.optionsSource === 'model-catalog') {
-    control = <ModelCatalogField {...common} options={modelOptions} />;
+    control = <ModelCatalogField {...common} options={modelOptionsFor(parameter, modelOptions, modelOptionsByKind)} />;
   } else if (type === 'bool') {
     control = (
       <Switch
@@ -187,7 +245,7 @@ export function ModuleParameterField({
     );
   } else if (type === 'int' || type === 'decimal') {
     control = (
-      <InputNumber
+      <LariNumberInput
         id={inputId}
         aria-label={parameter.displayName}
         className="lari-u-width-100-percent"
@@ -212,10 +270,10 @@ export function ModuleParameterField({
         onChange={onChange}
         options={(parameter.allowedValues ?? []).map((option) => ({ value: option.value, label: option.label }))}
         allowCustom={Boolean(parameter.allowCustomValue)}
-        customPlaceholder={parameter.formatHint ?? 'Enter a value'}
+        customPlaceholder={parameter.formatHint ?? t('Enter a value')}
         status={error ? 'error' : undefined}
         allowClear={!parameter.isRequired}
-        placeholder={parameter.defaultValue ?? 'Select a value'}
+        placeholder={parameter.defaultValue ?? t('Select a value')}
         disabled={isLocked}
         autoFocus={autoFocus}
       />
@@ -228,7 +286,7 @@ export function ModuleParameterField({
         mode="tags"
         className="lari-u-width-100-percent"
         tokenSeparators={[',']}
-        placeholder={parameter.defaultValue ?? 'Type a value and press Enter'}
+        placeholder={parameter.defaultValue ?? t('Type a value and press Enter')}
         disabled={isLocked}
         value={parseListValue(value)}
         open={false}
@@ -247,12 +305,12 @@ export function ModuleParameterField({
         type={inputType}
         required={parameter.isRequired && !parameter.isHostPinned}
         autoComplete={parameter.isSecret ? 'new-password' : undefined}
-        placeholder={parameter.defaultValue ?? parameter.formatHint ?? (parameter.isSecret ? 'Enter secret value' : 'Enter value')}
+        placeholder={parameter.defaultValue ?? parameter.formatHint ?? (parameter.isSecret ? t('Enter secret value') : t('Enter value'))}
         value={value}
         status={error ? 'error' : undefined}
         onChange={(event) => onChange(event.target.value)}
         disabled={isLocked}
-        autoFocus={autoFocus}
+        autoFocus={autoFocus || hasSavedSecret}
       />
     );
   }
@@ -261,6 +319,12 @@ export function ModuleParameterField({
   return (
     <>
       <div>{control}</div>
+      {hasSavedSecret && (
+        <Flex gap={8} align="center" wrap>
+          <Typography.Text type="secondary">{t('Leave empty to keep the saved value.')}</Typography.Text>
+          <Button size="small" type="link" disabled={disabled} onClick={() => onChange(SAVED_SECRET)}>{t('Cancel')}</Button>
+        </Flex>
+      )}
       {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
     </>
   );

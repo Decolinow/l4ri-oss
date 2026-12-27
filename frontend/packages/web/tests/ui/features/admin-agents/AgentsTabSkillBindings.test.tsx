@@ -113,6 +113,6 @@ describe('AgentsTab skill bindings', () => {
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
 
-    expect(await screen.findByText('No skills are available for this tenant.')).toBeInTheDocument();
+    expect(await screen.findByText('No skills are available for this organization.')).toBeInTheDocument();
   });
 });

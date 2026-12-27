@@ -3,11 +3,14 @@
 // Usage: node scripts/real-tests/run.mjs --url <host> [--suite all|smoke|...] [options]
 // Credentials come from the environment only: LARI_URL, LARI_TEST_USER, LARI_TEST_PASSWORD, LARI_TENANT (default "default").
 import { parseArgs } from 'node:util';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ApiClient } from './lib/client.mjs';
 import { Context } from './lib/context.mjs';
 import { EndScenario, FAILED, Scenario, failedResult, printScenario, printSummary, writeReports } from './lib/report.mjs';
+import * as accounts from './lib/accounts.mjs';
+import * as util from './lib/util.mjs';
 import { errorMessage, redactor } from './lib/util.mjs';
 import { validateCorpus } from './lib/corpus.mjs';
 import { Fixtures, deleteDemoObjects, isCapRefusal, isTmpName, printFixtures, printSpendCap } from './lib/fixtures.mjs';
@@ -19,10 +22,28 @@ const SUITES = ['smoke', 'providers', 'tools', 'agents', 'skills', 'hooks', 'app
 const ALL = SUITES.filter((suite) => suite !== 'persistence');
 const FILE_OF = { observability: 'observability-dashboards', 'long-input': 'long-input', auth: 'auth-extras', chat: 'chat-extras', admin: 'admin-extras', access: 'access-profiles', 'rag-extras': 'rag-extras', 'mcp-oauth': 'mcp-oauth', cli: 'cli-agent' };
 
+/** The suites of the extra folders (OC-1): every `<dir>/<suite>.mjs`, except `*.test.mjs` and `_*.mjs` (helpers), as name to file. */
+function externalSuites(folders) {
+  const found = new Map();
+  for (const folder of folders) {
+    const directory = resolve(folder);
+    if (!existsSync(directory) || !statSync(directory).isDirectory()) throw new UsageError(`No scenarios folder at ${directory}.`);
+    for (const file of readdirSync(directory).sort()) {
+      if (!file.endsWith('.mjs') || file.endsWith('.test.mjs') || file.startsWith('_')) continue;
+      const name = file.slice(0, -'.mjs'.length);
+      if (SUITES.includes(name) || name === 'all' || found.has(name)) throw new UsageError(`The suite '${name}' of ${directory} already exists. Give it another file name.`);
+      found.set(name, join(directory, file));
+    }
+  }
+  return found;
+}
+
 const HELP = `Usage: node scripts/real-tests/run.mjs --url <host> [options]
 
   --url <url>              Host to test (or LARI_URL). Required; there is no default.
   --suite <name[,name]>    all (default) | ${SUITES.join(' | ')}
+  --scenarios-dir <dir>    Extra suites folder of another repository (repeatable; or LARI_REAL_TESTS_SCENARIOS_DIR, a path list).
+                           Every <dir>/<suite>.mjs is a suite; scenarios reach the harness helpers through ctx.lib.
   --provider <name>        Chat provider module for the model-backed suites (anthropic, google-gemini, openrouter, local-echo).
                            Default: the first configured one of anthropic, google-gemini, openrouter, then local-echo.
   --exclude-provider <n[,n]>  Treat these provider modules as not configured for this run (for example one without credit).
@@ -52,6 +73,7 @@ async function main() {
     options: {
       url: { type: 'string' },
       suite: { type: 'string', default: 'all' },
+      'scenarios-dir': { type: 'string', multiple: true },
       provider: { type: 'string' },
       model: { type: 'string' },
       'embedding-module': { type: 'string' },
@@ -80,13 +102,15 @@ async function main() {
     return;
   }
 
+  const external = externalSuites(args['scenarios-dir'] ?? (process.env.LARI_REAL_TESTS_SCENARIOS_DIR ?? '').split(delimiter).filter(Boolean));
+  const known = [...SUITES, ...external.keys()];
   const requested = args.suite.split(',').map((name) => name.trim()).filter(Boolean);
-  const suites = requested.includes('all') ? [...new Set([...ALL, ...requested.filter((name) => name !== 'all')])] : requested;
-  for (const suite of suites) if (!SUITES.includes(suite)) throw new UsageError(`Unknown suite '${suite}'. Known: all, ${SUITES.join(', ')}.`);
+  const suites = requested.includes('all') ? [...new Set([...ALL, ...external.keys(), ...requested.filter((name) => name !== 'all')])] : requested;
+  for (const suite of suites) if (!known.includes(suite)) throw new UsageError(`Unknown suite '${suite}'. Known: all, ${known.join(', ')}.`);
 
   const modules = [];
   for (const suite of suites) {
-    const imported = await import(`./scenarios/${FILE_OF[suite] ?? suite}.mjs`);
+    const imported = await import(external.has(suite) ? pathToFileURL(external.get(suite)).href : `./scenarios/${FILE_OF[suite] ?? suite}.mjs`);
     modules.push({ suite, scenarios: imported.scenarios });
   }
   if (args.list) {
@@ -109,6 +133,8 @@ async function main() {
 
   const client = new ApiClient({ url, tenant, user, password });
   const ctx = new Context({ client, args });
+  // Modules of another repository cannot import `lib/` by a relative path: the helpers travel in the context.
+  ctx.lib = { ApiClient, accounts, util };
   if (suites.includes('persistence') && args.phase === 'prepare') ctx.keep = true;
   const startedAt = new Date().toISOString();
   const reportDir = resolve(args.report ?? join(here, 'reports', ctx.stamp));

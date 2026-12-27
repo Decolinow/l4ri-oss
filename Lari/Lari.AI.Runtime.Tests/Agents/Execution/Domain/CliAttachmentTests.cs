@@ -61,7 +61,7 @@ public sealed class CliAttachmentTests : IDisposable
         {
             ExecutionKind = AgentExecutionKinds.Codex, ExecutionProfileId = "p", ProviderConnectionId = "c", ModelId = "m1"
         }, new AgentRunRequest(AgentId.Create(), "hello") { TenantId = "t", UserId = "u1", SessionId = "s1", AttachmentFileIds = fileIds },
-        AgentRunId.Create(), RuntimeLimits.Default);
+        AgentRunId.Create(), RuntimeLimits.Default) { ToolGateway = new CliAllowedWorkspaceGateway() };
 
     private static Task<CliExecutionPlan> Plan(CliAgentOptions options, FakeFiles files, params string[] ids) =>
         new CatalogCliExecutionPlanResolver(options.BuildCatalog(), new DefaultCliExecutionPlanFactory(options, null, null, files))
@@ -190,7 +190,7 @@ public sealed class CliAttachmentTests : IDisposable
     {
         var workspace = Path.Combine(_root, "ws");
         Directory.CreateDirectory(Path.Combine(workspace, "attachments"));
-        var gateway = new CliWorkspaceToolGateway(null, workspace, new CliWorkspaceOptions { Enabled = true }, null, "t", "u1", "s1", "profile-1\n1");
+        var gateway = new CliWorkspaceToolGateway(new CliAllowedWorkspaceGateway(), workspace, new CliWorkspaceOptions { Enabled = true }, null, "t", "u1", "s1", "profile-1\n1");
 
         var outcome = await gateway.CallAsync("workspace_write_file", "{\"path\":\"attachments/01-notes.txt\",\"content\":\"x\"}", CancellationToken.None);
 

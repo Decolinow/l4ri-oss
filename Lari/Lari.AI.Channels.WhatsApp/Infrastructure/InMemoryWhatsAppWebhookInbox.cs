@@ -11,7 +11,7 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure;
 /// processing columns) so the webhook contract is exercised identically; the
 /// Postgres schema lives in <c>Infrastructure/Schema/</c>.
 /// </summary>
-public sealed class InMemoryWhatsAppWebhookInbox : IWhatsAppWebhookInbox, IWhatsAppInboxStore
+public sealed class InMemoryWhatsAppWebhookInbox : IWhatsAppWebhookInbox, IWhatsAppInboxStore, IWhatsAppContentStore
 {
     private readonly ConcurrentDictionary<string, StoredWebhook> _byHash =
         new(StringComparer.Ordinal);
@@ -136,6 +136,43 @@ public sealed class InMemoryWhatsAppWebhookInbox : IWhatsAppWebhookInbox, IWhats
         _inFlight.TryRemove(payloadHash, out _);
 
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<WhatsAppStoredMessage>> ListBySubjectAsync(
+        IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<WhatsAppStoredMessage>>(
+            _byHash.Values.SelectMany(w => WhatsAppPayload.Messages(w.Payload, w.ReceivedAt, addresses)).ToArray());
+
+    /// <inheritdoc/>
+    public Task<int> EraseSubjectAsync(IReadOnlyCollection<WhatsAppSubjectAddress> addresses, CancellationToken cancellationToken)
+    {
+        var erased = 0;
+        foreach (var webhook in _byHash.Values)
+        {
+            var (changed, remaining) = WhatsAppPayload.Remove(webhook.Payload, addresses);
+            if (!changed) continue;
+            if (remaining is null) Forget(webhook.PayloadHash);
+            else _byHash[webhook.PayloadHash] = webhook with { Payload = remaining };
+            erased++;
+        }
+
+        return Task.FromResult(erased);
+    }
+
+    /// <inheritdoc/>
+    public Task<int> PurgeOlderThanAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        var old = _byHash.Values.Where(webhook => webhook.ReceivedAt < cutoff).ToArray();
+        foreach (var webhook in old) Forget(webhook.PayloadHash);
+        return Task.FromResult(old.Length);
+    }
+
+    private void Forget(string payloadHash)
+    {
+        _byHash.TryRemove(payloadHash, out _);
+        _processing.TryRemove(payloadHash, out _);
+        _inFlight.TryRemove(payloadHash, out _);
     }
 
     private bool IsRetryable(string payloadHash, int maxAttempts)

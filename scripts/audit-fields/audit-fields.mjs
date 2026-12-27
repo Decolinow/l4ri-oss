@@ -150,13 +150,29 @@ const HELPERS = {
   ReadOnlySecretParameter: { positional: ['name', 'display', 'description'], fixed: { required: false, secret: true, readOnly: true } },
 };
 
-function parseInitializer(text) {
+/** Numeric constants of the backend as `Class.Name`, to resolve a range bound written as a constant. */
+function collectNumericConstants(files) {
+  const constants = new Map();
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    const types = [...text.matchAll(/\b(?:class|record|struct)\s+(\w+)/g)];
+    for (const m of text.matchAll(/\bconst (?:int|long|double|decimal) (\w+)\s*=\s*(-?\d[\d_]*(?:\.\d+)?)[LlMmDd]?\s*;/g)) {
+      const type = types.filter((candidate) => candidate.index < m.index).pop()?.[1];
+      if (type) constants.set(`${type}.${m[1]}`, Number(m[2].replaceAll('_', '')));
+    }
+  }
+  return constants;
+}
+
+function parseInitializer(text, numericConstants) {
   const meta = {};
   const type = /\bType\s*=\s*ModuleParameterType\.(\w+)/.exec(text);
   if (type) meta.type = type[1];
+  // A literal or a `Class.Name` constant; anything else counts as no bound.
   const numeric = (key) => {
-    const m = new RegExp(`\\b${key}\\s*=\\s*(-?[\\d.]+)`).exec(text);
-    return m ? Number(m[1]) : undefined;
+    const m = new RegExp(`\\b${key}\\s*=\\s*(-?[\\d.]+|[A-Za-z_][\\w.]*)`).exec(text);
+    if (!m) return undefined;
+    return /^-?[\d.]/.test(m[1]) ? Number(m[1]) : numericConstants.get(m[1].split('.').slice(-2).join('.'));
   };
   meta.min = numeric('Min');
   meta.max = numeric('Max');
@@ -209,6 +225,7 @@ function resolveName(expression, file, constants, depth = 0) {
 export function scanDescriptors(root = repoRoot) {
   const files = walk(join(root, 'Lari'), (f) => f.endsWith('.cs') && !/Tests?[\\/]|\.Tests\.|Benchmarks/.test(f) && !/Lari\.AI\.Core[\\/]Modules[\\/]Domain/.test(f));
   const constants = collectConstants(files);
+  const numericConstants = collectNumericConstants(files);
   const result = [];
   let rawCount = 0;
   const callPattern = /(new ModuleParameterDefinition|(?<![\w.])(?:Parameter|SpeechParameter|ReadOnlyParameter|ReadOnlySecretParameter))\s*\(/g;
@@ -238,7 +255,7 @@ export function scanDescriptors(root = repoRoot) {
       });
       Object.assign(values, named);
       const descriptor = [...descriptors].reverse().find((d) => d.index < match.index);
-      const meta = parseInitializer(initializer);
+      const meta = parseInitializer(initializer, numericConstants);
       const field = (key) => (typeof values[key] === 'string' ? evaluate(values[key]) : { value: values[key] ?? null });
       const nameValue = field('name');
       const description = field('description');
@@ -320,6 +337,11 @@ export function classifyDescriptor(parameter) {
 
 const INPUT_TAGS = /<(Input\.TextArea|Input\.Password|Input\.Search|Input|AutoComplete|ComposerInput|LariTextField|LariTextArea|LariFormInput|LariFormTextarea|FormInput|FormTextarea|textarea|input)(?=[\s/>])/g;
 
+/** The English text of a translated prop (`t('Name')` is `Name`), so a field keeps its identity. */
+function untranslated(text) {
+  return text?.replace(/^\s*t\(\s*(['"])((?:\\.|(?!\1).)*)\1.*\)\s*$/s, '$2') ?? '';
+}
+
 function attribute(tag, name) {
   const quoted = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(tag);
   if (quoted) return quoted[1];
@@ -363,7 +385,7 @@ export function scanFrontend(root = repoRoot) {
       const value = attribute(tag, 'value') ?? attribute(tag, 'defaultValue') ?? '';
       const name = attribute(tag, 'name') ?? attribute(tag, 'id') ?? attribute(tag, 'data-testid') ?? '';
       const type = attribute(tag, 'type') ?? '';
-      const identity = (ariaLabel || label || placeholder || name || value || '(unnamed)').replace(/\s+/g, ' ').slice(0, 80);
+      const identity = ([ariaLabel, label, placeholder, name, value].map(untranslated).find(Boolean) || '(unnamed)').replace(/\s+/g, ' ').slice(0, 80);
       const fileRel = relative(root, file).replaceAll('\\', '/');
       result.push({
         file: fileRel,

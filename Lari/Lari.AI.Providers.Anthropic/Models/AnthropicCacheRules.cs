@@ -13,6 +13,7 @@ public static class AnthropicCacheRules
         ("claude-mythos-5", 512),
         ("claude-opus-5", 512),
         ("claude-sonnet-5-5", 512),
+        ("claude-sonnet-5-6", 512),
         ("claude-haiku-5-5", 512),
         ("claude-sonnet-5", 1024),
         ("claude-sonnet-4", 1024),

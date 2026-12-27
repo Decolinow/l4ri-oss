@@ -52,6 +52,11 @@ public sealed class UsageAnalyticsService : IUsageAnalyticsService
         CancellationToken cancellationToken = default,
         UsageReportSource source = UsageReportSource.Auto)
     {
+        // The window is a query parameter: the day loops add a day past its last one, which the calendar does not have after 9999-12-30.
+        var latest = new DateTimeOffset(9999, 12, 30, 23, 59, 59, TimeSpan.Zero);
+        var earliest = new DateTimeOffset(1, 1, 2, 0, 0, 0, TimeSpan.Zero);
+        if (until > latest) until = latest;
+        if (since < earliest) since = earliest;
         var firstDay = UsageRollupFold.DayOf(since);
         var lastDay = UsageRollupFold.DayOf(until);
         var windowEnd = until == DateTimeOffset.MaxValue ? until : until.AddTicks(1); // exclusive
@@ -63,16 +68,16 @@ public sealed class UsageAnalyticsService : IUsageAnalyticsService
         if (source == UsageReportSource.Auto && _options.RollupsEnabled && _rollups is not null && dayCount > 0)
         {
             var states = await _rollups.ListDayStatesAsync(tenantId, firstDay, lastDay, cancellationToken);
-            foreach (var state in states)
+            foreach (var state in await RolledUsageDays.ReadableAsync(_rollups, tenantId, states, cancellationToken))
             {
-                // A day is read from its rollup only when the window covers all of it and the rollup is clean.
+                // A day is read from its rollup only when the window covers all of it (and the rollup is one to read).
                 var dayStart = UsageRollupBuilder.StartOf(state.Day);
-                if (state.IsClean && since <= dayStart && windowEnd >= dayStart.AddDays(1)) rolled.Add(state.Day);
+                if (since <= dayStart && windowEnd >= dayStart.AddDays(1)) rolled.Add(state.Day);
             }
 
             if (rolled.Count > 0)
             {
-                accumulator.Add(await _rollups.ListRowsAsync(tenantId, rolled, cancellationToken));
+                accumulator.Add(await _rollups.MergeRowsAsync(tenantId, rolled, cancellationToken));
             }
         }
 

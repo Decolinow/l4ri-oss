@@ -1,3 +1,4 @@
+using DotNet.Testcontainers.Builders;
 using Testcontainers.MongoDb;
 using Testcontainers.Neo4j;
 using Testcontainers.PostgreSql;
@@ -16,6 +17,8 @@ namespace Lari.AI.Persistence.Integration.Tests;
 /// Neo4j, and Qdrant only when required. It never manages services in another
 /// repository or Kubernetes cluster. External services are used only when their
 /// <c>LARI_TEST_*</c> variable is set explicitly; there are no built-in endpoints.
+/// In <c>auto</c> mode a missing Docker runtime leaves the service unconfigured, so
+/// the tests that need it skip; any other container failure still fails the run.
 /// </remarks>
 public sealed class PersistenceIntegrationInfrastructureFixture : IAsyncLifetime
 {
@@ -40,11 +43,11 @@ public sealed class PersistenceIntegrationInfrastructureFixture : IAsyncLifetime
 
         try
         {
-            await ConfigureMongoAsync(mode);
-            await ConfigureRedisAsync(mode);
-            await ConfigurePostgresAsync(mode);
-            await ConfigureNeo4jAsync(mode);
-            await ConfigureQdrantAsync(mode);
+            await ConfigureUnlessDockerIsMissingAsync(mode, () => ConfigureMongoAsync(mode), IntegrationInfrastructure.ReportDockerUnavailable);
+            await ConfigureUnlessDockerIsMissingAsync(mode, () => ConfigureRedisAsync(mode), IntegrationInfrastructure.ReportDockerUnavailable);
+            await ConfigureUnlessDockerIsMissingAsync(mode, () => ConfigurePostgresAsync(mode), IntegrationInfrastructure.ReportDockerUnavailable);
+            await ConfigureUnlessDockerIsMissingAsync(mode, () => ConfigureNeo4jAsync(mode), IntegrationInfrastructure.ReportDockerUnavailable);
+            await ConfigureUnlessDockerIsMissingAsync(mode, () => ConfigureQdrantAsync(mode), IntegrationInfrastructure.ReportDockerUnavailable);
         }
         catch
         {
@@ -59,6 +62,21 @@ public sealed class PersistenceIntegrationInfrastructureFixture : IAsyncLifetime
             }
 
             throw;
+        }
+    }
+
+    internal static async Task ConfigureUnlessDockerIsMissingAsync(
+        PersistenceIntegrationInfrastructureMode mode,
+        Func<Task> configure,
+        Action onDockerMissing)
+    {
+        try
+        {
+            await configure();
+        }
+        catch (DockerUnavailableException) when (mode.ToleratesMissingDocker)
+        {
+            onDockerMissing();
         }
     }
 
@@ -146,6 +164,8 @@ public sealed class PersistenceIntegrationInfrastructureFixture : IAsyncLifetime
             .WithDatabase("postgres")
             .WithUsername("postgres")
             .WithPassword(PostgreSqlTestPassword)
+            // Every class that runs in parallel has its own pool, and the concurrency tests fill them: the default of 100 is not enough.
+            .WithCommand("-c", "max_connections=500")
             .Build();
         await _postgres.StartAsync();
         IntegrationInfrastructure.UsePostgres(_postgres.GetConnectionString());
@@ -278,6 +298,8 @@ internal readonly record struct PersistenceIntegrationInfrastructureMode(
     bool UsesContainers,
     bool RequiresAvailableServices)
 {
+    public bool ToleratesMissingDocker => UsesExternal && UsesContainers;
+
     public static PersistenceIntegrationInfrastructureMode Parse(string? value)
         => value?.Trim().ToLowerInvariant() switch
         {

@@ -20,7 +20,7 @@ public enum OpenAISpeechErrorCategory
     /// <summary>Too many requests (429). Retried after a delay.</summary>
     RateLimited,
 
-    /// <summary>The service failed (5xx) or could not be reached. Retried after a delay when the call was refused.</summary>
+    /// <summary>The service failed (5xx) or could not be reached. Never retried by the client: the call may already be billed.</summary>
     Unavailable,
 
     /// <summary>Anything else.</summary>
@@ -58,12 +58,12 @@ public sealed class OpenAISpeechException : HttpRequestException
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>
-    /// True when the request may have been processed (and billed) but no answer was received, for example after a
-    /// timeout. Such a call is never retried automatically.
+    /// True when the request may have been processed (and billed) but no usable answer was received, for example after a
+    /// timeout or a 5xx answer. Such a call is never retried automatically.
     /// </summary>
     public bool IsOutcomeUnknown { get; }
 
-    /// <summary>True when sending the same request again can succeed: a rate limit or a server failure with a known outcome.</summary>
+    /// <summary>True when sending the same request again can succeed: a rate limit, or a failure with a known outcome.</summary>
     public bool IsRetryable
         => !IsOutcomeUnknown && Category is OpenAISpeechErrorCategory.RateLimited or OpenAISpeechErrorCategory.Unavailable;
 }

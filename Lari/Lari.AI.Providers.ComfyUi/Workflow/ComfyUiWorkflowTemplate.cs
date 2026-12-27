@@ -22,7 +22,17 @@ public sealed record ComfyUiRenderValues(
     double Cfg,
     string Sampler,
     string? ReferenceImage = null,
-    double Denoise = 0.45);
+    double Denoise = 0.45,
+    string? OutputPrefix = null,
+    IReadOnlyList<string>? ReferenceImages = null,
+    string? MaskImage = null)
+{
+    /// <summary>Number of frames of a video job, for <c>{{frames}}</c>.</summary>
+    public int Frames { get; init; }
+
+    /// <summary>Frame rate of a video job, for <c>{{fps}}</c>.</summary>
+    public int Fps { get; init; }
+}
 
 /// <summary>
 /// An operator-approved workflow in the ComfyUI API format with typed placeholders. The template is checked once, when
@@ -35,8 +45,11 @@ public sealed record ComfyUiRenderValues(
 /// <c>{{height}}</c> (<c>height</c>), <c>{{checkpoint}}</c> (<c>ckpt_name</c>), <c>{{count}}</c> (<c>batch_size</c>),
 /// <c>{{steps}}</c> (<c>steps</c>), <c>{{cfg}}</c> (<c>cfg</c>), <c>{{sampler}}</c> (<c>sampler_name</c>),
 /// <c>{{denoise}}</c> (a <c>KSampler</c> denoise input) and <c>{{reference_image_1}}</c> (only the <c>image</c> input
-/// of a <c>LoadImage</c> node). The number
-/// and name placeholders must be the whole value of the input.
+/// of a <c>LoadImage</c> node; <c>{{reference_image_2}}</c> to <c>{{reference_image_4}}</c> likewise),
+/// <c>{{mask_image}}</c> (the <c>image</c> input of <c>LoadImage</c> or <c>LoadImageMask</c>) and <c>{{output_prefix}}</c> (the <c>filename_prefix</c> input of a <c>Save*</c> node; the
+/// client fills it with a folder per tenant and the job id, so the outputs of one job can be found and deleted). The number
+/// and name placeholders must be the whole value of the input. The host may name other inputs for the number and name
+/// placeholders (<see cref="ComfyUiHostPolicy.PlaceholderTargets"/>).
 /// </para>
 /// </summary>
 public sealed partial class ComfyUiWorkflowTemplate
@@ -56,12 +69,19 @@ public sealed partial class ComfyUiWorkflowTemplate
         ["width"] = ["width"],
         ["height"] = ["height"],
         ["checkpoint"] = ["ckpt_name"],
-        ["count"] = ["batch_size"],
+        ["count"] = ["batch_size", "amount"],
         ["steps"] = ["steps"],
         ["cfg"] = ["cfg"],
         ["sampler"] = ["sampler_name"],
-        ["denoise"] = ["denoise"]
+        ["denoise"] = ["denoise"],
+        ["output_prefix"] = ["filename_prefix"],
+        ["frames"] = ["length"],
+        ["fps"] = ["fps"]
     };
+
+    internal const int MaxReferenceImages = 4;
+    private const string ReferencePrefix = "reference_image_";
+    private const string MaskPlaceholder = "mask_image";
 
     private static readonly HashSet<string> TextPlaceholders = new(StringComparer.Ordinal) { "prompt", "negative" };
 
@@ -75,8 +95,44 @@ public sealed partial class ComfyUiWorkflowTemplate
         Placeholders = placeholders;
     }
 
+    /// <summary>How many reference images the template takes: its <c>{{reference_image_N}}</c> placeholders, numbered from 1.</summary>
+    internal int ReferenceCount => Placeholders.Count(name => name.StartsWith(ReferencePrefix, StringComparison.Ordinal));
+
     /// <summary>The placeholder names the template uses.</summary>
     public IReadOnlySet<string> Placeholders { get; }
+
+    /// <summary>The distinct node types (<c>class_type</c>) the template uses, in order of first use.</summary>
+    public IReadOnlyList<string> ClassTypes
+        => [.. _root.Select(pair => pair.Value?["class_type"]?.GetValue<string>()).OfType<string>().Distinct(StringComparer.Ordinal)];
+
+    /// <summary>Returns the primary diffusion model file configured by this workflow.</summary>
+    internal string? ResolveModelId(string checkpoint)
+    {
+        foreach (var (_, node) in _root)
+        {
+            var classType = node?["class_type"]?.GetValue<string>();
+            var inputName = classType switch
+            {
+                "CheckpointLoaderSimple" or "CheckpointLoader" => "ckpt_name",
+                "UNETLoader" => "unet_name",
+                "DiffusionModelLoader" => "model_name",
+                _ => null
+            };
+            if (inputName is null || node?["inputs"]?[inputName] is not JsonValue value || !value.TryGetValue<string>(out var fileName))
+            {
+                continue;
+            }
+
+            if (string.Equals(fileName, "{{checkpoint}}", StringComparison.Ordinal))
+            {
+                return string.IsNullOrWhiteSpace(checkpoint) ? null : checkpoint;
+            }
+
+            return fileName.Contains("{{", StringComparison.Ordinal) ? null : fileName;
+        }
+
+        return null;
+    }
 
     /// <summary>Whether the template uses the placeholder <paramref name="placeholder"/> (a name without braces, for example <c>seed</c>).</summary>
     /// <param name="placeholder">The placeholder name; matched case-sensitively.</param>
@@ -84,7 +140,12 @@ public sealed partial class ComfyUiWorkflowTemplate
 
     /// <summary>Checks <paramref name="json"/> against the host policy and returns the template, or throws a permanent error.</summary>
     public static ComfyUiWorkflowTemplate Parse(string? json, ComfyUiHostPolicy policy)
+        => Parse(json, policy, video: false);
+
+    // A video graph saves with SaveVideo, and its reference image conditions the latent, so it has no denoise strength.
+    internal static ComfyUiWorkflowTemplate Parse(string? json, ComfyUiHostPolicy policy, bool video)
     {
+        var saveClass = video ? "SaveVideo" : "SaveImage";
         ArgumentNullException.ThrowIfNull(policy);
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -114,8 +175,12 @@ public sealed partial class ComfyUiWorkflowTemplate
 
         var allowedClasses = new HashSet<string>(policy.AllowedClassTypes, StringComparer.Ordinal);
         var allowedCheckpoints = new HashSet<string>(policy.AllowedCheckpoints, StringComparer.Ordinal);
+        var allowedDiffusionModels = new HashSet<string>(policy.AllowedDiffusionModels, StringComparer.Ordinal);
+        var allowedTextEncoders = new HashSet<string>(policy.AllowedTextEncoders, StringComparer.Ordinal);
+        var allowedVaes = new HashSet<string>(policy.AllowedVaes, StringComparer.Ordinal);
+        var allowedLoras = new HashSet<string>(policy.AllowedLoras, StringComparer.Ordinal);
         var placeholders = new HashSet<string>(StringComparer.Ordinal);
-        var hasSaveImage = false;
+        var hasSave = false;
 
         foreach (var (nodeId, node) in root)
         {
@@ -137,16 +202,17 @@ public sealed partial class ComfyUiWorkflowTemplate
                 throw Invalid($"Node '{nodeId}' uses class_type '{Clip(classType)}', which is not on the allowlist.");
             }
 
-            hasSaveImage |= classType == "SaveImage";
+            hasSave |= classType == saveClass;
             foreach (var (key, value) in inputs)
             {
-                ValidateInput(nodeId, classType, key, value, root, policy, allowedCheckpoints, placeholders);
+                ValidateInput(nodeId, classType, key, value, root, policy, allowedCheckpoints, allowedDiffusionModels,
+                    allowedTextEncoders, allowedVaes, allowedLoras, placeholders);
             }
         }
 
-        if (!hasSaveImage)
+        if (!hasSave)
         {
-            throw Invalid("The workflow template needs a SaveImage node.");
+            throw Invalid($"The workflow template needs a {saveClass} node.");
         }
 
         if (!placeholders.Contains("prompt"))
@@ -154,7 +220,26 @@ public sealed partial class ComfyUiWorkflowTemplate
             throw Invalid("The workflow template must use the {{prompt}} placeholder.");
         }
 
-        if (placeholders.Contains("reference_image_1") != placeholders.Contains("denoise"))
+        var references = placeholders.Count(name => name.StartsWith(ReferencePrefix, StringComparison.Ordinal));
+        if (Enumerable.Range(1, references).Any(number => !placeholders.Contains(ReferencePrefix + number.ToString(CultureInfo.InvariantCulture))))
+        {
+            throw Invalid("The reference image placeholders must be numbered from 1 without gaps.");
+        }
+
+        if (placeholders.Contains(MaskPlaceholder) && references != 1)
+        {
+            throw Invalid("A workflow with {{mask_image}} must use {{reference_image_1}} only.");
+        }
+
+        if (video && (references != 1 || !placeholders.Contains("output_prefix")))
+        {
+            throw Invalid("A video workflow must use {{reference_image_1}} and {{output_prefix}}.");
+        }
+
+        // A graph that conditions on the reference latent has no denoise strength. A masked edit still needs one.
+        var byReferenceLatent = references > 0 && !placeholders.Contains("denoise") && !placeholders.Contains(MaskPlaceholder)
+            && ConditionsByReferenceLatent(root);
+        if (!video && !byReferenceLatent && (references > 0) != placeholders.Contains("denoise"))
         {
             throw Invalid("An img2img workflow must use both {{reference_image_1}} and {{denoise}}.");
         }
@@ -162,6 +247,48 @@ public sealed partial class ComfyUiWorkflowTemplate
         CheckBudgets(root, policy);
         return new ComfyUiWorkflowTemplate(root, placeholders);
     }
+
+    /// <summary>Whether every reference image of the graph feeds the <c>latent</c> input of a <c>ReferenceLatent</c> node.</summary>
+    private static bool ConditionsByReferenceLatent(JsonObject root)
+    {
+        var pending = new Stack<JsonNode?>(root
+            .Where(pair => pair.Value?["class_type"]?.GetValue<string>() == "ReferenceLatent")
+            .Select(pair => pair.Value!["inputs"]!["latent"]));
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var reached = 0;
+        while (pending.TryPop(out var input))
+        {
+            // Links were validated node by node: a two-item array that names an existing node.
+            if (input is not JsonArray link)
+            {
+                continue;
+            }
+
+            var id = link[0]!.GetValue<string>();
+            if (!visited.Add(id))
+            {
+                continue;
+            }
+
+            var inputs = (JsonObject)root[id]!["inputs"]!;
+            if (LoadsReference(inputs))
+            {
+                reached++;
+            }
+
+            foreach (var (_, value) in inputs)
+            {
+                pending.Push(value);
+            }
+        }
+
+        return reached > 0 && reached == root.Count(pair => LoadsReference((JsonObject)pair.Value!["inputs"]!));
+    }
+
+    private static bool LoadsReference(JsonObject inputs)
+        => inputs["image"] is JsonValue value && value.TryGetValue<string>(out var text)
+            && PlaceholderPattern().Match(text) is { Success: true } match
+            && match.Groups[1].Value.StartsWith(ReferencePrefix, StringComparison.Ordinal);
 
     /// <summary>Checks the values for the placeholders the template uses and returns the graph to send as <c>prompt</c>.</summary>
     public string Render(
@@ -197,6 +324,23 @@ public sealed partial class ComfyUiWorkflowTemplate
         return graph.ToJsonString();
     }
 
+    /// <summary>The LoRA file of a persona adapter and the loader class this template needs for it; <c>null</c> without a usable adapter.</summary>
+    internal (string ClassType, string FileName)? PersonaLoader(IReadOnlyList<ImageModelAdapter>? modelAdapters)
+    {
+        var match = modelAdapters is [{ } adapter] ? PersonaLoraIdPattern().Match(adapter.ModelId ?? string.Empty) : Match.Empty;
+        return match.Success
+            ? (ClassTypes.Contains("UNETLoader", StringComparer.Ordinal) ? "LoraLoaderModelOnly" : "LoraLoader",
+                PersonaLoraFileName(match))
+            : null;
+    }
+
+    // Only the separate evaluation id reaches the folder of unapproved checkpoints; a "lora:" id never does.
+    private static string PersonaLoraFileName(Match match)
+    {
+        var folder = match.Groups["evaluation"].Success ? "lari-eval" : "lari";
+        return $"{folder}/{match.Groups["hash"].Value.ToLowerInvariant()}.safetensors";
+    }
+
     private static void ApplyModelAdapters(
         JsonObject graph,
         IReadOnlyList<ImageModelAdapter>? modelAdapters,
@@ -218,37 +362,37 @@ public sealed partial class ComfyUiWorkflowTemplate
             throw Invalid("The persona LoRA model id is invalid.");
         }
 
-        if (!policy.AllowedClassTypes.Contains("LoraLoader", StringComparer.Ordinal))
-        {
-            throw Invalid("The host policy does not allow persona LoRA adapters.");
-        }
-
         if (!double.IsFinite(adapter.ModelStrength) || adapter.ModelStrength is < 0 or > 2
             || !double.IsFinite(adapter.ClipStrength) || adapter.ClipStrength is < 0 or > 2)
         {
             throw Invalid("Persona LoRA strengths must be between 0 and 2.");
         }
 
-        if (graph.Any(pair => pair.Value?["class_type"]?.GetValue<string>() == "LoraLoader"))
+        // The adapter goes right after the model loader, so the loaders the workflow already has keep applying on top of it.
+        var loraName = PersonaLoraFileName(match);
+        var checkpoints = graph.Where(pair => pair.Value?["class_type"]?.GetValue<string>() == "CheckpointLoaderSimple").ToArray();
+        var unets = graph.Where(pair => pair.Value?["class_type"]?.GetValue<string>() == "UNETLoader").ToArray();
+        if (checkpoints.Length + unets.Length != 1)
         {
-            throw Invalid("The workflow already contains a LoRA loader; automatic persona LoRA insertion would be ambiguous.");
+            throw Invalid("Persona LoRA requires exactly one CheckpointLoaderSimple or UNETLoader node in the workflow.");
         }
 
-        var checkpoints = graph
-            .Where(pair => pair.Value?["class_type"]?.GetValue<string>() == "CheckpointLoaderSimple")
-            .ToArray();
-        if (checkpoints.Length != 1)
+        // A checkpoint graph gets a LoraLoader (MODEL and CLIP); a UNET graph keeps its separate text encoder and gets a
+        // LoraLoaderModelOnly, because the diffusion model is the only part a persona adapter changes there.
+        var modelOnly = unets.Length == 1;
+        var requiredClass = modelOnly ? "LoraLoaderModelOnly" : "LoraLoader";
+        if (!policy.AllowedClassTypes.Contains(requiredClass, StringComparer.Ordinal))
         {
-            throw Invalid("Persona LoRA requires exactly one CheckpointLoaderSimple node in the workflow.");
+            throw Invalid($"The host policy does not allow persona LoRA adapters: {requiredClass} is not on the class type allowlist.");
         }
 
-        var checkpointId = checkpoints[0].Key;
+        var sourceId = (modelOnly ? unets[0] : checkpoints[0]).Key;
         var adapterNodeId = NextNodeId(graph);
         var hasModelConsumer = false;
         var hasClipConsumer = false;
         foreach (var (nodeId, node) in graph)
         {
-            if (nodeId == checkpointId || node?["inputs"] is not JsonObject inputs)
+            if (nodeId == sourceId || node?["inputs"] is not JsonObject inputs)
             {
                 continue;
             }
@@ -256,8 +400,8 @@ public sealed partial class ComfyUiWorkflowTemplate
             foreach (var key in inputs.Select(pair => pair.Key).ToArray())
             {
                 if (inputs[key] is not JsonArray link || link.Count != 2
-                    || link[0] is not JsonValue source || !source.TryGetValue<string>(out var sourceId)
-                    || sourceId != checkpointId
+                    || link[0] is not JsonValue source || !source.TryGetValue<string>(out var linkedId)
+                    || linkedId != sourceId
                     || link[1] is not JsonValue slot || !slot.TryGetValue<int>(out var outputIndex))
                 {
                     continue;
@@ -268,7 +412,7 @@ public sealed partial class ComfyUiWorkflowTemplate
                     hasModelConsumer |= key == "model";
                     inputs[key] = new JsonArray(JsonValue.Create(adapterNodeId), JsonValue.Create(0));
                 }
-                else if (outputIndex == 1)
+                else if (outputIndex == 1 && !modelOnly)
                 {
                     hasClipConsumer |= key == "clip";
                     inputs[key] = new JsonArray(JsonValue.Create(adapterNodeId), JsonValue.Create(1));
@@ -276,23 +420,27 @@ public sealed partial class ComfyUiWorkflowTemplate
             }
         }
 
-        if (!hasModelConsumer || !hasClipConsumer)
+        if (!hasModelConsumer || (!modelOnly && !hasClipConsumer))
         {
-            throw Invalid("Persona LoRA requires the checkpoint MODEL and CLIP outputs to feed the workflow.");
+            throw Invalid(modelOnly
+                ? "Persona LoRA requires the UNETLoader MODEL output to feed the workflow."
+                : "Persona LoRA requires the checkpoint MODEL and CLIP outputs to feed the workflow.");
         }
 
-        graph.Add(adapterNodeId, new JsonObject
+        var loraInputs = new JsonObject { ["model"] = new JsonArray(JsonValue.Create(sourceId), JsonValue.Create(0)) };
+        if (!modelOnly)
         {
-            ["class_type"] = "LoraLoader",
-            ["inputs"] = new JsonObject
-            {
-                ["model"] = new JsonArray(JsonValue.Create(checkpointId), JsonValue.Create(0)),
-                ["clip"] = new JsonArray(JsonValue.Create(checkpointId), JsonValue.Create(1)),
-                ["lora_name"] = $"lari/{match.Groups[1].Value.ToLowerInvariant()}.safetensors",
-                ["strength_model"] = adapter.ModelStrength,
-                ["strength_clip"] = adapter.ClipStrength
-            }
-        });
+            loraInputs["clip"] = new JsonArray(JsonValue.Create(sourceId), JsonValue.Create(1));
+        }
+
+        loraInputs["lora_name"] = loraName;
+        loraInputs["strength_model"] = adapter.ModelStrength;
+        if (!modelOnly)
+        {
+            loraInputs["strength_clip"] = adapter.ClipStrength;
+        }
+
+        graph.Add(adapterNodeId, new JsonObject { ["class_type"] = requiredClass, ["inputs"] = loraInputs });
 
         if (graph.Count > MaxNodes)
         {
@@ -339,6 +487,7 @@ public sealed partial class ComfyUiWorkflowTemplate
         int samplers = 0, saves = 0, latents = 0;
         long steps = 0;
         decimal pixels = 0;
+        decimal finalPixels = 0;
         foreach (var (nodeId, node) in graph)
         {
             var inputs = (JsonObject)node!["inputs"]!;
@@ -363,9 +512,20 @@ public sealed partial class ComfyUiWorkflowTemplate
                 latents++;
                 if (TryNumber(inputs["width"], out var width) && TryNumber(inputs["height"], out var height))
                 {
-                    ValidateSize((int)width, (int)height, policy);
+                    // A node that creates the latent is the generation size; a node that resizes afterwards (an image scale, an
+                    // upscale) sets the final size, which has its own, larger ceiling.
+                    var isGeneration = classType.StartsWith("Empty", StringComparison.Ordinal)
+                        && classType.Contains("Latent", StringComparison.Ordinal);
+                    ValidateSize((int)width, (int)height, policy, $"node '{nodeId}' ({classType})", final: !isGeneration);
                     var batch = TryNumber(inputs["batch_size"], out var batchValue) ? batchValue : 1;
-                    pixels += (decimal)width * (decimal)height * (decimal)batch;
+                    if (isGeneration)
+                    {
+                        pixels += (decimal)width * (decimal)height * (decimal)batch;
+                    }
+                    else
+                    {
+                        finalPixels += (decimal)width * (decimal)height * (decimal)batch;
+                    }
                 }
             }
         }
@@ -392,7 +552,12 @@ public sealed partial class ComfyUiWorkflowTemplate
 
         if (pixels > (decimal)policy.MaxPixels * policy.MaxImageCount)
         {
-            throw Invalid("The latent nodes add up to more pixels than the host allows for one job.");
+            throw Invalid("The latent nodes add up to more pixels than the host allows for one job (MaxPixels times MaxImageCount in the ComfyUI host policy).");
+        }
+
+        if (finalPixels > (decimal)policy.MaxFinalPixels * policy.MaxImageCount)
+        {
+            throw Invalid("The resize nodes add up to more pixels than the host allows for one job (MaxFinalPixels times MaxImageCount in the ComfyUI host policy).");
         }
     }
 
@@ -418,7 +583,8 @@ public sealed partial class ComfyUiWorkflowTemplate
 
         if (Uses("width") || Uses("height"))
         {
-            ValidateSize(v.Width, v.Height, policy);
+            // Which node the placeholder lands in is checked after the render, node by node; here the larger ceiling applies.
+            ValidateSize(v.Width, v.Height, policy, final: true);
         }
 
         if (Uses("count") && (v.Count < 1 || v.Count > policy.MaxImageCount))
@@ -449,10 +615,33 @@ public sealed partial class ComfyUiWorkflowTemplate
             }
         }
 
-        if (Uses("reference_image_1")
-            && (string.IsNullOrWhiteSpace(v.ReferenceImage) || !IsSafeRelativeName(v.ReferenceImage)))
+        if (Uses("frames") && v.Frames is < 1 or > 1025)
         {
-            throw Invalid("The img2img reference name is missing or unsafe.");
+            throw Invalid("The frame count must be between 1 and 1025.");
+        }
+
+        if (Uses("fps") && v.Fps is < 1 or > 120)
+        {
+            throw Invalid("The frame rate must be between 1 and 120.");
+        }
+
+        for (var number = 1; number <= ReferenceCount; number++)
+        {
+            var name = ReferenceName(v, number);
+            if (string.IsNullOrWhiteSpace(name) || !IsSafeRelativeName(name))
+            {
+                throw Invalid("The img2img reference name is missing or unsafe.");
+            }
+        }
+
+        if (Uses(MaskPlaceholder) && (string.IsNullOrWhiteSpace(v.MaskImage) || !IsSafeRelativeName(v.MaskImage)))
+        {
+            throw Invalid("The mask image name is missing or unsafe.");
+        }
+
+        if (Uses("output_prefix") && (string.IsNullOrWhiteSpace(v.OutputPrefix) || !IsSafeRelativeName(v.OutputPrefix)))
+        {
+            throw Invalid("The output prefix is missing or unsafe.");
         }
 
         if (Uses("denoise") && (double.IsNaN(v.Denoise) || double.IsInfinity(v.Denoise) || v.Denoise is < 0 or > 1))
@@ -461,21 +650,25 @@ public sealed partial class ComfyUiWorkflowTemplate
         }
     }
 
-    internal static void ValidateSize(int width, int height, ComfyUiHostPolicy policy)
+    internal static void ValidateSize(int width, int height, ComfyUiHostPolicy policy, string? where = null, bool final = false)
     {
-        if (width % 8 != 0 || height % 8 != 0)
+        var at = where is null ? string.Empty : $" ({where})";
+        if (width % policy.SideMultiple != 0 || height % policy.SideMultiple != 0)
         {
-            throw Invalid("Width and height must be multiples of 8.");
+            throw Invalid($"Width and height must be multiples of {policy.SideMultiple}{at}; the setting is SideMultiple in the ComfyUI host policy.");
         }
 
         if (width < 64 || height < 64 || width > ComfyUiHostPolicy.MaxSideCeiling || height > ComfyUiHostPolicy.MaxSideCeiling)
         {
-            throw Invalid($"Width and height must be between 64 and {ComfyUiHostPolicy.MaxSideCeiling}.");
+            throw Invalid($"Width and height must be between 64 and {ComfyUiHostPolicy.MaxSideCeiling}{at}.");
         }
 
-        if ((long)width * height > policy.MaxPixels)
+        var limit = final ? Math.Max(policy.MaxFinalPixels, policy.MaxPixels) : policy.MaxPixels;
+        if ((long)width * height > limit)
         {
-            throw Invalid($"The image has more than {policy.MaxPixels} pixels.");
+            throw Invalid(final
+                ? $"The final image has more than {limit} pixels{at}; the limit is MaxFinalPixels in the ComfyUI host policy."
+                : $"The generated image has more than {limit} pixels{at}; the limit is MaxPixels in the ComfyUI host policy.");
         }
     }
 
@@ -518,7 +711,12 @@ public sealed partial class ComfyUiWorkflowTemplate
                 "cfg" => JsonValue.Create(v.Cfg),
                 "sampler" => JsonValue.Create(v.Sampler),
                 "denoise" => JsonValue.Create(v.Denoise),
-                "reference_image_1" => JsonValue.Create(v.ReferenceImage),
+                "frames" => JsonValue.Create(v.Frames),
+                "fps" => JsonValue.Create(v.Fps),
+                var name when name.StartsWith(ReferencePrefix, StringComparison.Ordinal)
+                    => JsonValue.Create(ReferenceName(v, name[^1] - '0')),
+                MaskPlaceholder => JsonValue.Create(v.MaskImage),
+                "output_prefix" => JsonValue.Create(v.OutputPrefix),
                 _ => null
             };
         }
@@ -529,6 +727,9 @@ public sealed partial class ComfyUiWorkflowTemplate
             match => match.Groups[1].Value == "negative" ? v.Negative ?? string.Empty : v.Prompt));
     }
 
+    private static string? ReferenceName(ComfyUiRenderValues values, int number)
+        => number == 1 ? values.ReferenceImage : values.ReferenceImages?.ElementAtOrDefault(number - 2);
+
     private static void ValidateInput(
         string nodeId,
         string classType,
@@ -537,6 +738,10 @@ public sealed partial class ComfyUiWorkflowTemplate
         JsonObject root,
         ComfyUiHostPolicy policy,
         HashSet<string> allowedCheckpoints,
+        HashSet<string> allowedDiffusionModels,
+        HashSet<string> allowedTextEncoders,
+        HashSet<string> allowedVaes,
+        HashSet<string> allowedLoras,
         HashSet<string> placeholders)
     {
         switch (value)
@@ -565,7 +770,8 @@ public sealed partial class ComfyUiWorkflowTemplate
                 ValidateNumber(nodeId, key, element, policy);
                 return;
             case JsonValueKind.String:
-                ValidateString(nodeId, classType, key, element.GetString()!, policy, allowedCheckpoints, placeholders);
+                ValidateString(nodeId, classType, key, element.GetString()!, policy, allowedCheckpoints,
+                    allowedDiffusionModels, allowedTextEncoders, allowedVaes, allowedLoras, placeholders);
                 return;
             default:
                 throw Invalid($"Input '{key}' of node '{nodeId}' has an unsupported value.");
@@ -580,7 +786,7 @@ public sealed partial class ComfyUiWorkflowTemplate
             "cfg" => number.TryGetDouble(out var cfg) && cfg is >= 0 and <= ComfyUiHostPolicy.MaxCfgCeiling,
             "denoise" => number.TryGetDouble(out var denoise) && denoise is >= 0 and <= 1,
             "batch_size" => number.TryGetInt32(out var batch) && batch >= 1 && batch <= policy.MaxImageCount,
-            "width" or "height" => number.TryGetInt32(out var side) && side % 8 == 0 && side >= 64 && side <= ComfyUiHostPolicy.MaxSideCeiling,
+            "width" or "height" => number.TryGetInt32(out var side) && side % policy.SideMultiple == 0 && side >= 64 && side <= ComfyUiHostPolicy.MaxSideCeiling,
             "seed" or "noise_seed" => number.TryGetInt64(out var seed) && seed is >= 0 and <= MaxSeed,
             _ => true
         };
@@ -597,6 +803,10 @@ public sealed partial class ComfyUiWorkflowTemplate
         string text,
         ComfyUiHostPolicy policy,
         HashSet<string> allowedCheckpoints,
+        HashSet<string> allowedDiffusionModels,
+        HashSet<string> allowedTextEncoders,
+        HashSet<string> allowedVaes,
+        HashSet<string> allowedLoras,
         HashSet<string> placeholders)
     {
         var matches = PlaceholderPattern().Matches(text);
@@ -609,21 +819,36 @@ public sealed partial class ComfyUiWorkflowTemplate
         foreach (Match match in matches)
         {
             var name = match.Groups[1].Value;
-            if (name == "reference_image_1")
+            var isMask = name == MaskPlaceholder;
+            var isReference = name.Length == ReferencePrefix.Length + 1 && name.StartsWith(ReferencePrefix, StringComparison.Ordinal)
+                && name[^1] is >= '1' and <= (char)('0' + MaxReferenceImages);
+            var mapped = !isMask && !isReference && !TextPlaceholders.Contains(name) && PlaceholderInputs.ContainsKey(name)
+                && name != "output_prefix" && match.Value.Length == text.Trim().Length
+                && policy.PlaceholderTargets.TryGetValue(name, out var targets)
+                && targets.Contains($"{classType}.{key}", StringComparer.Ordinal);
+            if (isMask || isReference)
             {
-                if (classType != "LoadImage" || key != "image" || match.Value.Length != text.Trim().Length || matches.Count != 1)
+                if ((classType != "LoadImage" && !(isMask && classType == "LoadImageMask")) || key != "image"
+                    || match.Value.Length != text.Trim().Length || matches.Count != 1)
                 {
-                    throw Invalid("The {{reference_image_1}} placeholder is allowed only as the whole image input of a LoadImage node.");
+                    throw Invalid($"The {{{{{name}}}}} placeholder is allowed only as the whole image input of a LoadImage node.");
                 }
 
                 if (!placeholders.Add(name))
                 {
-                    throw Invalid("The workflow may use {{reference_image_1}} only once.");
+                    throw Invalid($"The workflow may use {{{{{name}}}}} only once.");
                 }
+            }
+            else if (mapped)
+            {
             }
             else if (name == "denoise" && (classType != "KSampler" || key != "denoise" || match.Value.Length != text.Trim().Length))
             {
                 throw Invalid("The {{denoise}} placeholder is allowed only as the whole denoise input of a KSampler node.");
+            }
+            else if (name == "output_prefix" && !classType.StartsWith("Save", StringComparison.Ordinal))
+            {
+                throw Invalid("The {{output_prefix}} placeholder is allowed only as the filename_prefix input of a Save node.");
             }
             else if (TextPlaceholders.Contains(name))
             {
@@ -660,12 +885,50 @@ public sealed partial class ComfyUiWorkflowTemplate
             {
                 throw Invalid($"Node '{nodeId}' uses a checkpoint that is not on the host allowlist.");
             }
+
+            var modelAllowlist = key switch
+            {
+                "unet_name" or "model_name" => allowedDiffusionModels,
+                "vae_name" => allowedVaes,
+                "lora_name" => allowedLoras,
+                _ when IsTextEncoderInput(key) => allowedTextEncoders,
+                _ => null
+            };
+            if (modelAllowlist is not null && !modelAllowlist.Contains(text))
+            {
+                throw Invalid($"Input '{key}' of node '{nodeId}' uses a model file that is not on the host allowlist.");
+            }
         }
     }
 
     private static bool IsPathLike(string key)
         => key.EndsWith("_name", StringComparison.Ordinal) || key.EndsWith("_path", StringComparison.Ordinal)
-            || key is "filename_prefix" or "filename" or "image" or "file" or "path" or "subfolder";
+            || key is "filename_prefix" or "filename" or "image" or "file" or "path" or "subfolder"
+            || IsTextEncoderInput(key);
+
+    private static bool IsTextEncoderInput(string key)
+    {
+        const string prefix = "clip_name";
+        if (key == prefix)
+        {
+            return true;
+        }
+
+        if (!key.StartsWith(prefix, StringComparison.Ordinal) || key.Length == prefix.Length)
+        {
+            return false;
+        }
+
+        for (var index = prefix.Length; index < key.Length; index++)
+        {
+            if (key[index] is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool IsSafeRelativeName(string value)
         => value.Length <= MaxNameLength
@@ -685,6 +948,6 @@ public sealed partial class ComfyUiWorkflowTemplate
     [GeneratedRegex(@"^[A-Za-z0-9_+.\-]{1,40}$")]
     private static partial Regex SamplerName();
 
-    [GeneratedRegex(@"^lora:([0-9a-fA-F]{64})$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^lora(?<evaluation>-eval)?:(?<hash>[0-9a-fA-F]{64})$", RegexOptions.IgnoreCase)]
     private static partial Regex PersonaLoraIdPattern();
 }

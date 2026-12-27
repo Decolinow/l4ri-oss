@@ -31,6 +31,28 @@ public interface ILariAuthenticationService
         string password,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether a password sign-in with this identifier has to prove a person is making it, because it failed
+    /// <paramref name="afterFailures"/> times or is locked. The answer does not depend on the identifier having an account.
+    /// </summary>
+    ValueTask<bool> NeedsHumanChallengeAsync(
+        string tenantId,
+        string identifier,
+        int afterFailures,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(false);
+
+    /// <summary>
+    /// <see cref="AuthenticateAsync"/> for a caller who passed a human challenge: a lockout does not refuse them, so strangers who
+    /// fail on purpose cannot keep the owner out.
+    /// </summary>
+    ValueTask<LoginOutcome?> AuthenticateHumanAsync(
+        string tenantId,
+        string identifier,
+        string password,
+        CancellationToken cancellationToken = default)
+        => AuthenticateAsync(tenantId, identifier, password, cancellationToken);
+
     /// <summary>Resolves the account for a sign-in already verified by an external identity provider, creating or linking it as the command allows; <see langword="null"/> when it cannot be matched safely.</summary>
     ValueTask<UserAccessProfile?> AuthenticateExternalAsync(
         ExternalAuthenticationCommand command,
@@ -71,6 +93,17 @@ public interface ILariAuthenticationService
         string tenantId,
         string userId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Starts enrolling a new authenticator for an account that already has a second factor, after checking a current code or a
+    /// recovery code; the current factor works until the new one is confirmed. <see langword="null"/> for a wrong code.
+    /// </summary>
+    ValueTask<MfaEnrollmentResult?> BeginMfaReplacementAsync(
+        string tenantId,
+        string userId,
+        string code,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<MfaEnrollmentResult?>(null);
 
     /// <summary>Activates the second factor when <paramref name="code"/> matches, and returns the recovery codes once; <see langword="null"/> for a wrong code.</summary>
     ValueTask<MfaEnrollmentConfirmation?> ConfirmMfaEnrollmentAsync(
@@ -115,4 +148,27 @@ public interface ILariAuthenticationService
         string newPassword,
         CancellationToken cancellationToken = default)
         => throw new NotSupportedException("This authentication service does not support changing the password.");
+
+    /// <summary>
+    /// Issues a single-use token that lets the user set a new password. Returns null when the account does not exist in the tenant, is
+    /// not active or has no local password. The default reports "not available on this host".
+    /// </summary>
+    ValueTask<PasswordResetTicket?> CreatePasswordResetAsync(
+        string tenantId,
+        string userId,
+        string issuedBy,
+        TimeSpan lifetime,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This authentication service does not support resetting passwords.");
+
+    /// <summary>
+    /// Sets a new password with a token of <see cref="CreatePasswordResetAsync"/> and revokes every session of the user in the tenant.
+    /// The token works once and only while the password it was issued for is unchanged. No session is returned.
+    /// </summary>
+    ValueTask<PasswordChangeResult> ResetPasswordAsync(
+        string tenantId,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This authentication service does not support resetting passwords.");
 }

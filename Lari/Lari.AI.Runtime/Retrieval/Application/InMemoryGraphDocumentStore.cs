@@ -81,7 +81,7 @@ public sealed partial class InMemoryGraphDocumentStore : IGraphDocumentStore
             .ThenBy(item => item.Chunk.ChunkIndex)
             .ThenBy(item => item.Chunk.Id, StringComparer.Ordinal)
             .Take(limit)
-            .Select(item => item.Chunk)
+            .Select(item => item.Chunk with { DocumentId = item.Doc.Id.ToString(), DocumentTitle = item.Doc.Title })
             .ToList();
 
         return Task.FromResult<IReadOnlyList<GraphChunk>>(results);

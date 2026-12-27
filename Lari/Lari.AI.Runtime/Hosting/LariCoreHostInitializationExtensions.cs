@@ -3,6 +3,7 @@ using Lari.AI.Core.Modules.Ports;
 using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Runtime.Identity.Application;
 using Lari.AI.Runtime.Modules.Application;
+using Lari.AI.Runtime.Plans.Tools;
 using Lari.AI.Runtime.Tools.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +43,12 @@ public static class LariCoreHostInitializationExtensions
         await LegacyAccessDataGuard.EnsureNoneAsync(services, configuration, cancellationToken).ConfigureAwait(false);
 
         await services.RegisterLariCoreAgentToolsAsync(cancellationToken).ConfigureAwait(false);
+
+        // A host that registered a plan store also offers the plan tools.
+        if (services.GetService<Lari.AI.Core.Plans.Ports.IWorkPlanStore>() is not null)
+        {
+            await services.RegisterLariPlanToolsAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         if (registerEditionToolsAsync is not null)
         {

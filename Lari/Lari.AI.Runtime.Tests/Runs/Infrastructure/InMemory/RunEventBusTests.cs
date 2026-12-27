@@ -1,4 +1,4 @@
-using Lari.AI.Core.Runs.Domain;
+﻿using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Runtime.Runs.Infrastructure.InMemory;
 
 using Xunit;
@@ -7,6 +7,47 @@ namespace Lari.AI.Runtime.Tests.Runs.Infrastructure.InMemory;
 
 public sealed class RunEventBusTests
 {
+    [Fact]
+    public async Task ASubscriberThatStopsReadingEndsWithAnErrorAfterItsBufferAndCanResumeFromTheLastSequence()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var eventBus = new InMemoryRunEventBus(TimeSpan.FromMinutes(10), subscriberCapacity: 3);
+        var runId = AgentRunId.Create();
+        await using var slow = eventBus.SubscribeAsync(runId, cancellationToken: cancellationToken).GetAsyncEnumerator(cancellationToken);
+        var firstMove = slow.MoveNextAsync().AsTask();
+        await eventBus.PublishAsync(Event(1), cancellationToken);
+        Assert.True(await firstMove);
+
+        // Nothing is read now: three events fill the buffer, the fourth overflows it.
+        for (var sequence = 2L; sequence <= 5; sequence++)
+        {
+            await eventBus.PublishAsync(Event(sequence), cancellationToken);
+        }
+
+        var received = new List<long> { slow.Current.Sequence };
+        await Assert.ThrowsAsync<Lari.AI.Core.Runs.Ports.RunEventSubscriberFellBehindException>(async () =>
+        {
+            while (await slow.MoveNextAsync())
+            {
+                received.Add(slow.Current.Sequence);
+            }
+        });
+        Assert.Equal([1L, 2, 3, 4], received);
+
+        // The history is whole: subscribing again from the last sequence seen gets the rest.
+        await eventBus.PublishAsync(Event(6, AgentRunEventType.RunCompleted), cancellationToken);
+        var resumed = new List<long>();
+        await foreach (var evt in eventBus.SubscribeAsync(runId, afterSequence: 4, cancellationToken))
+        {
+            resumed.Add(evt.Sequence);
+        }
+
+        Assert.Equal([5L, 6], resumed);
+
+        AgentRunEvent Event(long sequence, AgentRunEventType type = AgentRunEventType.OutputDeltaProduced)
+            => new(type, "x", DateTimeOffset.UtcNow) { RunId = runId, TenantId = "tenant-1", Sequence = sequence };
+    }
+
     [Fact]
     public async Task SubscribeAsync_StreamsLiveEventsAndReplaysAfterSequence()
     {

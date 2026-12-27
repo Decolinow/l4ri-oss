@@ -522,6 +522,33 @@ public sealed class AccessCacheTests
     }
 
     [Fact]
+    public void AValueSealedUnderARetiredKeyStillOpensAfterTheKeyRotates()
+    {
+        const string oldSecret = "the-retired-secret-of-at-least-32-characters";
+        const string newSecret = "the-current-secret-of-at-least-32-characters";
+        var access = new EffectiveAccess("u1", Tenant, "u1@x", "U One", "u1", ["viewer"], [], [], ["runs.execute"]);
+        var sealedUnderOld = new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(oldSecret)).Seal(Tenant, "u1", 3, access);
+
+        var rotated = new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(newSecret), [AccessCacheValueCodec.DeriveKey(oldSecret)]);
+        Assert.Equal(access.Permissions, rotated.TryOpen(Tenant, "u1", 3, sealedUnderOld, out var tampered)!.Permissions);
+        Assert.False(tampered);
+
+        // Without the retired key listed it is a forgery, as before.
+        Assert.Null(new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(newSecret)).TryOpen(Tenant, "u1", 3, sealedUnderOld, out tampered));
+        Assert.True(tampered);
+
+        // The retired key never seals: a value written after the rotation opens under the new key alone.
+        var sealedUnderNew = rotated.Seal(Tenant, "u1", 3, access);
+        Assert.NotNull(new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(newSecret)).TryOpen(Tenant, "u1", 3, sealedUnderNew, out _));
+        Assert.Null(new AccessCacheValueCodec(AccessCacheValueCodec.DeriveKey(oldSecret)).TryOpen(Tenant, "u1", 3, sealedUnderNew, out _));
+
+        // The context binding still holds under a retired key.
+        Assert.Null(rotated.TryOpen(Tenant, "u2", 3, sealedUnderOld, out _));
+        Assert.Null(rotated.TryOpen("tenant-2", "u1", 3, sealedUnderOld, out _));
+        Assert.Throws<ArgumentException>(() => new AccessCacheValueCodec(Replica.Key, [new byte[4]]));
+    }
+
+    [Fact]
     public void ACachedValueHoldsNoSecretAndTheKeysHoldNoEmail()
     {
         var codec = new AccessCacheValueCodec(Replica.Key);

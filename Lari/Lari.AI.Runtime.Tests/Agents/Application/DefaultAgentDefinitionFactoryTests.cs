@@ -6,6 +6,17 @@ namespace Lari.AI.Runtime.Tests.Agents.Application;
 public sealed class DefaultAgentDefinitionFactoryTests
 {
     [Fact]
+    public void SystemPrompt_DelegatesSpecialistDeliverablesAndAnswersInTheUsersLanguage()
+    {
+        var prompt = string.Join(' ', DefaultAgentDefinitionFactory.SystemPrompt
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Contains("do not draft them yourself", prompt);
+        Assert.Contains("language of the user's latest message", prompt);
+        Assert.Contains("ask the specialist to answer in that language", prompt);
+    }
+
+    [Fact]
     public void SystemPrompt_IncludesSkillIndexPlaceholderAndOperatingProcedureStep()
     {
         Assert.Contains("<AVAILABLE_SKILLS>", DefaultAgentDefinitionFactory.SystemPrompt);
@@ -74,6 +85,7 @@ public sealed class DefaultAgentDefinitionFactoryTests
             "search_document",
             "search_memory",
             "save_memory",
+            "delete_memory",
             "search_skills",
             "read_skill",
             "read_file",
@@ -84,7 +96,8 @@ public sealed class DefaultAgentDefinitionFactoryTests
             "fetch_url_content",
             "get_current_datetime",
             "get_random_number",
-            "generate_guid"
+            "generate_guid",
+            "ask_user_question"
         ],
             options.Tools.Select(tool => tool.Name));
     }

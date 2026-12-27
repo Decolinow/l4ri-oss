@@ -23,11 +23,19 @@ public sealed class InstagramAssetSpecTests
     }
 
     [Fact]
-    public void Validate_WithMultipleMedia_ReturnsError()
+    public void Validate_WithCarouselMedia_ReturnsNull()
     {
         var content = new PublishableContent("instagram", "Caption", ["asset-1", "asset-2"]);
 
-        Assert.Contains("2 were provided", InstagramAssetSpec.Validate(content));
+        Assert.Null(InstagramAssetSpec.Validate(content));
+    }
+
+    [Fact]
+    public void Validate_WithMoreThanTwentyMedia_ReturnsError()
+    {
+        var content = new PublishableContent("instagram", "Caption", Enumerable.Range(1, 21).Select(index => $"asset-{index}").ToArray());
+
+        Assert.Contains("at most 20", InstagramAssetSpec.Validate(content));
     }
 
     [Fact]
@@ -51,5 +59,12 @@ public sealed class InstagramAssetSpecTests
     public void ClassifyContentType_ForUnsupportedType_ReturnsNull()
     {
         Assert.Null(InstagramAssetSpec.ClassifyContentType("application/pdf"));
+    }
+
+    [Fact]
+    public void IsSupportedImageContentType_OnlyAcceptsJpeg()
+    {
+        Assert.True(InstagramAssetSpec.IsSupportedImageContentType("image/jpeg"));
+        Assert.False(InstagramAssetSpec.IsSupportedImageContentType("image/png"));
     }
 }

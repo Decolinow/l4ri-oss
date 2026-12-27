@@ -26,7 +26,7 @@ not resolved and the invoker returns an error result (`Tool '<name>' is not enab
 
 Callers never use the invoker directly. Every tool call, whether it comes from the model loop, a deterministic plan, the
 CLI bridge, a hook or a `ToolResult` placeholder, goes through `IToolCallPipeline` (`DefaultToolCallPipeline`): resolve,
-validate, authorize, approve, limit (`PrepareAsync`), then invoke, bound and record (`InvokeAsync`). The pipeline is
+validate, authorize, preflight (registered `IToolPreflight` services), approve, limit (`PrepareAsync`), then invoke, bound and record (`InvokeAsync`). The pipeline is
 registered by `AddLariCoreToolingServices` over the invoker and registry above, and `DeferredToolCallPipeline` resolves it
 on first use where a dependency cycle would otherwise form (placeholders). The architecture test
 `ToolInvokers_AreCalledOnlyByThePipeline` fails when another production file mentions `IToolInvoker`; the admin "test this

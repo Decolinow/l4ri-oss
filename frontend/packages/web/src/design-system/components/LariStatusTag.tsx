@@ -1,6 +1,7 @@
 import React, { forwardRef } from 'react';
 import { Tag } from 'antd';
 import { humanize, statusTone, type LariStatusTone } from '../../utils/labels';
+import { t } from '../../i18n';
 
 export interface LariStatusTagProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children' | 'color'> {
   /** The raw status value, such as `NotDiscovered` or `pending_approval`. Always rendered as text. */
@@ -49,7 +50,8 @@ export const LariStatusTag = forwardRef<HTMLSpanElement, LariStatusTagProps>(fun
   ref,
 ) {
   const resolvedTone = tone ?? lookup(toneMap, status) ?? statusTone(status);
-  const text = lookup(labels, status) ?? humanize(status);
+  // Catalog words for known statuses; a label the caller already translated, or an unknown value, passes through.
+  const text = t(lookup(labels, status) ?? humanize(status));
   const tagClassName = ['lari-status-tag', className].filter(Boolean).join(' ');
   // The rest props (a tooltip's handlers, tabIndex, aria-label, data-testid) reach the tag so it can be wrapped.
   return (

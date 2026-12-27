@@ -2,7 +2,7 @@
 
 # Screenshot gallery
 
-This page shows what the community web application looks like and what each screen offers, so you can judge the system without installing it. The screens come from the reference host ([`frontend/apps/oss-web`](../../frontend/apps/oss-web/src/main.tsx)) running the shared [`@lari/web`](../../frontend/packages/web/README.md) shell against the community API in `Lari/Lari.AI.Api`. There are 153 images, numbered in navigation order and named `NN-area-screen.png` in [`docs/screenshots/ui`](../screenshots/ui/).
+This page shows what the community web application looks like and what each screen offers, so you can judge the system without installing it. The screens come from the reference host ([`frontend/apps/oss-web`](../../frontend/apps/oss-web/src/main.tsx)) running the shared [`@lari/web`](../../frontend/packages/web/README.md) shell against the community API in `Lari/Lari.AI.Api`. There are 154 images, numbered in navigation order and named `NN-area-screen.png` in [`docs/screenshots/ui`](../screenshots/ui/).
 
 - [How the screenshots were made](#how-the-screenshots-were-made) · [Screenshot script](#screenshot-script)
 - [Navigation map](#navigation-map)
@@ -14,13 +14,13 @@ This page shows what the community web application looks like and what each scre
 - **A running stack with data.** The screens that are not listed under **Two sources** below come from the community stack (web on port 3000, API on port 8080) with MongoDB, Redis, Qdrant, Neo4j, Loki and Prometheus, real chat and embedding providers and a small safety budget. The replies are model answers, the traces are traces of real runs, the documents are embedded by a provider and the graph is filled by entity extraction. Provider keys are write-only and no image shows or types one.
 - **Names.** The demo base data of the real tests keeps technical names (a `lari-demo-` prefix and `fixture:` markers). The harness replaces them in the page text before every capture (`display-names.mjs`), so the pictures show names such as Support Triage or Product Docs; the stack itself is not renamed. The analytics pictures come from a separate tenant, Northwind Outfitters (`live-usage.mjs`), so that the ledger of the main tenant is not touched.
 - **Demo data.** A set of demo agents (including a triage agent that delegates to other agents and an extractor with a response schema), RAG collections built from this documentation with their entity graph, a memory policy, six fictional memories of the demo user with their extracted graph (the script live-memories.mjs, removed again after the capture), API tools and an MCP server, skills and prompts, budgets, and more than a hundred runs with approvals, background actions, delegation, hook events, budget refusals and a large input. Two users exist, the administrator who takes the pictures and a viewer-role user; the administrator's e-mail address is replaced by a test address in the page text before each shot.
-- **What the capture does.** The scenes read the live data and change nothing, except a few short chat messages with inexpensive models: a question to the automatic agent, a message to an agent that saves a memory and searches the documentation, a reasoning puzzle, a 30,000-character message (the long-input images), a call of a tool that needs an approval, which is held and left waiting, and one test extraction of a pasted text on the Memory Graph tab (a billed preview that saves nothing). Everything else is a click-through that does not save.
-- **Two sources.** The images of the list and table screens (38 of them: Agents, Approvals, Agent Runs, RAG, Memory, Skills, Prompts, Users, Integrations, Storage, Analytics, Tenants, Secrets, Pricing, Placeholders, Budgets, Audit and the access profile list) come from the synthetic demo host: a fictional shop, Northwind Outfitters, made by `scripts/screenshots/seed1.mjs` to `seed8.mjs` on an in-memory API with the offline `local-echo` model, with no real provider, no real data and no credential. Their "Data it needs" column starts with "Synthetic demo host", and their counts and names differ from the live-stack images around them (fewer agents, runs and documents). The other images come from the live stack. Both kinds are taken at the same widths, and the lists of both follow the [adaptive list](adaptive-lists.md) layout (no sideways scrolling).
+- **What the capture does.** The scenes read the live data and change nothing, except a few short chat messages with inexpensive models: a question to the automatic agent, a message to an agent that saves a memory and searches the documentation, a reasoning puzzle, a 30,000-character message (the long-input images), a call of a tool that needs an approval, which is held and left waiting, a request that makes the default agent ask the user two questions, which are then skipped, and one test extraction of a pasted text on the Memory Graph tab (a billed preview that saves nothing). Everything else is a click-through that does not save.
+- **Two sources.** The images of the list and table screens (41 of them: Agents, Approvals, Agent Runs, RAG, Memory, Skills, Prompts, Users, Integrations, Storage, Analytics, Tenants, Secrets, Pricing, Placeholders, Budgets, Audit and the access profile list) come from the synthetic demo host: a fictional shop, Northwind Outfitters, made by `scripts/screenshots/seed1.mjs` to `seed8.mjs` on an in-memory API with the offline `local-echo` model, with no real provider, no real data and no credential. Their "Data it needs" column starts with "Synthetic demo host", and their counts and names differ from the live-stack images around them (fewer agents, runs and documents). The other images come from the live stack. Both kinds are taken at the same widths, and the lists of both follow the [adaptive list](adaptive-lists.md) layout (no sideways scrolling).
 - **States the live data cannot show.** A few images (the first-access form, the tenant switcher of a multi-tenant host, module dialogs on a keyless host, the duplicate-upload notice and similar states) come from a synthetic host with the offline `local-echo` client; the "Data it needs" column of the [script](#screenshot-script) says which. Animations are frozen mid-cycle (no GIF or video). The images are illustrative snapshots; the source and the [administration screens reference](administration.md) are authoritative.
 
 ## Navigation map
 
-The top of the sidebar shows the wordmark and, on a multi-tenant host, the tenant block (a select to switch tenant, or the tenant name when only one is reachable); a single-tenant host shows nothing there. The sidebar groups follow the module registry ([routes and navigation](index.md#module-extension-contract)). The Administration group appears for administrators only, and so do the Knowledge & AI entries (a flat list, no submenu) except Agent Runs and Approvals, which every signed-in user sees; Prompt catalog needs the Prompt Catalog module (the graph explorer is not a menu entry: it is the Graph tab of RAG, shown while a graph storage module is enabled); the `Tenants` entry also needs the `lari.tenants.manage` permission; the `RAG` and `Storage` entries also need an enabled `VectorStorage` or `Storage` module.
+The top of the sidebar shows the wordmark and, on a multi-tenant host, the tenant block (a select to switch tenant, or the tenant name when only one is reachable); a single-tenant host shows nothing there. The sidebar groups follow the module registry ([routes and navigation](index.md#module-extension-contract)). The Administration group appears for administrators only, and so do the Knowledge & AI entries (a flat list, no submenu) except Chat, Run history and Approvals, which every signed-in user sees, and Plans, which needs the permission to read plans; Prompt catalog needs the Prompt Catalog module (the graph explorer is not a menu entry: it is the Graph tab of RAG, shown while a graph storage module is enabled); the `Tenants` entry also needs the `lari.tenants.manage` permission; the `RAG` and `Storage` entries also need an enabled `VectorStorage` or `Storage` module.
 
 ```mermaid
 flowchart TD
@@ -31,7 +31,8 @@ flowchart TD
     Login --> Chat["/ Chat"]
 
     Chat --> Trace["/runs/:runId Run trace"]
-    Chat --> Runs["/runs Agent Runs"]
+    Chat --> Runs["/runs Run history"]
+    Chat --> Plans["/plans Plans"]
     Runs --> Trace
     Chat --> Appr["/approvals Approvals: Pending, History"]
 
@@ -41,6 +42,7 @@ flowchart TD
         Agents["/admin/agents Agents: Agents, Hierarchy"]
         Runs
         Appr
+        Plans
         RAG["/admin/rag RAG"]
         Memory["/admin/memory Memory: Governance, Templates, User memories"]
         Skills["/admin/skills Skills"]
@@ -63,6 +65,7 @@ flowchart TD
     Setup --> Placeholders["/admin/placeholders Placeholders"]
     Gov --> Budgets["/admin/budgets Budgets"]
     Gov --> Audit["/admin/security-audit Audit"]
+    Gov --> Profiles["/admin/access-profiles Access profiles"]
 
     Admin --> KAI
     Admin --> ADM
@@ -126,9 +129,9 @@ The conversation screen, with tool calls, approvals and long messages.
 
 #### 9. Reasoning in progress
 
-![Chat with the agent activity expanded while the model is thinking: a Live reasoning card with its text and the animated dots](../screenshots/ui/09-chat-thinking.png)
+![Chat with the agent activity expanded while the model is thinking: a reasoning card marked Live](../screenshots/ui/09-chat-thinking.png)
 
-**What you can do here:** watch the reasoning a model streams before its answer (the Thinking card, marked Live while it arrives) and the status of the run; stop the run with the square button. The reasoning text is produced by the scratch harness: `local-echo` has no reasoning of its own. This image is kept from the synthetic capture: on the live stack the `Sales Analyst` agent (reasoning effort High) answered a short puzzle without a Thinking card, because its reasoning output is "Not set" and Anthropic then returns no reasoning text.
+**What you can do here:** watch the reasoning a model streams before its answer (the Thinking card, marked Live while it arrives) and the status of the run; stop the run with the square button. The reasoning text is produced by the scratch harness: `local-echo` has no reasoning of its own. This image comes from the synthetic host: on the live stack the `Sales Analyst` agent (reasoning effort High) answered a short puzzle without a Thinking card, because its reasoning output is "Not set" and Anthropic then returns no reasoning text.
 
 #### 10. Tool call with an activity label
 
@@ -138,7 +141,7 @@ The conversation screen, with tool calls, approvals and long messages.
 
 #### 11. Approval in the conversation
 
-![Chat with the activity of the documentation assistant expanded: the echo-endpoint tool call, its empty parameters and the message that the action needs confirmation, with Deny and Approve buttons](../screenshots/ui/11-chat-approval-pending.png)
+![Chat with the activity of the documentation assistant expanded: the echo-endpoint tool call, its empty parameters and the message that the run waits for your approval, with Deny and Approve buttons](../screenshots/ui/11-chat-approval-pending.png)
 
 **What you can do here:** decide an inline approval where it was requested: read what the tool will do (the activity label "Calling the echo endpoint" and its parameters), then `Approve` or `Deny`. The same request waits in [Approvals](#26-approvals-pending). The run in this capture was left waiting on purpose.
 
@@ -165,6 +168,12 @@ The conversation screen, with tool calls, approvals and long messages.
 ![Chat with the knowledge-base search step opened: its parameters and its result as text with real line breaks, under the heading that marks the passages as untrusted document content](../screenshots/ui/91-chat-tool-result.png)
 
 **What you can see here:** a tool result is shown as the tool wrote it: JSON is formatted, and text keeps its real line breaks instead of showing `\n`. Retrieved passages are labelled as untrusted data for the model.
+
+#### 154. A question to the user
+
+![Chat with a run paused to ask the user: the Questions for you card with two questions, their options with a short description and an Other choice, the note that the run is paused, and the Skip and Send answers buttons](../screenshots/ui/154-chat-user-question.png)
+
+**What you can do here:** answer what the agent cannot decide alone: choose an option (or **Other** and write your own) for each question and **Send answers**, or **Skip**. The run stays paused until then, and a new message also skips the question. See [Asking the user during a run](../runtime/user-questions.md).
 
 ## Knowledge & AI
 
@@ -478,7 +487,7 @@ The Memory screen has a **nested tab bar**: the main tabs Governance, Templates,
 
 #### 149. Memory policy: re-embedding and backfill
 
-![Re-embedding and backfill card with a completed backfill run, its progress bar and counters, the Start backfill button, and the Vector queue counters with the note about dead jobs](../screenshots/ui/149-memory-policy-reindex.png)
+![Re-embedding and backfill card with a completed re-embedding run, its progress bar and counters, the Start backfill button, and the Vector queue counters with the note about dead jobs](../screenshots/ui/149-memory-policy-reindex.png)
 
 **What you can do here:** follow the background run that embeds the memories again (re-embedding) or embeds the ones that never reached the vector tier (backfill): state, progress, counters and times; cancel it, or start a backfill. One run at a time. Under it the vector queue shows waiting, running, failed and dead jobs; dead jobs are kept for seven days and can be requeued.
 
@@ -640,9 +649,9 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 55. Modules that need configuration
 
-![Modules table with Anthropic, Google Gemini and OpenRouter enabled and marked Needs configuration: ApiKey](../screenshots/ui/55-system-module-needs-configuration.png)
+![Modules table with Anthropic, Google Gemini and OpenRouter enabled and marked API key missing](../screenshots/ui/55-system-module-needs-configuration.png)
 
-**What you can see here:** a provider module that is enabled but lacks a required parameter says "Needs configuration" with the parameter's name, so it is clear why a chat with it would fail. The three modules were enabled without a key only to show the state.
+**What you can see here:** a provider module that is enabled but lacks a required parameter says "API key missing" under its switch, so it is clear why a chat with it would fail. The three modules were enabled without a key only to show the state.
 
 #### 56. Module settings: model and API version
 
@@ -664,15 +673,15 @@ System, Tenants, Secrets, Pricing and Placeholders.
 
 #### 59. Module settings: typed fields
 
-![Configure dialog of the Anthropic module showing a write-only secret field, the default model combo with the pre-filled model, on/off switches, a select and number fields with their unit](../screenshots/ui/59-system-module-configure-typed-fields.png)
+![Configure dialog of the Anthropic module with Advanced settings open, showing a write-only secret field, the default model combo with the pre-filled model, on/off switches, a select and number fields with their unit](../screenshots/ui/59-system-module-configure-typed-fields.png)
 
 **What you can do here:** every module parameter is rendered by its type: a secret field that is stored encrypted and never shown again, a model combo, an on/off switch, a select with fixed choices, and numbers with their unit (tokens, seconds, minutes). Parameters start with their defaults pre-filled. Required parameters carry a badge, and a parameter the host manages is shown read-only.
 
 #### 60. Module configured: key saved
 
-![Modules table after a key was saved for Anthropic: the Needs configuration line is gone while the other two providers still show it](../screenshots/ui/60-system-module-key-saved.png)
+![Modules table after a key was saved for Anthropic: the API key missing line is gone while the other two providers still show it](../screenshots/ui/60-system-module-key-saved.png)
 
-**What you can see here:** saving the missing parameter clears "Needs configuration" on that row at once. The key is a placeholder with no value at any provider, stored encrypted by the throwaway host.
+**What you can see here:** saving the missing parameter clears "API key missing" on that row at once. The key is a placeholder with no value at any provider, stored encrypted by the throwaway host.
 
 ### Tenants
 
@@ -978,23 +987,23 @@ The groups of the sidebar open and close on their own: here **Platform setup** i
 
 ## Dashboards in Grafana
 
-The eight provisioned dashboards, the data sources and one trace of the optional observability stack (Grafana on 127.0.0.1:3001), over the last 30 minutes. See [Observability](../observability/index.md#dashboards).
+The eight provisioned dashboards, the data sources and one trace of the optional observability stack (Grafana on 127.0.0.1:3001), over a recent time range. See [Observability](../observability/index.md#dashboards).
 
 #### 123. Grafana: Environment overview
 
-![Grafana dashboard Environment overview: panels of the last 30 minutes](../screenshots/ui/123-grafana-overview.png)
+![Grafana dashboard Environment overview: panels over a range of 95 minutes](../screenshots/ui/123-grafana-overview.png)
 
 Dashboard **Environment overview** (`lari-overview`): "Is it fine" on one screen: API reachability, failure and error ratios, cost, runs and latency. See [Dashboards](../observability/index.md#dashboards).
 
 #### 124. Grafana: Agents and runs
 
-![Grafana dashboard Agents and runs: panels of the last 30 minutes](../screenshots/ui/124-grafana-agents.png)
+![Grafana dashboard Agents and runs: panels over a range of 95 minutes](../screenshots/ui/124-grafana-agents.png)
 
 Dashboard **Agents and runs** (`lari-agents`): Runs by outcome and duration, load and failure ratio by agent, tool calls, approvals, delegation and the slow or failed runs. See [Dashboards](../observability/index.md#dashboards).
 
 #### 125. Grafana: Models and cost
 
-![Grafana dashboard Models and cost: panels of the last 30 minutes](../screenshots/ui/125-grafana-models.png)
+![Grafana dashboard Models and cost: panels over a range of 95 minutes](../screenshots/ui/125-grafana-models.png)
 
 Dashboard **Models and cost** (`lari-models`): Cost, tokens and cache by model, latency by provider, generation cost and budget outcomes (amounts per currency, never added). See [Dashboards](../observability/index.md#dashboards).
 
@@ -1006,27 +1015,27 @@ Dashboard **RAG and memory** (`lari-rag`): ingestion, search latency and entity 
 
 #### 127. Grafana: API and platform
 
-![Grafana dashboard API and platform: panels of the last 30 minutes](../screenshots/ui/127-grafana-api.png)
+![Grafana dashboard API and platform: panels over a range of 95 minutes](../screenshots/ui/127-grafana-api.png)
 
 Dashboard **API and platform** (`lari-api`): 5xx ratio and latency by route, rate limiting, authentication, live connections and the .NET runtime. See [Dashboards](../observability/index.md#dashboards).
 
 #### 128. Grafana: Infrastructure
 
-![Grafana dashboard Infrastructure: panels of the last 30 minutes](../screenshots/ui/128-grafana-infra.png)
+![Grafana dashboard Infrastructure: panels over a range of 95 minutes](../screenshots/ui/128-grafana-infra.png)
 
 Dashboard **Infrastructure** (`lari-infra`): Containers: restarts, OOM kills, CPU and memory against the limit, Neo4j, Redis and Prometheus, the log sink and the telemetry volume. See [Dashboards](../observability/index.md#dashboards).
 
 #### 129. Grafana: Logs and traces
 
-![Grafana dashboard Logs and traces: panels of the last 30 minutes](../screenshots/ui/129-grafana-logs.png)
+![Grafana dashboard Logs and traces: panels over a range of 95 minutes](../screenshots/ui/129-grafana-logs.png)
 
 Dashboard **Logs and traces** (`lari-logs`): Error and warning log lines by template, source and code, the lines of one run and the Tempo searches. See [Dashboards](../observability/index.md#dashboards).
 
 #### 130. Grafana: Rightsizing
 
-![Grafana dashboard Rightsizing: panels of the last 30 minutes](../screenshots/ui/130-grafana-rightsizing.png)
+![Grafana dashboard Rightsizing: panels over a range of 95 minutes](../screenshots/ui/130-grafana-rightsizing.png)
 
-Dashboard **Rightsizing** (`lari-rightsizing`): per container the average, p95 and peak of CPU and memory, with the rightsizing table that holds a suggested request and limit. The tiles marked "Kubernetes only" stay empty on a Compose stack, and the last columns of the table are cut at the panel edge in the image. See [Dashboards](../observability/index.md#dashboards).
+Dashboard **Rightsizing** (`lari-rightsizing`): per container the average, p95 and peak of CPU and memory, with the rightsizing table that holds a suggested request and limit. On a Compose stack the tiles that need Kubernetes stay empty. The range shown holds only a few hours of history, and the last columns of the table are cut at the panel edge in the image. See [Dashboards](../observability/index.md#dashboards).
 
 #### 131. Grafana: data sources
 
@@ -1073,7 +1082,7 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 6 | `06-loading-admin-tab.png` | `/admin/skills` | The list request is held, so the panel loader stays on screen | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 7 | `07-chat-home-agent-selector.png` | `/` | Empty state (no conversation yet), agent selector open | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 8 | `08-chat-streamed-reply.png` | `/` | One question to the automatic agent, reply complete | DefaultAgent on Anthropic `claude-haiku-5-5`, the Lari Docs Support Desk collection | 1440 px, light |
-| 9 | `09-chat-thinking.png` | `/` | The model streams reasoning first, then waits (slowed on purpose) | Local-echo `think:` and `slow:` hooks of the scratch harness (kept) | 1440 px, light |
+| 9 | `09-chat-thinking.png` | `/` | The model streams reasoning first, then waits (slowed on purpose) | Kept from the synthetic host: the `think:` and `slow:` hooks of the capture patch (`scenes-l.mjs`, scene `chat-thinking-slow`) | 1440 px, light |
 | 10 | `10-chat-tool-call.png` | `/` | Docs Assistant selected; one message that saves a memory and searches the documentation | Real run: tools `save_memory` and `search_knowledge_base` on the `Product Docs` collection | 1440 px, light |
 | 11 | `11-chat-approval-pending.png` | `/` | Claude Docs Assistant selected; message calls the echo tool that needs approval (inline) | API tool `northwind_order_lookup` (approval required) | 1440 px, light |
 | 12 | `12-chat-approval-continuing.png` | `/` | Click on Approve with the approve request held for a few seconds | As above; the decision request was held and never sent, so the approval stays pending | 1440 px, light |
@@ -1086,8 +1095,8 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 19 | `19-agents-editor-response-schema.png` | `/admin/agents` | Edit of Contract Extractor, Response schema section open | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 20 | `20-agents-editor-hooks.png` | `/admin/agents` | Edit of Claude Docs Assistant, Hooks section open, Add hook clicked (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 21 | `21-agents-editor-provider-settings.png` | `/admin/agents` | Edit of Claude Docs Assistant, Provider settings section | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 22 | `22-agents-host-agent-editor.png` | `/admin/agents` | Edit of DefaultAgent after one customization | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the customized DefaultAgent (a customization cannot be made without changing the live data) | 1440 px, light |
-| 23 | `23-agents-host-agent-reset-confirm.png` | `/admin/agents` | Click on Reset to default in the editor of DefaultAgent (not confirmed) | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the customized DefaultAgent | 1440 px, light |
+| 22 | `22-agents-host-agent-editor.png` | `/admin/agents` | Edit of DefaultAgent after one customization | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): the customized DefaultAgent (a customization cannot be made without changing the live data) | 1440 px, light |
+| 23 | `23-agents-host-agent-reset-confirm.png` | `/admin/agents` | Click on Reset to default in the editor of DefaultAgent (not confirmed) | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): the customized DefaultAgent | 1440 px, light |
 | 24 | `24-runs-history.png` | `/runs?agent=<id>&state=Completed` | A search text, one agent and one state chosen (the filters are kept in the address) | Synthetic demo host: eight plain questions that the administrator asked the shop agents, answered by the offline `local-echo` model (`seed8.mjs`) | 1440 px, light |
 | 25 | `25-runs-trace.png` | `/runs/:runId` | Trace of the tool-call conversation | As the tool-call chat | 1440 px, light |
 | 26 | `26-approvals-pending.png` | `/approvals` | Pending tab with several waiting requests | Synthetic demo host: four requests of the shop agents that wait for a decision: two refunds (inline approvals) and two shipping notices (background actions) (`seed4.mjs`, `seed5.mjs`) | 1440 px, light |
@@ -1095,12 +1104,12 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 28 | `28-approvals-deny-dialog.png` | `/approvals` | Deny on the pending request, reason typed, not submitted | Synthetic demo host: as the Pending image | 1440 px, light |
 | 29 | `29-approvals-background-details.png` | `/approvals` | Details of a background action that succeeded (History tab) | Synthetic demo host: a shipping notice that was approved and ran (`seed5.mjs`) | 1440 px, light |
 | 30 | `30-rag-collections.png` | `/admin/rag` | Collections tab | Synthetic demo host: one collection, Help center, with three fictional shop documents, embedded by the offline `local-echo` client (`seed2.mjs`) | 1440 px, light |
-| 31 | `31-rag-duplicate-notice.png` | `/admin/rag` | The content of an existing document pasted again and indexed | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): adding the same text again on the live collections would index it or change documents that a test depends on | 1440 px, light |
+| 31 | `31-rag-duplicate-notice.png` | `/admin/rag` | The content of an existing document pasted again and indexed | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): adding the same text again on the live collections would index it or change documents that a test depends on | 1440 px, light |
 | 32 | `32-rag-policies.png` | `/admin/rag` | Policies tab | Synthetic demo host: one policy template, `Help-center hybrid search` (`seed2.mjs`) | 1440 px, light |
 | 33 | `33-memory-governance.png` | `/admin/memory` | Governance tab, tenant policy | Full text, vector (Qdrant) and graph (Neo4j) tiers; the audit trail holds the events of the test round | 1440 px, light |
 | 34 | `34-memory-templates.png` | `/admin/memory` | Templates tab | Synthetic demo host: the template `Support conversations` | 1440 px, light |
 | 35 | `35-memory-user-memories.png` | `/admin/memory` | User memories tab | Synthetic demo host: six fictional memories of the shop customers (`seed4.mjs`) | 1800 px, light |
-| 36 | `36-memory-user-memory-drawer.png` | `/admin/memory` | View on the memory | As above | 1440 px, light |
+| 36 | `36-memory-user-memory-drawer.png` | `/admin/memory` | View on the memory | The live community stack with the fictional memories of the demo user (`live-memories.mjs`) | 1440 px, light |
 | 37 | `37-skills-catalog.png` | `/admin/skills` | Catalog | Synthetic demo host: seven built-in skills and the tenant skills `Returns check` and `Shipping updates` (`seed2.mjs`) | 1440 px, light |
 | 38 | `38-prompts-catalog.png` | `/admin/prompts` | Catalog | Synthetic demo host: two tenant prompts (`northwind.order-confirmation`, `northwind.return-label`) and the built-in prompts (`seed2.mjs`) | 1440 px, light |
 | 39 | `39-rag-graph-entities.png` | `/admin/rag?view=graph&mode=entities` | The entity Qdrant selected | The graph that entity extraction built from the Product Docs and Billing FAQ collections in Neo4j: 91 entities, 371 relationships. Replaces the image of the removed Graph menu screen (the old 39-graph-explorer.png): retake it | 1440 px, light |
@@ -1108,7 +1117,7 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 41 | `41-users-list.png` | `/admin/users` | List | Synthetic demo host: five fictional users of the shop; the administrator's address is a test address (`seed1.mjs`, `seed7.mjs`) | 1440 px, light |
 | 42 | `42-integrations-api-tools.png` | `/admin/integrations` | API Tools tab | Synthetic demo host: `issue_refund`, `lookup_order` and `send_shipping_notice`, with `example.com` addresses (`seed2.mjs`) | 1440 px, light |
 | 43 | `43-integrations-api-tool-activity-execution.png` | `/admin/integrations` | Edit of northwind_notify_team, scrolled to the Activity label and Execution (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
-| 44 | `44-integrations-api-tool-authentication.png` | `/admin/integrations` | New API tool, Bearer token, secret select open | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): the live stack has no secret, so the select would be empty | 1440 px, light |
+| 44 | `44-integrations-api-tool-authentication.png` | `/admin/integrations` | New API tool, Bearer token, secret select open | Kept from the synthetic host (a populated, signed-in stack cannot show this state): the live stack has no secret, so the select would be empty | 1440 px, light |
 | 45 | `45-integrations-mcp-servers.png` | `/admin/integrations` | MCP Servers tab | Synthetic demo host: one MCP server, `northwind-inventory`, never discovered (`seed2.mjs`) | 1440 px, light |
 | 46 | `46-integrations-mcp-transports.png` | `/admin/integrations` | New MCP server, transport select open | The live community stack with the demo agents, collections and runs | 1440 px, light |
 | 47 | `47-integrations-mcp-http-form.png` | `/admin/integrations` | New MCP server, HTTP transport, name and URL typed (nothing saved) | The live community stack with the demo agents, collections and runs | 1440 px, light |
@@ -1119,12 +1128,12 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 52 | `52-system-regional.png` | `/admin?tab=regional` | Regional tab | Defaults | 1440 px, light |
 | 53 | `53-system-context.png` | `/admin?tab=context` | Context tab | Defaults | 1440 px, light |
 | 54 | `54-system-status.png` | `/admin?tab=status` | Status sub-tab of the Status tab | The live stack: MongoDB, Redis, Qdrant, Neo4j, Loki, Prometheus; three providers configured; one approval waiting | 1440 px, light |
-| 55 | `55-system-module-needs-configuration.png` | `/admin?tab=status` | Status tab, before any key is saved | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): enabling provider modules without a key | 1440 px, light |
-| 56 | `56-system-module-configure-model.png` | `/admin?tab=status` | Configure on Anthropic, model combo open | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
-| 57 | `57-system-module-configure-api-version-dark.png` | `/admin?tab=status` | Configure on Anthropic, API version combo open | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, dark (dialog) |
-| 58 | `58-system-module-configure-version-format.png` | `/admin?tab=status` | A custom version typed | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
-| 59 | `59-system-module-configure-typed-fields.png` | `/admin?tab=status` | Configure on Anthropic | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
-| 60 | `60-system-module-key-saved.png` | `/admin?tab=status` | A throwaway placeholder key saved in the Configure dialog | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light |
+| 55 | `55-system-module-needs-configuration.png` | `/admin?tab=status` | Status tab, before any key is saved | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): enabling provider modules without a key | 1440 px, light |
+| 56 | `56-system-module-configure-model.png` | `/admin?tab=status` | Configure on Anthropic, model combo open | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
+| 57 | `57-system-module-configure-api-version-dark.png` | `/admin?tab=status` | Configure on Anthropic, API version combo open | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, dark (dialog) |
+| 58 | `58-system-module-configure-version-format.png` | `/admin?tab=status` | A custom version typed | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
+| 59 | `59-system-module-configure-typed-fields.png` | `/admin?tab=status` | Configure on Anthropic | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light (dialog) |
+| 60 | `60-system-module-key-saved.png` | `/admin?tab=status` | A throwaway placeholder key saved in the Configure dialog | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): a keyless host; on the live stack the same dialogs would show provider key fields | 1440 px, light |
 | 61 | `61-tenants-list.png` | `/admin/tenants` | Tenants tab | Synthetic demo host: the default tenant and three more (one of them suspended), with the demo users (`seed1.mjs`) | 1440 px, light |
 | 62 | `62-tenants-add-modal.png` | `/admin/tenants` | Add tenant, display name typed, id left empty | Synthetic demo host: as the tenant list (nothing saved) | 1440 px, light |
 | 63 | `63-tenants-access.png` | `/admin/tenants?view=access&tenant=northwind-eu` | Access tab for the default tenant | Synthetic demo host: as the tenant list | 1440 px, light |
@@ -1132,7 +1141,7 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 65 | `65-pricing-model-prices.png` | `/admin/pricing` | Model prices tab, Used by agents switched on | Synthetic demo host: the catalog bundled with the host, and the three overrides of `seed4.mjs` (one of them on the offline chat model) | 1440 px, light |
 | 66 | `66-pricing-overrides.png` | `/admin/pricing` | Overrides tab | Synthetic demo host: three overrides (`seed4.mjs`) | 1440 px, light |
 | 67 | `67-pricing-how-resolved.png` | `/admin/pricing` | How prices are resolved tab | None | 1440 px, light |
-| 68 | `68-pricing-override-dialog-chat.png` | `/admin/pricing` | Edit of the local-echo-1 override | Kept from the earlier synthetic data set (a populated, signed-in stack cannot show this state): an existing override | 1440 px, light |
+| 68 | `68-pricing-override-dialog-chat.png` | `/admin/pricing` | Edit of the local-echo-1 override | Kept from the synthetic host (a populated, signed-in stack cannot show this state; `scenes-l.mjs`): an existing override | 1440 px, light |
 | 69 | `69-pricing-override-dialog-media.png` | `/admin/pricing?view=overrides` | Add override, Kind set to Image, scrolled to the per-unit prices (nothing saved) | The live community stack (no override exists; the dialog saves nothing) | 1440 px, light |
 | 70 | `70-placeholders-catalog.png` | `/admin/placeholders` | Whole page | Synthetic demo host: three tenant placeholders (`store_name` and `support_hours` with a fixed value, `today` resolved by a tool) | 1440 px, light |
 | 71 | `71-budgets-limits.png` | `/admin/budgets` | Whole page | Synthetic demo host: four demo budgets (`seed6.mjs`); the token budget of the returns agent is at its limit | 1440 px, light |
@@ -1174,9 +1183,9 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 107 | `107-system-module-configure-mongodb.png` | `/admin?tab=status (Modules)` | Configure on MongoDB, nothing saved | The live community stack (the connection string is never shown) | 1440 px, light |
 | 108 | `108-system-module-configure-usage-export.png` | `/admin?tab=status (Modules)` | Modules tab, Configure on Usage export (Parquet), nothing saved | The live community stack, export module disabled | 1440 px, light |
 | 109 | `109-header-account-menu.png` | `/` | Menu opened with a click on the name | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light |
-| 110 | `110-preferences.png` | `/preferences` | Whole page, nothing changed | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light |
-| 111 | `111-preferences-dark.png` | `/preferences` | Theme set to dark | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, dark |
-| 112 | `112-preferences-phone.png` | `/preferences` | Whole page | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 390 px, light |
+| 110 | `110-preferences.png` | `/preferences` | Whole page, nothing changed | Synthetic demo host: the administrator of the fictional shop | 1440 px, light |
+| 111 | `111-preferences-dark.png` | `/preferences` | Theme set to dark | Synthetic demo host: the administrator of the fictional shop | 1440 px, dark |
+| 112 | `112-preferences-phone.png` | `/preferences` | Whole page | Synthetic demo host: the administrator of the fictional shop | 390 px, light |
 | 113 | `113-chat-header-title.png` | `/ (an existing conversation)` | An existing conversation opened from the recent list; no run started | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light |
 | 114 | `114-chat-connection-connecting.png` | `/` | The live stream held (its WebSocket never answers) | The live community stack | 1440 px, light (header only) |
 | 115 | `115-chat-connection-offline.png` | `/` | The live stream refused (its WebSocket is closed at once) | The live community stack | 1440 px, light (header only) |
@@ -1187,17 +1196,17 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 120 | `120-system-storage-neo4j.png` | `/admin?tab=settings (Status, Storage and health)` | Neo4j picked in the service picker | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light |
 | 121 | `121-memory-nested-tabs.png` | `/admin/memory` | Governance, Agent override picked | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light (top of the page) |
 | 122 | `122-sidebar-platform-setup.png` | `/admin/storage` | Administration open with Platform setup collapsed and Governance open | The live community stack; the display name, e-mail address and avatar initials are replaced by a synthetic pair | 1440 px, light (sidebar only) |
-| 123 | `123-grafana-overview.png` | `http://127.0.0.1:3001/d/lari-overview?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 124 | `124-grafana-agents.png` | `http://127.0.0.1:3001/d/lari-agents?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 125 | `125-grafana-models.png` | `http://127.0.0.1:3001/d/lari-models?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
+| 123 | `123-grafana-overview.png` | `http://127.0.0.1:3001/d/lari-overview?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
+| 124 | `124-grafana-agents.png` | `http://127.0.0.1:3001/d/lari-agents?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, three agents chosen | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
+| 125 | `125-grafana-models.png` | `http://127.0.0.1:3001/d/lari-models?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
 | 126 | `126-grafana-rag.png` | `http://127.0.0.1:3001/d/lari-rag?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 127 | `127-grafana-api.png` | `http://127.0.0.1:3001/d/lari-api?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 128 | `128-grafana-infra.png` | `http://127.0.0.1:3001/d/lari-infra?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 129 | `129-grafana-logs.png` | `http://127.0.0.1:3001/d/lari-logs?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 130 | `130-grafana-rightsizing.png` | `http://127.0.0.1:3001/d/lari-rightsizing?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, default variables | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
+| 127 | `127-grafana-api.png` | `http://127.0.0.1:3001/d/lari-api?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
+| 128 | `128-grafana-infra.png` | `http://127.0.0.1:3001/d/lari-infra?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
+| 129 | `129-grafana-logs.png` | `http://127.0.0.1:3001/d/lari-logs?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
+| 130 | `130-grafana-rightsizing.png` | `http://127.0.0.1:3001/d/lari-rightsizing?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), a fixed range of 95 minutes, default variables | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme |
 | 131 | `131-grafana-datasources.png` | `http://127.0.0.1:3001/connections/datasources` | List page; the profile picture hidden | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
 | 132 | `132-grafana-datasource-health.png` | `http://127.0.0.1:3001/connections/datasources/edit/<uid>` | Test pressed on Prometheus (read-only) | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
-| 133 | `133-grafana-tempo-trace.png` | `http://127.0.0.1:3001/explore (Tempo, TraceQL by trace id)` | The newest trace of the API with the most spans (up to 24) in the last three hours | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme (cropped) |
+| 133 | `133-grafana-tempo-trace.png` | `http://127.0.0.1:3001/explore (Tempo, TraceQL by trace id)` | The newest trace of the API with the most spans (up to 24) in the last three hours | A shared Grafana of a Kubernetes test cluster that holds the same dashboards and is fed by a host built on the framework; the service and agent names are replaced by neutral ones | 1440 px, Grafana dark theme (cropped) |
 | 134 | `134-access-profiles-list.png` | `/admin/access-profiles` | The list as the administrator | Synthetic demo host: custom profiles and one user that holds one of them (`seed7.mjs`) | 1440 px, light |
 | 135 | `135-access-profiles-editor.png` | `/admin/access-profiles` | New access profile with a name and a description | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |
 | 136 | `136-access-profiles-review-changes.png` | `/admin/access-profiles` | Run auditor, one permission added and one removed, Review changes | Custom profiles and one user that holds one of them (live-fixtures.mjs on the live stack, seed7.mjs on the synthetic one) | 1440 px, light |
@@ -1213,8 +1222,9 @@ How to take the gallery again. The numbers, file names and screens below are the
 | 146 | `146-memory-policy-retrieval.png` | `/admin/memory (Governance, Tenant policy)` | Rerank and Auto-inject switched on (not saved) | The live community stack; nothing is saved (the form values are changed only to photograph them) | 1440 px, light (scrolled to the section) |
 | 147 | `147-memory-policy-embedding.png` | `/admin/memory (Governance, Tenant policy)` | Embedding model typed and Save tenant policy pressed; the server refuses with 409 and nothing changes | The live community stack; nothing is saved (the form values are changed only to photograph them) (the refusal is the real answer of the host) | 1440 px, light (scrolled to the section) |
 | 148 | `148-memory-policy-graph-extraction.png` | `/admin/memory (Governance, Tenant policy)` | Extraction provider chosen (not saved) | The live community stack; nothing is saved (the form values are changed only to photograph them) | 1440 px, light (scrolled to the section) |
-| 149 | `149-memory-policy-reindex.png` | `/admin/memory (Governance, Tenant policy)` | The card at the bottom of the Tenant policy (nothing started) | The backfill run that embedded the memories of the demo user; the vector queue is empty | 1440 px, light (scrolled to the card) |
+| 149 | `149-memory-policy-reindex.png` | `/admin/memory (Governance, Tenant policy)` | The card at the bottom of the Tenant policy (nothing started) | A re-embedding run over the memories of the demo user; the vector queue is empty | 1440 px, light (scrolled to the card) |
 | 150 | `150-memory-agent-override.png` | `/admin/memory (Governance, Agent override)` | One agent chosen, nothing changed | The live community stack; nothing is saved (the form values are changed only to photograph them) | 1440 px, light |
 | 151 | `151-memory-template-editor.png` | `/admin/memory (Templates)` | New policy, customized, tiers and strategy chosen (not saved) | The live community stack; nothing is saved (the form values are changed only to photograph them) | 1440 px, light (dialog) |
 | 152 | `152-grafana-rag-memory.png` | `http://127.0.0.1:3001/d/lari-rag?from=now-30m&to=now&kiosk` | Kiosk view (no menu, no profile), range now-30m to now, the row Memory retrieval opened | The observability overlay (Grafana, Loki, Prometheus, Tempo) of the live community stack | 1440 px, Grafana dark theme |
 | 153 | `153-memory-graph-failed-jobs.png` | `/admin/memory (Graph)` | A memory saved while the extraction model was unavailable | The live community stack: the extraction model of the tenant was pointed at a model that does not exist for the length of the capture, then put back and the job retried | 1440 px, light |
+| 154 | `154-chat-user-question.png` | `/` | One request to the automatic agent that asks it to put two questions first; skipped afterwards | DefaultAgent on Anthropic `claude-haiku-5-5`, which lists the `ask_user_question` tool | 1440 px, light |

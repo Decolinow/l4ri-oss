@@ -167,7 +167,9 @@ public sealed record BudgetProgress(
 
         static string Whole(decimal value) => value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
-        static string Format(decimal value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        // Amounts below one unit keep their significant digits: a few thousandths of a dollar must not read as 0.
+        static string Format(decimal value) => value.ToString(
+            Math.Abs(value) < 1m ? "0.########" : "0.##", System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 

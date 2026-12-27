@@ -8,12 +8,18 @@ public sealed class LariException : Exception
     /// <summary>The category of the failure.</summary>
     public LariErrorCategory Category { get; }
 
+    private readonly bool? _isRetryable;
+
     /// <summary>
-    /// True when retrying the same operation may succeed without changing the request. Derived from
-    /// <see cref="Category"/>: <see cref="LariErrorCategory.RateLimited"/> and
+    /// True when retrying the same operation may succeed without changing the request. Unless the thrower says otherwise it
+    /// is derived from <see cref="Category"/>: <see cref="LariErrorCategory.RateLimited"/> and
     /// <see cref="LariErrorCategory.ModelUnavailable"/> are retryable; every other category is not.
     /// </summary>
-    public bool IsRetryable => Category is LariErrorCategory.RateLimited or LariErrorCategory.ModelUnavailable;
+    public bool IsRetryable
+    {
+        get => _isRetryable ?? Category is LariErrorCategory.RateLimited or LariErrorCategory.ModelUnavailable;
+        init => _isRetryable = value;
+    }
 
     /// <summary>
     /// Optional delay a caller should wait before retrying, when the failing dependency reported one.

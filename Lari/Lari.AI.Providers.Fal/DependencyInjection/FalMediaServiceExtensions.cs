@@ -42,6 +42,7 @@ public static class FalMediaServiceExtensions
                 Parameter("MaxPollAttempts", "Poll attempts", "Maximum status checks per render", "200") with { Type = ModuleParameterType.Int, Min = 1 },
                 Parameter("StartTimeoutSeconds", "Start timeout", "Seconds a request may wait in the queue before it starts", "600") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("TimeoutSeconds", "Timeout", "Timeout of one HTTP call, in seconds", "900") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
+                Parameter("MaxRetryAfterSeconds", "Max Retry-After", "Longest Retry-After waited out before a retry; a longer one fails the call, in seconds", "60") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("MaxDurationSeconds", "Max duration", "Longest video, in seconds", "10") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("DownloadHostAllowlist", "Download hosts", "Comma-separated hosts a result may be downloaded from; can only narrow the host operator list", "fal.media") with { Type = ModuleParameterType.List },
                 Parameter("MaxDownloadBytes", "Max download bytes", "Largest result downloaded, in bytes", "200000000") with { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" }

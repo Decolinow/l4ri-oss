@@ -1,10 +1,18 @@
+import type { ApprovalValues } from '../../types/chat';
 import React, { useState } from 'react';
-import { CheckCircle2, GitBranch, Loader2, AlertCircle } from 'lucide-react';
+import { Ban, CheckCircle2, GitBranch, Loader2, AlertCircle, MessageCircleQuestion, ShieldCheck } from 'lucide-react';
 import { ChatTimelineItem, ToolCall } from '../../types';
 import { MarkdownContent } from './MarkdownContent';
 import { ToolCallView } from './ToolCallView';
+import { formatToolAnnotation, numberAttachmentSteps } from './toolAnnotation';
 import { LariExpandableCard } from '../../design-system/components/LariExpandableCard';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
+import { findDelegationWait, RUN_WAIT_LABELS } from './runWaiting';
+import { t, msg } from '../../i18n';
+import { agentDisplayName } from '../../utils/agentName';
+import { DecisionLink } from './pendingDecisions';
+
+const NO_ASKING_RUNS: ReadonlySet<string> = new Set();
 
 const orderedDelegationChildren = (item: ChatTimelineItem): ChatTimelineItem[] => {
   const children = [...(item.children || [])];
@@ -43,6 +51,9 @@ const orderedDelegationChildren = (item: ChatTimelineItem): ChatTimelineItem[] =
   }, []);
 };
 
+const readsAttachment = (tool: ToolCall): boolean =>
+  formatToolAnnotation(tool.annotation, tool.arguments, tool.annotationText) === t('Reading the attached file');
+
 /**
  * Renders one delegation card's own nested timeline (`item.children`):
  * the delegated agent's own tool calls as `ToolCallView` cards and any
@@ -56,19 +67,29 @@ export const DelegationView = ({
   isStreaming,
   toolCalls,
   onApproveTool,
+  askingRunIds = NO_ASKING_RUNS,
+  decisionElsewhere = false,
 }: {
   item: ChatTimelineItem;
   isStreaming: boolean;
   toolCalls: ToolCall[];
-  onApproveTool: (tool: ToolCall, approved: boolean) => void;
+  onApproveTool: (tool: ToolCall, approved: boolean, values?: ApprovalValues) => void;
+  /** The runs with an open question, so that the card of the specialist who asked says it waits. */
+  askingRunIds?: ReadonlySet<string>;
+  /** The message draws the pending decisions itself: the tree starts closed and only points to them. */
+  decisionElsewhere?: boolean;
 }) => {
-  const [isOpen, setIsOpen] = useState(true);
+  // Until the person opens or closes it, a card that waits for a decision drawn elsewhere stays closed.
+  const [chosenOpen, setIsOpen] = useState<boolean>();
   const failed = item.status === 'failed';
+  const rejected = item.status === 'rejected';
+  const wait = findDelegationWait(item, toolCalls, askingRunIds);
 
+  const isOpen = chosenOpen ?? !(decisionElsewhere && wait === 'pending_approval');
   const orderedChildren = orderedDelegationChildren(item);
 
   return (
-    <LariExpandableCard className={`delegation-card delegation-card--${item.status || 'running'}`} title={item.agentName || 'Specialist agent'} subtitle="Delegated agent" icon={failed ? <AlertCircle size={16} /> : item.status === 'completed' ? <CheckCircle2 size={16} /> : <Loader2 size={16} className="spin" />} status={<LariStatusTag status={isStreaming ? 'running' : failed ? 'failed' : 'completed'} labels={{ running: 'Working' }} />} open={isOpen} onOpenChange={setIsOpen}>
+    <LariExpandableCard className={`delegation-card delegation-card--${wait ? 'waiting' : item.status || 'running'}`} title={item.agentName === msg('Delegated agent') ? t(item.agentName) : agentDisplayName(item.agentName) || t('Specialist agent')} subtitle={t('Delegated agent')} icon={wait === 'pending_approval' ? <ShieldCheck size={16} /> : wait ? <MessageCircleQuestion size={16} /> : failed ? <AlertCircle size={16} /> : rejected ? <Ban size={16} /> : item.status === 'completed' ? <CheckCircle2 size={16} /> : <Loader2 size={16} className="spin" />} status={<LariStatusTag status={wait ?? (isStreaming ? 'running' : failed ? 'failed' : rejected ? 'rejected' : 'completed')} labels={{ running: t('Working'), completed: t('Completed'), failed: t('Failed'), rejected: t('Rejected'), ...Object.fromEntries(Object.entries(RUN_WAIT_LABELS).map(([key, value]) => [key, t(value)])) }} />} open={isOpen} onOpenChange={setIsOpen}>
       {!!item.content || !!item.children?.length ? (
         <div className="delegation-card__details">
           {orderedChildren.map((child, index) => {
@@ -78,7 +99,7 @@ export const DelegationView = ({
                   {index === 0 || orderedChildren[index - 1]?.kind !== 'content' ? (
                     <div className="delegation-card__details-label">
                       <GitBranch size={13} />
-                      Agent activity
+                      {t('Agent activity')}
                     </div>
                   ) : null}
                   <MarkdownContent markdown={child.content || ''} />
@@ -94,16 +115,27 @@ export const DelegationView = ({
                   isStreaming={isStreaming && child.status === 'running'}
                   toolCalls={toolCalls}
                   onApproveTool={onApproveTool}
+                  askingRunIds={askingRunIds}
+                  decisionElsewhere={decisionElsewhere}
                 />
               );
             }
 
             const tool = toolCalls.find((candidate) => candidate.id === child.toolCallId);
+            if (tool && decisionElsewhere && tool.status === 'pending_approval') {
+              return <DecisionLink key={child.id} toolId={tool.id} />;
+            }
+            const attachmentReads = (item.children ?? [])
+              .map((step) => toolCalls.find((candidate) => candidate.id === step.toolCallId))
+              .filter((call): call is ToolCall => call !== undefined && readsAttachment(call));
             return tool ? (
               <ToolCallView
                 key={child.id}
                 tool={tool}
-                onApprove={(approved) => onApproveTool(tool, approved)}
+                displayLabel={tool && readsAttachment(tool)
+                  ? numberAttachmentSteps(t('Reading the attached file'), attachmentReads.indexOf(tool) + 1, attachmentReads.length)
+                  : undefined}
+                onApprove={(approved, values) => onApproveTool(tool, approved, values)}
               />
             ) : null;
           })}

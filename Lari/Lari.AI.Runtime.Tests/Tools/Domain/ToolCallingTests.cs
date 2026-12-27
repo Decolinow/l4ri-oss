@@ -72,7 +72,7 @@ public class ToolCallingTests
         }
 
         // Assert
-        Assert.Contains(events, e => e.Type == AgentRunEventType.ToolCallRequested);
+        Assert.Equal("Model requested 1 tool call: GetWeather.", Assert.Single(events, e => e.Type == AgentRunEventType.ToolCallRequested).Message);
         Assert.Contains(events, e => e.Type == AgentRunEventType.ToolCallStarted && e.Message.Contains("GetWeather"));
         Assert.Contains(events, e => e.Type == AgentRunEventType.ToolCallCompleted);
         Assert.Contains(events, e => e.Type == AgentRunEventType.OutputDeltaProduced && e.Message.Contains("20 degrees"));

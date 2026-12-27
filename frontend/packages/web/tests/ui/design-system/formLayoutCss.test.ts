@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readAppStyles } from '../../appStyles.mjs';
 
-const css = fs.readFileSync(path.resolve(__dirname, '../../../src/app/App.css'), 'utf8').replace(/\r\n/g, '\n');
+const css = readAppStyles('src').replace(/\r\n/g, '\n');
 
 /** The rule block for a selector, or '' when it is not declared. */
 function block(selector: string): string {

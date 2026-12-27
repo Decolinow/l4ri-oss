@@ -34,27 +34,26 @@ test('registers every route and menu entry without errors', () => {
   }
 });
 
-test('puts Agent Runs in Knowledge & AI for administrators and for ordinary users', () => {
+test('puts one Run history entry in Knowledge & AI for every person', () => {
   for (const context of [administrator, regularUser]) {
-    const found = find(context, 'Agent Runs');
+    const found = find(context, 'Run history');
     expect(found?.group.id).toBe('knowledge-ai');
     expect(found?.group.label).toBe('Knowledge & AI');
     expect(found?.item.routeId).toBe('run-history');
   }
-  expect(find(administrator, 'Runs')).toBeNull();
   expect(navigation(regularUser).map((group) => group.label)).toEqual(['Knowledge & AI']);
   expect(registry.getNavigationTrail('/runs', administrator)).toEqual([
     { label: 'Knowledge & AI' },
-    { label: 'Agent Runs' },
+    { label: 'Run history' },
   ]);
 });
 
 test('lists Tenants under Platform setup only for profiles that may manage tenants', () => {
-  expect(find(administrator, 'Tenants')).toBeNull();
+  expect(find(administrator, 'Organizations')).toBeNull();
   // The route itself resolves (the admin page sends the user to System with a notice); only the menu entry is hidden.
   expect(registry.resolveRoute('/admin/tenants', administrator)?.route.id).toBe('admin-tenants');
 
-  const found = find(platformAdministrator, 'Tenants');
+  const found = find(platformAdministrator, 'Organizations');
   expect(found?.group.id).toBe('administration');
   expect(found?.item.section).toBe('system');
   expect(found?.group.sections.find((section) => section.id === 'system')?.label).toBe('Platform setup');
@@ -62,7 +61,7 @@ test('lists Tenants under Platform setup only for profiles that may manage tenan
   expect(registry.getNavigationTrail('/admin/tenants', platformAdministrator)).toEqual([
     { label: 'Administration' },
     { label: 'Platform setup' },
-    { label: 'Tenants' },
+    { label: 'Organizations' },
   ]);
 });
 
@@ -88,7 +87,7 @@ test('lists one Pricing entry under Platform setup and keeps the old Model prici
 test('orders Platform setup as System, Tenants, Secrets, Pricing, Placeholders', () => {
   const administration = navigation(platformAdministrator).find((group) => group.id === 'administration');
   const setup = administration?.items.filter((item) => item.section === 'system').map((item) => item.label);
-  expect(setup).toEqual(['System', 'Tenants', 'Secrets', 'Pricing', 'Placeholders']);
+  expect(setup).toEqual(['System', 'Organizations', 'Secrets', 'Pricing', 'Placeholders', 'Voice']);
 });
 
 test('lists Knowledge & AI as one flat group without a submenu', () => {
@@ -100,14 +99,14 @@ test('lists Knowledge & AI as one flat group without a submenu', () => {
   expect(knowledge?.sections).toEqual([]);
   expect(knowledge?.items.every((item) => !item.section)).toBe(true);
   expect(knowledge?.items.map((item) => item.label)).toEqual(
-    ['Agents', 'Agent Runs', 'Approvals', 'RAG', 'Memory', 'Skills', 'Prompt catalog'],
+    ['Agents', 'Chat', 'Run history', 'Approvals', 'Plans', 'Alexa', 'RAG', 'Memory', 'Skills', 'Prompt catalog'],
   );
 });
 
 test('keeps the order of the Knowledge & AI group stable', () => {
   const knowledge = navigation(administrator).find((group) => group.id === 'knowledge-ai');
   expect(knowledge?.items.map((item) => item.label)).toEqual(
-    ['Agents', 'Agent Runs', 'Approvals', 'Memory', 'Skills'],
+    ['Agents', 'Chat', 'Run history', 'Approvals', 'Plans', 'Alexa', 'Memory', 'Skills'],
   );
 });
 
@@ -146,34 +145,13 @@ test('gives every menu entry its own icon', () => {
   expect(shared).toEqual([]);
 });
 
-test('lists Runs under Governance only for an administrator that holds lari.runs.read_all', () => {
-  const withPermission: FrontendContext = {
-    ...administrator,
-    permissions: ['lari.system.configure', 'lari.runs.read_all'],
-  };
+test('opens everyone\'s runs only for a holder of lari.runs.read_all, under the same entry', () => {
+  const withPermission: FrontendContext = { ...administrator, permissions: ['lari.system.configure', 'lari.runs.read_all'] };
   // The Administrator role alone is not enough: the API refuses the caller without the permission itself.
-  expect(find(administrator, 'Runs')).toBeNull();
   expect(registry.resolveRoute('/admin/runs', administrator)).toBeNull();
-  expect(find(regularUser, 'Runs')).toBeNull();
-
-  const found = find(withPermission, 'Runs');
-  expect(found?.group.id).toBe('administration');
-  expect(found?.item.section).toBe('governance');
-  expect(found?.item.routeId).toBe('admin-runs');
   expect(registry.resolveRoute('/admin/runs', withPermission)?.route.id).toBe('admin-runs');
-  expect(registry.getNavigationTrail('/admin/runs', withPermission)).toEqual([
-    { label: 'Administration' },
-    { label: 'Governance' },
-    { label: 'Runs' },
-  ]);
-  // One entry, not two: the all-users history includes the administrator's own runs, so Agent Runs is not offered twice.
-  expect(find(withPermission, 'Agent Runs')).toBeNull();
-  // An ordinary member, and an administrator without the permission, keep it.
-  expect(find(administrator, 'Agent Runs')?.item.routeId).toBe('run-history');
-  expect(find(regularUser, 'Agent Runs')?.item.routeId).toBe('run-history');
-  // The permission alone, without the Administrator role, does not hide it (the Governance entry is not offered then).
-  const memberWithPermission: FrontendContext = { ...regularUser, permissions: ['lari.runs.read_all'] };
-  expect(find(memberWithPermission, 'Agent Runs')?.item.routeId).toBe('run-history');
+  expect(registry.resolveNavigationRouteId('/admin/runs', withPermission)).toBe('run-history');
+  expect(find(withPermission, 'Runs')).toBeNull();
 });
 
 test('lists Storage under Platform setup while the Storage module category is enabled', () => {
@@ -190,7 +168,7 @@ test('lists Storage under Platform setup while the Storage module category is en
 });
 
 test('keeps the hierarchy glyph for the agent tree: Tenants has its own', () => {
-  const tenants = find(platformAdministrator, 'Tenants');
+  const tenants = find(platformAdministrator, 'Organizations');
   expect(tenants?.item.icon).toBe('bank');
   const everyIcon = navigation(platformAdministrator).flatMap((group) => group.items).map((item) => item.icon);
   expect(everyIcon).not.toContain('building');

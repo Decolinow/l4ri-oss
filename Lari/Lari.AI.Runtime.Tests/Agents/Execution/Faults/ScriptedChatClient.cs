@@ -19,12 +19,16 @@ internal sealed class ScriptedChatClient : IChatClient
     /// <summary>Every request the client received, in order.</summary>
     public List<List<ChatMessage>> Requests { get; } = [];
 
+    /// <summary>The options of every request, in the same order as <see cref="Requests"/>.</summary>
+    public List<ChatOptions?> Options { get; } = [];
+
     public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         Requests.Add(messages.ToList());
+        Options.Add(options);
         if (_turns.Count == 0)
         {
             throw new InvalidOperationException("The scripted chat client has no turn left.");

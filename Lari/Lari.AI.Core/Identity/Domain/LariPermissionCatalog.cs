@@ -45,32 +45,40 @@ public static class LariPermissionCatalog
         new(AgentsArea, "Agents and knowledge", 30),
         new(GovernanceArea, "Governance", 40),
         new(PlatformArea, "Platform", 50),
-        new(HostArea, "Host (never in a profile)", 90)
+        new(HostArea, "Server (never in a profile)", 90)
     ];
 
     /// <summary>Every platform permission, tenant-level and host-level.</summary>
     public static IReadOnlyList<PermissionDefinition> Platform { get; } =
     [
         new(LariPermissions.RunsExecute, RunsArea, "Run agents", "Start runs and see the agents the profile may use."),
-        new(LariPermissions.RunsReadAll, RunsArea, "Read every user's runs", "List the runs of every user of the tenant (run history).", Governance: true),
+        new(LariPermissions.RunsFork, RunsArea, "Repeat a run from a step", "Start a new run from a step of one of your own runs."),
+        new(LariPermissions.RunsReadAll, RunsArea, "Read every user's runs", "List the runs of every user of the organization (run history).", Governance: true),
         new(LariPermissions.RunsManageAll, RunsArea, "Act on other users' runs", "Approve, reject, resume, cancel and follow runs that belong to someone else, and use the approvals inboxes.", Governance: true),
+        new(LariPermissions.PlansRead, RunsArea, "See work plans", "See your own work plans, their tasks and their timeline."),
+        new(LariPermissions.PlansManage, RunsArea, "Manage work plans", "Create, edit, pause and cancel work plans and mark their tasks done."),
+        new(LariPermissions.PlansApprove, RunsArea, "Approve work plans", "Approve or reject your own work plans before they run and spend. Another user's plan also needs the permission to act on other users' runs.", Governance: true),
+        new(LariPermissions.PlansSettings, RunsArea, "Set work plan limits", "Set the work plan limits and approval mode of the organization.", Governance: true),
         new(LariPermissions.MemoriesManageAll, RunsArea, "Manage other users' memories", "Read and delete the memories of another user.", Governance: true),
         new(LariPermissions.MemoriesReadAll, RunsArea, "Read other users' memory graph", "Read the memory graph and the memories of another user, without the power to delete them. Every view is audited.", Governance: true),
-        new(LariPermissions.ToolsExecute, ToolsArea, "Use tools", "Run the tools that list this permission (all built-in tools do)."),
+        new(LariPermissions.MediaManageAll, RunsArea, "Manage other users' media", "List and delete the files of another user, without reading their content. Every use is audited.", Governance: true),
+        new(LariPermissions.ToolsExecute, ToolsArea, "Use tools", "Run the tools that list this permission (all built-in tools but the memory tools do)."),
         new(LariPermissions.ToolsPrivileged, ToolsArea, "Approve privileged tools", "Approve a call to a privileged tool, and run the tools that list this permission.", Governance: true),
-        new(LariPermissions.ToolsFilesWrite, ToolsArea, "Write and edit files", "Use the write_file and replace_text tools.", Governance: true),
+        new(LariPermissions.ToolsFilesWrite, ToolsArea, "Write and edit files", "Use the write_file and replace_text tools. Also required to run commands in a CLI workspace.", Governance: true),
         new(LariPermissions.ToolsFilesManage, ToolsArea, "Delete and move files", "Use the delete_file and move tools.", Governance: true),
         new(LariPermissions.AgentsManage, AgentsArea, "Manage agents", "Agents and their overrides, the tool list, agent providers, hook commands, prompts, skills and placeholders.", Governance: true),
-        new(LariPermissions.KnowledgeManage, AgentsArea, "Manage knowledge", "RAG collections and policies, memory policies and ranking, and the graph explorer.", Governance: true),
+        new(LariPermissions.KnowledgeManage, AgentsArea, "Manage knowledge", "RAG collections and policies, the download of source documents, memory policies and ranking, and the graph explorer.", Governance: true),
         new(LariPermissions.IntegrationsManage, AgentsArea, "Manage integrations", "Managed API tools, MCP servers and the OAuth sign-in of MCP servers.", Governance: true),
         new(LariPermissions.ProfilesManage, GovernanceArea, "Manage users and access profiles", "Users, new accounts, access profiles and the registration defaults.", Governance: true),
-        new(LariPermissions.AuditRead, GovernanceArea, "Read the security audit trail", "Read the security audit entries of the tenant.", Governance: true),
+        new(LariPermissions.AuditRead, GovernanceArea, "Read the security audit trail", "Read the security audit entries of the organization.", Governance: true),
         new(LariPermissions.BillingManage, GovernanceArea, "Manage budgets and pricing", "Budgets, price overrides, the pricing catalogue and overview, usage rollups, repricing and the Parquet export.", Governance: true),
-        new(LariPermissions.UsageRead, GovernanceArea, "Read usage analytics", "Read the usage analytics of the tenant.", Governance: true),
+        new(LariPermissions.UsageRead, GovernanceArea, "Read usage analytics", "Read the usage analytics of the organization.", Governance: true),
         new(LariPermissions.SystemConfigure, PlatformArea, "Configure the system", "Settings, context and presentation settings, modules and their parameters, and storage preferences.", Governance: true),
-        new(LariPermissions.SecretsManage, PlatformArea, "Manage secrets", "Create, list and delete the secrets of the tenant.", Governance: true),
-        new(LariPermissions.StatusView, PlatformArea, "View system status", "Read the system status of the tenant."),
-        new(LariPermissions.TenantsManage, HostArea, "Manage tenants", "The tenant catalogue, host pricing and the access of people to other tenants.", HostLevel: true),
+        new(LariPermissions.SecretsManage, PlatformArea, "Manage secrets", "Create, list and delete the secrets of the organization.", Governance: true),
+        new(LariPermissions.ChannelsManage, PlatformArea, "Manage channels", "The WhatsApp configuration of the organization: mode, phone number and connection.", Governance: true),
+        new(LariPermissions.ChannelsSimulate, PlatformArea, "Use the channel simulator", "Send and read simulated WhatsApp messages with fake phones.", Governance: true),
+        new(LariPermissions.StatusView, PlatformArea, "View system status", "Read the system status of the organization."),
+        new(LariPermissions.TenantsManage, HostArea, "Manage organizations", "The organization catalogue, server pricing and the access of people to other organizations.", HostLevel: true),
         new(LariPermissions.PlatformView, HostArea, "View platform health", "The install-wide part of the system status.", HostLevel: true)
     ];
 

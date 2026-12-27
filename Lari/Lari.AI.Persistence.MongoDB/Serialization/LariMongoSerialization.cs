@@ -1,4 +1,5 @@
-﻿using Lari.AI.Core.Memory.Domain;
+﻿using Lari.AI.Core.Conversations.Domain;
+using Lari.AI.Core.Memory.Domain;
 using Microsoft.Extensions.AI;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -37,6 +38,10 @@ public static class LariMongoSerialization
     /// Configures the serialization once per process; later calls (with any options) do nothing, so the first call decides.
     /// Call it before any MongoDB class map or serializer for LARI types is built (<c>AddLariMongoPersistence</c> does).
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Another serializer was already in place for <see cref="Guid"/> (other than the standard representation), <see cref="JsonElement"/> or
+    /// <see cref="object"/>.
+    /// </exception>
     public static void Configure(LariMongoSerializationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -57,8 +62,7 @@ public static class LariMongoSerialization
                     "Lari.AI.",
                     StringComparison.Ordinal) == true);
 
-            var standardSerializer = new GuidSerializer(GuidRepresentation.Standard);
-            if (!BsonSerializer.TryRegisterSerializer(standardSerializer))
+            if (!TryRegister(typeof(Guid), new GuidSerializer(GuidRepresentation.Standard)))
             {
                 var registeredSerializer = BsonSerializer.LookupSerializer<Guid>();
                 if (registeredSerializer is not GuidSerializer guidSerializer
@@ -72,17 +76,49 @@ public static class LariMongoSerialization
 
             RegisterAIContentClassMaps();
             RegisterMemoryRankingPolicyClassMap();
-            BsonSerializer.TryRegisterSerializer(typeof(JsonElement), new JsonElementSerializer());
+            RegisterRequiredSerializer(typeof(JsonElement), new JsonElementSerializer());
 
             // Configure ObjectSerializer to allow JsonElement (required for IDictionary<string, object?> in FunctionCallContent)
             var objectSerializer = new ObjectSerializer(type =>
                 type.FullName?.StartsWith("System.Text.Json") == true ||
                 ObjectSerializer.DefaultAllowedTypes(type));
-            BsonSerializer.TryRegisterSerializer(typeof(object), objectSerializer);
+            RegisterRequiredSerializer(typeof(object), objectSerializer);
 
             _dateTimeOffsetMode = options.StoreDateTimeOffsetAsUtc ? RegisterUtcDateTimeOffset() : UtcDateTimeOffsetMode.Disabled;
+            // After the DateTimeOffset setup, which the automatic mapping of the session picks up.
+            RegisterChatSessionClassMap();
 
             _isConfigured = true;
+        }
+    }
+
+    // The driver returns false only when an equal serializer is already registered; for any other one (a host's, or the default the driver
+    // cached when the type was first looked up) it throws.
+    private static bool TryRegister(Type type, IBsonSerializer serializer)
+    {
+        try
+        {
+            return BsonSerializer.TryRegisterSerializer(type, serializer);
+        }
+        catch (BsonSerializationException)
+        {
+            return false;
+        }
+    }
+
+    // For the types that have no narrower fallback: LARI's documents cannot be written correctly with another serializer.
+    private static void RegisterRequiredSerializer(Type type, IBsonSerializer serializer)
+    {
+        try
+        {
+            BsonSerializer.TryRegisterSerializer(type, serializer);
+        }
+        catch (BsonSerializationException exception)
+        {
+            throw new InvalidOperationException(
+                $"MongoDB {type.Name} serialization was configured before LARI. "
+                + "Call LariMongoSerialization.Configure() before using MongoDB serializers.",
+                exception);
         }
     }
 
@@ -91,7 +127,7 @@ public static class LariMongoSerialization
     // serializer is attached to the DateTimeOffset members of the LARI document types instead, which leaves the host's own types alone.
     private static UtcDateTimeOffsetMode RegisterUtcDateTimeOffset()
     {
-        if (BsonSerializer.TryRegisterSerializer(typeof(DateTimeOffset), UtcDateTimeOffsetSerializer.Instance)
+        if (TryRegister(typeof(DateTimeOffset), UtcDateTimeOffsetSerializer.Instance)
             || BsonSerializer.LookupSerializer<DateTimeOffset>() is UtcDateTimeOffsetSerializer)
         {
             return UtcDateTimeOffsetMode.Global;
@@ -116,6 +152,18 @@ public static class LariMongoSerialization
             {
                 memberMap.SetSerializer(new NullableSerializer<DateTimeOffset>(UtcDateTimeOffsetSerializer.Instance));
             }
+        }
+    }
+
+    private static void RegisterChatSessionClassMap()
+    {
+        if (!BsonClassMap.IsClassMapRegistered(typeof(ChatSession)))
+        {
+            BsonClassMap.RegisterClassMap<ChatSession>(classMap =>
+            {
+                classMap.AutoMap();
+                classMap.GetMemberMap(session => session.ModelUsage).SetSerializer(new ModelUsageMapSerializer());
+            });
         }
     }
 

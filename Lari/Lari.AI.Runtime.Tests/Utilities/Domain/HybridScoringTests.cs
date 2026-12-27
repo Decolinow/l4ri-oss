@@ -90,6 +90,50 @@ public sealed class HybridScoringTests
     }
 
     [Fact]
+    public async Task EnrichWithGraphScores_WhenTheQueryHasNoEntities_StaysOnTheSameScaleAsWhenItHasThem()
+    {
+        var tenantId = "test-tenant";
+        var collectionId = Guid.NewGuid();
+        var catalog = new FakeRagCatalogStore();
+        await catalog.UpsertCollectionAsync(
+            new RagCollectionRecord
+            {
+                Id = collectionId,
+                TenantId = tenantId,
+                Name = "test-collection",
+                Description = "Test Collection",
+                VectorStoreName = "test-vector-store",
+                IsEnabled = true,
+                HybridConfig = new HybridSearchConfig { VectorEnabled = true, GraphEnabled = true, MaxResults = 10, MinScore = 0.7 },
+                QueryLogEnabled = false
+            },
+            CancellationToken.None);
+        var service = new DefaultRagManagementService(
+            catalog,
+            new FakeVectorStore(),
+            new FakeRagService(),
+            new FakeTextChunker(),
+            defaultEmbeddingDimensions: 1536,
+            maxTokensPerChunk: 500,
+            graphDocumentStore: new FakeGraphDocumentStoreWithEntities(),
+            entityExtractor: new FakeEntityExtractorWithEntities(),
+            logger: NullLogger<DefaultRagManagementService>.Instance);
+
+        // No entity in the query: the passage is scored by the same four-term formula (graph term 0), so a floor of 0.7 judges
+        // 0.5 x 0.85 + 0.15 x 0.75 + lexical term, not the plain 0.85 similarity that an unscored list would have kept.
+        var withoutEntities = await service.SearchCollectionWithSummaryAsync(
+            "test-collection", tenantId, "unrelated words", 5, cancellationToken: CancellationToken.None);
+        var withEntities = await service.SearchCollectionWithSummaryAsync(
+            "test-collection", tenantId, "Microsoft Azure pricing", 5, cancellationToken: CancellationToken.None);
+
+        Assert.Empty(withoutEntities.Results);
+        Assert.Equal(1, withoutEntities.Summary.RemovedByScoreFloor);
+        Assert.False(withoutEntities.Summary.ScoreFloorSkipped);
+        Assert.NotEmpty(withEntities.Results);
+        Assert.All(withEntities.Results, result => Assert.True(Convert.ToDouble(result.Metadata["hybridScore"]) <= 1.0));
+    }
+
+    [Fact]
     public async Task EnrichWithGraphScores_WhenGraphDisabled_UsesThreeTermFormula()
     {
         // Arrange

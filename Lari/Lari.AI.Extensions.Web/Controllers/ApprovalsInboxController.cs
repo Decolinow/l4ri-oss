@@ -1,7 +1,9 @@
+using Lari.AI.Runtime.Runs.Application;
 using Lari.AI.Api.Security;
 using Lari.AI.Extensions.Web;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Agents.Ports;
+using Lari.AI.Core.ChannelApprovals;
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
@@ -21,8 +23,10 @@ namespace Lari.AI.Api.Controllers;
 /// taken. It adds no decision path: the screen decides through <c>POST /api/lari/runs/{runId}/approvals/{toolCallId}/approve|reject</c>
 /// (<see cref="ApprovalsController"/>), the same calls the chat and the run trace make, so a decision here has exactly the effect it
 /// has there (the run continues in the background, the audit entry names the deciding user). Access follows that controller: an
-/// administrator sees every run of the tenant, any other user the runs they own. The arguments of a call are shown as a short
-/// summary in which values of sensitive-looking fields are masked and long values are cut.
+/// administrator sees every run of the tenant, any other user the runs they own. The arguments of a pending call come twice:
+/// as a short summary (<c>argumentsSummary</c>) and as the redacted arguments object (<c>arguments</c>, see <see cref="ApprovalArguments"/>),
+/// which only the callers of this scope get and which a tool can switch off with <see cref="ToolDescriptor.HideApprovalArguments"/>.
+/// Decided calls keep the summary only.
 /// </summary>
 [ApiController]
 [Authorize]
@@ -34,16 +38,36 @@ public sealed class ApprovalsInboxController(
     IAgentRunEventStore? eventStore = null,
     IToolRegistry? toolRegistry = null,
     ICliApprovalStore? cliApprovals = null,
-    ISecurityAuditStore? audit = null) : ControllerBase
+    ISecurityAuditStore? audit = null,
+    IUserAccessStore? users = null,
+    IChannelApprovalPromptStore? prompts = null,
+    IEnumerable<IApprovalChangeSource>? changeSources = null,
+    IEnumerable<IApprovalPreviewSource>? previewSources = null,
+    IEnumerable<IApprovalAccessCheck>? accessChecks = null,
+    IPermissionCatalog? permissionCatalog = null) : ControllerBase
 {
     private const string CliApprovalAuditIdentifier = "cli-approval";
     internal const int MaxPendingScan = 500;
-    internal const int MaxHistoryScan = 200;
+    internal const int MaxHistoryScan = 1000;
     private const int MaxPageSize = 100;
+    // A deeper page costs the store a scan of everything skipped.
+    private const int MaxOffset = 10_000;
 
     private string TenantId => User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
     private bool SeesAllRuns => LariAuthorization.Has(User, LariPermissions.RunsManageAll);
+
+    /// <summary>Whether the caller may approve their own privileged calls with an authenticator code, being the only one who could.</summary>
+    [HttpGet("sole-approver")]
+    public async Task<IActionResult> SoleApprover(CancellationToken cancellationToken)
+        => Ok(new
+        {
+            canSelfApproveWithCode = PrivilegedApprovalPolicy.MayApprovePrivileged(User)
+                && !User.HasClaim(LariClaimTypes.AuthMethod, LariClaimTypes.AuthMethodPersonalToken)
+                && PermissionCeilings.FromPrincipal(User) is null
+                && SoleApproverStepUp.TryCreate(HttpContext.RequestServices) is { } stepUp
+                && await stepUp.IsSoleApproverAsync(TenantId, UserId, cancellationToken)
+        });
 
     /// <summary>Runs of the caller's scope that are waiting for an approval decision.</summary>
     [HttpGet("pending")]
@@ -56,7 +80,7 @@ public sealed class ApprovalsInboxController(
         CancellationToken cancellationToken = default)
     {
         if (limit is < 1 or > MaxPageSize) return BadRequest(new { message = $"limit must be between 1 and {MaxPageSize}." });
-        if (offset < 0) return BadRequest(new { message = "offset cannot be negative." });
+        if (offset is < 0 or > MaxOffset) return BadRequest(new { message = $"offset must be between 0 and {MaxOffset}." });
         ToolRisk? riskFilter = null;
         if (!string.IsNullOrWhiteSpace(risk))
         {
@@ -74,12 +98,20 @@ public sealed class ApprovalsInboxController(
             : (await cliApprovals.ListAsync(TenantId, SeesAllRuns ? null : UserId, cancellationToken)).ToDictionary(record => record.Id);
         var mayApprovePrivileged = PrivilegedApprovalPolicy.MayApprovePrivileged(User);
         var items = new List<PendingApproval>();
+        // Answered once, and only when a request of the caller's own needs it.
+        bool? soleApprover = null;
+        async ValueTask<bool> IsSoleApproverAsync()
+            => soleApprover ??= !User.HasClaim(LariClaimTypes.AuthMethod, LariClaimTypes.AuthMethodPersonalToken)
+                && SoleApproverStepUp.TryCreate(HttpContext.RequestServices) is { } stepUp
+                && await stepUp.IsSoleApproverAsync(TenantId, UserId, cancellationToken);
         foreach (var run in runs)
         {
             // A call that was already decided keeps its checkpoint until the resume picks it up: it is no longer waiting.
             if (run.ToolCallCheckpoint is not { WaitingForApprovalCallId: { } callId, ApprovalGranted: null } checkpoint) continue;
             var call = checkpoint.Calls.FirstOrDefault(c => string.Equals(c.CallId, callId, StringComparison.Ordinal));
             var toolName = call?.ToolName ?? string.Empty;
+            // What the caller's brand or company access does not reach is not listed, counted or summarised.
+            if (!await ApproverAccess.MayShowCallAsync(accessChecks, User, run, callId, cancellationToken)) continue;
             var isCli = checkpoint.CliApprovalId is not null;
             CliApprovalRecord? cliRecord = null;
             if (checkpoint.CliApprovalId is { } cliId) cliSummaries.TryGetValue(cliId, out cliRecord);
@@ -90,6 +122,8 @@ public sealed class ApprovalsInboxController(
             if (!string.IsNullOrWhiteSpace(tool) && !toolName.Contains(tool.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
             if (riskFilter is { } wantedRisk && toolRisk != wantedRisk) continue;
 
+            var mayDecide = isCli || await ApproverAccess.MayDecideAsync(toolRegistry, User, run.UserId, toolName, run.TenantId, cancellationToken, permissionCatalog);
+            var shownArguments = isCli || !mayDecide ? null : await ArgumentsForApproverAsync(toolName, call?.ArgumentsJson, run.TenantId, cancellationToken);
             items.Add(new PendingApproval(
                 run.Id.Value,
                 run.RootRunId?.Value,
@@ -100,13 +134,48 @@ public sealed class ApprovalsInboxController(
                 toolName,
                 toolRisk?.ToString(),
                 isCli ? "cli" : "tool",
-                isCli ? cliRecord?.Summary : SummarizeArguments(call?.ArgumentsJson),
+                isCli ? cliRecord?.Summary : mayDecide ? SummarizeArguments(call?.ArgumentsJson) : null,
                 run.UserId,
                 checkpoint.CreatedAt ?? run.CreatedAt,
-                cliRecord?.ExpiresAt,
+                cliRecord?.ExpiresAt ?? ExpiryOf(checkpoint.CreatedAt),
                 privileged,
-                // The runtime refuses a privileged call decided by the user who started the run (409), so the DTO says so up front.
-                !privileged || (mayApprovePrivileged && !string.Equals(UserId, run.UserId, StringComparison.OrdinalIgnoreCase))));
+                // The runtime refuses an approval of a privileged call by the user who started the run (409), so the DTO says so up front.
+                mayDecide && (!privileged || (mayApprovePrivileged && !string.Equals(UserId, run.UserId, StringComparison.OrdinalIgnoreCase))),
+                isCli || toolRegistry is null
+                    ? null
+                    : (await toolRegistry.GetDescriptorAsync(toolName, run.TenantId, cancellationToken))?.ApprovalRequirement)
+            {
+                RequestedByName = run.UserName,
+                BrandId = run.BrandId ?? checkpoint.BrandId,
+                MissingAccess = !mayDecide,
+                RequiresAnotherPerson = privileged && mayApprovePrivileged && string.Equals(UserId, run.UserId, StringComparison.OrdinalIgnoreCase),
+                CanSelfApproveWithCode = privileged && mayApprovePrivileged && string.Equals(UserId, run.UserId, StringComparison.OrdinalIgnoreCase)
+                    && await IsSoleApproverAsync(),
+                Arguments = shownArguments?.Value,
+                ArgumentsTruncated = shownArguments?.Truncated ?? false,
+                ArgumentsTruncatedFields = shownArguments?.TruncatedFields ?? [],
+                Request = mayDecide ? await ApprovalOrigin.ReadAsync(runStore, run, cancellationToken) : null,
+                // A tool that hides its arguments hides what they change too.
+                Changes = shownArguments is null || call is null
+                    ? null
+                    : await ApprovalChanges.ReadAsync(changeSources, new ToolInvocationContext(callId, toolName, call.ArgumentsJson, run.Id, run.TenantId)
+                    {
+                        UserId = UserId,
+                        BrandId = run.BrandId,
+                        PermissionCeiling = PermissionCeilings.FromPrincipal(User)
+                    }, cancellationToken),
+                Preview = shownArguments is null || call is null
+                    ? null
+                    : await ApprovalPreviews.ReadAsync(previewSources, new ApprovalPreviewRequest(
+                        new ToolInvocationContext(callId, toolName, call.ArgumentsJson, run.Id, run.TenantId)
+                        {
+                            UserId = UserId,
+                            BrandId = run.BrandId,
+                            PermissionCeiling = PermissionCeilings.FromPrincipal(User)
+                        }, run.UserId), cancellationToken)
+            });
+            var added = items[^1];
+            added.PreviewUnavailable = added.Preview is null && ApprovalPreviews.Handles(previewSources, toolName);
         }
 
         var ordered = items.OrderBy(item => item.RequestedAt).ToList();
@@ -137,7 +206,7 @@ public sealed class ApprovalsInboxController(
         CancellationToken cancellationToken = default)
     {
         if (limit is < 1 or > MaxPageSize) return BadRequest(new { message = $"limit must be between 1 and {MaxPageSize}." });
-        if (offset < 0) return BadRequest(new { message = "offset cannot be negative." });
+        if (offset is < 0 or > MaxOffset) return BadRequest(new { message = $"offset must be between 0 and {MaxOffset}." });
         SecurityAuditAction? wantedAction = null;
         if (!string.IsNullOrWhiteSpace(decision))
         {
@@ -171,11 +240,16 @@ public sealed class ApprovalsInboxController(
             .OrderByDescending(entry => entry.Timestamp)
             .Take(MaxHistoryScan)
             .ToList();
+        // Same scope as the pending list, applied before anything is counted or paged.
+        var scanned = decisions.Count;
+        if (accessChecks?.Any() == true) decisions = await ShownAsync(decisions, cancellationToken);
+        if (toolRegistry is not null) decisions = await WithinPermissionsAsync(decisions, cancellationToken);
 
         var needsEnrichmentToFilter = agentId is not null;
         var agentNames = new Dictionary<Guid, string>();
         var runCache = new Dictionary<Guid, AgentRun?>();
         var requestCache = new Dictionary<(Guid, string), ApprovalRequestFacts?>();
+        var deciderNames = new Dictionary<string, string?>(StringComparer.Ordinal);
 
         async Task<DecidedApproval> BuildAsync(SecurityAuditEntry entry)
         {
@@ -193,6 +267,19 @@ public sealed class ApprovalsInboxController(
                 requestCache[key] = facts;
             }
 
+            string? deciderName = null;
+            if (users is not null && !string.IsNullOrWhiteSpace(entry.UserId) && !deciderNames.TryGetValue(entry.UserId, out deciderName))
+            {
+                var decider = (await users.GetByIdAsync(TenantId, entry.UserId, cancellationToken))?.Profile;
+                deciderNames[entry.UserId] = deciderName = string.IsNullOrWhiteSpace(decider?.DisplayName) ? decider?.Email : decider.DisplayName;
+            }
+
+            // A prompt with no outbound message was never delivered.
+            var sent = prompts is null
+                ? null
+                : (await prompts.ListByCallAsync(TenantId, runId, entry.Identifier, cancellationToken))
+                    .LastOrDefault(prompt => prompt.OutboundMessageId is not null)?.Channel;
+
             return new DecidedApproval(
                 runId,
                 run?.SessionId,
@@ -202,12 +289,18 @@ public sealed class ApprovalsInboxController(
                 // The tool and the risk are the ones the decision recorded: they stay when the run and its events are gone.
                 recordedTool,
                 recordedRisk?.ToString(),
-                facts?.Summary,
+                facts?.Summary is { } summary && await MaySummarizeAsync(run!, recordedTool, facts.IsCli, cancellationToken) ? summary : null,
                 run?.UserId,
                 entry.Action == SecurityAuditAction.ToolApprovalGranted ? "approved" : "rejected",
                 entry.UserId,
                 entry.Timestamp,
-                reason);
+                reason,
+                deciderName ?? entry.ActorName,
+                ToolApprovalAudit.ChannelOf(entry.Detail),
+                sent)
+            {
+                RequestedByName = run?.UserName
+            };
         }
 
         List<DecidedApproval> page;
@@ -229,7 +322,105 @@ public sealed class ApprovalsInboxController(
             foreach (var entry in decisions.Skip(offset).Take(limit)) page.Add(await BuildAsync(entry));
         }
 
-        return Ok(new { total, truncated = decisions.Count >= MaxHistoryScan, items = page, limit, offset });
+        return Ok(new { total, truncated = scanned >= MaxHistoryScan, items = page, limit, offset });
+    }
+
+    private async Task<List<SecurityAuditEntry>> ShownAsync(List<SecurityAuditEntry> decisions, CancellationToken cancellationToken)
+    {
+        var shown = new List<SecurityAuditEntry>(decisions.Count);
+        var runs = new Dictionary<Guid, AgentRun?>();
+        var events = new Dictionary<Guid, IReadOnlyList<AgentRunEvent>>();
+        foreach (var entry in decisions)
+        {
+            ToolApprovalAudit.TryParseDetail(entry.Detail, out var runId, out _, out var recordedTool, out _);
+            if (!runs.TryGetValue(runId, out var run)) runs[runId] = run = await runStore.GetAsync(new AgentRunId(runId), TenantId, cancellationToken);
+            var call = run?.ToolCallCheckpoint?.Calls.FirstOrDefault(c => string.Equals(c.CallId, entry.Identifier, StringComparison.Ordinal));
+            var arguments = call?.ArgumentsJson;
+            if (arguments is null && run is not null && eventStore is not null)
+            {
+                var root = run.RootRunId ?? run.Id;
+                if (!events.TryGetValue(root.Value, out var recorded))
+                    events[root.Value] = recorded = await eventStore.GetByRunAsync(run.TenantId, root, 0, cancellationToken);
+                arguments = RecordedArguments(recorded, entry.Identifier);
+            }
+
+            if (await ApproverAccess.MayShowAsync(accessChecks, User, TenantId, new AgentRunId(runId), run, entry.Identifier,
+                call?.ToolName ?? recordedTool ?? string.Empty, arguments, run?.UserId, cancellationToken))
+            {
+                shown.Add(entry);
+            }
+        }
+
+        return shown;
+    }
+
+    // A decision names the tool and holds what the decider wrote: another person's is listed only to who holds what the tool asks.
+    // A decision whose run is gone has no known requester and is read the same way.
+    private async Task<List<SecurityAuditEntry>> WithinPermissionsAsync(List<SecurityAuditEntry> decisions, CancellationToken cancellationToken)
+    {
+        var shown = new List<SecurityAuditEntry>(decisions.Count);
+        var holds = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var entry in decisions)
+        {
+            ToolApprovalAudit.TryParseDetail(entry.Detail, out var runId, out _, out var tool, out _);
+            if (string.IsNullOrEmpty(tool) || string.Equals(entry.UserId, UserId, StringComparison.OrdinalIgnoreCase))
+            {
+                shown.Add(entry);
+                continue;
+            }
+
+            if (!holds.TryGetValue(tool, out var may))
+                holds[tool] = may = await ApproverAccess.MayDecideAsync(toolRegistry, User, null, tool, TenantId, cancellationToken, permissionCatalog);
+            if (may || (await runStore.GetAsync(new AgentRunId(runId), TenantId, cancellationToken)) is { } run
+                && string.Equals(run.UserId, UserId, StringComparison.OrdinalIgnoreCase))
+            {
+                shown.Add(entry);
+            }
+        }
+
+        return shown;
+    }
+
+    private static string? RecordedArguments(IReadOnlyList<AgentRunEvent> events, string toolCallId)
+        => RecordedCall(events, toolCallId)?.Arguments;
+
+    /// <summary>The tool and the arguments shown for a call that asked for approval; null when the run holds no such call.</summary>
+    internal static (string ToolName, string Arguments)? RecordedCall(IReadOnlyList<AgentRunEvent> events, string toolCallId)
+    {
+        foreach (var runEvent in events.Where(e => e.Type == AgentRunEventType.ApprovalRequested && e.Data is not null))
+        {
+            JsonElement data;
+            try { data = JsonSerializer.SerializeToElement(runEvent.Data); }
+            catch (NotSupportedException) { continue; }
+            if (data.ValueKind == JsonValueKind.Object && TryGetString(data, "toolCallId", out var id)
+                && string.Equals(id, toolCallId, StringComparison.Ordinal) && TryGetProperty(data, "arguments", out var args))
+            {
+                var arguments = args.ValueKind switch { JsonValueKind.String => args.GetString(), JsonValueKind.Object => args.GetRawText(), _ => null };
+                return arguments is null ? null : (TryGetString(data, "toolName", out var toolName) ? toolName ?? string.Empty : string.Empty, arguments);
+            }
+        }
+
+        return null;
+    }
+
+    // The caller is already inside the scope of the pending list (own runs, or every run of the tenant for an administrator), so it may
+    // decide the call and see what it would run. A tool that opts out, or one the registry no longer resolves, shows no arguments.
+    /// <summary>When a paused call stops taking a decision; null when approvals never expire.</summary>
+    private DateTimeOffset? ExpiryOf(DateTimeOffset? pausedAt)
+        => pausedAt is { } at
+            && HttpContext?.RequestServices?.GetService(typeof(ToolApprovalOptions)) is ToolApprovalOptions { TimeoutMinutes: > 0 } options
+                ? at + options.Timeout
+                : null;
+
+    private async ValueTask<RedactedArguments?> ArgumentsForApproverAsync(string toolName, string? argumentsJson, string tenantId, CancellationToken cancellationToken)
+    {
+        if (toolRegistry is not null)
+        {
+            var descriptor = await toolRegistry.GetDescriptorAsync(toolName, tenantId, cancellationToken);
+            if (descriptor is null || descriptor.HideApprovalArguments) return null;
+        }
+
+        return ApprovalArguments.Redact(argumentsJson);
     }
 
     private ValueTask<ToolRisk?> RiskOfAsync(string toolName, bool isCli, string tenantId, CancellationToken cancellationToken)
@@ -242,13 +433,23 @@ public sealed class ApprovalsInboxController(
         return cache[run.AgentId.Value] = agent?.Name ?? string.Empty;
     }
 
-    private sealed record ApprovalRequestFacts(string? Summary);
+    private sealed record ApprovalRequestFacts(string? Summary, bool IsCli);
+
+    // The summary holds argument values: as in the pending list, another person's is read only with what the tool asks of a caller.
+    // A tool that cannot be told or no longer resolves shows nothing to others.
+    private async ValueTask<bool> MaySummarizeAsync(AgentRun run, string? toolName, bool isCli, CancellationToken cancellationToken)
+    {
+        if (toolRegistry is null || isCli || string.Equals(UserId, run.UserId, StringComparison.OrdinalIgnoreCase)) return true;
+        return !string.IsNullOrEmpty(toolName)
+            && await toolRegistry.GetDescriptorAsync(toolName, run.TenantId, cancellationToken) is { HideApprovalArguments: false }
+            && await ApproverAccess.MayDecideAsync(toolRegistry, User, run.UserId, toolName, run.TenantId, cancellationToken, permissionCatalog);
+    }
 
     /// <summary>The argument summary of a decided call, read from the run's <c>ApprovalRequested</c> event (the tool and the risk come from the audit entry).</summary>
     private async ValueTask<ApprovalRequestFacts?> RequestFactsAsync(AgentRun run, string toolCallId, CancellationToken cancellationToken)
     {
         if (eventStore is null) return null;
-        var events = await eventStore.GetByRunAsync(run.RootRunId ?? run.Id, 0, cancellationToken);
+        var events = await eventStore.GetByRunAsync(run.TenantId, run.RootRunId ?? run.Id, 0, cancellationToken);
         foreach (var runEvent in events.Where(e => e.Type == AgentRunEventType.ApprovalRequested && e.Data is not null))
         {
             JsonElement data;
@@ -257,9 +458,11 @@ public sealed class ApprovalsInboxController(
             if (data.ValueKind != JsonValueKind.Object) continue;
             if (!TryGetString(data, "toolCallId", out var id) || !string.Equals(id, toolCallId, StringComparison.Ordinal)) continue;
             string? summary = null;
-            if (TryGetString(data, "summary", out var cliSummary)) summary = cliSummary;
+            var isCli = TryGetString(data, "summary", out var cliSummary);
+            if (isCli) summary = cliSummary;
+            else if (TryGetString(data, "argumentsSummary", out var storedSummary)) summary = storedSummary;
             else if (TryGetProperty(data, "arguments", out var args)) summary = SummarizeArguments(args.ValueKind == JsonValueKind.String ? args.GetString() : args.GetRawText());
-            return new ApprovalRequestFacts(summary);
+            return new ApprovalRequestFacts(summary, isCli);
         }
 
         return null;
@@ -304,7 +507,32 @@ public sealed class ApprovalsInboxController(
         DateTimeOffset RequestedAt,
         DateTimeOffset? ExpiresAt,
         bool RequiresPrivilege,
-        bool CanApprove);
+        bool CanApprove,
+        ApprovalRequirement? ApprovalRequirement)
+    {
+        public string? RequestedByName { get; init; }
+        /// <summary>The brand the run was pinned to; null when it was pinned to none.</summary>
+        public string? BrandId { get; init; }
+        /// <summary>The caller lacks a permission the tool asks of a caller: no arguments and no request text are given.</summary>
+        public bool MissingAccess { get; init; }
+        /// <summary>The caller holds the permission and still cannot approve, being the one who asked: another person has to.</summary>
+        public bool RequiresAnotherPerson { get; init; }
+        /// <summary>Nobody else could approve: the caller may, with an authenticator code and a reason.</summary>
+        public bool CanSelfApproveWithCode { get; init; }
+        /// <summary>The redacted arguments the tool receives (see <see cref="ApprovalArguments"/>); null for a CLI approval, a tool that hides them or an unreadable document.</summary>
+        public System.Text.Json.Nodes.JsonObject? Arguments { get; init; }
+        public bool ArgumentsTruncated { get; init; }
+        public IReadOnlyList<string> ArgumentsTruncatedFields { get; init; } = [];
+        /// <summary>The message that originated the call (see <see cref="ApprovalOrigin"/>); null when the run has none.</summary>
+        public string? Request { get; init; }
+        /// <summary>What the call changes in the stored record, before and after; null when the tool edits nothing that can be read.</summary>
+        public IReadOnlyList<ApprovalChange>? Changes { get; init; }
+        /// <summary>True when the tool is previewed but this reader could not be shown it, so the call is opened before it is approved.</summary>
+        public bool PreviewUnavailable { get; set; }
+
+        /// <summary>What the call would make (see <see cref="IApprovalPreviewSource"/>); null when no source previews the tool.</summary>
+        public ApprovalPreview? Preview { get; init; }
+    }
 
     private sealed record DecidedApproval(
         Guid RunId,
@@ -319,5 +547,12 @@ public sealed class ApprovalsInboxController(
         string Decision,
         string? DecidedBy,
         DateTimeOffset DecidedAt,
-        string? Reason);
+        string? Reason,
+        string? DecidedByName,
+        string? DecidedVia,
+        string? SentVia)
+    {
+        /// <summary>The name the run kept for who asked, for an account that is gone or a reader who may not list users.</summary>
+        public string? RequestedByName { get; init; }
+    }
 }

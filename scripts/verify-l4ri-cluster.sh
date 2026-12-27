@@ -13,6 +13,7 @@
 #
 # Options (all subcommands): --cluster NAME (default l4ri-verify, must start with l4ri-), --namespace NS (l4ri), --release REL (l4ri),
 #   --out DIR (default $HOME/l4ri-verify-<UTC date>), --tag TAG (the image tag, default the short commit id), --dry-run (print the commands, run none).
+# install and netpol: --collector also installs the tail-sampling collector and adds its two rows to the matrix.
 # up: --no-build reuses the images that already exist.  resources presets: idle (no load), load5 and load20 (scripts/load-local-echo-runs.mjs
 #   with 5 or 20 clients; LARI_TEST_USER and LARI_TEST_PASSWORD from the environment). Other profile names need --with.
 # Environment: L4RI_VERIFY_MIN_MEMORY_KB lowers the memory check (default 11534336, about 11 GiB of the 12GB the Docker host must provide).
@@ -24,7 +25,7 @@ REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 CHART="${REPO_ROOT}/helm/l4ri-app"
 EXAMPLES="${CHART}/values-examples"
 
-usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 fail() { echo "Error: $*" >&2; exit 1; }
 
 COMMAND="${1:-}"
@@ -43,6 +44,7 @@ TAG=""
 DRY_RUN=false
 BUILD=true
 CONTROL=false
+COLLECTOR=false
 PROFILE=""
 SECONDS_TO_SAMPLE=""
 WITH_COMMAND=""
@@ -56,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=true; shift ;;
     --no-build) BUILD=false; shift ;;
     --control) CONTROL=true; shift ;;
+    --collector) COLLECTOR=true; shift ;;
     --profile) [[ $# -ge 2 ]] || fail "--profile needs a name."; PROFILE="$2"; shift 2 ;;
     --seconds) [[ $# -ge 2 && "$2" =~ ^[0-9]+$ && "$2" -ge 1 ]] || fail "--seconds needs a whole number of seconds."; SECONDS_TO_SAMPLE="$2"; shift 2 ;;
     --with) [[ $# -ge 2 ]] || fail "--with needs a command."; WITH_COMMAND="$2"; shift 2 ;;
@@ -154,14 +157,16 @@ cmd_install() {
   need_tools helm kubectl
   [[ "${DRY_RUN}" == true || -s "${KUBECONFIG_FILE}" ]] || fail "no kubeconfig at ${KUBECONFIG_FILE}: run 'up' with the same --out first."
   out_dir
-  say "KUBECONFIG=${KUBECONFIG_FILE} helm upgrade --install ${REL} helm/l4ri-app -n ${NS} --create-namespace (defaults, k3d-verification, observability, mongodb-backup)"
+  say "KUBECONFIG=${KUBECONFIG_FILE} helm upgrade --install ${REL} helm/l4ri-app -n ${NS} --create-namespace (defaults, k3d-verification, observability, mongodb-backup)$([[ "${COLLECTOR}" == true ]] && echo ' --set observability.stack.collector.enabled=true' || true)"
+  local extra=()
+  [[ "${COLLECTOR}" != true ]] || extra=(--set observability.stack.collector.enabled=true)
   if [[ "${DRY_RUN}" != true ]]; then
     KUBECONFIG="${KUBECONFIG_FILE}" helm upgrade --install "${REL}" "${CHART}" -n "${NS}" --create-namespace \
       -f "${EXAMPLES}/defaults.yaml" \
       -f "${EXAMPLES}/k3d-verification.yaml" \
       -f "${EXAMPLES}/observability.yaml" \
       -f "${EXAMPLES}/mongodb-backup.yaml" \
-      --set-string "api.image.tag=${TAG}" --set-string "web.image.tag=${TAG}" --wait --timeout 10m
+      --set-string "api.image.tag=${TAG}" --set-string "web.image.tag=${TAG}" ${extra[@]+"${extra[@]}"} --wait --timeout 10m
   fi
   echo "Installed. Reach it with two port-forwards (keep them running):"
   echo "  KUBECONFIG=${KUBECONFIG_FILE} kubectl -n ${NS} port-forward svc/${REL}-api 8080:8080 &"
@@ -237,6 +242,8 @@ cmd_netpol() {
     say "helm upgrade ${REL} helm/l4ri-app -n ${NS} --reuse-values --set networkPolicy.enabled=false --wait --timeout 10m   # positive control"
     [[ "${DRY_RUN}" == true ]] || KUBECONFIG="${KUBECONFIG_FILE}" helm upgrade "${REL}" "${CHART}" -n "${NS}" --reuse-values --set networkPolicy.enabled=false --wait --timeout 10m
   fi
+  # The collector is admitted from the API pods only (obs-networkpolicy.yaml).
+  [[ "${COLLECTOR}" != true ]] || NETPOL_MATRIX+=('collector|4317|allow|deny|deny' 'collector|4318|allow|deny|deny')
   say "matrix: ${#NETPOL_MATRIX[@]} targets x 3 callers x 2 placements (same node as the target, another node), written to ${report}"
   if [[ "${DRY_RUN}" == true ]]; then
     printf '  %s\n' "${NETPOL_MATRIX[@]}" "${NETPOL_GRAFANA_ROWS[@]/#/grafana->}"

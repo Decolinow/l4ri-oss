@@ -1,3 +1,5 @@
+using Lari.AI.Core.Scheduling.Ports;
+using Lari.AI.Runtime.Scheduling.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -14,6 +16,8 @@ public static class ScheduledTriggerServiceExtensions
         this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IScheduledTriggerRunStore, InMemoryScheduledTriggerRunStore>();
+        services.TryAddSingleton(new ScheduledTriggerDispatchOptions());
         services.AddHostedService<ScheduledTriggerDispatchService>();
         return services;
     }

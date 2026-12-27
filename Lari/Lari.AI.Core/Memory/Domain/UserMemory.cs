@@ -25,4 +25,15 @@ public sealed record UserMemory(
     string Reason,
     DateTimeOffset CreatedAt,
     IReadOnlyList<string>? References = null,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null)
+{
+    /// <summary>The agent the memory is private to, as <see cref="MemoryVisibility.ScopeOf"/> writes it; null when every agent of the user may recall it.</summary>
+    public string? AgentScope { get; init; }
+
+    /// <summary>When the memory was last changed; null when it never was. <see cref="CreatedAt"/> does not move on a change.</summary>
+    public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>Set on the answer of a save that found the same fact already stored, so no new memory was created.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AlreadyExisted { get; init; }
+}

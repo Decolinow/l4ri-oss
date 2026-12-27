@@ -104,6 +104,7 @@ public sealed class ModelMetricLabels
     private readonly int _max;
     private readonly ConcurrentDictionary<string, byte> _providers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _models = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _agents = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Creates the labels; <paramref name="maxDistinctValues"/> is the cap for providers and for models separately, at least 1.
@@ -122,6 +123,9 @@ public sealed class ModelMetricLabels
     /// The metric label of a model name: normalized, or <c>other</c> once the cap of distinct models is reached.
     /// </summary>
     public string Model(string? model) => Resolve(_models, Normalize(model));
+
+    /// <summary>The metric label of an agent name, bounded like <see cref="Model"/>.</summary>
+    public string Agent(string? agent) => Resolve(_agents, Normalize(agent));
 
     /// <summary>Lower case, trimmed, limited to a conservative character set and length; empty becomes <c>unknown</c>.</summary>
     public static string Normalize(string? value)
@@ -289,7 +293,7 @@ public sealed class ModelCallTelemetry
         }
     }
 
-    internal static void RecordCost(string provider, string model, decimal? cost, string? currency, bool unpriced, string purpose = ModelPurpose.Chat)
+    internal static void RecordCost(string provider, string model, decimal? cost, string? currency, bool unpriced, string purpose = ModelPurpose.Chat, string agent = ModelMetricLabels.Unknown)
     {
         if (cost is { } value)
         {
@@ -298,7 +302,8 @@ public sealed class ModelCallTelemetry
                 new KeyValuePair<string, object?>("provider", provider),
                 new KeyValuePair<string, object?>("model", model),
                 new KeyValuePair<string, object?>("currency", NormalizeCurrency(currency)),
-                new KeyValuePair<string, object?>("purpose", purpose));
+                new KeyValuePair<string, object?>("purpose", purpose),
+                new KeyValuePair<string, object?>("agent", agent));
         }
         else if (unpriced)
         {
@@ -349,6 +354,7 @@ public sealed class ModelCallScope : IDisposable
     private readonly long _started = Stopwatch.GetTimestamp();
     private readonly string _provider;
     private readonly string _requestModel;
+    private readonly string? _agentName;
     private string? _responseModel;
     private string? _finishReason;
     private int _retries;
@@ -373,6 +379,7 @@ public sealed class ModelCallScope : IDisposable
         string? sessionId = null)
     {
         _owner = owner;
+        _agentName = agentName;
         _provider = ModelMetricLabels.Normalize(provider);
         _requestModel = string.IsNullOrWhiteSpace(requestModel) ? ModelMetricLabels.Unknown : requestModel.Trim();
 
@@ -526,7 +533,7 @@ public sealed class ModelCallScope : IDisposable
         var cacheWrite = ModelCallTelemetry.CacheWriteOf(usage);
         ModelCallTelemetry.RecordTokens(
             _providerLabel, _modelLabel, usage.InputTokenCount, usage.OutputTokenCount, usage.CachedInputTokenCount, cacheWrite, usage.ReasoningTokenCount);
-        ModelCallTelemetry.RecordCost(_providerLabel, _modelLabel, cost, currency, unpriced);
+        ModelCallTelemetry.RecordCost(_providerLabel, _modelLabel, cost, currency, unpriced, agent: _owner.Labels.Agent(_agentName));
 
         if (_activity is null)
         {
@@ -535,6 +542,8 @@ public sealed class ModelCallScope : IDisposable
 
         SetIfPresent("gen_ai.usage.input_tokens", usage.InputTokenCount);
         SetIfPresent("gen_ai.usage.output_tokens", usage.OutputTokenCount);
+        SetIfPresent("gen_ai.usage.cache_read.input_tokens", usage.CachedInputTokenCount);
+        SetIfPresent("gen_ai.usage.cache_creation.input_tokens", cacheWrite);
         SetIfPresent("lari.model.usage.cache_read_tokens", usage.CachedInputTokenCount);
         SetIfPresent("lari.model.usage.cache_write_tokens", cacheWrite);
         SetIfPresent("lari.model.usage.reasoning_tokens", usage.ReasoningTokenCount);
@@ -588,7 +597,8 @@ public sealed class ModelCallScope : IDisposable
             1,
             new KeyValuePair<string, object?>("provider", providerLabel),
             new KeyValuePair<string, object?>("model", modelLabel),
-            new KeyValuePair<string, object?>("outcome", outcome));
+            new KeyValuePair<string, object?>("outcome", outcome),
+            new KeyValuePair<string, object?>("purpose", ModelPurpose.Chat));
         LariDiagnostics.ModelCallDurationHistogram.Record(
             _elapsedSeconds!.Value,
             new KeyValuePair<string, object?>("provider", providerLabel),

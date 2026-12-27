@@ -216,7 +216,7 @@ test('a rejected subscription fails the run with a reason instead of staying bus
 
 test('a 401 on run creation reports the expired session', async () => {
   mockConnectedSignalR();
-  vi.spyOn(global, 'fetch').mockResolvedValue({
+  const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
     ok: false,
     status: 401,
     headers: new Headers(),
@@ -229,6 +229,8 @@ test('a 401 on run creation reports the expired session', async () => {
 
   await waitFor(() => expect(onUnauthorized).toHaveBeenCalledTimes(1));
   expect(screen.getByTestId('state')).toHaveTextContent('idle');
+  // The request is not repeated by itself, so an expired session cannot open a second conversation.
+  expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/api/lari/Runs'))).toHaveLength(1);
 
   await flushHook(unmount);
 });
@@ -245,7 +247,8 @@ test('the run hub client sends the bearer token and no credentialed requests', a
   // The API's hub CORS policy is not credentialed. A credentialed negotiate request makes the browser
   // reject the response, which a clean machine run saw as a permanent "Disconnected" chat.
   expect(options.withCredentials).toBe(false);
-  expect(options.accessTokenFactory()).toBe('test-token');
+  // The token never goes to the hub: the factory asks for a one-use ticket (useRunTrace.ticket.test.ts).
+  expect(typeof options.accessTokenFactory).toBe('function');
   // WebSockets only and no negotiate request, so the connection needs no session affinity behind several replicas.
   expect(options.skipNegotiation).toBe(true);
   expect(options.transport).toBe(signalR.HttpTransportType.WebSockets);

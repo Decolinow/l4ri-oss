@@ -125,6 +125,18 @@ export const scenes = {
     await p.getByRole('button', { name: /^Approve$/ }).first().click(); await p.waitForTimeout(1800);
     await shot(p, 'chat-approval-continuing'); await p.context().close();
   },
+  // a run that pauses to ask the user: the question card with its options, nothing answered yet
+  async 'chat-user-question'({ browser }) {
+    const p = await authedPage(browser, DEMO.login, { height: 1440 }); await p.goto(WEB); await settle(p, 1200);
+    const box = p.getByLabel('Message', { exact: true }).first();
+    await box.fill('I need the quarterly support summary. Before you write it, use ask_user_question to ask me two questions: which period it covers, and which format I want (give three options each, with a short description).'); await box.press('Enter');
+    await p.getByRole('button', { name: 'Send answers' }).waitFor({ timeout: 90000 }); await p.waitForTimeout(1800);
+    await p.mouse.move(700, 8); await p.waitForTimeout(500);
+    const latest = p.getByRole('button', { name: /Latest/ }); if (await latest.count()) await latest.first().click(); await p.waitForTimeout(700);
+    await shot(p, 'chat-user-question');
+    await p.getByRole('button', { name: 'Skip' }).click(); await p.waitForTimeout(6000); // no run is left waiting
+    await p.context().close();
+  },
   async 'chat-long-input'({ browser }) {
     const p = await authedPage(browser, DEMO.login, { height: 860 }); await p.goto(WEB); await settle(p, 1200);
     const base = [lines(400), fs.readFileSync(path.resolve('../../docs/runtime/background-tools.md'), 'utf8'), fs.readFileSync(path.resolve('../../docs/runtime/built-in-tools.md'), 'utf8'), fs.readFileSync(path.resolve('../../docs/rag/index.md'), 'utf8')].join('\n\n');

@@ -18,4 +18,6 @@
 {{- if not $objectStorage.external.endpoint -}}{{- fail "objectStorage.external.endpoint is required when objectStorage.mode=external" -}}{{- end -}}
 {{- if not $objectStorage.external.existingSecret -}}{{- fail "objectStorage.external.existingSecret is required when objectStorage.mode=external" -}}{{- end -}}
 {{- if $objectStorage.bucketBootstrap.enabled -}}{{- fail "objectStorage.bucketBootstrap.enabled must be false when objectStorage.mode=external; this chart does not mutate an external store" -}}{{- end -}}
+{{- if $objectStorage.uploadCleanup.enabled -}}{{- fail "objectStorage.uploadCleanup.enabled must be false when objectStorage.mode=external; this chart does not mutate an external store" -}}{{- end -}}
+{{- if $objectStorage.lifecycleWorker.enabled -}}{{- fail "objectStorage.lifecycleWorker.enabled must be false when objectStorage.mode=external; this chart does not mutate an external store" -}}{{- end -}}
 {{- end -}}

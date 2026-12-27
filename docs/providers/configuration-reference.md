@@ -75,9 +75,9 @@ Registration: `AddGoogleMediaGeneration()` ([details](index.md#google-media-mode
 | `VideoResolution` | no | `720p` | Veo output resolution: `720p`, `1080p` or `4k` (case-insensitive; another value keeps the default). A higher resolution costs more and needs a model that supports it. |
 | `BaseUrl` | no | `https://aiplatform.googleapis.com` | REST base URL, https only, on a host of the operator list `Lari:Providers:GoogleMedia:AllowedBaseHosts` (default `googleapis.com`). |
 | `TimeoutSeconds` | no | `900` | Provider timeout. |
-| `PollIntervalSeconds` | no | `5` | Veo poll interval. |
-| `MaxPollAttempts` | no | `180` | Veo polling attempts. |
-| `MaxDownloadBytes` | no | `536870912` (512 MiB) | Largest Veo output downloaded from Cloud Storage. |
+| `PollIntervalSeconds` | no | `5` | Veo poll interval, at most 60. |
+| `MaxPollAttempts` | no | `180` | Veo polling attempts, at most 720. |
+| `MaxDownloadBytes` | no | `536870912` (512 MiB) | Largest Veo output downloaded from Cloud Storage, at most 2 GiB. |
 
 ## AWS Bedrock (`amazon`)
 
@@ -91,7 +91,7 @@ Registration: `AddBedrockChatClient()` ([details](index.md#aws-bedrock-lariaipro
 | `AccessKey` | no | yes | none | `AWS_ACCESS_KEY` | Explicit access key id; must be paired with `SecretKey`. |
 | `SecretKey` | no | yes | none | `AWS_SECRET_KEY` | Explicit secret key. |
 | `SessionToken` | no | yes | none | `AWS_SESSION_TOKEN` | Session token for temporary STS credentials; requires `AccessKey` and `SecretKey` (chat and embeddings). |
-| `ProfileName` | no | no | none | none | Shared AWS profile (chat client only). |
+| `ProfileName` | no | no | none | none | Shared AWS profile (chat client only). Host configuration only (`Modules:amazon:ProfileName`): a tenant cannot set it and a value stored for a tenant is ignored. |
 | `MaxRetries` | no | no | none | none | AWS SDK retry attempts. |
 | `Timeout` | no | no | none | none | Per-request timeout as a `TimeSpan` string. |
 | `EndpointOverride` | no | no | none | none | Replaces the SDK-computed endpoint; an https URL on a host of the operator list `Lari:Providers:Bedrock:AllowedEndpointHosts` (default `amazonaws.com`, `amazonaws.com.cn`). |
@@ -129,6 +129,8 @@ Registration: `AddPollinations()` or `AddPollinations(Action<PollinationsOptions
 | `MaxRetries` | no | `3` | none |
 | `RetryBaseDelaySeconds` | no | `2` | none |
 
+The host options `MaxDownloadBytes` (100,000,000) caps an image, video or speech result and `MaxChatResponseBytes` (16,000,000) a non-streaming chat answer; a larger body is refused while it is read. They are set in code, through `AddPollinations(options => ...)`, not from configuration.
+
 ## OpenAI image generation (`openai-media`)
 
 Registration: `AddOpenAIMediaGeneration()` ([details](index.md#openai-image-generation-openai-media)).
@@ -145,6 +147,10 @@ Registration: `AddOpenAIMediaGeneration()` ([details](index.md#openai-image-gene
 
 Registration: `AddOpenAISpeech()`. The parameter table, limits and host policy keys under `Lari:Providers:OpenAISpeech` are in the [overview](index.md#openai-compatible-speech-lariaiprovidersopenai).
 
+## OpenAI-compatible transcription (`openai-transcription`)
+
+Registration: `AddOpenAITranscription()`. The parameter table, limits and host policy keys under `Lari:Providers:OpenAITranscription` are in the [overview](index.md#openai-compatible-transcription-lariaiprovidersopenai).
+
 ## Runway (`runway-media`)
 
 Registration: `AddRunwayMediaGeneration()` ([details](index.md#runway-lariaiprovidersrunway)).
@@ -155,7 +161,8 @@ Registration: `AddRunwayMediaGeneration()` ([details](index.md#runway-lariaiprov
 | `BaseUrl` | no | no | `https://api.dev.runwayml.com` | API base URL, https only, on a host of the operator list `Lari:Providers:Runway:AllowedBaseHosts` (default `api.dev.runwayml.com`). |
 | `Model` | no | no | `gen4.5` | Video model. |
 | `ApiVersion` | no | no | `2024-11-06` | Runway API version header. A `YYYY-MM-DD` date; the console offers the default and accepts another date. |
-| `TimeoutSeconds` | no | no | `900` | Bound of one call (creation, polling and download). |
+| `TimeoutSeconds` | no | no | `900` | Bound of one call (creation and polling). |
+| `DownloadTimeoutSeconds` | no | no | `300` | Bound of the download of the finished video; when it runs out the call throws `RunwayTimeoutException` with the handle of the task. |
 | `PollIntervalSeconds` | no | no | `5` | Task poll interval. |
 | `MaxPollAttempts` | no | no | `180` | Task polling attempts. |
 | `DownloadHostAllowlist` | no | no | `runwayml.com,dnznrvs05pmza.cloudfront.net` | Download hosts; a tenant value can only narrow the host list `Lari:Providers:Runway:DownloadHostAllowlist`. |
@@ -193,7 +200,7 @@ The host operator owns the list of hosts a provider may send its credential to. 
 | `zai` | `Lari:Providers:ZAI:AllowedBaseHosts` | `api.z.ai` |
 | `runway-media` | `Lari:Providers:Runway:AllowedBaseHosts` | `api.dev.runwayml.com` |
 | `fal-media` | `Lari:Providers:Fal:AllowedBaseHosts` | `fal.run` |
-| `pollinations` | `Lari:Providers:Pollinations:AllowedBaseHosts` | `gen.pollinations.ai` |
+| `pollinations` | `Lari:Providers:Pollinations:AllowedBaseHosts`; `Lari:Providers:Pollinations:DownloadHostAllowlist` (hosts an image result URL may be fetched from, besides the endpoint host) | `gen.pollinations.ai`; `pollinations.ai` |
 | `google-media` | `Lari:Providers:GoogleMedia:AllowedBaseHosts` | `googleapis.com` |
 | `google-gemini`, `google-gemini-media` | `Lari:Providers:GoogleGemini:AllowedBaseHosts` (one policy for both modules) | `generativelanguage.googleapis.com` |
 | `google` (Vertex AI `ApiEndpoint`) | `Lari:Providers:GoogleVertex:AllowedApiEndpoints` | `googleapis.com` |

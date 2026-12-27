@@ -62,6 +62,7 @@ public sealed class HeyGenModuleTests
         Assert.Equal(5, options.PollIntervalSeconds);
         Assert.Equal(240, options.MaxPollAttempts);
         Assert.Equal(1800, options.TimeoutSeconds);
+        Assert.Equal(60, options.MaxRetryAfterSeconds);
         Assert.Equal(180, options.MaxDurationSeconds);
         Assert.True(options.PreferAssetUpload);
         Assert.False(options.EnablePersistentAvatars);

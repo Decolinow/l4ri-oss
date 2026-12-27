@@ -19,4 +19,16 @@ public sealed record ExcelParseOptions
     /// working notes of the reviewers, not data of the worksheet.
     /// </summary>
     public bool IncludeComments { get; init; }
+
+    /// <summary>
+    /// Most rows read from one worksheet; the rest of the sheet is left out and a note says so. Default 100000. A value
+    /// below 1 turns the limit off.
+    /// </summary>
+    public int MaxRowsPerSheet { get; init; } = 100_000;
+
+    /// <summary>
+    /// Most cells read from one worksheet (rows times columns); the rest of the sheet is left out and a note says so.
+    /// Default 2000000. A value below 1 turns the limit off.
+    /// </summary>
+    public long MaxCellsPerSheet { get; init; } = 2_000_000;
 }

@@ -95,7 +95,7 @@ public static class LariQdrantExtensions
             ]
         });
 
-        services.AddSingleton<IVectorStoreFactory>(_ => new QdrantVectorStoreFactory(moduleName));
+        services.AddSingleton<IVectorStoreFactory>(_ => new QdrantVectorStoreFactory(moduleName, isDefaultInstance ? connection : null));
 
         return services;
     }

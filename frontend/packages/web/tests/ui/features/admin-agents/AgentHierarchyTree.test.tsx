@@ -23,7 +23,7 @@ describe('agent topology rows', () => {
     const description = screen.getByText(longDescription);
     expect(description).toHaveAttribute('title', longDescription);
     expect(description).toHaveClass('agent-hierarchy-node__line');
-    expect(screen.getByText('DefaultAgent').closest('.agent-hierarchy-node__line')).toHaveAttribute('title', 'DefaultAgent');
+    expect(screen.getByText('Assistant').closest('.agent-hierarchy-node__line')).toHaveAttribute('title', 'Assistant');
   });
 
   test('the row shrinks and ellipsizes instead of widening the page', () => {
@@ -46,6 +46,6 @@ describe('agent topology rows', () => {
 
     expect(screen.getAllByText('Returns triage')).toHaveLength(1);
     const titles = [...document.querySelectorAll('.agent-hierarchy-node__line')].map((node) => node.textContent);
-    expect(titles.indexOf('DefaultAgent')).toBeLessThan(titles.indexOf('Returns triage'));
+    expect(titles.indexOf('Assistant')).toBeLessThan(titles.indexOf('Returns triage'));
   });
 });

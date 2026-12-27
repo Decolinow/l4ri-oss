@@ -1,6 +1,7 @@
 using Lari.AI.Core.Placeholders.Domain;
 using Lari.AI.Core.Placeholders.Ports;
 using Lari.AI.Core.Tools.Domain;
+using Lari.AI.Runtime.Tools.BuiltIn;
 using Lari.AI.Runtime.Tools.Pipeline;
 
 namespace Lari.AI.Runtime.Placeholders.Application;
@@ -32,7 +33,8 @@ public sealed class EnvironmentVariablePlaceholderResolver : IPlaceholderResolve
         CancellationToken cancellationToken = default)
     {
         var variableName = definition.Value;
-        var resolved = string.IsNullOrEmpty(variableName)
+        // A tenant writes these definitions, and the process environment holds the host's keys and connection strings.
+        var resolved = string.IsNullOrEmpty(variableName) || SystemTools.LooksSensitive(variableName)
             ? null
             : Environment.GetEnvironmentVariable(variableName);
 
@@ -72,7 +74,8 @@ public sealed class ToolResultPlaceholderResolver(IToolCallPipeline pipeline) : 
             TenantId: context.TenantId)
         {
             UserId = context.UserId,
-            SessionId = context.SessionId
+            SessionId = context.SessionId,
+            PermissionCeiling = context.PermissionCeiling
         };
 
         try

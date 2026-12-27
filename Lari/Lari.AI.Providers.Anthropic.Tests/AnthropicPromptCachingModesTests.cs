@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.Anthropic.Chat;
 using Lari.AI.Providers.Anthropic.Configuration;
@@ -49,6 +50,42 @@ public sealed class AnthropicPromptCachingModesTests
         Assert.Equal("""{"type":"ephemeral"}""", body.RootElement.GetProperty("cache_control").GetRawText());
         Assert.Equal("sys", body.RootElement.GetProperty("system").GetString());
         Assert.False(body.RootElement.GetProperty("tools")[1].TryGetProperty("cache_control", out _));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public async Task TheModuleFactoryCachesByDefaultAndCanBeSwitchedOff(string? setting, bool cached)
+    {
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Ok, Encoding.UTF8, "application/json") });
+        var factory = new AnthropicChatClientFactory(new SingleClientFactory(handler));
+        var config = new Dictionary<string, string> { ["ApiKey"] = "k", ["Model"] = "claude-haiku-5-5" };
+        if (setting is not null) config["PromptCaching"] = setting;
+        using var client = factory.CreateClient(factory.ModuleName, config);
+
+        await client.GetResponseAsync(Conversation(), cancellationToken: TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(handler.Requests.Single().Body);
+        Assert.Equal(cached, body.RootElement.TryGetProperty("cache_control", out _));
+    }
+
+    [Theory]
+    [InlineData(AnthropicCacheMode.Automatic)]
+    [InlineData(AnthropicCacheMode.Explicit)]
+    public async Task ARequestCanAskNotToWriteTheCache(AnthropicCacheMode mode)
+    {
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Ok, Encoding.UTF8, "application/json") });
+        using var client = new AnthropicChatClient(
+            new AnthropicOptions { ApiKey = "k", Model = "claude-haiku-5-5", PromptCaching = true, CacheMode = mode },
+            new HttpClient(handler), ownsClient: true, catalog: null, logger: null);
+
+        await client.GetResponseAsync(Conversation(), new ChatOptions
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary { [ChatRequestOptions.PromptCaching] = false }
+        }, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("cache_control", handler.Requests.Single().Body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -321,5 +358,10 @@ public sealed class AnthropicPromptCachingModesTests
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             => Messages.Add(formatter(state, exception));
+    }
+
+    private sealed class SingleClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 }

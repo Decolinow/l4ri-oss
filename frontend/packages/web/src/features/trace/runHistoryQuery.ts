@@ -1,13 +1,17 @@
 import dayjs from 'dayjs';
+import { interfaceRelativeTimeFormat } from '../../utils/formatting';
+import { getLanguage, msg, t } from '../../i18n';
 
 /** The run states the API filters by, in lifecycle order. */
 export const RUN_STATES = [
-  'Created', 'Queued', 'Running', 'WaitingForApproval', 'Completed', 'Failed', 'Cancelled', 'TimedOut',
+  'Created', 'Queued', 'Running', 'WaitingForApproval', 'WaitingForInput', 'Completed', 'Failed', 'Cancelled', 'TimedOut', 'Capped',
 ] as const;
 
 export const RUN_STATE_LABELS: Readonly<Record<string, string>> = {
-  WaitingForApproval: 'Awaiting approval',
-  TimedOut: 'Timed out',
+  WaitingForApproval: msg('Awaiting approval'),
+  WaitingForInput: msg('Awaiting answer'),
+  TimedOut: msg('Timed out'),
+  Capped: msg('Capped'),
 };
 
 export const RUN_STATE_TONES = {
@@ -15,27 +19,29 @@ export const RUN_STATE_TONES = {
   Queued: 'info',
   Running: 'info',
   WaitingForApproval: 'warning',
+  WaitingForInput: 'warning',
   Completed: 'success',
   Failed: 'error',
   Cancelled: 'neutral',
   TimedOut: 'error',
+  Capped: 'warning',
 } as const;
 
 export type RunSort = 'created_desc' | 'created_asc' | 'duration_desc';
 export type RunPeriod = '' | '1h' | '24h' | '7d' | '30d' | 'custom';
 
 export const RUN_SORT_LABELS: Readonly<Record<RunSort, string>> = {
-  created_desc: 'Newest first',
-  created_asc: 'Oldest first',
-  duration_desc: 'Longest first',
+  created_desc: msg('Newest first'),
+  created_asc: msg('Oldest first'),
+  duration_desc: msg('Longest first'),
 };
 
 export const RUN_PERIOD_LABELS: Readonly<Record<Exclude<RunPeriod, ''>, string>> = {
-  '1h': 'Last hour',
-  '24h': 'Last 24 hours',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  custom: 'Custom range',
+  '1h': msg('Last hour'),
+  '24h': msg('Last 24 hours'),
+  '7d': msg('Last 7 days'),
+  '30d': msg('Last 30 days'),
+  custom: msg('Custom range'),
 };
 
 const PERIOD_MILLISECONDS: Readonly<Record<Exclude<RunPeriod, '' | 'custom'>, number>> = {
@@ -68,7 +74,7 @@ export interface RunHistoryFilters {
 
 export const EMPTY_RUN_FILTERS: RunHistoryFilters = {
   q: '', agentId: '', agentName: '', userId: '', states: [], period: '', from: '', to: '',
-  provider: '', model: '', hideDelegated: false, sort: 'created_desc', sessionId: '',
+  provider: '', model: '', hideDelegated: true, sort: 'created_desc', sessionId: '',
 };
 
 const SORTS: readonly string[] = ['created_desc', 'created_asc', 'duration_desc'];
@@ -97,7 +103,7 @@ export function parseRunFilters(search: string): RunHistoryFilters {
     to: period === 'custom' ? to : '',
     provider: text('provider'),
     model: text('model'),
-    hideDelegated: text('hideDelegated') === '1',
+    hideDelegated: text('delegated') !== '1',
     sort,
     sessionId: text('session'),
   };
@@ -118,7 +124,7 @@ export function serializeRunFilters(filters: RunHistoryFilters): string {
   }
   if (filters.provider) params.set('provider', filters.provider);
   if (filters.model) params.set('model', filters.model);
-  if (filters.hideDelegated) params.set('hideDelegated', '1');
+  if (!filters.hideDelegated) params.set('delegated', '1');
   if (filters.sort !== 'created_desc') params.set('sort', filters.sort);
   if (filters.sessionId) params.set('session', filters.sessionId);
   return params.toString();
@@ -133,7 +139,7 @@ export function isSearchTextUsable(text: string): boolean {
 export function hasActiveFilters(filters: RunHistoryFilters): boolean {
   return Boolean(
     filters.q.trim() || filters.agentId || filters.agentName || filters.userId || filters.states.length > 0
-    || filters.period || filters.provider || filters.model || filters.hideDelegated || filters.sessionId,
+    || filters.period || filters.provider || filters.model || !filters.hideDelegated || filters.sessionId,
   );
 }
 
@@ -193,25 +199,25 @@ export interface RunChipNames {
 /** The active filters as removable chips. The caller passes the readable names of the chosen agent and user. */
 export function buildRunFilterChips(filters: RunHistoryFilters, names: RunChipNames = {}): RunFilterChip[] {
   const chips: RunFilterChip[] = [];
-  if (filters.q.trim()) chips.push({ key: 'q', label: `Text: ${filters.q.trim()}` });
+  if (filters.q.trim()) chips.push({ key: 'q', label: t('Text: {text}', { text: filters.q.trim() }) });
   if (filters.agentId || filters.agentName) {
-    chips.push({ key: 'agent', label: `Agent: ${names.agent || filters.agentName || 'unknown agent'}` });
+    chips.push({ key: 'agent', label: t('Agent: {name}', { name: names.agent || filters.agentName || t('unknown agent') }) });
   }
-  if (filters.userId) chips.push({ key: 'user', label: `User: ${names.user || 'unknown user'}` });
+  if (filters.userId) chips.push({ key: 'user', label: t('User: {name}', { name: names.user || t('unknown user') }) });
   for (const state of filters.states) {
-    chips.push({ key: 'state', state, label: `State: ${RUN_STATE_LABELS[state] ?? state}` });
+    chips.push({ key: 'state', state, label: t('State: {state}', { state: t(RUN_STATE_LABELS[state] ?? state) }) });
   }
   if (filters.period) {
     const label = filters.period === 'custom'
-      ? `Period: ${filters.from || 'any'} to ${filters.to || 'now'}`
-      : `Period: ${RUN_PERIOD_LABELS[filters.period]}`;
+      ? t('Period: {from} to {to}', { from: filters.from || t('any'), to: filters.to || t('now') })
+      : t('Period: {period}', { period: t(RUN_PERIOD_LABELS[filters.period]) });
     chips.push({ key: 'period', label });
   }
   if (filters.provider || filters.model) {
-    chips.push({ key: 'model', label: `Model: ${[filters.provider, filters.model].filter(Boolean).join(' / ')}` });
+    chips.push({ key: 'model', label: t('Model: {model}', { model: [filters.provider, filters.model].filter(Boolean).join(' / ') }) });
   }
-  if (filters.sessionId) chips.push({ key: 'session', label: 'Session: this chat session' });
-  if (filters.hideDelegated) chips.push({ key: 'hideDelegated', label: 'Delegated runs hidden' });
+  if (filters.sessionId) chips.push({ key: 'session', label: t('Session: this chat session') });
+  if (!filters.hideDelegated) chips.push({ key: 'hideDelegated', label: t('Delegated runs shown') });
   return chips;
 }
 
@@ -227,7 +233,7 @@ export function nonObviousRunFilterChips(chips: RunFilterChip[], moreFiltersOpen
 
 /** How many of the filters behind "More filters" are active: user, model and hidden delegated runs. */
 export function countMoreFilters(filters: RunHistoryFilters): number {
-  return [filters.userId, filters.provider || filters.model, filters.hideDelegated].filter(Boolean).length;
+  return [filters.userId, filters.provider || filters.model, !filters.hideDelegated].filter(Boolean).length;
 }
 
 /** Filters without the one a chip stands for. */
@@ -240,18 +246,21 @@ export function removeRunFilter(filters: RunHistoryFilters, chip: RunFilterChip)
     case 'period': return { ...filters, period: '', from: '', to: '' };
     case 'model': return { ...filters, provider: '', model: '' };
     case 'session': return { ...filters, sessionId: '' };
-    case 'hideDelegated': return { ...filters, hideDelegated: false };
+    case 'hideDelegated': return { ...filters, hideDelegated: true };
   }
 }
 
-/** Relative time ("5 minutes ago"); the exact time belongs in a tooltip. */
-export function formatRelativeTime(value: string | null | undefined, locale: string, now: number = Date.now()): string {
+/**
+ * Relative time ("5 minutes ago"); the exact time belongs in a tooltip. The words are in the user's interface language,
+ * whatever the regional format: `locale` is kept for callers and is not used for the words.
+ */
+export function formatRelativeTime(value: string | null | undefined, _locale: string, now: number = Date.now()): string {
   if (!value) return '';
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return '';
   const difference = Math.round((timestamp - now) / 1000);
   const seconds = Math.abs(difference);
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const relative = interfaceRelativeTimeFormat({ numeric: 'auto' });
   if (seconds < 60) return relative.format(0, 'second');
   if (seconds < 3600) return relative.format(Math.round(difference / 60), 'minute');
   if (seconds < 86400) return relative.format(Math.round(difference / 3600), 'hour');
@@ -265,7 +274,12 @@ export function formatRunDuration(durationMs: number | null | undefined): string
   if (durationMs === null || durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) return '';
   if (durationMs < 1000) return `${Math.round(durationMs)} ms`;
   const seconds = durationMs / 1000;
-  if (seconds < 60) return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`;
+  if (seconds < 60) {
+    const shown = seconds < 10
+      ? new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(seconds)
+      : String(Math.round(seconds));
+    return `${shown} s`;
+  }
   const minutes = Math.floor(seconds / 60);
   const rest = Math.round(seconds - minutes * 60);
   if (minutes < 60) return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;

@@ -4,14 +4,15 @@
 
 > Social adapter: publishes to a public social network account. It is not a messaging channel; see [Channels versus Social](channels-versus-social.md).
 
-`Lari.AI.Social.LinkedIn` publishes text posts through the LinkedIn UGC Posts API and reads a post back. Module id: `linkedin`. It is a publishing adapter only: no inbound events, media or deletion. The parent page is [Social packages](index.md).
+`Lari.AI.Social.LinkedIn` publishes text posts, with at most one image, through the LinkedIn UGC Posts API and reads a post back. Module id: `linkedin`. It is a publishing adapter only: no inbound events, video, documents or deletion. The parent page is [Social packages](index.md).
 
 ## Capabilities
 
 - `LinkedInContentPublishingAdapter` (`IContentPublishingAdapter`, network `linkedin`) calls `POST /v2/ugcPosts` with a `PUBLISHED` text share (`shareMediaCategory: NONE`) and `PUBLIC` member-network visibility. The post id is the `x-restli-id` response header; when LinkedIn returns none, the idempotency key is returned as the id (so the status adapter will refuse it as `invalid_post_id`).
 - `LinkedInPublishingStatusAdapter` calls `GET /v2/ugcPosts/{urn}`: 200 is `Published`, 404 `NotFound`, 401 or 403 `Unknown` (the HTTP status is the `ErrorCode`), anything else `Unknown`. No permalink is returned.
 - `SupportsAccountRouting` is true when an `ISocialAccountCredentialResolver` is registered; the selected account supplies the access token and, unless the metadata gives `externalAccountId`, the author URN.
-- Not supported: media (`media_not_supported`), link cards, reshares, scheduling, visibility other than public, and deletion. An empty caption fails with `empty_caption`.
+- One image: the adapter reads it from the tenant's `social-media` storage, registers an upload (`POST /v2/assets?action=registerUpload`), sends the bytes and publishes with `shareMediaCategory: IMAGE`. JPEG, PNG or GIF by content, up to 8 MB (`unsupported_media_type`, `image_too_large`); the alternative text is the `linkedin.alt_text` metadata entry. A failure before the post request publishes nothing and is retryable when transport or 5xx. Without a registered storage a post with media stays `media_not_supported`.
+- Not supported: video, documents, several files (`invalid_asset`), link cards, reshares, scheduling, visibility other than public, and deletion. An empty caption fails with `empty_caption`.
 
 ## Execution flow
 
@@ -23,7 +24,7 @@ The host calls `IContentPublisher` with `PublishableContent` (network `linkedin`
 services.AddLinkedIn(configuration);
 ```
 
-Package `Lari.AI.Social.LinkedIn`; no Storage implementation is needed.
+Package `Lari.AI.Social.LinkedIn`; an image needs a `Lari.AI.Storage` implementation, text does not.
 
 ## Configuration
 

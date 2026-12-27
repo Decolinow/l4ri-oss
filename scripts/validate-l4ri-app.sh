@@ -799,13 +799,14 @@ assert_contains "${MONGO_DEFAULT}" 'mountPath: /data/configdb' 'writable configd
 assert_contains "${MONGO_DEFAULT}" 'mountPath: /data/db' 'data volume'
 assert_contains "${MONGO_DEFAULT}" 'clusterIP: None' 'headless MongoDB Service'
 assert_contains "${MONGO_DEFAULT}" 'port: 27017' 'MongoDB NetworkPolicy and Service port'
-assert_contains "${MONGO_DEFAULT}" '--authenticationDatabase admin' 'authenticated MongoDB probes'
+assert_contains "${MONGO_DEFAULT}" 'auth("root",process.env.MONGO_INITDB_ROOT_PASSWORD)' 'authenticated MongoDB probes'
 assert_contains "${MONGO_DEFAULT}" 'name: wait-for-mongo' 'API waits for the bundled MongoDB'
 assert_contains "${MONGO_DEFAULT}" 'name: ConnectionStrings__Mongo' 'API connection string comes from a Secret reference'
 assert_contains "${MONGO_DEFAULT}" 'key: "connection-string"' 'API reads the connection-string key of the MongoDB Secret'
 assert_contains "${MONGO_DEFAULT}" 'Lari__Persistence__Provider: "mongodb"' 'default provider'
 assert_contains "${MONGO_DEFAULT}" 'Lari__Persistence__Mongo__Required: "true"' 'MongoDB required by default'
 mongo_sts="$(printf '%s\n' "${MONGO_DEFAULT}" | awk '/^---$/ { if (doc ~ /\nkind: StatefulSet\n/ && doc ~ /component: mongodb\n/) { printf "%s", doc; exit } doc = ""; next } { doc = doc $0 "\n" } END { if (doc ~ /\nkind: StatefulSet\n/ && doc ~ /component: mongodb\n/) printf "%s", doc }')"
+if [[ "${mongo_sts}" == *'-p "$MONGO'* ]]; then echo "FAIL: a MongoDB probe puts the password on the command line" >&2; exit 1; fi
 assert_contains "${mongo_sts}" '- ALL' 'MongoDB drops every capability'
 assert_contains "${mongo_sts}" 'allowPrivilegeEscalation: false' 'MongoDB cannot escalate'
 assert_contains "${mongo_sts}" 'storage: 5Gi' 'MongoDB data volume size'
@@ -884,6 +885,21 @@ assert_contains "${MONGO_BACKUP_RENDER}" '--sslCAFile /etc/lari/mongo-tls/ca.crt
 assert_contains "${MONGO_BACKUP_RENDER}" 'claimName: lari-mongodb-backup' 'backup PVC'
 assert_contains "${MONGO_BACKUP_RENDER}" 'tail -n +8' 'backup retention keeps the newest 7 files'
 assert_contains "${MONGO_BACKUP_RENDER}" 'app.kubernetes.io/component: mongodb-backup' 'backup pods are labelled for the NetworkPolicy'
+# The System status screen reads the dumps only on opt-in, with a claim the operator made ReadWriteMany.
+assert_absent "${MONGO_BACKUP_RENDER}" 'System__Status__Backup__Directory' 'the backup claim is not mounted into the API by default'
+MONGO_BACKUP_STATUS_RENDER="$(render_example "${EXAMPLES}/defaults.yaml" --values "${EXAMPLES}/mongodb-backup.yaml" \
+  --set mongodb.backup.apiStatus.enabled=true --set mongodb.backup.persistence.existingClaim=shared-dumps)"
+assert_contains "${MONGO_BACKUP_STATUS_RENDER}" 'System__Status__Backup__Directory: /var/lib/lari/backups' 'the API is told where the dumps are'
+assert_contains "${MONGO_BACKUP_STATUS_RENDER}" 'mountPath: /var/lib/lari/backups' 'the API mounts the dumps'
+assert_contains "${MONGO_BACKUP_STATUS_RENDER}" 'claimName: shared-dumps' 'the API mounts the claim of the backup'
+if render_example "${EXAMPLES}/defaults.yaml" --values "${EXAMPLES}/mongodb-backup.yaml" --set mongodb.backup.apiStatus.enabled=true >/dev/null 2>&1; then
+  echo "Error: mongodb.backup.apiStatus.enabled without an existingClaim must fail rendering." >&2
+  exit 1
+fi
+if render_example "${EXAMPLES}/defaults.yaml" --set mongodb.backup.apiStatus.enabled=true --set mongodb.backup.persistence.existingClaim=shared-dumps >/dev/null 2>&1; then
+  echo "Error: mongodb.backup.apiStatus.enabled without the scheduled backup must fail rendering." >&2
+  exit 1
+fi
 if render_example "${EXAMPLES}/defaults.yaml" --set mongodb.backup.enabled=true --set mongodb.enabled=false >/dev/null 2>&1; then
   echo "Error: mongodb.backup.enabled without the bundled MongoDB must fail rendering." >&2
   exit 1
@@ -1619,7 +1635,7 @@ assert_contains "${workspace_volume}" 'emptyDir: {}' 'workspace is an emptyDir w
 # limits, tpl on extraEnvFrom, extraVolumes and podAnnotations, api.secrets.injectAllKeys with allowedKeys).
 DEFAULT_EXT_RENDER="$(helm template lari "${CHART}" --set api.image.tag=x --set web.image.tag=y)"
 default_ext_api="$(read_deployment <(printf '%s\n' "${DEFAULT_EXT_RENDER}") api)"
-assert_absent "${default_ext_api}" 'strategy:' 'default API Deployment has no strategy'
+assert_contains "${default_ext_api}" $'  strategy:\n    type: Recreate\n    rollingUpdate: null' 'a ReadWriteOnce volume replaces the API pod instead of rolling it'
 assert_contains "${default_ext_api}" 'sizeLimit: 64Mi' 'default /tmp emptyDir keeps its 64Mi limit'
 assert_contains "${default_ext_api}" '- secretRef:' 'default API injects the whole Secret'
 assert_absent "${default_ext_api}" '- name: LARI_ENCRYPTION_KEY' 'default API Deployment has no explicit encryption key reference'
@@ -1674,6 +1690,11 @@ for invalid in \
     exit 1
   fi
 done
+# helm upgrade --is-upgrade with no cluster: lookup finds no Secret, as after the Secret was deleted or renamed.
+assert_contains "$(helm template lari "${CHART}" --is-upgrade --values "${EXAMPLES}/defaults.yaml" 2>&1 || true)" 'refusing to upgrade' 'an upgrade without the stored key must not generate one'
+helm template lari "${CHART}" --is-upgrade --values "${EXAMPLES}/defaults.yaml" --set api.secrets.encryptionKey=synthetic-key-for-render-checks-only-000 >/dev/null
+helm template lari "${CHART}" --is-upgrade --values "${EXAMPLES}/defaults.yaml" --set api.secrets.allowKeyRegeneration=true >/dev/null
+
 printf 'L4ri app chart validation passed: standalone resources=%s; generic consumer resources=%s; API-only mode, resource counts, ingress validation, Secret boundary, and provider configuration guards passed.\n' \
   "$(grep -c '^kind:' "${OSS_RENDER}" || true)" \
   "$(grep -c '^kind:' "${CONSUMER_RENDER}" || true)"

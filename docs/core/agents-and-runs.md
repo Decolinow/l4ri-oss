@@ -51,6 +51,10 @@ public sealed record AgentDefinition
     public IReadOnlyList<ToolDescriptor> Tools { get; init; } = Array.Empty<ToolDescriptor>();
     public IReadOnlyList<AgentId> DelegationTargets { get; init; } = Array.Empty<AgentId>();
     public bool AutoDelegateToAllAgents { get; init; }
+    public bool AllowSelfDelegation { get; init; }              // see "Copies and continuation" in the execution loop
+    public IReadOnlyList<string> SelfDelegationModels { get; init; }
+    public bool AllowDelegationContinuation { get; init; }      // continue_delegation
+    public bool AllowProblemReports { get; init; }              // report_problem in unattended runs
     public IReadOnlyList<string> KnowledgeBases { get; init; } = Array.Empty<string>();
     public IReadOnlyList<AgentHookDefinition> Hooks { get; init; } = Array.Empty<AgentHookDefinition>();
     public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
@@ -64,6 +68,13 @@ public sealed record AgentDefinition
     public string? SeedContentHash { get; init; }
 }
 ```
+
+`SeedContentHash` is the stamp a module puts on an agent it seeds. `AgentDefinitions.ComputeSeedContentHash` covers the name, description,
+system prompt, skill keys, tags, risk, owner module, response schema and output cap, and returns a value that starts with a formula version
+(`v2:`). `AgentDefinitions.MatchesItsSeed` tells whether a stored agent is still as its module left it. A stamp without the version prefix was
+made before the response schema and the output cap were covered; it is checked with the formula that made it, so for such an agent a change of
+only those two fields is not seen as an edit. A host that sets `MaxOutputTokens` or `ResponseSchema` on a seeded agent must stamp it after
+setting them, or the agent counts as edited.
 
 `ExecutionKind` selects the executor: `lari` (the default, and the value for records written before the field existed) runs the native model loop with `ChatClientName` and `ModelId`; the other kinds run an external [CLI agent](../runtime/cli-agents.md), which resolves its provider and model from `ExecutionProfileId`, `ProviderConnectionId` and `ModelId`.
 
@@ -141,7 +152,7 @@ A host agent is not read-only. The host definition stays the source of defaults 
 
 - **Override, not copy.** `AgentOverride` (`Lari.AI.Core.Agents.Domain`, stored by `IAgentOverrideStore`: in memory, MongoDB `agent_overrides`, PostgreSQL `lari_agent_overrides`) is a **field-level patch**: field name to the JSON of the changed value, plus a revision, who saved it and when. Only fields that differ from the host definition are stored, so a later host change to a field nobody customized still reaches every tenant. An edit that leaves nothing different removes the override.
 - **Effective agent.** `AgentOverlayRegistry` is the outermost `IAgentRegistry`: for a tenant it returns the host definition merged with that tenant's override (`AgentOverrideMerger.Apply`), for another tenant or a caller without a tenant the host definition. The merge happens at read time, so an edit or a reset applies to the next run with no cache to invalidate; a run that is executing keeps the definition object it started with. The effective agent has its own `VersionId` (derived from the host version and the override revision), which a run records. A run that resumes after the override changed (for example waiting for an approval) finds its recorded version gone and resumes on the current effective definition; a host version that was stored is returned exactly.
-- **Overridable fields:** `description`, `systemPrompt`, the execution and provider fields (`executionKind`, `executionProfileId`, `providerConnectionId`, `chatClientName`, `modelId`, `providerOptions`), the model parameters (`temperature`, `topP`, `topK`, `maxOutputTokens`, `reasoningEffort`, `reasoningOutput`, `responseSchema`), `isEnabled`, `hooks`, `toolNames`, `skillBindings`, `delegationTargetIds`, `knowledgeBases`, `tags`, `ragPolicyId`, `memoryPolicyId`, and the governance fields `risk`, `requiresApproval`, `requiredRoles`, `requiredProfiles`. The id, the tenant, the **name** (agents are found by name), the kind, the owner module and the delegation mode always come from the host. Governance fields are overridable like on a tenant agent: the person editing already administers the tenant.
+- **Overridable fields:** `description`, `systemPrompt`, the execution and provider fields (`executionKind`, `executionProfileId`, `providerConnectionId`, `chatClientName`, `modelId`, `providerOptions`), the model parameters (`temperature`, `topP`, `topK`, `maxOutputTokens`, `reasoningEffort`, `reasoningOutput`, `responseSchema`), the reserve models (`fallbackModels`), `isEnabled`, `hooks`, `toolNames`, `skillBindings`, `delegationTargetIds`, `knowledgeBases`, `tags`, `ragPolicyId`, `memoryPolicyId`, and the governance fields `risk`, `requiresApproval`, `requiredRoles`, `requiredProfiles`. The id, the tenant, the **name** (agents are found by name), the kind, the owner module and the delegation mode always come from the host. Governance fields are overridable like on a tenant agent: the person editing already administers the tenant.
 - **Disable, not delete.** A host agent cannot be deleted (`409`); `isEnabled` is overridable, so it is disabled with an override and enabled again by resetting.
 - **Reset to default.** `DELETE /api/admin/agents/{id}/override` removes the override (audited as `AgentOverrideReset`; the edit is `AgentOverrideSet`).
 - **Tenant isolation.** The store is keyed by tenant and agent; one tenant never reads, changes or resets another tenant's override.
@@ -170,6 +181,9 @@ public sealed record AgentRunRequest(AgentId AgentId, string Input)
     public string? ParentModelId { get; init; }
     public string? ChatClientNameOverride { get; init; }
     public string? ModelIdOverride { get; init; }
+    public IReadOnlyList<MediaReference> MediaReferences { get; init; } = [];
+    public bool AllowsUserQuestions { get; init; }
+    public float? TemperatureOverride { get; init; }
 }
 ```
 
@@ -211,6 +225,8 @@ public sealed record AgentRun(
     public string? ResolvedModelId { get; init; }
     public ToolCallCheckpoint? ToolCallCheckpoint { get; init; }
     public IReadOnlyList<string> AttachmentFileIds { get; init; } = [];
+    public IReadOnlyList<MediaReference> MediaReferences { get; init; } = [];
+    public bool AllowsUserQuestions { get; init; }
 
     // Delegation link, written when a delegated child run is created. Top-level runs keep the defaults.
     public AgentRunId? ParentRunId { get; init; }
@@ -376,19 +392,25 @@ public enum AgentRunState
     Completed,
     Failed,
     Cancelled,
-    TimedOut
+    TimedOut,
+    WaitingForInput,
+    Capped          // A limit stopped the run, or it used up its task budget
 }
 ```
 
 The legal transitions are defined once, in `AgentRunTransitions`, and every run store enforces them. A terminal state
-(`Completed`, `Failed`, `Cancelled`, `TimedOut`) never changes again.
+(`Completed`, `Failed`, `Cancelled`, `TimedOut`, `Capped`) never changes again.
 
 | From | To |
 | --- | --- |
 | `Created` | `Queued`, `Failed`, `Cancelled` |
 | `Queued` | `Running`, `Failed`, `Cancelled` |
-| `Running` | `WaitingForApproval`, `Completed`, `Failed`, `Cancelled`, `TimedOut` |
-| `WaitingForApproval` | `Running`, `Failed`, `Cancelled`, `TimedOut` |
+| `Running` | `WaitingForApproval`, `WaitingForInput`, `Completed`, `Failed`, `Cancelled`, `TimedOut`, `Capped` |
+| `WaitingForApproval` | `Running`, `WaitingForInput`, `Failed`, `Cancelled`, `TimedOut` |
+| `WaitingForInput` | `Running`, `WaitingForApproval`, `Failed`, `Cancelled`, `TimedOut` |
+
+`WaitingForInput` is a run that asked its user a question ([Asking the user during a run](../runtime/user-questions.md)). A run
+that waits on a delegated child moves between the two waiting states as the child does.
 
 A run that never started cannot be `Completed` or `TimedOut`: it has no result and no clock.
 
@@ -428,9 +450,12 @@ public enum LariErrorCategory
     Cancelled,
     ProviderError,
     InternalError,
-    ProviderQuotaExceeded  // Provider account quota or billing exhausted; never retryable
+    ProviderQuotaExceeded, // Provider account quota or billing exhausted; never retryable
+    ContentFiltered        // The provider's content policy removed or refused the result; never retryable
 }
 ```
+
+`ContentFiltered` is the provider's own content policy refusing or removing a result (Veo and Imagen filtering a generated video or image); `PolicyDenied` stays the framework's own policy engine. `ContentFiltered` is not retryable, never switches to a fallback model, and counts as a `provider_error` failure reason. It was reported as `PolicyDenied` before; a client that matched that category for filtered media must match `ContentFiltered`.
 
 ## Run events
 
@@ -453,7 +478,11 @@ public sealed record AgentRunEvent(
     public string? SessionId { get; init; }
     public long Sequence { get; init; }
     public object? Data { get; init; }
+    public string? FinishReason { get; init; }
+    public AgentRunError? Error { get; init; }
 }
+
+public sealed record AgentRunError(string Kind, bool Retryable);
 ```
 
 `EventId` defaults to a GUID v7 and `SchemaVersion` defaults to 1. `SourceRunId`
@@ -461,9 +490,21 @@ marks an event projected from a delegated child onto the root stream;
 `SessionId` lets the persistent event archive query a full session trace.
 `Data` is event-specific and may be null.
 
+`FinishReason` says why the model stopped: `stop`, `length` (the answer was cut at an output or context limit), `tool_calls`,
+`content_filter` or a value of the provider. It is set on `UsageRecorded` (one per model call) and on the `RunCompleted` or `RunFailed`
+event of a run that ends on the answer of a model call. For an external CLI agent only `length` is set, when Claude Code reports a
+`max_tokens` or context-window stop or OpenCode a `length` step; Codex reports no stop reason. A run whose model reaches the limit
+before producing any text or tool call fails with the reason `output_limit_reached`, which is not retryable unchanged.
+
+`Error` is the structured cause of a `RunFailed` event. `Kind` is the `LariErrorCategory` name when the failure has one (`RateLimited`,
+`ProviderQuotaExceeded`, ...), otherwise the stable `reason` code of the event data (`timed_out`, `iteration_limit`,
+`empty_model_response`, ...), `abandoned` for a run recovered from a dead node, or `InternalError`. `Retryable` says whether the same
+request may succeed if run again; it does not say that doing so is free of repeated tool side effects. Both fields are left out of the
+JSON when null, so events stored before they existed read unchanged.
+
 ### `AgentRunEventType`
 
-All 30 event types:
+All 46 event types:
 
 | Event | Description |
 | --- | --- |
@@ -475,7 +516,7 @@ All 30 event types:
 | `ModelRequestStarted` | Model call initiated |
 | `OutputDeltaProduced` | Streaming token delta from the model |
 | `ReasoningDeltaProduced` | Plain reasoning delta, when the provider exposes it; protected provider reasoning data is not published |
-| `ToolCallRequested` | Model requested a tool invocation |
+| `ToolCallRequested` | Model requested a tool invocation. `Data` carries `tools` (`callId` and `name` of each call of the round), `brandId` and `channelId` of the run, so a trace shows which tools were asked for and under which brand |
 | `ApprovalRequested` | Tool requires human approval before execution |
 | `ToolCallStarted` | Tool invocation began |
 | `ToolCallProgressed` | Tool reported intermediate progress |
@@ -483,10 +524,10 @@ All 30 event types:
 
 Tool events (`ToolCallStarted`, `ToolCallCompleted`, `ApprovalRequested`, `ToolAuthorizationDenied`) carry `annotation`, the tool's activity label **as a template** (`Searching the knowledge base for ${query}`), and `annotationText`, the label the runtime rendered from the call's arguments (single line, control characters removed, at most 200 characters). `annotationText` is `null` when a placeholder has no usable value, for example a call that failed argument validation: showing "Searching the knowledge base for" would be misleading, so a client falls back to the tool name. The web chat uses `annotationText` when present and otherwise renders the template from the call's arguments itself.
 | `DelegationStarted` | Agent delegated to a child agent |
-| `DelegationCompleted` | Child agent returned a result |
-| `UsageRecorded` | Token usage and cost calculated |
+| `DelegationCompleted` | Child agent returned a result; `cutOff` is true when its answer was cut at its output limit, and the result handed to the parent says so |
+| `UsageRecorded` | Token usage and cost calculated, one per model call. Its data carries `tokens`, `estimatedCost`, `currency`, `cacheReadWeight` (the weight of a cache-read token against a token budget; absent when the call read nothing from the cache) and `budgetTokens` (what the call counts against a token budget). The run trace screen adds these up in its usage panel |
 | `ArtifactProduced` | Non-text artifact generated |
-| `RunCompleted` | Run finished successfully. Its data carries the final response, the text of the last model answer (the one that asked for no tool; for a CLI agent the whole attempt output, and for a run resumed after an approval the answer of the resumed run): `output` (clipped to 4,000 characters, like the `RunStarted` input), `outputCharacters` (the full length) and `outputTruncated`, so the run trace shows the answer. A delegated child ends with its own `RunCompleted` and response on its own run. The data is absent when the run produced no text (for example with `MaxIterations` of 0), and a failed, cancelled or budget-stopped run carries no `output`. The chat keeps the whole answer; the events API and the stream carry only the clipped copy. Events written before this field existed have no data (the trace then assembles the text from the output events) |
+| `RunCompleted` | Run finished successfully. Its data carries the final response, the text of the last model answer (the one that asked for no tool; for a CLI agent the whole attempt output, and for a run resumed after an approval the answer of the resumed run): `output` (clipped to 4,000 characters, like the `RunStarted` input), `outputCharacters` (the full length) and `outputTruncated` (true when the event clipped the text, or when the model stopped at its output or context limit, `finishReason` `length`; the chat then says the answer is incomplete), so the run trace shows the answer. A delegated child ends with its own `RunCompleted` and response on its own run. The data is absent when the run produced no text (for example with `MaxIterations` of 0), and a failed, cancelled or budget-stopped run carries no `output`. The chat keeps the whole answer; the events API and the stream carry only the clipped copy. Events written before this field existed have no data (the trace then assembles the text from the output events) |
 | `RunFailed` | Run terminated with an error |
 | `RunCancelled` | Run was cancelled |
 | `ToolAuthorizationDenied` | Tool invocation rejected by authorization |
@@ -498,24 +539,22 @@ Tool events (`ToolCallStarted`, `ToolCallCompleted`, `ApprovalRequested`, `ToolA
 | `SkillRestored` | A run of a chat session started with skills that earlier turns had read, or dropped some of them (`restored` and `dropped` with a reason); published once before the first model call, only when there is something to report |
 | `SkillSearchPerformed` | A `search_skills` call recorded the query and matched keys |
 | `DomainStageCompleted` | A module reported completion of a durable workflow stage |
-| `CitationsRecorded` | Sources returned to an external CLI attempt were recorded by the runtime |
+| `CitationsRecorded` | The runtime recorded the knowledge base documents a search returned to the model or to an external CLI attempt. What the answer cited of them is in [`RunCompleted`](../rag/index.md#downloading-source-documents) |
 | `AttachmentsStaged` | Caller-authorized files copied into an external CLI attempt workspace |
+| `OutcomeEvaluated` | The final answer was scored against the agent's rubric (`attempt`, `passed`, `score`, `criteria`, `stopped`), see [Outcomes](../runtime/outcomes.md) |
 | `BackgroundActionRequested` | A background tool call was recorded as a durable action and its id went back to the model; the run did not wait |
 | `BackgroundActionApproved` / `BackgroundActionRejected` / `BackgroundActionCancelled` | A person decided a background action |
 | `BackgroundActionStarted` / `BackgroundActionSucceeded` / `BackgroundActionFailed` | The background executor started, finished or failed an action |
 | `BackgroundActionExpired` | A pending background action expired without a decision |
+| `BackgroundActionProgress` | The tool of a running background action reported progress (`actionId`, `toolName`, `percent`, `message`) |
+| `UserQuestionAsked` | The run asked its user a question and waits in `WaitingForInput` (`toolCallId`, `questions`, `expiresAt`), see [Asking the user during a run](../runtime/user-questions.md) |
+| `UserQuestionAnswered` | A pending question was answered, dismissed or expired (`toolCallId`, `status`; never the answer text) |
 | `HookStarted` | A hook began running for an event of the run. `data`: `hookName`, `scope` (`global` or `agent`), `triggerEventType`, `actionType`, `target` (a tool name or a command id) |
 | `HookCompleted` | A hook finished. `data` adds `durationMs` and `outcome` (`completed`) |
 | `HookFailed` | A hook failed (including an `ExecuteTool` hook whose tool returned an error result; an unknown tool is not a failure) or did not finish in time; the run is unaffected. `data` adds `durationMs`, `outcome` (`failed`, or `cancelled` when the run was cancelled or the hook time limit passed) and `error`, a short redacted summary (at most 200 characters) |
 | `ApprovalDecided` | A person approved or rejected a tool call the run was waiting on (hub, REST approval routes or a CLI approval). `data`: `toolCallId`, `decision` (`approved` or `rejected`), `decidedBy` and, for a rejection, `reason`. Numbered like any run event, so it reaches every replica and is replayed from the history; it replaces the former hub-only `OnStatusChanged` message |
 
 The `Hook*` events report a hook's own execution, in order, after the event that triggered it: a `HookStarted` is always followed by a `HookCompleted` or a `HookFailed` of the same hook. They carry no command text, no tool arguments and no raw error output of a host command (only its first sentence, such as the exit code). They never trigger hooks themselves, so a hook cannot start itself, and an authored hook cannot be bound to them. Because they follow their trigger, hooks of the terminal event (`RunCompleted`) report after it: a client that stops at the terminal event does not see them live, but the stored history (`GET /api/lari/runs/{runId}/events`) has them. See [Hook run events](../runtime/hooks-and-placeholders.md#hook-run-events).
-
-The `BackgroundAction*` events belong to the run that asked for the action but can be published after the run has ended; see [Background tools](../runtime/background-tools.md#events-and-audit).
-| `BackgroundActionRequested` | A background tool call was recorded as a durable action and its id went back to the model; the run did not wait |
-| `BackgroundActionApproved` / `BackgroundActionRejected` / `BackgroundActionCancelled` | A person decided a background action |
-| `BackgroundActionStarted` / `BackgroundActionSucceeded` / `BackgroundActionFailed` | The background executor started, finished or failed an action |
-| `BackgroundActionExpired` | A pending background action expired without a decision |
 
 The `BackgroundAction*` events belong to the run that asked for the action but can be published after the run has ended; see [Background tools](../runtime/background-tools.md#events-and-audit).
 

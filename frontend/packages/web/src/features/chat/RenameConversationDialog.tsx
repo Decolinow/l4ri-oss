@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Button } from 'antd';
 import { LariFormField, LariFormFooter, LariFormInput } from '../../design-system/components/LariForm';
 import { LariModal } from '../../design-system/components/LariModal';
+import { t } from '../../i18n';
 
 /** The longest conversation name the API accepts (`SessionsController.MaxTitleLength`). */
 export const MAX_CONVERSATION_NAME_LENGTH = 120;
@@ -26,10 +27,10 @@ export function RenameConversationDialog({
   const [error, setError] = useState<string | null>(null);
   const trimmed = name.trim();
   const fieldError = trimmed.length > MAX_CONVERSATION_NAME_LENGTH
-    ? `Use at most ${MAX_CONVERSATION_NAME_LENGTH} characters.`
+    ? t('Use at most {max} characters.', { max: MAX_CONVERSATION_NAME_LENGTH })
     : undefined;
   const unchanged = trimmed === currentName.trim();
-  const blockedReason = !trimmed ? 'Required: Name' : unchanged ? 'No changes to save.' : undefined;
+  const blockedReason = !trimmed ? t('Required: Name') : unchanged ? t('No changes to save.') : undefined;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -40,15 +41,15 @@ export function RenameConversationDialog({
       await onSave(trimmed);
       onClose();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Could not rename this conversation. Please try again.');
+      setError(saveError instanceof Error ? saveError.message : t('Could not rename this conversation. Please try again.'));
       setIsSaving(false);
     }
   };
 
   return (
-    <LariModal title="Rename conversation" onClose={onClose} error={error}>
+    <LariModal title={t('Rename conversation')} onClose={onClose} error={error}>
       <form onSubmit={submit} noValidate>
-        <LariFormField label="Name" required error={fieldError}>
+        <LariFormField label={t('Name')} required error={fieldError}>
           <LariFormInput
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -59,7 +60,7 @@ export function RenameConversationDialog({
         </LariFormField>
         <LariFormFooter onCancel={onClose} cancelDisabled={isSaving} blockedReason={blockedReason}>
           <Button type="primary" htmlType="submit" loading={isSaving} disabled={Boolean(blockedReason || fieldError)}>
-            Save
+            {t('Save')}
           </Button>
         </LariFormFooter>
       </form>

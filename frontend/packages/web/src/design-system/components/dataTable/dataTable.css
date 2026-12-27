@@ -1,0 +1,885 @@
+/*
+ * On a phone a connection notice with words ("Offline", "Reconnecting...") goes under the title instead of squeezing it to an
+ * ellipsis. The connected state is only a dot and stays on the title line.
+ */
+
+/* ------------------------------------------------------------------------------------------------
+   Adaptive lists (LariDataTable): the record row, the priority table and the detail panel.
+   Nothing here scrolls sideways: no overflow-x, no max-content width, no pinned column. The layouts follow the width of the
+   component's own container (data-tier and data-list-tier: xs below 520, sm below 860, md below 960, lg from 960).
+   ------------------------------------------------------------------------------------------------ */
+
+.lari-dt {
+  --lari-dt-target: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 44 px targets for touch: a coarse pointer or a tablet-sized window. */
+@media (pointer: coarse), (max-width: 768px) {
+  .lari-dt {
+    --lari-dt-target: 44px;
+  }
+}
+
+.lari-dt .lari-dt-chip,
+.lari-dt .lari-dt-sort,
+.lari-dt .lari-dt-title__control,
+.lari-dt .lari-dt-toggle.ant-btn,
+.lari-dt .lari-row-actions__button.ant-btn,
+.lari-dt .lari-dt-toolbar .ant-btn,
+.lari-dt .lari-dt-sort-control .ant-select-selector {
+  min-height: var(--lari-dt-target);
+}
+
+.lari-dt .lari-dt-toggle.ant-btn,
+.lari-dt .lari-row-actions__button.ant-btn:not(.lari-row-actions__button--labelled),
+.lari-dt .lari-dt-sort-control .ant-btn {
+  min-width: var(--lari-dt-target);
+}
+
+.lari-dt-toolbar__filters,
+.lari-dt-toolbar__actions,
+.lari-dt-sort-control,
+.lari-dt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/*
+ * One toolbar line: the search on the left, then the filters and the sort grouped together, then the actions on the right.
+ * It wraps as a unit, never as a column of stray controls: the search takes the free width of its line, the groups keep
+ * their natural size, and the actions stay at the end of whichever line they land on.
+ */
+.lari-dt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-2) var(--lari-space-3);
+  min-width: 0;
+  max-width: 100%;
+  container: lari-dt-toolbar / inline-size;
+}
+
+.lari-dt-toolbar__main {
+  display: contents;
+}
+
+.lari-dt-toolbar__main > span:empty {
+  display: none;
+}
+
+.lari-dt-search {
+  order: 1;
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.lari-dt-toolbar__filters {
+  order: 2;
+  flex: 0 1 auto;
+}
+
+.lari-dt-toolbar__actions {
+  order: 3;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+/*
+ * When the container is too short for search, filters and actions on one line, the toolbar becomes two deliberate lines: the search and the
+ * actions share the first (the actions stay at the end of it), and the filters take the second. Without a search the order stays as it is.
+ */
+@container lari-dt-toolbar (max-width: 1099px) {
+  .lari-dt-search ~ .lari-dt-toolbar__actions:not(.lari-dt-toolbar__actions--last) {
+    order: 2;
+  }
+
+  .lari-dt-toolbar__main:has(.lari-dt-search) ~ .lari-dt-toolbar__filters:not(.lari-dt-toolbar__filters--sort-only) {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}
+
+/* A sort control alone is not worth a line: it stays beside the search (search, sort, actions) and wraps only when it must. */
+.lari-dt-toolbar__filters--sort-only {
+  flex: 0 0 auto;
+}
+
+.lari-dt-sort-control__select {
+  min-width: 160px;
+  max-width: 100%;
+}
+
+.lari-dt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--ant-color-border, rgba(128, 128, 128, 0.35));
+  border-radius: var(--lari-radius-pill);
+  background: var(--ant-color-bg-container, transparent);
+  color: var(--ant-color-text, inherit);
+  font: inherit;
+  font-size: var(--lari-font-2);
+  cursor: pointer;
+}
+
+.lari-dt-chip[aria-pressed='true'] {
+  border-color: var(--ant-color-primary, currentColor);
+  background: var(--ant-color-primary-bg, transparent);
+  color: var(--ant-color-primary-text, inherit);
+  font-weight: 600;
+}
+
+.lari-dt-chip__count {
+  color: var(--ant-color-text-secondary, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
+.lari-dt-chip:focus-visible,
+.lari-dt-sort:focus-visible,
+.lari-dt-title__control:focus-visible,
+.lari-dt-title__line--rich:focus-visible {
+  outline: 2px solid var(--ant-color-primary, currentColor);
+  outline-offset: 2px;
+}
+
+.lari-dt-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.lari-dt-layout--docked {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.lari-dt-list {
+  min-width: 0;
+}
+
+.lari-dt-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* antd puts 2 px before the colon of a description label, which reads as "Publishing :"; the colon hugs the label. The
+   class is repeated to outrank the library's own rule, which is injected later. */
+.ant-descriptions.ant-descriptions .ant-descriptions-item-container .ant-descriptions-item-label::after,
+.ant-descriptions-item-label::after {
+  margin-inline: 0 var(--lari-space-2);
+}
+
+/*
+ * A: the record row. One separated list, no box or shadow per item. The list is the grid and each row a subgrid of it, so the
+ * title, the status tag, every field and the actions start at the same x on every row (a column of a table, without a table).
+ * Tracks: title | status | fields | actions. The fields zone has one equal track per field (the modifier classes
+ * lari-dt-rows--meta-N say how many); a row without a value for a field keeps the empty cell.
+ */
+.lari-dt-rows {
+  --dt-status-track: fit-content(200px);
+  --dt-meta-track: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+}
+
+.lari-dt-group {
+  grid-column: 1 / -1;
+  padding: var(--lari-space-3) 0 var(--lari-space-1);
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-2);
+  font-weight: 600;
+  list-style: none;
+}
+
+.lari-dt-group__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lari-space-1);
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lari-dt-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  row-gap: var(--lari-space-1);
+  min-width: 0;
+  padding: var(--lari-space-3) var(--lari-space-2) var(--lari-space-3) 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-left: 3px solid transparent;
+}
+
+.lari-dt-row--active {
+  border-left-color: var(--ant-color-primary, currentColor);
+  background: var(--ant-color-primary-bg, transparent);
+}
+
+/* Below 520 px: the title and the actions on the first line, the status and the fields under them. */
+.lari-dt-row__title {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding-inline-end: var(--lari-space-3);
+}
+
+.lari-dt-row__actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.lari-dt-row__actions:empty {
+  display: none;
+}
+
+.lari-dt-row__status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lari-space-1);
+  min-width: 0;
+}
+
+.lari-dt-row__meta,
+.lari-dt-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--lari-space-1) var(--lari-space-4);
+  margin: 0;
+  min-width: 0;
+}
+
+.lari-dt-row__meta {
+  grid-column: 1 / -1;
+}
+
+/*
+ * In the two-line row the fields share lines of at least 160 px, so five or six fields read as 3 + 2 or 3 + 3 and not as 4 + 1 with
+ * one field alone. `auto-fit` drops the tracks no field uses, so one or two long fields (a description, the tools of a skill) take
+ * the whole line instead of a 160 px column beside empty tracks.
+ */
+.lari-dt[data-list-tier='sm'] .lari-dt-row__meta {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.lari-dt-row__more {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: var(--lari-space-2);
+}
+
+/*
+ * Below 520 px the row is a wrapping line, not a subgrid: the title keeps at least 11rem, and the actions share its line only when
+ * they fit beside it. Wide inline actions (an Approve and a Deny with labels) move under the title and stay right-aligned, so the
+ * title never shrinks to a column of one letter. The status and the fields always take a line of their own under them.
+ */
+.lari-dt[data-list-tier='xs'] .lari-dt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: var(--lari-space-2);
+}
+
+.lari-dt[data-list-tier='xs'] .lari-dt-row__title {
+  order: 0;
+  flex: 1 1 11rem;
+  min-width: min(11rem, 100%);
+}
+
+.lari-dt[data-list-tier='xs'] .lari-dt-row__actions {
+  order: 1;
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.lari-dt[data-list-tier='xs'] .lari-dt-row__status {
+  order: 2;
+  flex: 1 0 100%;
+}
+
+.lari-dt[data-list-tier='xs'] .lari-dt-row__meta {
+  order: 3;
+  flex: 1 0 100%;
+}
+
+.lari-dt[data-list-tier='xs'] .lari-dt-row__more {
+  order: 4;
+  flex: 1 0 100%;
+}
+
+/*
+ * density="compact" on a phone: less padding, the fields in two columns with the label beside its value, so a page of 25 rows is a
+ * short list and not several screens of stacked pairs. The action controls keep their 44 px touch height.
+ */
+.lari-dt--compact[data-list-tier='xs'] .lari-dt-row {
+  row-gap: 2px;
+  padding-block: var(--lari-space-2);
+}
+
+.lari-dt--compact[data-list-tier='xs'] .lari-dt-row__meta {
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 2px var(--lari-space-3);
+}
+
+.lari-dt--compact[data-list-tier='xs'] .lari-dt-row__pair {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
+/* 520 to 899 px, and a list with more fields than the width holds: title, status and actions on the first line, the fields under. */
+.lari-dt[data-list-tier='sm'] .lari-dt-rows {
+  grid-template-columns: minmax(0, 1fr) fit-content(200px) max-content;
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-rows--no-status {
+  grid-template-columns: minmax(0, 1fr) 0 max-content;
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-row__status {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  flex-wrap: nowrap;
+  padding-inline-end: var(--lari-space-3);
+}
+
+.lari-dt[data-list-tier='sm'] .lari-dt-row__actions {
+  grid-column: 3;
+}
+
+/* From 900 px the row lines up in fixed zones and reads as a table: title, status, fields, actions. */
+.lari-dt[data-list-tier='md'] .lari-dt-rows,
+.lari-dt[data-list-tier='lg'] .lari-dt-rows {
+  grid-template-columns: minmax(170px, 1.9fr) var(--dt-status-track) var(--dt-meta-track) max-content;
+}
+
+.lari-dt-rows--no-status {
+  --dt-status-track: 0;
+}
+
+.lari-dt-rows--meta-1 { --dt-meta-count: 1; --dt-meta-track: minmax(120px, 1fr); }
+.lari-dt-rows--meta-2 { --dt-meta-count: 2; --dt-meta-track: minmax(240px, 1.8fr); }
+.lari-dt-rows--meta-3 { --dt-meta-count: 3; --dt-meta-track: minmax(360px, 2.7fr); }
+.lari-dt-rows--meta-4 { --dt-meta-count: 4; --dt-meta-track: minmax(480px, 3.6fr); }
+.lari-dt-rows--meta-5 { --dt-meta-count: 5; --dt-meta-track: minmax(600px, 4.5fr); }
+.lari-dt-rows--meta-6 { --dt-meta-count: 6; --dt-meta-track: minmax(720px, 5.4fr); }
+.lari-dt-rows--meta-7 { --dt-meta-count: 7; --dt-meta-track: minmax(840px, 6.3fr); }
+.lari-dt-rows--meta-8 { --dt-meta-count: 8; --dt-meta-track: minmax(960px, 7.2fr); }
+
+.lari-dt[data-list-tier='md'] .lari-dt-row,
+.lari-dt[data-list-tier='lg'] .lari-dt-row {
+  align-items: center;
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__status,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__status {
+  grid-column: 2;
+  grid-row: 1;
+  flex-wrap: nowrap;
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__title,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__title {
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__meta,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__meta {
+  grid-column: 3;
+  grid-row: 1;
+  grid-template-columns: repeat(var(--dt-meta-count, 1), minmax(104px, 1fr));
+  padding-inline-end: var(--lari-space-4);
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__actions,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__actions {
+  grid-column: 4;
+}
+
+.lari-dt-row__pair--empty {
+  display: none;
+}
+
+.lari-dt-head {
+  display: none;
+}
+
+/* A wide list names its columns once, above the rows, instead of repeating each name on every row. */
+.lari-dt[data-list-tier='md'] .lari-dt-head,
+.lari-dt[data-list-tier='lg'] .lari-dt-head {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding: var(--lari-space-1) var(--lari-space-2) var(--lari-space-1) 10px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-left: 3px solid transparent;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-1);
+  font-weight: 600;
+  list-style: none;
+}
+
+.lari-dt-head [data-label]::before {
+  content: attr(data-label);
+}
+
+.lari-dt-head__title {
+  grid-column: 1;
+}
+
+.lari-dt-head__meta {
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: repeat(var(--dt-meta-count, 1), minmax(104px, 1fr));
+  gap: var(--lari-space-1) var(--lari-space-4);
+  padding-inline-end: var(--lari-space-4);
+  min-width: 0;
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__pair dt,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__pair dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.lari-dt[data-list-tier='md'] .lari-dt-row__pair--empty,
+.lari-dt[data-list-tier='lg'] .lari-dt-row__pair--empty {
+  display: block;
+}
+
+/* The label sits over its value so the value is what aligns down the column. */
+.lari-dt-row__pair {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/*
+ * A phone never uses the one-line zones, whatever width was measured: a stale or missing measurement cut the fields on the right
+ * and put the status over them.
+ */
+@media (max-width: 575px) {
+  .lari-dt[data-list-tier] .lari-dt-rows { grid-template-columns: minmax(0, 1fr) max-content; }
+  .lari-dt[data-list-tier] .lari-dt-row__status { grid-column: 1 / -1; grid-row: auto; flex-wrap: wrap; }
+  .lari-dt[data-list-tier] .lari-dt-row__meta { grid-column: 1 / -1; grid-row: auto; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .lari-dt[data-list-tier] .lari-dt-row__actions { grid-column: 2; }
+}
+
+.lari-dt-fields__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A long label leaves the value its own line instead of a column one letter wide. */
+.lari-dt-fields__pair > dd {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.lari-dt-row__pair dt,
+.lari-dt-fields__pair dt {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-1);
+  line-height: 1.4;
+}
+
+.lari-dt-row__pair dd,
+.lari-dt-fields__pair dd {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: var(--lari-font-2);
+}
+
+.lari-dt-row__pair--money dd,
+.lari-dt-row__pair--number dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Money stays on one line. A number field may carry words beside it ("not verified"), which must wrap inside its track. */
+.lari-dt-row__pair--money dd {
+  white-space: nowrap;
+}
+
+/* A badge is always one line: the tag's `anywhere` lets the grid squeeze it to one letter a line. */
+.lari-dt-row__status .ant-tag,
+.lari-dt-row .lari-status-tag.ant-tag,
+.lari-dt-row .lari-dt-chip-label {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* In a record row the request takes the width of its track; the minimum width is for the tables. */
+.lari-dt-rows .approvals-request {
+  min-width: 0;
+}
+
+.lari-dt-title {
+  min-width: 0;
+}
+
+.lari-dt-title__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-title__line--rich {
+  cursor: pointer;
+}
+
+.lari-dt-title__control {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ant-color-primary-text, inherit);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* A title that is the link of its row: its box covers the row, and the row's other controls and tooltips stay above it. */
+.lari-dt-row:has(.lari-dt-title__control--row) {
+  position: relative;
+}
+
+.lari-dt-title__control--row::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.lari-dt-row:has(.lari-dt-title__control--row):hover {
+  background: var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.06));
+}
+
+.lari-dt-row:has(.lari-dt-title__control--row) :is(a, button, time, [title], [tabindex]):not(.lari-dt-title__control--row) {
+  position: relative;
+  z-index: 1;
+}
+
+.lari-dt-title__control:hover {
+  text-decoration: underline;
+}
+
+.lari-dt-title__subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-2);
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the whole second line shows: an e-mail cut with "..." cannot be read anywhere else in the list. */
+.lari-dt[data-list-tier='xs'] .lari-dt-title__subtitle {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+
+.lari-dt-chip-label {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15));
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-1);
+  font-weight: 400;
+}
+
+.lari-dt-toggle__icon {
+  transition: transform 120ms ease;
+}
+
+.lari-dt-toggle__icon--open {
+  transform: rotate(90deg);
+}
+
+/* A group header points down while open and to the right while closed: a left arrow would read as "back". */
+.lari-dt-toggle__icon--closed {
+  transform: rotate(-90deg);
+}
+
+.lari-dt-row .lari-dt-toggle__icon--open {
+  transform: rotate(180deg);
+}
+
+/* B: the priority table. A real table that lets columns leave instead of scrolling. */
+.lari-dt-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.lari-dt-table th,
+.lari-dt-table td {
+  min-width: 0;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+/* A name keeps its words whole: the column beside it gives way, "Administrator" never ends in a line with one letter. */
+.lari-dt-table td .lari-dt-title__text,
+.lari-dt-table td .lari-dt-title__control,
+.lari-dt-table td .lari-dt-title__line--rich {
+  overflow-wrap: break-word;
+}
+
+.lari-dt-table th {
+  color: var(--ant-color-text-secondary, inherit);
+  font-size: var(--lari-font-2);
+  font-weight: 600;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number,
+.lari-dt-table .lari-dt-align-right {
+  text-align: right;
+}
+
+.lari-dt-table .lari-dt-align-center {
+  text-align: center;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number,
+.lari-dt-table .lari-data-table__cell--date {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.lari-dt-table .lari-data-table__cell--money,
+.lari-dt-table .lari-data-table__cell--number {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Headers and statuses keep their words whole: a long neighbouring column would otherwise squeeze them into broken ones. */
+.lari-dt-table th,
+.lari-dt-table .lari-data-table__cell--status,
+.lari-dt-table .lari-data-table__cell--status .ant-tag {
+  overflow-wrap: normal;
+}
+
+.lari-dt-table .lari-data-table__cell--status {
+  white-space: normal;
+}
+
+.lari-dt-table .lari-data-table__cell--actions {
+  width: 1%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.lari-dt-table__toggle-cell {
+  width: 1%;
+  padding-right: 0;
+}
+
+.lari-dt-table .lari-dt-table__detail td {
+  background: var(--ant-color-fill-quaternary, transparent);
+}
+
+.lari-dt-table .lari-data-table__row--active > td {
+  background: var(--ant-color-primary-bg, transparent);
+}
+
+.lari-dt-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.lari-dt-sort__icons {
+  display: inline-flex;
+  flex-direction: column;
+  font-size: var(--lari-font-1);
+  line-height: 0.6;
+}
+
+.lari-dt-sort__icon {
+  opacity: 0.35;
+}
+
+.lari-dt-sort__icon--on {
+  opacity: 1;
+  color: var(--ant-color-primary, currentColor);
+}
+
+.lari-dt-summary,
+.lari-dt-table__summary {
+  padding-top: 8px;
+}
+
+/* C: the detail panel, docked from 960 px of container width and a drawer below. */
+.lari-dt-detail {
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--ant-color-border-secondary, rgba(128, 128, 128, 0.25));
+  border-radius: var(--lari-radius-md);
+}
+
+.lari-dt-detail__title {
+  margin: 0 0 12px;
+  font-size: var(--lari-font-4);
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-detail__hint {
+  margin: 0;
+  color: var(--ant-color-text-secondary, inherit);
+}
+
+.lari-dt-detail__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lari-dt-detail__body .lari-dt-fields {
+  flex-direction: column;
+}
+
+.lari-dt-detail__actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* The row actions repeated in the detail wrap onto more lines: a drawer is narrower than the row they come from. */
+.lari-dt-detail__actions .lari-row-actions {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+/* States. */
+.lari-dt-skeleton {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-dt-skeleton__row {
+  height: 56px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15)) 25%, var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.08)) 50%, var(--ant-color-fill-tertiary, rgba(128, 128, 128, 0.15)) 75%);
+  background-size: 200% 100%;
+  animation: lari-dt-shimmer 1.4s linear infinite;
+}
+
+@keyframes lari-dt-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lari-dt-skeleton__row {
+    animation: none;
+  }
+
+  .lari-dt-toggle__icon {
+    transition: none;
+  }
+}
+
+.lari-dt-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--ant-color-error-border, rgba(255, 77, 79, 0.5));
+  border-radius: 8px;
+  background: var(--ant-color-error-bg, transparent);
+}
+
+.lari-dt-error__text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lari-dt-empty {
+  padding: 16px 0;
+}
+
+.lari-dt-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 12px;
+}
+

@@ -20,6 +20,11 @@ The **Mode** column says how a sample runs: **offline** needs no key, no network
 | `Lari.Samples.CostGovernance` | offline | Pricing, the usage ledger, the analytics report, attribution, budgets that alert and refuse, and a price what-if, over a scripted ten-day workload and a table of fictional prices. See the [guide](cost-governance.md). | None; real mode needs a provider key and your own price table. |
 | `Lari.Samples.DistributedConsoleClient` | needs services | Drives overview, ingest, search and ranking endpoints against both Retrieval targets. | A running sample control plane and workers with shared Qdrant. |
 | `Lari.Samples.SocialPublisher` | offline | A publishing pipeline over the Facebook, X, LinkedIn, YouTube and TikTok adapters: planner agent, approval, idempotency keys, retries, reconciliation, scheduling and status polling, against an https loopback fake of the five networks. See the [guide](social-publisher.md). | None; real mode needs a developer account per network and never publishes publicly by default. |
+| `Lari.Samples.CodeExecution` | offline | An agent whose code calls a read-only tool from the provider's container, with the container cost counted. The API is a scripted copy. [Code execution](../runtime/code-execution.md). | None (no real mode). |
+| `Lari.Samples.LongTask` | offline | A goal planned into tasks, approved, interrupted by a process restart and finished from the stored plan, plus the eight-case benchmark of a plan against a single agent. [Work plans](../runtime/plans.md). | Only the `bench` command: `LARI_SAMPLE_MODE=real`, `ANTHROPIC_API_KEY` and a required spend cap. |
+| `Lari.Samples.OutcomeReview` | offline | A writer whose post is reviewed against a rubric, fails once and passes on the second try. [Outcomes](../runtime/outcomes.md). | None (no real mode). |
+| `Lari.Samples.SafetyGates` | offline | Guardrails on every stage with a fake decision model and judge, an eval run that catches a worse prompt, and the permission ceiling of a personal access token. [Guide](safety-gates.md). | None (no real mode). |
+| `Lari.Samples.ThreadsPublishing` | offline | The Threads adapter against an in-process fake: container, status and publish, retry with the same key, and refusals. [Guide](threads-publishing.md). | None (no real mode). |
 | `Lari.Samples.WhatsAppBot` | offline | A support bot on the WhatsApp adapter with a human handoff: signed webhooks, debounce, outbox, 24-hour window, delivery statuses and fallbacks, against a loopback fake of the Graph API. See the [guide](whatsapp-bot.md). | None; real mode needs a Meta app and an OpenRouter key. |
 | `Lari.Samples.EventStreaming` | offline | Routes run events to a console sink, the durable history and the real Kafka sink (fake producer); replays and follows a run over the SignalR hub; consumes the Kafka-shaped file. [Guide](event-streaming.md). | None (real mode: a Kafka broker you name). |
 | `Lari.Samples.GovernedTools` | offline | Tool risk, approvals (requester versus approver), access profiles (custom and built-in), hooks, placeholder trust, a token budget, a managed API tool and an MCP stdio server on one scripted run. [Guide](governed-tools.md). | None (no real mode). |
@@ -49,6 +54,8 @@ Not samples:
 | `Lari.Samples.CostGovernance.Tests` | Smoke tests of the cost governance example. |
 | `Lari.Samples.SocialPublisher.Tests` | Smoke tests of the social publishing example. |
 | `Lari.Samples.WhatsAppBot.Tests` | Smoke tests of the WhatsApp support bot example. |
+| `Lari.Samples.SafetyGates.Tests` | Smoke tests of the safety gates example. |
+| `Lari.Samples.ThreadsPublishing.Tests` | Smoke tests of the Threads publishing example. |
 | `Lari.Samples.EventStreaming.Consumer` | The consumer half of the event streaming example (a small SignalR hub client and a Kafka-shaped file reader). |
 | `Lari.Samples.EventStreaming.Tests` | Smoke tests of the event streaming example. |
 | `Lari.Samples.GovernedTools.McpServer` | The tiny MCP stdio server the governed tools example starts as a child process. |
@@ -62,9 +69,15 @@ Not samples:
 
 Every `Lari.Samples.*.Tests` project is run on its own by the CI step "Run sample smoke tests" (`scripts/run-sample-tests.sh`, see [scripts](../../scripts/README.md#sample-smoke-tests)); a project over 30 seconds fails it.
 
+## Features without an example yet
+
+No sample project exercises this feature; its guide is the starting point:
+
+- [Questions to the user](../runtime/user-questions.md), including over WhatsApp (the WhatsApp bot example does not use them)
+
 ## Run commands
 
-All commands run from the repository root. Every example built on `Lari.Samples.Common` also accepts `--json`, which prints its output as one JSON object instead of tables. The two original console samples, the control-plane host and the module workers do not. The distributed samples are meant to be started together; use the [distributed sample guide](distributed.md), which also gives the one-command smoke script and the Docker Compose topology.
+All commands run from the repository root. Every example built on `Lari.Samples.Common` also accepts `--json`, which prints its output as one JSON object instead of tables. The two original console samples, the control-plane host, the module workers, the code execution and the outcome review samples do not. The distributed samples are meant to be started together; use the [distributed sample guide](distributed.md), which also gives the one-command smoke script and the Docker Compose topology.
 
 | Sample | Command | Notes |
 | --- | --- | --- |
@@ -88,6 +101,11 @@ All commands run from the repository root. Every example built on `Lari.Samples.
 | `Lari.Samples.CliWorkspace` | `dotnet run --project Lari/Lari.Samples.CliWorkspace` | Offline. Option `--json`. Real mode: `LARI_SAMPLE_MODE=real`, `LARI_SAMPLE_CLI_KIND`, `LARI_SAMPLE_CLI_PATH`, `LARI_SAMPLE_CLI_API_KEY`, `LARI_SAMPLE_CLI_MODEL` (no defaults) and `LARI_SAMPLE_CONFIRM_COST=1`. Guide: [CLI workspace](cli-workspace.md). |
 | `Lari.Samples.ResilientRuns` | `dotnet run --project Lari/Lari.Samples.ResilientRuns` | Offline. Option `--json`. Real mode: `LARI_SAMPLE_MODE=real`, `LARI_SAMPLE_REDIS`, `LARI_SAMPLE_MONGO` (no defaults) and `LARI_SAMPLE_CONFIRM_COST=1`. Guide: [resilient runs](resilient-runs.md). |
 | `Lari.Samples.ObservabilityShowcase` | `dotnet run --project Lari/Lari.Samples.ObservabilityShowcase` | Offline. Options `--scrape`, `--json`, `--hold`. Real mode: `LARI_SAMPLE_MODE=real` and `LARI_SAMPLE_OTLP_ENDPOINT` (no default). Guide: [observability showcase](observability-showcase.md). |
+| `Lari.Samples.CodeExecution` | `dotnet run --project Lari/Lari.Samples.CodeExecution` | Offline, scripted API. No real mode. |
+| `Lari.Samples.LongTask` | `dotnet run --project Lari/Lari.Samples.LongTask` | Offline. Option `--json`. No real mode. |
+| `Lari.Samples.OutcomeReview` | `dotnet run --project Lari/Lari.Samples.OutcomeReview` | Offline. No real mode. |
+| `Lari.Samples.SafetyGates` | `dotnet run --project Lari/Lari.Samples.SafetyGates` | Offline. Option `--json`. No real mode. Guide: [safety gates](safety-gates.md). |
+| `Lari.Samples.ThreadsPublishing` | `dotnet run --project Lari/Lari.Samples.ThreadsPublishing` | Offline. Option `--json`. No real mode. Guide: [Threads publishing](threads-publishing.md). |
 | `Lari.AI.Benchmarks` | `dotnet run -c Release --project Lari/Lari.AI.Benchmarks -- --filter "*"` | BenchmarkDotNet switcher; use `--list flat` to see the cases. Docker must be available for the MongoDB, Redis and Qdrant cases. |
 
 Each new example project adds one row to this table with its offline command (`dotnet run --project Lari/Lari.Samples.<Name>`), the extra variables of its real mode and its guide, as the [template](sample-template.md#checklist-for-a-new-sample) requires.

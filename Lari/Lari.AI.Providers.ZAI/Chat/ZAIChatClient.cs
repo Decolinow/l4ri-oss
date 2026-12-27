@@ -1,4 +1,5 @@
-﻿using Lari.AI.Core.Providers.Domain;
+﻿using Lari.AI.Core.Shared.Http;
+using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.ZAI.Configuration;
@@ -79,6 +80,7 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
             ?? throw new LariException(LariErrorCategory.InternalError, "Z.ai returned an empty response body.");
 
         var choice = completion.Choices.FirstOrDefault();
+        ThrowIfFailed(choice?.FinishReason);
         var messageText = choice?.Message?.Content ?? string.Empty;
         var finishReason = MapFinishReason(choice?.FinishReason);
 
@@ -93,12 +95,10 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
         {
             foreach (var tc in choice.Message.ToolCalls)
             {
-                chatMessage.Contents.Add(new FunctionCallContent(
-                    tc.Id,
-                    tc.Function.Name,
-                    string.IsNullOrWhiteSpace(tc.Function.Arguments)
-                        ? null
-                        : JsonSerializer.Deserialize<IDictionary<string, object?>>(tc.Function.Arguments)));
+                if (TryReadArguments(tc.Function.Arguments, finishReason, out var arguments))
+                {
+                    chatMessage.Contents.Add(new FunctionCallContent(tc.Id, tc.Function.Name, arguments));
+                }
             }
         }
 
@@ -145,6 +145,7 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
         ZAIUsage? finalUsage = null;
         var toolCallBuilders = new Dictionary<int, ToolCallBuilder>();
         var sawDoneMarker = false;
+        ChatFinishReason? lastFinishReason = null;
 
         while (true)
         {
@@ -153,9 +154,22 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
             cancellationToken.ThrowIfCancellationRequested();
 
             string? line;
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (_options.StreamIdleTimeoutSeconds > 0)
+            {
+                idle.CancelAfter(TimeSpan.FromSeconds(_options.StreamIdleTimeoutSeconds));
+            }
+
             try
             {
-                line = await reader.ReadLineAsync(cancellationToken);
+                line = await reader.ReadLineAsync(idle.Token);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new LariException(
+                    LariErrorCategory.ProviderError,
+                    $"The Z.ai stream was idle for {_options.StreamIdleTimeoutSeconds} seconds.",
+                    ex);
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException)
             {
@@ -206,8 +220,11 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
 
             if (chunk.Error is not null)
             {
+                var streamCode = chunk.Error.Code is { } element ? element.ToString() : null;
                 throw new LariException(
-                    LariErrorCategory.ProviderError,
+                    IsContextOverflow(streamCode, chunk.Error.Message)
+                        ? LariErrorCategory.ContextLimitExceeded
+                        : LariErrorCategory.ProviderError,
                     $"Z.ai stream error: {chunk.Error.Message ?? "unknown error"}");
             }
 
@@ -225,15 +242,11 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
                 continue;
             }
 
-            if (choice.FinishReason is "error")
-            {
-                throw new LariException(
-                    LariErrorCategory.ProviderError,
-                    "Z.ai ended the stream with an error finish reason.");
-            }
+            ThrowIfFailed(choice.FinishReason);
 
             var text = choice.Delta.Content;
             var finishReason = MapFinishReason(choice.FinishReason);
+            lastFinishReason = finishReason ?? lastFinishReason;
 
             var update = new ChatResponseUpdate
             {
@@ -291,17 +304,17 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
             var toolUpdate = new ChatResponseUpdate { ResponseId = responseId, ModelId = modelId ?? _options.Model };
             foreach (var b in toolCallBuilders.Values)
             {
-                IDictionary<string, object?>? args = null;
-                var argsStr = b.Arguments.ToString();
-                if (!string.IsNullOrWhiteSpace(argsStr))
+                if (!TryReadArguments(b.Arguments.ToString(), lastFinishReason, out var args))
                 {
-                    try { args = JsonSerializer.Deserialize<IDictionary<string, object?>>(argsStr, JsonOptions); }
-                    catch { /* skip malformed */ }
+                    continue;
                 }
 
                 toolUpdate.Contents.Add(new FunctionCallContent(b.Id ?? Guid.NewGuid().ToString(), b.Name ?? "unknown", args));
             }
-            yield return toolUpdate;
+            if (toolUpdate.Contents.Count > 0)
+            {
+                yield return toolUpdate;
+            }
         }
 
         // Yield a final update with usage when available
@@ -368,6 +381,11 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
 
         foreach (var m in chatMessages)
         {
+            if (m.Contents.Any(c => c is DataContent or UriContent))
+            {
+                throw new NotSupportedException("The Z.ai chat client sends text only: images and files cannot be attached to it.");
+            }
+
             var text = string.IsNullOrWhiteSpace(m.Text) ? null : m.Text;
 
             var body = new ZAIMessageBody(m.Role.Value, text);
@@ -482,21 +500,62 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
 
     private async Task<HttpResponseMessage> SendRequestAsync(ZAIRequest request, CancellationToken cancellationToken)
     {
+        var maxRetries = Math.Clamp(_options.MaxRetries, 0, 5);
+        var baseDelay = TimeSpan.FromMilliseconds(Math.Max(0, _options.RetryBaseDelayMs));
+        for (var attempt = 0; ; attempt++)
+        {
+            HttpResponseMessage response;
+            try
+            {
+                response = await SendOnceAsync(request, cancellationToken);
+            }
+            catch (HttpRequestException) when (attempt < maxRetries && !cancellationToken.IsCancellationRequested)
+            {
+                // No answer at all (the connection failed): nothing was read, so the same request goes again.
+                await WaitAsync(attempt + 1, baseDelay, retryAfter: null, cancellationToken);
+                continue;
+            }
+
+            if (response.IsSuccessStatusCode)
+            {
+                return response;
+            }
+
+            var retryAfter = ModelCallRetryPolicy.ReadRetryAfter(response.Headers.RetryAfter);
+            if (attempt < maxRetries
+                && ModelCallRetryPolicy.IsTransientStatus(response.StatusCode)
+                && (retryAfter is not { } asked || asked <= ModelCallRetryPolicy.MaximumRetryAfter))
+            {
+                response.Dispose();
+                await WaitAsync(attempt + 1, baseDelay, retryAfter, cancellationToken);
+                continue;
+            }
+
+            await ThrowForErrorAsync(response, retryAfter, cancellationToken);
+        }
+    }
+
+    private static Task WaitAsync(int repeat, TimeSpan baseDelay, TimeSpan? retryAfter, CancellationToken cancellationToken)
+    {
+        var delay = ModelCallRetryPolicy.DelayBefore(repeat, baseDelay, retryAfter, Random.Shared.NextDouble());
+        return delay > TimeSpan.Zero ? Task.Delay(delay, cancellationToken) : Task.CompletedTask;
+    }
+
+    private async Task<HttpResponseMessage> SendOnceAsync(ZAIRequest request, CancellationToken cancellationToken)
+    {
         using var content = JsonContent.Create(request, options: JsonOptions);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = content };
 
         // Return as soon as the headers arrive. The default (ResponseContentRead) buffers the
         // whole SSE body first, so no stream chunk could be yielded before completion.
-        var response = await _httpClient.SendAsync(
+        return await _httpClient.SendAsync(
             httpRequest,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
+    }
 
-        if (response.IsSuccessStatusCode)
-        {
-            return response;
-        }
-
+    private async Task ThrowForErrorAsync(HttpResponseMessage response, TimeSpan? retryAfter, CancellationToken cancellationToken)
+    {
         using (response)
         {
             var category = response.StatusCode switch
@@ -505,11 +564,19 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
                 HttpStatusCode.Forbidden => LariErrorCategory.Unauthorized,
                 HttpStatusCode.BadRequest => LariErrorCategory.InvalidRequest,
                 HttpStatusCode.TooManyRequests => LariErrorCategory.RateLimited,
-                _ when (int)response.StatusCode >= 500 => LariErrorCategory.InternalError,
+                // The server could not serve the call now: the runtime may repeat it or switch to a reserve model.
+                HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable
+                    or HttpStatusCode.GatewayTimeout => LariErrorCategory.ModelUnavailable,
                 _ => LariErrorCategory.InternalError
             };
 
-            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            var errorContent = OutboundHttp.Redact(await ReadErrorPrefixAsync(response.Content, cancellationToken), _options.ApiKey);
+            if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge
+                || (response.StatusCode == HttpStatusCode.BadRequest && IsContextOverflow(errorContent)))
+            {
+                category = LariErrorCategory.ContextLimitExceeded;
+            }
+
             // The upstream error body is embedded into the exception message,
             // which can propagate to logs/UI/model context — bound it so a
             // huge or malicious body (e.g. an unrelated HTML error page from a
@@ -520,8 +587,45 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
                 errorContent = $"{errorContent[..maxErrorContentLength]}... [truncated]";
             }
 
-            throw new LariException(category, $"Z.ai API returned error {response.StatusCode}: {errorContent}");
+            throw new LariException(category, $"Z.ai API returned error {response.StatusCode}: {errorContent}") { RetryAfter = retryAfter };
         }
+    }
+
+    // Only the start of an error body is used, so no more than that is read from the connection.
+    private static async Task<string> ReadErrorPrefixAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken);
+        var buffer = new byte[64 * 1024];
+        var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken);
+        return Encoding.UTF8.GetString(buffer, 0, length);
+    }
+
+    // Z.ai documents business code 1261 ("Prompt too long"); other overflow answers only say it in the message.
+    private const string PromptTooLongCode = "1261";
+
+    private static bool IsContextOverflow(string? code, string? message)
+        => code == PromptTooLongCode || ContextOverflowMessage.Matches(message);
+
+    private static bool IsContextOverflow(string errorBody)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(errorBody);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object)
+            {
+                return IsContextOverflow(
+                    error.TryGetProperty("code", out var code) ? code.ToString() : null,
+                    error.TryGetProperty("message", out var message) ? message.ToString() : null);
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON (a proxy error page): the text is all there is.
+        }
+
+        return ContextOverflowMessage.Matches(errorBody);
     }
 
     private UsageDetails? MapUsage(ZAIUsage? usage)
@@ -529,10 +633,13 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
         if (usage is null) return null;
 
         // prompt_tokens includes cached tokens. Report only the uncached input here and the cached part
-        // separately, so pricing does not charge cached tokens twice.
+        // separately, so pricing does not charge cached tokens twice. The API names no cache write count.
         var cachedTokens = usage.PromptDetails?.CachedTokens;
+        // completion_tokens already includes the reasoning tokens, which are billed as output; the count is informational.
+        var reasoningTokens = usage.CompletionDetails?.ReasoningTokens;
         return new UsageDetails
         {
+            ReasoningTokenCount = reasoningTokens is > 0 ? reasoningTokens : null,
             InputTokenCount = cachedTokens is > 0 ? Math.Max(0, usage.PromptTokens - cachedTokens.Value) : usage.PromptTokens,
             OutputTokenCount = usage.CompletionTokens,
             TotalTokenCount = usage.TotalTokens,
@@ -540,12 +647,49 @@ public sealed class ZAIChatClient : IChatClient, ILariModelProvider
         };
     }
 
+    /// <summary>
+    /// False for a call whose arguments were cut off by the output limit: it must not run. Arguments that cannot be read for any
+    /// other reason fail the answer, so a tool never runs with its defaults in place of what the model asked.
+    /// </summary>
+    private static bool TryReadArguments(string? text, ChatFinishReason? finishReason, out IDictionary<string, object?>? arguments)
+    {
+        arguments = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        try
+        {
+            arguments = JsonSerializer.Deserialize<IDictionary<string, object?>>(text, JsonOptions);
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            if (finishReason == ChatFinishReason.Length)
+            {
+                return false;
+            }
+
+            throw new LariException(LariErrorCategory.ProviderError, "Z.ai sent tool call arguments that are not a JSON object.", ex);
+        }
+    }
+
+    // "network_error" is Z.ai's word for an inference that failed: what arrived is not an answer.
+    private static void ThrowIfFailed(string? finishReason)
+    {
+        if (finishReason is "error" or "network_error")
+        {
+            throw new LariException(LariErrorCategory.ProviderError, $"Z.ai ended the answer with the '{finishReason}' finish reason.");
+        }
+    }
+
     private static ChatFinishReason? MapFinishReason(string? reason) => reason switch
     {
         "stop" => ChatFinishReason.Stop,
-        "length" => ChatFinishReason.Length,
+        "length" or "model_context_window_exceeded" => ChatFinishReason.Length,
         "tool_calls" => ChatFinishReason.ToolCalls,
-        "content_filter" => ChatFinishReason.ContentFilter,
+        "content_filter" or "sensitive" => ChatFinishReason.ContentFilter,
         _ => null
     };
 

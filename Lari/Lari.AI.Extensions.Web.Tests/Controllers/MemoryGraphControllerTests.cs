@@ -90,6 +90,18 @@ public sealed class MemoryGraphControllerTests
     private static async Task<IReadOnlyList<SecurityAuditEntry>> AuditAsync(Fixture f)
         => await f.SecurityAudit.ListAsync("t", null, 100, Ct);
 
+    [Theory]
+    [InlineData(100_000, false)]
+    [InlineData(100_001, true)]
+    public async Task TheUserAndJobListsCapTheOffset(int offset, bool refused)
+    {
+        var f = await CreateAsync();
+        var admin = Admin(f, "boss", LariPermissions.KnowledgeManage, LariPermissions.MemoriesReadAll);
+
+        Assert.Equal(refused, await admin.Users(null, 25, offset, Ct) is BadRequestObjectResult);
+        Assert.Equal(refused, await admin.Jobs(null, null, 25, offset, false, Ct) is BadRequestObjectResult);
+    }
+
     [Fact]
     public async Task Map_ShowsOnlyTheMemoriesOfTheCaller_WithoutAnyExtraction()
     {

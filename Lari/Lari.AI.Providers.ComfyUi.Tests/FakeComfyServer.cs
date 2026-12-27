@@ -47,6 +47,10 @@ internal sealed class FakeComfyServer
 
     public string? LastReferenceId { get; private set; }
 
+    public List<string> OutputDeletes { get; } = [];
+
+    public bool FailOutputDelete { get; set; }
+
     public IEnumerable<RecordedRequest> Posts(string path)
         => Handler.Requests.ToArray().Where(r => r.Method == HttpMethod.Post && r.Uri!.AbsolutePath == path);
 
@@ -87,6 +91,12 @@ internal sealed class FakeComfyServer
             LastReferenceId = Uri.UnescapeDataString(path["/lari/references/".Length..]);
             ReferenceDeletes++;
             return HttpResponses.Json(HttpStatusCode.OK, """{"deleted":true,"active":false}""");
+        }
+
+        if (request.Method == HttpMethod.Delete && path.StartsWith("/lari/outputs/", StringComparison.Ordinal))
+        {
+            OutputDeletes.Add(Uri.UnescapeDataString(path["/lari/outputs/".Length..]) + request.RequestUri.Query);
+            return FailOutputDelete ? HttpResponses.Status(HttpStatusCode.InternalServerError) : HttpResponses.Json(HttpStatusCode.OK, """{"deleted":1}""");
         }
 
         if (request.Method == HttpMethod.Get && path == "/queue")

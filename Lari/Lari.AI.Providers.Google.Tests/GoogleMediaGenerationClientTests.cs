@@ -28,7 +28,7 @@ public sealed class GoogleMediaGenerationClientTests
             new FakeTokenProvider());
 
         var result = await client.GenerateAsync(
-            new ImageGenerationRequest("red bicycle", [], "16:9", 1),
+            new ImageGenerationRequest("red bicycle", [], "16:9", 1) { Quality = "high" },
             TestContext.Current.CancellationToken);
 
         Assert.Equal("google-imagen", result.ProviderName);
@@ -37,6 +37,7 @@ public sealed class GoogleMediaGenerationClientTests
         Assert.Equal("fake-token", handler.Requests[^1].Header("Authorization")?.Split(' ')[1]);
         Assert.Contains("sampleCount", handler.Requests[^1].Body);
         Assert.Contains("16:9", handler.Requests[^1].Body);
+        Assert.DoesNotContain("quality", handler.Requests[^1].Body, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -103,7 +104,7 @@ public sealed class GoogleMediaGenerationClientTests
                 }
                 : new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent("""{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"dmlkZW8="}}]}}""", Encoding.UTF8, "application/json")
+                    Content = new StringContent("""{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"AAAAGGZ0eXAAAAAA"}}]}}""", Encoding.UTF8, "application/json")
                 };
         });
         var client = new GoogleVeoGenerationClient(
@@ -125,7 +126,7 @@ public sealed class GoogleMediaGenerationClientTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal("google-veo", result.ProviderName);
-        Assert.Equal("video"u8.ToArray(), result.Video.Content);
+        Assert.Equal(Mp4, result.Video.Content);
         Assert.Equal(2, calls);
     }
 
@@ -143,7 +144,7 @@ public sealed class GoogleMediaGenerationClientTests
                 }
                 : new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StringContent("""{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"dmlkZW8="}}]}}""", Encoding.UTF8, "application/json")
+                    Content = new StringContent("""{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"AAAAGGZ0eXAAAAAA"}}]}}""", Encoding.UTF8, "application/json")
                 };
         });
         var client = new GoogleVeoGenerationClient(
@@ -169,6 +170,61 @@ public sealed class GoogleMediaGenerationClientTests
 
         Assert.Contains("referenceImages", handler.Requests[0].Body);
         Assert.Contains("aW5wdXQ=", handler.Requests[0].Body);
+    }
+
+    [Fact]
+    public async Task Veo_sends_the_seed_the_negative_prompt_and_the_resolution_of_the_request()
+    {
+        var calls = 0;
+        var handler = new FakeHttpMessageHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    calls == 1
+                        ? """{"name":"projects/project/locations/us-central1/operations/op-seed"}"""
+                        : """{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"AAAAGGZ0eXAAAAAA"}}]}}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        });
+        var client = new GoogleVeoGenerationClient(
+            new GoogleMediaOptions
+            {
+                ImagenModel = "imagen-test", VideoModel = "veo-test", ProjectId = "project", Location = "us-central1",
+                BaseUrl = "https://vertex.test", PollIntervalSeconds = 1, MaxPollAttempts = 2
+            },
+            new HttpClient(handler),
+            new FakeTokenProvider());
+
+        await client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle", [], 8, Resolution: "1080p") { Seed = 42, NegativePrompt = "blur" },
+            TestContext.Current.CancellationToken);
+
+        using var body = System.Text.Json.JsonDocument.Parse(handler.Requests[0].Body);
+        var root = body.RootElement;
+        Assert.Equal("blur", root.GetProperty("instances")[0].GetProperty("negativePrompt").GetString());
+        Assert.Equal(42, root.GetProperty("parameters").GetProperty("seed").GetInt64());
+        Assert.Equal("1080p", root.GetProperty("parameters").GetProperty("resolution").GetString());
+    }
+
+    [Fact]
+    public async Task Veo_refuses_a_frame_rate_an_out_of_range_seed_and_an_unknown_resolution_before_any_request()
+    {
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var client = new GoogleVeoGenerationClient(
+            new GoogleMediaOptions { VideoModel = "veo-test", ProjectId = "project", Location = "us-central1", BaseUrl = "https://vertex.test" },
+            new HttpClient(handler),
+            new FakeTokenProvider());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle", [], 8) { Fps = 30 }, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle", [], 8) { Seed = -1 }, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("a bicycle", [], 8, Resolution: "8k"), TestContext.Current.CancellationToken));
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
@@ -252,7 +308,7 @@ public sealed class GoogleMediaGenerationClientTests
         // A new client instance with its own handler stands for a restarted process.
         var handlerB = new FakeHttpMessageHandler(_ => HttpResponses.Json(
             HttpStatusCode.OK,
-            """{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"dmlkZW8="}}]}}"""));
+            """{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"AAAAGGZ0eXAAAAAA"}}]}}"""));
         var fetcher = (IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>)new GoogleVeoGenerationClient(
             VeoOptions(), new HttpClient(handlerB), new FakeTokenProvider());
 
@@ -260,9 +316,9 @@ public sealed class GoogleMediaGenerationClientTests
         var result = await fetcher.GetResultAsync(handle, TestContext.Current.CancellationToken);
 
         Assert.Equal(GenerationJobState.Completed, status.State);
-        Assert.Equal("video"u8.ToArray(), result.Video.Content);
+        Assert.Equal(Mp4, result.Video.Content);
         Assert.Equal(4, result.Video.DurationSeconds);
-        Assert.DoesNotContain(handlerB.Requests, request => request.Method == HttpMethod.Post);
+        Assert.DoesNotContain(handlerB.Requests, request => request.Uri!.AbsolutePath.EndsWith(":predictLongRunning", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -331,6 +387,151 @@ public sealed class GoogleMediaGenerationClientTests
         Assert.Contains("blocked by policy", error.Message);
     }
 
+    // Publisher-model operations are read with fetchPredictOperation; a GET on the operation name does not exist.
+    [Fact]
+    public async Task Veo_reads_the_operation_through_fetchPredictOperation_of_its_model()
+    {
+        const string operation = "projects/project/locations/us-central1/publishers/google/models/veo-other/operations/op-7";
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Json(HttpStatusCode.OK, """{"done":false}"""));
+        var client = (IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>)new GoogleVeoGenerationClient(
+            VeoOptions(), new HttpClient(handler), new FakeTokenProvider());
+
+        await client.GetStatusAsync(new GenerationJobHandle(operation, "google-veo"), TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/v1/projects/project/locations/us-central1/publishers/google/models/veo-other:fetchPredictOperation", request.Uri!.AbsolutePath);
+        using var body = System.Text.Json.JsonDocument.Parse(request.Body);
+        Assert.Equal(operation, body.RootElement.GetProperty("operationName").GetString());
+    }
+
+    [Fact]
+    public async Task Veo_failures_after_the_submit_name_the_paid_operation()
+    {
+        var late = VeoOperation([() => HttpResponses.Json(HttpStatusCode.OK, """{"done":false}""")]);
+        var refused = VeoOperation([() => HttpResponses.Status(HttpStatusCode.NotFound)]);
+
+        foreach (var handler in new[] { late, refused })
+        {
+            var error = await Assert.ThrowsAsync<LariException>(() => VeoClient(handler).GenerateAsync(
+                new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+
+            Assert.Contains("operations/op-x", error.Message);
+        }
+    }
+
+    private static string VeoCompleted(string response)
+        => "{\"done\":true,\"response\":" + response + "}";
+
+    private static FakeHttpMessageHandler VeoOperation(Func<HttpResponseMessage>[] polls)
+    {
+        var calls = 0;
+        return new FakeHttpMessageHandler(_ => calls++ == 0
+            ? HttpResponses.Json(HttpStatusCode.OK, """{"name":"projects/project/locations/us-central1/operations/op-x"}""")
+            : polls[Math.Min(calls - 2, polls.Length - 1)]());
+    }
+
+    [Fact]
+    public async Task Veo_inline_video_above_the_cap_is_refused_as_too_large()
+    {
+        var handler = VeoOperation([() => HttpResponses.Json(HttpStatusCode.OK, VeoCompleted(
+            "{\"generatedSamples\":[{\"video\":{\"bytesBase64Encoded\":\"" + new string('A', 4096) + "\"}}]}"))]);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => VeoClient(handler, maxDownloadBytes: 1024).GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+
+        Assert.Contains("exceeds the maximum download size", error.Message);
+    }
+
+    [Fact]
+    public async Task Veo_inline_payload_that_is_not_an_mp4_is_refused()
+    {
+        var handler = VeoOperation([() => HttpResponses.Json(HttpStatusCode.OK, VeoCompleted(
+            "{\"generatedSamples\":[{\"video\":{\"bytesBase64Encoded\":\"aGVsbG8gd29ybGQgaGVsbG8=\"}}]}"))]);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => VeoClient(handler).GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Veo_result_removed_by_the_content_filter_is_a_policy_refusal_not_a_format_error()
+    {
+        var handler = VeoOperation([() => HttpResponses.Json(HttpStatusCode.OK, VeoCompleted(
+            "{\"raiMediaFilteredCount\":1,\"raiMediaFilteredReasons\":[\"unsafe prompt\"]}"))]);
+
+        var error = await Assert.ThrowsAsync<LariException>(() => VeoClient(handler).GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+
+        Assert.Equal(LariErrorCategory.ContentFiltered, error.Category);
+        Assert.Contains("unsafe prompt", error.Message);
+    }
+
+    [Fact]
+    public async Task Veo_polling_survives_a_transient_error_between_checks()
+    {
+        var handler = VeoOperation([
+            () => HttpResponses.Json(HttpStatusCode.OK, "{\"done\":false}"),
+            () => HttpResponses.Status(HttpStatusCode.ServiceUnavailable),
+            () => HttpResponses.Json(HttpStatusCode.OK, VeoCompleted(
+                "{\"generatedSamples\":[{\"video\":{\"bytesBase64Encoded\":\"AAAAGGZ0eXAAAAAA\"}}]}"))]);
+
+        var options = VeoOptions();
+        options.MaxPollAttempts = 6;
+        var result = await new GoogleVeoGenerationClient(options, new HttpClient(handler), new FakeTokenProvider()).GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken);
+
+        Assert.Equal(Mp4, result.Video.Content);
+        Assert.Equal(4, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Veo_polling_gives_up_after_repeated_transient_errors_and_names_the_operation()
+    {
+        var handler = VeoOperation([() => HttpResponses.Status(HttpStatusCode.ServiceUnavailable)]);
+        var client = new GoogleVeoGenerationClient(
+            new GoogleMediaOptions
+            {
+                ImagenModel = "imagen-test", VideoModel = "veo-test", ProjectId = "project", Location = "us-central1",
+                BaseUrl = "https://vertex.test", PollIntervalSeconds = 1, MaxPollAttempts = 20
+            },
+            new HttpClient(handler),
+            new FakeTokenProvider());
+
+        var error = await Assert.ThrowsAsync<LariException>(() => client.GenerateAsync(
+            new VideoGenerationRequest("animate", [], 4), TestContext.Current.CancellationToken));
+
+        Assert.Equal(LariErrorCategory.ModelUnavailable, error.Category);
+        Assert.Contains("operations/op-x", error.Message);
+    }
+
+    [Fact]
+    public async Task Imagen_result_removed_by_the_content_filter_is_a_policy_refusal_and_the_type_comes_from_the_bytes()
+    {
+        var filtered = new FakeHttpMessageHandler(_ => HttpResponses.Json(
+            HttpStatusCode.OK, """{"predictions":[{"raiFilteredReason":"x"}],"raiMediaFilteredCount":1}"""));
+        var typed = new FakeHttpMessageHandler(_ => HttpResponses.Json(
+            HttpStatusCode.OK, "{\"predictions\":[{\"bytesBase64Encoded\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"}]}"));
+        var options = new GoogleMediaOptions { ProjectId = "project", Location = "us-central1", BaseUrl = "https://vertex.test", ImagenModel = "imagen-test" };
+
+        var error = await Assert.ThrowsAsync<LariException>(() => new GoogleImagenGenerationClient(options, new HttpClient(filtered), new FakeTokenProvider())
+            .GenerateAsync(new ImageGenerationRequest("a cat", []), TestContext.Current.CancellationToken));
+        var result = await new GoogleImagenGenerationClient(options, new HttpClient(typed), new FakeTokenProvider())
+            .GenerateAsync(new ImageGenerationRequest("a cat", [], OutputFormat: "image/jpeg"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(LariErrorCategory.ContentFiltered, error.Category);
+        Assert.Equal("image/png", result.Images[0].ContentType);
+    }
+
+    [Fact]
+    public async Task Imagen_answer_above_the_cap_is_refused_while_it_is_read()
+    {
+        var handler = new FakeHttpMessageHandler(_ => HttpResponses.Json(HttpStatusCode.OK, new string(' ', 4096)));
+        var options = new GoogleMediaOptions { ProjectId = "project", Location = "us-central1", BaseUrl = "https://vertex.test", ImagenModel = "imagen-test", MaxImageResponseBytes = 1024 };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => new GoogleImagenGenerationClient(options, new HttpClient(handler), new FakeTokenProvider())
+            .GenerateAsync(new ImageGenerationRequest("a cat", []), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Veo_resolution_defaults_to_720p()
     {
@@ -388,6 +589,8 @@ public sealed class GoogleMediaGenerationClientTests
         Assert.Equal(GenerationJobState.InProgress, status.State);
     }
 
+    private static readonly byte[] Mp4 = [0, 0, 0, 24, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 0, 0, 0, 0];
+
     private static GoogleMediaOptions VeoOptions() => new()
     {
         ImagenModel = "imagen-test",
@@ -398,6 +601,28 @@ public sealed class GoogleMediaGenerationClientTests
         PollIntervalSeconds = 1,
         MaxPollAttempts = 2
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Imagen_runs_the_model_of_the_request(bool withReference)
+    {
+        var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"predictions":[{"bytesBase64Encoded":"aGVsbG8="}]}""", Encoding.UTF8, "application/json")
+        });
+        var client = new GoogleImagenGenerationClient(
+            new GoogleMediaOptions { ProjectId = "project", BaseUrl = "https://vertex.test", ImagenModel = "configured", ImagenEditModel = "configured-edit" },
+            new HttpClient(handler),
+            new FakeTokenProvider());
+        ReferenceAsset[] references = withReference ? [new ReferenceAsset("ref", "image/png", Content: [1, 2, 3])] : [];
+
+        var result = await client.GenerateAsync(
+            new ImageGenerationRequest("scene", references) { ModelId = "imagen-other" }, TestContext.Current.CancellationToken);
+
+        Assert.EndsWith("/models/imagen-other:predict", handler.Requests[^1].Uri!.AbsolutePath);
+        Assert.Equal("imagen-other", result.ModelId);
+    }
 
     private sealed class FakeTokenProvider : IGoogleAccessTokenProvider
     {
@@ -450,13 +675,13 @@ public sealed class GoogleMediaGenerationClientTests
     [Fact]
     public async Task Veo_downloads_the_storage_object_as_bytes()
     {
-        var handler = VeoWithDownload(() => HttpResponses.Bytes("video-bytes"u8.ToArray(), "video/mp4"));
+        var handler = VeoWithDownload(() => HttpResponses.Bytes(Mp4, "video/mp4"));
         var client = VeoClient(handler);
 
         var result = await client.GenerateAsync(
             new VideoGenerationRequest("red bicycle moving", [], 4, "9:16"), TestContext.Current.CancellationToken);
 
-        Assert.Equal("video-bytes"u8.ToArray(), result.Video.Content);
+        Assert.Equal(Mp4, result.Video.Content);
         Assert.Equal("storage.googleapis.com", handler.Requests[2].Uri!.Host);
         Assert.Equal("Bearer fake-token", handler.Requests[2].Header("Authorization"));
     }
@@ -519,7 +744,7 @@ public sealed class GoogleMediaGenerationClientTests
             calls++;
             return calls == 1
                 ? HttpResponses.Json(HttpStatusCode.OK, """{"name":"projects/project/locations/us-central1/operations/op-v"}""")
-                : HttpResponses.Json(HttpStatusCode.OK, """{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"dmlkZW8="}}]}}""");
+                : HttpResponses.Json(HttpStatusCode.OK, """{"done":true,"response":{"generatedSamples":[{"video":{"bytesBase64Encoded":"AAAAGGZ0eXAAAAAA"}}]}}""");
         });
     }
 

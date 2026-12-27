@@ -3,8 +3,32 @@ import { theme as antdTheme } from 'antd';
 import { LariLoader } from './LariLoader';
 import { useOptionalLariTheme } from '../theme/LariThemeProvider';
 import { lariChartPalette } from '../tokens/tokens';
+import { t, getLanguage } from '../../i18n';
+import { formatCost } from '../../utils/formatting';
+import { showsInReais, useUsdToBrlRate } from '../../utils/reais';
 
 type ChartDatum = Record<string, string | number>;
+
+/** The values, axis and tooltip of a chart of money: reais when there is a rate for dollars, the currency's own symbol otherwise. */
+export function chartMoney(data: ChartDatum[], field: string, currency: string | undefined, usdToBrl: number | null) {
+  const code = currency?.trim().toUpperCase();
+  if (!code) return { data, options: {} };
+  const inReais = showsInReais(code, usdToBrl);
+  const locale = getLanguage() === 'pt-BR' ? 'pt-BR' : undefined;
+  const format = (value: number) => formatCost(Number(value), inReais ? 'BRL' : code, locale);
+  return {
+    data: inReais ? data.map((point) => ({ ...point, [field]: Number(point[field]) * usdToBrl })) : data,
+    options: { format, tooltip: { items: [{ channel: 'y', valueFormatter: format }] } },
+  };
+}
+
+/** The theme of a chart with its values written as money. */
+function useMoneyChart(data: ChartDatum[], field: string, currency: string | undefined) {
+  const theme = useLariChartTheme();
+  const { data: values, options } = chartMoney(data, field, currency, useUsdToBrlRate());
+  if (!('format' in options)) return { data: values, props: theme };
+  return { data: values, props: { ...theme, axis: { ...theme.axis, y: { ...theme.axis.y, labelFormatter: options.format } }, tooltip: options.tooltip } };
+}
 
 const LazyLine = lazy(() => import('@ant-design/plots').then(({ Line }) => ({ default: Line })));
 const LazyColumn = lazy(() =>
@@ -15,7 +39,7 @@ const LazyBar = lazy(() => import('@ant-design/plots').then(({ Bar }) => ({ defa
 
 /** The placeholder keeps the height of a chart (the page loader is 320 px tall and made every chart jump when it arrived). */
 function ChartFallback() {
-  return <div className="lari-chart-fallback"><LariLoader variant="inline" label="Loading chart…" /></div>;
+  return <div className="lari-chart-fallback"><LariLoader variant="inline" label={t('Loading chart…')} /></div>;
 }
 
 /**
@@ -67,25 +91,31 @@ export function LariLineChart({
   yField,
   seriesField,
   height = 280,
+  currency,
 }: {
   data: ChartDatum[];
   xField: string;
   yField: string;
   seriesField?: string;
   height?: number;
+  /** Set when the values are money: the ISO code they are kept in. */
+  currency?: string;
 }) {
-  const chartTheme = useLariChartTheme();
+  const chart = useMoneyChart(data, yField, currency);
+  // Chart options, not a DOM style: a lone series takes the first palette colour.
+  const lineOptions = { style: { lineWidth: 2.5, strokeOpacity: 1, ...(seriesField ? {} : { stroke: lariChartPalette[0] }) } };
   return (
     <Suspense fallback={<ChartFallback />}>
       <LazyLine
-        data={data}
+        data={chart.data}
         xField={xField}
         yField={yField}
         seriesField={seriesField}
         colorField={seriesField}
         height={height}
-        {...chartTheme}
-        {...(seriesField ? {} : { style: { stroke: lariChartPalette[0] } })}
+        {...chart.props}
+        // A hairline disappears on a dark card.
+        {...lineOptions}
       />
     </Suspense>
   );
@@ -162,21 +192,24 @@ export function LariColumnChart({
   xField,
   yField,
   height = 240,
+  currency,
 }: {
   data: ChartDatum[];
   xField: string;
   yField: string;
   height?: number;
+  /** Set when the values are money: the ISO code they are kept in. */
+  currency?: string;
 }) {
-  const chartTheme = useLariChartTheme();
+  const chart = useMoneyChart(data, yField, currency);
   return (
     <Suspense fallback={<ChartFallback />}>
       <LazyColumn
-        data={data}
+        data={chart.data}
         xField={xField}
         yField={yField}
         height={height}
-        {...chartTheme}
+        {...chart.props}
         {...{ style: { fill: lariChartPalette[0] } }}
       />
     </Suspense>

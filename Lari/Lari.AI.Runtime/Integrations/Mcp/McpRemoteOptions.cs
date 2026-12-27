@@ -43,6 +43,12 @@ public sealed class McpRemoteOptions
     /// <summary>Largest answer to one request, in bytes (a JSON body, or the whole event stream that answers a POST).</summary>
     public int MaxResponseBytes { get; set; } = DefaultMaxResponseBytes;
 
+    /// <summary>
+    /// The most pages one <c>tools/list</c> or <c>resources/list</c> request follows through <c>nextCursor</c>. It only stops a
+    /// server whose cursor chain never ends: when it is reached the rest is not listed and a warning is logged.
+    /// </summary>
+    public int MaxListPages { get; set; } = 100;
+
     /// <summary>Largest single server-sent event, in bytes.</summary>
     public int MaxEventBytes { get; set; } = DefaultMaxEventBytes;
 
@@ -82,6 +88,11 @@ public sealed class McpRemoteOptions
         if (int.TryParse(section["MaxEventBytes"], out var maxEvent) && maxEvent is >= MinimumByteLimit and <= MaximumByteLimit)
         {
             options.MaxEventBytes = maxEvent;
+        }
+
+        if (int.TryParse(section["MaxListPages"], out var listPages) && listPages is >= 1 and <= 10_000)
+        {
+            options.MaxListPages = listPages;
         }
 
         return options;

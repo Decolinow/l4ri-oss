@@ -57,8 +57,9 @@ public sealed class RateLimiterFallbackTests
         string policy,
         int permitLimit = 3,
         TimeSpan? timeout = null,
-        TimeSpan? cooldown = null)
-        => new(call, policy, permitLimit, Window, segmentsPerWindow: 4, timeout, cooldown);
+        TimeSpan? cooldown = null,
+        RedisRateLimiterCircuit? circuit = null)
+        => new(call, policy, permitLimit, Window, segmentsPerWindow: 4, timeout, cooldown, circuit: circuit);
 
     private static Task<RedisRateLimitDecision> Accept() => Task.FromResult(new RedisRateLimitDecision(true, TimeSpan.Zero));
 
@@ -139,7 +140,8 @@ public sealed class RateLimiterFallbackTests
             },
             UniquePolicy(),
             permitLimit: 100,
-            cooldown: TimeSpan.FromMilliseconds(200));
+            cooldown: TimeSpan.FromMilliseconds(200),
+            circuit: new RedisRateLimiterCircuit(failuresBeforeOpen: 1));
         var ct = TestContext.Current.CancellationToken;
 
         for (var i = 0; i < 5; i++)
@@ -158,9 +160,101 @@ public sealed class RateLimiterFallbackTests
     }
 
     [Fact]
+    public async Task TheCircuitOpensOnlyAfterFailuresInARow_AndASuccessStartsTheCountAgain()
+    {
+        var calls = 0;
+        var fail = true;
+        var circuit = new RedisRateLimiterCircuit(failuresBeforeOpen: 3);
+        using var limiter = Limiter(
+            (_, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                return fail ? throw new RedisException("slow") : Accept();
+            },
+            UniquePolicy(),
+            permitLimit: 100,
+            cooldown: TimeSpan.FromSeconds(30),
+            circuit: circuit);
+        var ct = TestContext.Current.CancellationToken;
+
+        // Two failures, then an answer: the count starts again, so two more failures still do not open it.
+        using (await limiter.AcquireAsync(1, ct)) { }
+        using (await limiter.AcquireAsync(1, ct)) { }
+        fail = false;
+        using (await limiter.AcquireAsync(1, ct)) { }
+        fail = true;
+        using (await limiter.AcquireAsync(1, ct)) { }
+        using (await limiter.AcquireAsync(1, ct)) { }
+        Assert.False(circuit.IsOpen);
+        Assert.Equal(5, calls);
+
+        // The third failure in a row opens it, and Redis is then left alone.
+        using (await limiter.AcquireAsync(1, ct)) { }
+        Assert.True(circuit.IsOpen);
+        using (await limiter.AcquireAsync(1, ct)) { }
+        Assert.Equal(6, calls);
+    }
+
+    [Fact]
+    public void OpeningTheCircuit_LogsOneWarningWhileItStaysOpen()
+    {
+        var logger = new CapturingLogger();
+        var circuit = new RedisRateLimiterCircuit(failuresBeforeOpen: 2, logger: logger);
+        var cooldown = TimeSpan.FromSeconds(5);
+
+        Assert.False(circuit.RecordFailure(cooldown, TimeSpan.FromMilliseconds(50), new TimeoutException()));
+        Assert.Empty(logger.Warnings);
+        Assert.True(circuit.RecordFailure(cooldown, TimeSpan.FromMilliseconds(50), new TimeoutException()));
+        Assert.False(circuit.RecordFailure(cooldown, TimeSpan.FromMilliseconds(50), new TimeoutException()));
+        Assert.True(circuit.RecordFailure(cooldown, TimeSpan.FromMilliseconds(50), new TimeoutException()));
+
+        // Already open: a further opening does not write a second warning.
+        Assert.Single(logger.Warnings);
+        Assert.Contains("per replica", logger.Warnings[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Statistics_CountTheLeasesRedisAnswered()
+    {
+        var accept = true;
+        using var limiter = Limiter(
+            (_, _) => Task.FromResult(new RedisRateLimitDecision(accept, TimeSpan.FromSeconds(1))), UniquePolicy(), permitLimit: 10);
+        var ct = TestContext.Current.CancellationToken;
+
+        using (await limiter.AcquireAsync(1, ct)) { }
+        using (await limiter.AcquireAsync(1, ct)) { }
+        accept = false;
+        using (await limiter.AcquireAsync(1, ct)) { }
+
+        var statistics = limiter.GetStatistics();
+        Assert.NotNull(statistics);
+        Assert.Equal(2, statistics.TotalSuccessfulLeases);
+        Assert.Equal(1, statistics.TotalFailedLeases);
+    }
+
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    [Fact]
     public async Task LimitersThatShareACircuit_LeaveRedisAloneTogetherAfterOneFailure()
     {
-        var circuit = new RedisRateLimiterCircuit();
+        var circuit = new RedisRateLimiterCircuit(failuresBeforeOpen: 1);
         var callsA = 0;
         var callsB = 0;
         using var limiterA = new RedisSlidingWindowRateLimiter(

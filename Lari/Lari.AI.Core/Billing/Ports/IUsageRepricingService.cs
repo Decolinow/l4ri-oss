@@ -20,6 +20,10 @@ public enum UsageRepriceOutcome
 /// <param name="Changed">Rows whose cost or currency changes (or changed).</param>
 /// <param name="Skipped">Rows left as they were: no price exists now (the action never removes a recorded cost), or the purpose is not repriced.</param>
 /// <param name="Unavailable">Rows of calls that reported no usage: nothing to price.</param>
+/// <param name="CostBefore">Sum of the recorded costs of the changed token rows (a dry run reports it too), in the currency of each row; use <see cref="ByModel"/> to read it per currency.</param>
+/// <param name="CostAfter">Sum of the new costs of the same rows.</param>
+/// <param name="GenerationPriced">Image, video and speech rows that had no price and got one now, from the measures their row kept.</param>
+/// <param name="ByModel">The money difference per provider, model and currency of the changed token rows.</param>
 /// <param name="DaysMarked">UTC days of the changed rows, marked dirty for the rollups unless it was a dry run. The same days are deleted from the Parquet export state (<see cref="IUsageExportStateStore.InvalidateDaysAsync"/>) unless it was a dry run, so the export writes them again.</param>
 public sealed record UsageRepriceResult(
     UsageRepriceOutcome Outcome,
@@ -29,7 +33,14 @@ public sealed record UsageRepriceResult(
     long Unavailable,
     int DaysMarked,
     bool DryRun,
-    string? Message = null);
+    string? Message = null,
+    decimal CostBefore = 0m,
+    decimal CostAfter = 0m,
+    long GenerationPriced = 0,
+    IReadOnlyList<UsageRepriceModelDelta>? ByModel = null);
+
+/// <summary>The money difference of a repricing for one model and currency: the recorded cost of the changed rows and their cost at the prices of their day.</summary>
+public sealed record UsageRepriceModelDelta(string Provider, string Model, string Currency, long Rows, decimal CostBefore, decimal CostAfter);
 
 /// <summary>
 /// The administrator's repricing action: it prices the token rows of the usage ledger in an interval again with the prices in force now

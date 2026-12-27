@@ -74,6 +74,31 @@ public sealed class TestInfrastructureEndpointGuardTests
         Assert.Null(FindViolation($"\"{loopback}:6379\" // {AllowMarker}", isInfrastructureFile: false));
     }
 
+    /// <summary>
+    /// The <c>auto</c> mode skips infrastructure tests when Docker is missing, which suits a developer machine; a
+    /// workflow that runs tests must require the containers, or a runner without Docker would pass.
+    /// </summary>
+    [Fact]
+    public void Workflows_ThatRunTests_RequireDisposableContainers()
+    {
+        var workflows = Directory
+            .EnumerateFiles(Path.Combine(FindRepositoryRoot(), ".github", "workflows"), "*.yml")
+            .Select(path => (Name: Path.GetFileName(path), Text: File.ReadAllText(path)))
+            .Where(workflow => workflow.Text.Contains("dotnet test", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(workflows);
+        Assert.All(workflows, workflow =>
+        {
+            var modes = Regex.Matches(workflow.Text, @"LARI_TEST_INFRA_MODE\s*[:=]\s*(\S+)")
+                .Select(match => match.Groups[1].Value)
+                .ToArray();
+            Assert.True(
+                modes.Length > 0 && modes.All(mode => mode == "testcontainers"),
+                $"{workflow.Name} runs tests and must set LARI_TEST_INFRA_MODE to testcontainers.");
+        });
+    }
+
     private static string? FindViolation(string line, bool isInfrastructureFile)
     {
         if (line.Contains(AllowMarker, StringComparison.Ordinal))

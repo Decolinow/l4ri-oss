@@ -56,7 +56,7 @@ internal static class AnthropicLiveScenarios
         Assert.True(configured.Capabilities is { Count: > 0 },
             "The configured model has no capability flags: record the real capabilities shape of GET /v1/models as a fixture.");
 
-        var seen = new[] { "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2" }
+        var seen = new[] { "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-6", "claude-fable-5-2" }
             .Select(id => $"{id}={(models.Any(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) ? "seen" : "absent")}");
         s.Note($"models={models.Count}; {string.Join(", ", seen)}");
         s.Note($"deprecated_entries={models.Count(m => string.Equals(m.Lifecycle, "deprecated", StringComparison.OrdinalIgnoreCase))}");

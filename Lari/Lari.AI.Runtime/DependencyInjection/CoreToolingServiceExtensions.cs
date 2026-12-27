@@ -30,7 +30,9 @@ public static class CoreToolingServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<ManagedToolRegistry>();
-        services.TryAddSingleton(OutboundHttpPolicy.CreateSsrfSafeHttpClient());
+        // Not an HttpClient registration: any AddHttpClient call of the host would take precedence over one.
+        services.TryAddSingleton(provider => new OutboundHttpClients(
+            OutboundHttpOptions.Read(provider.GetService<Microsoft.Extensions.Configuration.IConfiguration>())));
         services.TryAddSingleton<InMemoryToolRegistry>();
         services.TryAddSingleton<ModuleToolRegistrar>();
         services.TryAddSingleton<IModuleActivationService, ModuleActivationService>();
@@ -43,6 +45,7 @@ public static class CoreToolingServiceExtensions
         services.TryAddSingleton<Lari.AI.Runtime.Integrations.IntegrationCredentialMigrator>();
         // Remote MCP servers (http, sse): the operator policy is read from Lari:Runtime:Mcp.
         services.AddLariMcpRemoteClientFactory();
+        services.TryAddSingleton(provider => ManagedApiToolOptions.Read(provider.GetService<Microsoft.Extensions.Configuration.IConfiguration>()));
         services.TryAddSingleton<ManagedToolInvoker>();
 
         // These wrappers intentionally become the host's effective registries so module enablement

@@ -57,6 +57,12 @@ public sealed class LariEventStreamingObserver : IDisposable
                 return;
             }
 
+            if ((runId is null || runId == AgentRunId.Empty) && _eventBus is IRunEventFeed { IsAvailable: false })
+            {
+                throw new InvalidOperationException(
+                    "The run event feed is turned off on the event bus (FeedEnabled is false), so the event streaming observer cannot start.");
+            }
+
             // Empty means all runs for the infrastructure event bus contract.
             _observerTask = Task.Run(() => ObserveAsync(runId ?? AgentRunId.Empty));
         }

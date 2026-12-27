@@ -67,7 +67,8 @@ public static class TikTokServiceExtensions
             client.BaseAddress = new Uri(options.ApiBaseUrl);
             // The client applies TikTokOptions.RequestTimeoutSeconds and UploadTimeoutSeconds to every call with a linked deadline.
             client.Timeout = Timeout.InfiniteTimeSpan;
-        }).ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateNoRedirectHandler);
+        }).ConfigurePrimaryHttpMessageHandler(provider => OutboundHttp.CreateResponseUrlHandler(
+            new Uri(provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TikTokOptions>>().Value.ApiBaseUrl)));
         services.AddHttpClient<TikTokPublishingStatusAdapter>((provider, client) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<TikTokOptions>>().Value;

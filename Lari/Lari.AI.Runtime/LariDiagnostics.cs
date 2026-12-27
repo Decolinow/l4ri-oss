@@ -15,6 +15,7 @@ public static class LariDiagnostics
     // Histogram bucket boundaries in seconds. Without advice the OpenTelemetry SDK uses its millisecond defaults (0, 5, 10, 25 ... 10000),
     // which put every run of a few hundred milliseconds in the first bucket and make the percentiles meaningless.
     internal static readonly double[] RunDurationBuckets = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800];
+    internal static readonly long[] RunLoopBuckets = [0, 1, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96];
     internal static readonly double[] ShortDurationBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60];
     internal static readonly double[] CliDurationBuckets = [0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600];
     // Model calls last from a fraction of a second (a short answer) to minutes (long reasoning or a large output).
@@ -46,6 +47,30 @@ public static class LariDiagnostics
     public static readonly Counter<long> RunOutcomesCounter = Meter.CreateCounter<long>(
         "lari.agent.run_outcomes", unit: "{run}", description: "Terminal outcome of agent runs, tagged by status");
 
+    /// <summary>Tool rounds (model iterations) of a run that completed or was capped, by <c>agent</c>.</summary>
+    public static readonly Histogram<long> RunIterationsHistogram = Meter.CreateHistogram<long>(
+        "lari.run.iterations", unit: "{iteration}", description: "Iterations of a run that completed or was capped", advice: new InstrumentAdvice<long> { HistogramBucketBoundaries = RunLoopBuckets });
+
+    /// <summary>Tool calls of a run that completed or was capped, by <c>agent</c>.</summary>
+    public static readonly Histogram<long> RunToolCallsHistogram = Meter.CreateHistogram<long>(
+        "lari.run.tool_calls", unit: "{call}", description: "Tool calls of a run that completed or was capped", advice: new InstrumentAdvice<long> { HistogramBucketBoundaries = RunLoopBuckets });
+
+    /// <summary>Runs a limit capped, by <c>agent</c> and <c>limit</c>.</summary>
+    public static readonly Counter<long> RunsCappedCounter = Meter.CreateCounter<long>(
+        "lari.run.capped", unit: "{run}", description: "Runs a limit capped, tagged by agent and limit");
+
+    /// <summary>Counts a run that a limit capped.</summary>
+    public static void RecordRunCapped(string agent, string limit)
+        => RunsCappedCounter.Add(1, new KeyValuePair<string, object?>("agent", agent), new KeyValuePair<string, object?>("limit", limit));
+
+    /// <summary>Records how much of the loop limits a run used.</summary>
+    public static void RecordRunLoop(string agent, int iterations, int toolCalls)
+    {
+        var tag = new KeyValuePair<string, object?>("agent", agent);
+        RunIterationsHistogram.Record(iterations, tag);
+        RunToolCallsHistogram.Record(toolCalls, tag);
+    }
+
     /// <summary>
     /// Stored secrets that were refused instead of used, tagged by <c>module</c> and <c>reason</c>
     /// (<c>no_encryption_service</c>, <c>plaintext</c>, <c>undecryptable</c>). Never tagged with a value.
@@ -72,6 +97,32 @@ public static class LariDiagnostics
     /// <summary>Counts a hook execution, by outcome and action type.</summary>
     public static void RecordHookExecution(string outcome, string action)
         => HookExecutionsCounter.Add(1, new KeyValuePair<string, object?>("outcome", outcome), new KeyValuePair<string, object?>("action", action));
+
+    /// <summary>
+    /// Guardrail evaluations, tagged by <c>stage</c>, <c>verdict</c> (what the layers concluded) and <c>mode</c> (<c>Observe</c> or
+    /// <c>Enforce</c>). Never tagged with a tenant, agent, tool or reason code.
+    /// </summary>
+    public static readonly Counter<long> GuardrailEvaluationsCounter = Meter.CreateCounter<long>(
+        "lari.guardrail.evaluations", unit: "{evaluation}", description: "Guardrail evaluations, by stage, verdict and mode");
+
+    /// <summary>Time a guardrail layer took, tagged by <c>layer</c> and <c>outcome</c> (<c>completed</c>, <c>failed</c> or <c>timeout</c>).</summary>
+    public static readonly Histogram<double> GuardrailLayerDurationHistogram = Meter.CreateHistogram<double>(
+        "lari.guardrail.layer_duration", unit: "s", description: "Time a guardrail layer took, by layer and outcome");
+
+    /// <summary>The cost in USD of decision-model checks whose adapter knows the price, tagged by <c>provider</c>.</summary>
+    public static readonly Counter<double> GuardrailCostCounter = Meter.CreateCounter<double>(
+        "lari.guardrail.cost", unit: "USD", description: "Cost of guardrail decision-model checks");
+
+    /// <summary>
+    /// Bytes a workspace holds, observed when a file tool checks a quota, tagged only by <c>scope</c> (<c>session</c> or
+    /// <c>tenant</c>). Nothing is recorded for a quota that is turned off.
+    /// </summary>
+    public static readonly Histogram<long> WorkspaceUsageHistogram = Meter.CreateHistogram<long>(
+        "lari.workspace.usage", unit: "By", description: "Bytes held by a workspace when a file tool checked its quota");
+
+    /// <summary>Records the usage of a workspace, by scope.</summary>
+    public static void RecordWorkspaceUsage(string scope, long bytes)
+        => WorkspaceUsageHistogram.Record(bytes, new KeyValuePair<string, object?>("scope", scope));
 
     // Approvals (a tool call that waits for a person, inline in a run or as a background action). Never tagged with a run, user,
     // tenant, tool or agent: a fixed vocabulary of four outcomes.
@@ -184,6 +235,34 @@ public static class LariDiagnostics
         RagQueryResultsHistogram.Record(results, tag);
     }
 
+    /// <summary>The <c>lari.rag.query.degraded</c> counter (unit <c>{query}</c>). RAG collection searches in which a stage failed or was skipped, by stage (<c>keyword</c>, <c>graph</c>, <c>graph-rescore</c>, <c>reranker</c>, <c>score-floor</c>, <c>search</c>).</summary>
+    public static readonly Counter<long> RagQueryDegradedCounter = Meter.CreateCounter<long>(
+        "lari.rag.query.degraded", unit: "{query}", description: "RAG collection searches in which a stage failed or was skipped, by stage");
+
+    /// <param name="stage">The stage that failed or was skipped.</param>
+    public static void RecordRagQueryDegraded(string stage)
+        => RagQueryDegradedCounter.Add(1, new KeyValuePair<string, object?>("stage", stage));
+
+    /// <summary>The <c>lari.rag.stage.duration</c> histogram (unit <c>s</c>). Duration of one stage of a RAG collection search, by <c>stage</c>.</summary>
+    public static readonly Histogram<double> RagStageDurationHistogram = Meter.CreateHistogram<double>(
+        "lari.rag.stage.duration", unit: "s", description: "Duration of the stages of RAG collection searches", advice: Buckets(ShortDurationBuckets));
+
+    /// <summary>
+    /// Starts the span <c>rag.{stage}</c> and, on dispose, records <c>lari.rag.stage.duration</c>. The stage is one of <c>hyde</c>,
+    /// <c>vector</c>, <c>keyword</c>, <c>graph</c>, <c>graph_rescore</c>, <c>fusion</c>, <c>reranker</c> and <c>citations</c>.
+    /// </summary>
+    internal static RagStage BeginRagStage(string stage)
+        => new(stage, ActivitySource.StartActivity($"rag.{stage}", ActivityKind.Internal), Stopwatch.GetTimestamp());
+
+    internal readonly struct RagStage(string stage, Activity? activity, long started) : IDisposable
+    {
+        public void Dispose()
+        {
+            RagStageDurationHistogram.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("stage", stage));
+            activity?.Dispose();
+        }
+    }
+
     /// <summary>Label value: a budget alert threshold was reached.</summary>
     public const string BudgetOutcomeAlert = "alert";
     /// <summary>Label value: a budget was exceeded.</summary>
@@ -261,6 +340,18 @@ public static class LariDiagnostics
     public static readonly Counter<long> SupportingCallsBlockedCounter = Meter.CreateCounter<long>(
         "lari.budget.supporting_blocked", unit: "{call}", description: "Supporting model calls (query expansion, reranking, entity extraction, context summarization) skipped because a budget is used up, by purpose");
 
+    /// <summary>Chat calls whose provider reported no token usage, by <c>provider</c> and <c>model</c>: they are on the ledger with no tokens and no cost.</summary>
+    public static readonly Counter<long> ModelUsageUnreportedCounter = Meter.CreateCounter<long>(
+        "lari.model.usage_unreported", unit: "{call}", description: "Chat calls whose provider reported no token usage, recorded without tokens or cost, by provider and model");
+
+    /// <summary>Budget checks of supporting model calls that failed (the budget machinery threw), by <c>purpose</c> and <c>outcome</c> (<c>allowed</c> or <c>blocked</c>).</summary>
+    public static readonly Counter<long> BudgetCheckFailuresCounter = Meter.CreateCounter<long>(
+        "lari.budget.check_failures", unit: "{check}", description: "Budget checks of supporting model calls that failed, by purpose and outcome (allowed or blocked)");
+
+    /// <summary>Counts a failed budget check of a supporting model call and what was done with the call.</summary>
+    public static void RecordBudgetCheckFailure(Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose purpose, bool blocked)
+        => BudgetCheckFailuresCounter.Add(1, new KeyValuePair<string, object?>("purpose", purpose.ToString()), new KeyValuePair<string, object?>("outcome", blocked ? "blocked" : "allowed"));
+
     /// <summary>
     /// Counts a supporting model call (query expansion, reranking, entity extraction, context summarization) skipped because a budget is used up.
     /// </summary>
@@ -283,9 +374,26 @@ public static class LariDiagnostics
     public static void RecordBudgetHoldRefused(string unit)
         => BudgetHoldsRefusedCounter.Add(1, new KeyValuePair<string, object?>("unit", unit));
 
+    private static long _lastDurableHoldFallbackMs;
+    private static long _lastLocalHoldFallbackMs;
+
     /// <param name="to">One of durable or local.</param>
     public static void RecordBudgetHoldFallback(string to)
-        => BudgetHoldsFallbackCounter.Add(1, new KeyValuePair<string, object?>("to", to));
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Interlocked.Exchange(ref to == "local" ? ref _lastLocalHoldFallbackMs : ref _lastDurableHoldFallbackMs, now);
+        BudgetHoldsFallbackCounter.Add(1, new KeyValuePair<string, object?>("to", to));
+    }
+
+    /// <summary>
+    /// When this process last served a budget hold from a fallback (<c>durable</c> or <c>local</c>), so a host can show it on screen;
+    /// null when it never did. Other replicas keep their own time.
+    /// </summary>
+    public static DateTimeOffset? LastBudgetHoldFallback(string to)
+    {
+        var last = Interlocked.Read(ref to == "local" ? ref _lastLocalHoldFallbackMs : ref _lastDurableHoldFallbackMs);
+        return last == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(last);
+    }
 
     /// <param name="outcome">One of parked or lost.</param>
     public static void RecordLedgerWriteFailure(string outcome, Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose? purpose)
@@ -335,6 +443,14 @@ public static class LariDiagnostics
         if (generationRows > 0) RetentionRowsDeletedCounter.Add(generationRows, new KeyValuePair<string, object?>("dataset", "generation"));
     }
 
+    /// <summary>Raw usage rows a retention delete removed beyond the rows it had checked against the rollup and the export.</summary>
+    public static readonly Counter<long> RetentionUnseenRowsDeletedCounter = Meter.CreateCounter<long>(
+        "lari.retention.unseen_rows_deleted", unit: "{row}", description: "Raw usage rows deleted by the retention that were not in the rollup or the export");
+
+    /// <summary>Counts rows that a retention delete removed without their being checked.</summary>
+    public static void RecordRetentionUnseenRows(long rows)
+        => RetentionUnseenRowsDeletedCounter.Add(rows);
+
     /// <summary>Counts a generation usage record, by kind and outcome.</summary>
     public static void RecordGenerationUsage(string kind, string outcome)
         => GenerationUsageCounter.Add(
@@ -351,9 +467,12 @@ public static class LariDiagnostics
     /// <summary>Label value: the call was cancelled.</summary>
     public const string ModelOutcomeCancelled = "cancelled";
 
-    /// <summary>The <c>lari.model.calls</c> counter (unit <c>{call}</c>). Model calls by provider, model and outcome (ok, error, cancelled).</summary>
+    /// <summary>The <c>lari.model.calls</c> counter (unit <c>{call}</c>). Model calls by provider, model, outcome (ok, error, cancelled) and purpose (chat for the model requests of a run, vision for image analysis).</summary>
     public static readonly Counter<long> ModelCallsCounter = Meter.CreateCounter<long>(
-        "lari.model.calls", unit: "{call}", description: "Model calls by provider, model and outcome (ok, error, cancelled)");
+        "lari.model.calls", unit: "{call}", description: "Model calls by provider, model, outcome (ok, error, cancelled) and purpose (chat, vision)");
+    /// <summary>The <c>lari.vision.images</c> counter (unit <c>{image}</c>). Images sent to a vision model, with no labels.</summary>
+    public static readonly Counter<long> VisionImagesCounter = Meter.CreateCounter<long>(
+        "lari.vision.images", unit: "{image}", description: "Images sent to a vision model (no labels)");
     /// <summary>The <c>lari.model.call.duration</c> histogram (unit <c>s</c>). Duration of model calls from the request to the end of the stream.</summary>
     public static readonly Histogram<double> ModelCallDurationHistogram = Meter.CreateHistogram<double>(
         "lari.model.call.duration", unit: "s", description: "Duration of model calls from the request to the end of the stream", advice: Buckets(ModelCallDurationBuckets));
@@ -363,7 +482,7 @@ public static class LariDiagnostics
     /// <summary>The <c>lari.model.tokens</c> counter (unit <c>{token}</c>). Tokens the provider reported, by direction (input, output, cache_read, cache_write, reasoning) and purpose (chat, compaction, embedding, entity_extraction, query_expansion, reranking, memory_graph_extraction, memory_graph_verification).</summary>
     public static readonly Counter<long> ModelTokensCounter = Meter.CreateCounter<long>(
         "lari.model.tokens", unit: "{token}", description: "Tokens the provider reported, by direction (input, output, cache_read, cache_write, reasoning) and purpose (chat, compaction, embedding, entity_extraction, query_expansion, reranking, memory_graph_extraction, memory_graph_verification)");
-    /// <summary>The <c>lari.model.cost</c> counter (unit <c>{currency}</c>). Estimated cost of priced model calls in the billing currency (label currency), by purpose (chat, compaction, embedding, entity_extraction, query_expansion, reranking).</summary>
+    /// <summary>The <c>lari.model.cost</c> counter (unit <c>{currency}</c>). Estimated cost of priced model calls in the billing currency (label currency), by purpose (chat, compaction, embedding, entity_extraction, query_expansion, reranking) and agent (<c>unknown</c> for supporting calls).</summary>
     public static readonly Counter<double> ModelCostCounter = Meter.CreateCounter<double>(
         "lari.model.cost", unit: "{currency}", description: "Estimated cost of priced model calls in the billing currency (label currency), by purpose (chat, compaction, embedding, entity_extraction, query_expansion, reranking)");
     /// <summary>The <c>lari.model.unpriced_calls</c> counter (unit <c>{call}</c>). Model calls that reported usage but have no price, so their cost is unknown (not zero).</summary>
@@ -564,6 +683,26 @@ public static class LariDiagnostics
     public static readonly Histogram<double> MemorySearchDurationHistogram = Meter.CreateHistogram<double>(
         "lari.memory.search.duration", unit: "s", description: "Duration of long-term memory searches", advice: Buckets(ShortDurationBuckets));
 
+    /// <summary>The <c>lari.memory.recall.duration</c> histogram (unit <c>s</c>). Duration of one stage of a memory search (config, tiers, rank, graph, rerank).</summary>
+    public static readonly Histogram<double> MemoryRecallStageHistogram = Meter.CreateHistogram<double>(
+        "lari.memory.recall.duration", unit: "s", description: "Duration of the stages of a long-term memory search, by stage (config, tiers, rank, graph, rerank)", advice: Buckets(ShortDurationBuckets));
+
+    /// <summary>
+    /// Starts the span <c>memory.recall.{stage}</c> and, on dispose, records <c>lari.memory.recall.duration</c>. The stage is one of
+    /// <c>config</c>, <c>tiers</c>, <c>rank</c>, <c>graph</c> and <c>rerank</c>.
+    /// </summary>
+    internal static MemoryRecallStage BeginMemoryRecallStage(string stage)
+        => new(stage, ActivitySource.StartActivity($"memory.recall.{stage}", ActivityKind.Internal), Stopwatch.GetTimestamp());
+
+    internal readonly struct MemoryRecallStage(string stage, Activity? activity, long started) : IDisposable
+    {
+        public void Dispose()
+        {
+            MemoryRecallStageHistogram.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, new KeyValuePair<string, object?>("stage", stage));
+            activity?.Dispose();
+        }
+    }
+
     // Memory retrieval quality signals. Closed vocabularies only; no tenant, user, agent, query or memory text.
     /// <summary>The <c>lari.memory.rerank</c> counter (unit <c>{search}</c>). Memory searches by rerank outcome (applied, failed, unavailable, blocked, skipped).</summary>
     public static readonly Counter<long> MemoryRerankCounter = Meter.CreateCounter<long>(
@@ -583,12 +722,27 @@ public static class LariDiagnostics
     /// <summary>The <c>lari.memory.search.results</c> histogram (unit <c>{memory}</c>). Number of memories a search returned.</summary>
     public static readonly Histogram<long> MemorySearchResultsHistogram = Meter.CreateHistogram<long>(
         "lari.memory.search.results", unit: "{memory}", description: "Number of memories a search returned");
-    /// <summary>The <c>lari.memory.autoinject</c> counter (unit <c>{run}</c>). Automatic memory recalls at run start by outcome (injected, empty, skipped, error).</summary>
+    /// <summary>The <c>lari.memory.autoinject</c> counter (unit <c>{run}</c>). Automatic memory recalls at run start by outcome (injected, empty, skipped, no_terms, error).</summary>
     public static readonly Counter<long> MemoryAutoInjectCounter = Meter.CreateCounter<long>(
-        "lari.memory.autoinject", unit: "{run}", description: "Automatic memory recalls at run start by outcome (injected, empty, skipped, error)");
+        "lari.memory.autoinject", unit: "{run}", description: "Automatic memory recalls at run start by outcome (injected, empty, skipped, no_terms, error)");
+    /// <summary>The <c>lari.rag.vectorstore.refused</c> counter (unit <c>{resolution}</c>). Calls refused because the vector store module the tenant chose had no factory or no configuration, by <c>reason</c> (no_factory, no_config).</summary>
+    public static readonly Counter<long> VectorStoreRefusedCounter = Meter.CreateCounter<long>(
+        "lari.rag.vectorstore.refused", unit: "{resolution}", description: "Vector store resolutions refused because the tenant module had no factory or no configuration");
     /// <summary>The <c>lari.memory.autoinject.tokens</c> histogram (unit <c>{token}</c>). Estimated tokens (characters divided by four) of the recalled-memory block that was injected.</summary>
     public static readonly Histogram<long> MemoryAutoInjectTokensHistogram = Meter.CreateHistogram<long>(
         "lari.memory.autoinject.tokens", unit: "{token}", description: "Estimated tokens (characters divided by four) of the recalled-memory block that was injected");
+
+    // Evaluation runs. Every measurement carries eval=true so dashboards and alerts can tell test traffic from user traffic; no tenant, case or text is a label.
+    internal static readonly double[] EvalCaseDurationBuckets = [1, 5, 10, 20, 30, 60, 90, 120, 180, 300];
+    /// <summary>The <c>lari.evals.jobs</c> counter (unit <c>{job}</c>). Eval jobs that ended, by outcome (completed, failed, cancelled, budget_exceeded); always tagged <c>eval=true</c>.</summary>
+    public static readonly Counter<long> EvalJobsCounter = Meter.CreateCounter<long>(
+        "lari.evals.jobs", unit: "{job}", description: "Eval jobs that ended, by outcome (completed, failed, cancelled, budget_exceeded)");
+    /// <summary>The <c>lari.evals.case.duration</c> histogram (unit <c>s</c>). Time one eval case took in one round, by outcome (passed, failed, error); always tagged <c>eval=true</c>.</summary>
+    public static readonly Histogram<double> EvalCaseDurationHistogram = Meter.CreateHistogram<double>(
+        "lari.evals.case.duration", unit: "s", description: "Time one eval case took in one round, by outcome (passed, failed, error)", advice: Buckets(EvalCaseDurationBuckets));
+    /// <summary>The <c>lari.evals.cost</c> counter (unit <c>{currency}</c>). Estimated cost of eval cases in USD; always tagged <c>eval=true</c>.</summary>
+    public static readonly Counter<double> EvalCostCounter = Meter.CreateCounter<double>(
+        "lari.evals.cost", unit: "{currency}", description: "Estimated cost of eval cases in USD");
 
     // Sign-in attempts: success, failed or locked. Never the user name.
     /// <summary>The <c>lari.auth.login</c> counter (unit <c>{attempt}</c>). Sign-in attempts by outcome (success, failed, locked).</summary>
@@ -697,10 +851,36 @@ public static class LariDiagnostics
     public static void RecordCliBridgeCall(bool isError)
         => CliBridgeCallsCounter.Add(1, new KeyValuePair<string, object?>("outcome", isError ? "error" : "ok"));
 
-    /// <summary>Starts the <c>AgentRun</c> activity of a run; <c>null</c> when nothing listens.</summary>
+    private static volatile bool _useGenAiSpanNames =
+        AppContext.TryGetSwitch("Lari.Observability.GenAiSpanNames", out var genAiSpanNames) && genAiSpanNames;
+
+    /// <summary>Overrides <see cref="UseGenAiSpanNames"/> for the current asynchronous flow only (tests).</summary>
+    internal static readonly AsyncLocal<bool?> GenAiSpanNamesOverride = new();
+
+    /// <summary>
+    /// Names agent and tool spans as the OpenTelemetry GenAI conventions do (<c>invoke_agent {agent}</c> and
+    /// <c>execute_tool {tool}</c>) instead of <c>AgentRun</c> and <c>ToolCall</c>. False by default: saved queries match the
+    /// names. Set it at start-up, or with the <c>Lari.Observability.GenAiSpanNames</c> AppContext switch. The <c>gen_ai.*</c> and
+    /// <c>lari.*</c> attributes are set either way.
+    /// </summary>
+    public static bool UseGenAiSpanNames
+    {
+        get => GenAiSpanNamesOverride.Value ?? _useGenAiSpanNames;
+        set => _useGenAiSpanNames = value;
+    }
+
+    private static Activity? StartAgentSpan(string agentName)
+    {
+        var activity = ActivitySource.StartActivity(UseGenAiSpanNames ? $"invoke_agent {agentName}" : "AgentRun", ActivityKind.Internal);
+        activity?.SetTag("gen_ai.operation.name", "invoke_agent");
+        activity?.SetTag("gen_ai.agent.name", agentName);
+        return activity;
+    }
+
+    /// <summary>Starts the <c>AgentRun</c> activity of a run (see <see cref="UseGenAiSpanNames"/>); <c>null</c> when nothing listens.</summary>
     public static Activity? StartAgentRun(string agentName, string runId, string? sessionId = null)
     {
-        var activity = ActivitySource.StartActivity("AgentRun", ActivityKind.Internal);
+        var activity = StartAgentSpan(agentName);
         activity?.SetTag("lari.agent.name", agentName);
         activity?.SetTag("lari.run.id", runId);
         if (!string.IsNullOrWhiteSpace(sessionId))
@@ -719,7 +899,7 @@ public static class LariDiagnostics
     /// </summary>
     public static Activity? StartResumedAgentRun(string agentName, string runId, string? sessionId = null)
     {
-        var activity = ActivitySource.StartActivity("AgentRun", ActivityKind.Internal);
+        var activity = StartAgentSpan(agentName);
         activity?.SetTag("lari.agent.name", agentName);
         activity?.SetTag("lari.run.id", runId);
         if (!string.IsNullOrWhiteSpace(sessionId))
@@ -789,7 +969,17 @@ public static class LariDiagnostics
     /// </summary>
     public static Activity? StartToolCall(string toolName, string callId)
     {
-        var activity = ActivitySource.StartActivity("ToolCall", ActivityKind.Internal);
+        // The agent of the run span this call happens under.
+        var agentName = Activity.Current?.GetTagItem("lari.agent.name");
+        var activity = ActivitySource.StartActivity(UseGenAiSpanNames ? $"execute_tool {toolName}" : "ToolCall", ActivityKind.Internal);
+        activity?.SetTag("gen_ai.operation.name", "execute_tool");
+        activity?.SetTag("gen_ai.tool.name", toolName);
+        activity?.SetTag("gen_ai.tool.call.id", callId);
+        if (agentName is not null)
+        {
+            activity?.SetTag("gen_ai.agent.name", agentName);
+        }
+
         activity?.SetTag("lari.tool.name", toolName);
         activity?.SetTag("lari.tool.call_id", callId);
         return activity;

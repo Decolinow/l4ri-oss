@@ -22,6 +22,11 @@ public sealed record RagCollectionRecord
     /// Dimension of the embedding vectors. Default 1536; fixed once documents exist (see <see cref="EmbeddingDimensionMismatchException"/>).
     /// </summary>
     public int EmbeddingDimensions { get; init; } = 1536;
+    /// <summary>
+    /// Opaque scope the collection belongs to; a run pinned to another scope does not see it (see <see cref="KnowledgeScope"/>).
+    /// <c>null</c> (the default): shared.
+    /// </summary>
+    public string? ScopeLabel { get; init; }
     /// <summary>Whether the collection is searchable. Default <c>true</c>.</summary>
     public bool IsEnabled { get; init; } = true;
     /// <summary>When the collection was created (UTC).</summary>
@@ -52,8 +57,22 @@ public sealed record RagCollectionRecord
     public string? EmbeddingModuleName { get; init; }
 
     /// <summary>
-    /// Optional model id used by <see cref="EmbeddingModuleName"/>. When unset,
+    /// Optional model id sent with every embedding request of the collection (ingestion and search). When unset,
     /// the module's declared default (or its configured <c>Model</c>) is used.
     /// </summary>
     public string? EmbeddingModel { get; init; }
+
+    /// <summary>
+    /// The embedding module that served the first ingestion of the collection (the word <c>host</c> when the host generator did).
+    /// Recorded when documents are first ingested, so that a later change of the resolved module, for example when a tenant enables a
+    /// module that was disabled, is refused instead of mixing two models in one collection
+    /// (see <see cref="RagEmbeddingChangeRefusedException"/>). <c>null</c> until a document was ingested.
+    /// </summary>
+    public string? ResolvedEmbeddingModule { get; init; }
+
+    /// <summary>
+    /// The model id the embedder reported when the module was recorded (<see cref="ResolvedEmbeddingModule"/>); <c>null</c> when the
+    /// embedder reports none, in which case only the module is compared.
+    /// </summary>
+    public string? ResolvedEmbeddingModel { get; init; }
 }

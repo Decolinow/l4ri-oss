@@ -38,5 +38,11 @@ public enum LariErrorCategory
     /// The provider account has no quota left (monthly spend cap reached, billing problem). Not retryable:
     /// retrying fails until access resumes.
     /// </summary>
-    ProviderQuotaExceeded
+    ProviderQuotaExceeded,
+
+    /// <summary>
+    /// The provider's own content policy removed or refused the result (for example Veo or Imagen filtering a generated video or image).
+    /// Not <see cref="PolicyDenied"/>, which is the framework's own policy engine. Not retryable: the same request is filtered again.
+    /// </summary>
+    ContentFiltered
 }

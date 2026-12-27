@@ -1,4 +1,4 @@
-using Lari.AI.Analytics.Parquet.Keys;
+﻿using Lari.AI.Analytics.Parquet.Keys;
 using Lari.AI.Analytics.Parquet.Schemas;
 using Lari.AI.Core.Billing.Domain;
 
@@ -28,6 +28,7 @@ internal static class GenerationRowWriter
                 ParquetColumn<GenerationUsageRecord>.String("unit", r => Unit(r.LineItem.Operation)),
                 ParquetColumn<GenerationUsageRecord>.String("provider", r => r.LineItem.ProviderName ?? string.Empty, required: true),
                 ParquetColumn<GenerationUsageRecord>.String("model_id", r => r.ModelId),
+                ParquetColumn<GenerationUsageRecord>.String("variant", r => r.Variant),
                 ParquetColumn<GenerationUsageRecord>.Decimal("units", r => r.LineItem.Units),
                 ParquetColumn<GenerationUsageRecord>.Decimal("unit_cost", r => r.LineItem.UnitCost),
                 // Null when the call could not be priced: an unknown cost is never exported as zero.

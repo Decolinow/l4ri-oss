@@ -276,13 +276,66 @@ describe('FrontendModuleRegistry', () => {
           { id: 'ops-audit', path: '/ops/audit', screen },
           { id: 'ops-audit-entry', path: '/ops/audit/:entryId', screen, navigationRouteId: 'ops-audit' },
           { id: 'ops-orphan', path: '/ops/orphan', screen },
+          { id: 'ops-policies', path: '/ops/policies', screen },
         ],
         navigation: [
           { id: 'ops-home-nav', label: 'Overview', group: 'ops', routeId: 'ops-home' },
           { id: 'ops-audit-nav', label: 'Audit', group: 'ops', section: 'governance', routeId: 'ops-audit' },
+          // A section is a step of the trail only while the menu shows it, which takes a second entry.
+          { id: 'ops-policies-nav', label: 'Policies', group: 'ops', section: 'governance', routeId: 'ops-policies' },
         ],
       };
     }
+
+    it('finds a route that exists but is hidden by a permission, and not one that is simply absent', () => {
+      const screen = () => null;
+      const registry = new FrontendModuleRegistry([{
+        id: 'finance',
+        version: '1.0.0',
+        label: 'Finance',
+        navigationGroups: [{ id: 'finance', label: 'Finance' }],
+        routes: [{ id: 'finance-budgets', path: '/finance/budgets', screen, title: 'Budgets', requiredPermissions: ['budgets.read'] }],
+        navigation: [],
+      }]);
+
+      assert.ok(!registry.resolveRoute('/finance/budgets', context()));
+      assert.deepEqual(registry.findRestrictedRoute('/finance/budgets', context()), {
+        moduleId: 'finance', label: 'Budgets', missingPermissions: ['budgets.read'], needsAdministrator: false,
+      });
+      assert.equal(registry.findRestrictedRoute('/finance/budgets', context({ permissions: ['budgets.read'] })), undefined);
+      assert.equal(registry.findRestrictedRoute('/finance/nothing', context()), undefined);
+    });
+
+    it('keeps the menu on the fallback entry when the parent entry is hidden for this person', () => {
+      const screen = () => null;
+      const module = {
+        id: 'runs',
+        version: '1.0.0',
+        label: 'Runs',
+        navigationGroups: [{ id: 'runs', label: 'Runs' }],
+        routes: [
+          { id: 'runs-mine', path: '/runs', screen },
+          { id: 'runs-all', path: '/admin/runs', screen },
+          { id: 'runs-detail', path: '/runs/:runId', screen, navigationRouteId: 'runs-mine', navigationFallbackRouteIds: ['runs-all'] },
+        ],
+        navigation: [
+          { id: 'runs-mine-nav', label: 'Agent Runs', group: 'runs', routeId: 'runs-mine', visibleWhen: (ctx) => !ctx.roles.includes('administrator') },
+          { id: 'runs-all-nav', label: 'Runs', group: 'runs', routeId: 'runs-all' },
+        ],
+      };
+      const registry = new FrontendModuleRegistry([module]);
+
+      assert.equal(registry.resolveNavigationRouteId('/runs/abc', context({ roles: [] })), 'runs-mine');
+      assert.equal(registry.resolveNavigationRouteId('/runs/abc', context({ roles: ['administrator'] })), 'runs-all');
+      assert.deepEqual(registry.getNavigationTrail('/runs/abc', context({ roles: ['administrator'] })), [
+        { label: 'Runs' },
+        { label: 'Runs', path: '/admin/runs' },
+      ]);
+      assert.deepEqual(registry.getNavigationTrail('/runs/abc', context({ roles: [] })), [
+        { label: 'Runs' },
+        { label: 'Agent Runs', path: '/runs' },
+      ]);
+    });
 
     it('returns group, section and item labels for a navigation route, the item being the current page', () => {
       const registry = new FrontendModuleRegistry([trailModule()]);
@@ -358,6 +411,27 @@ describe('FrontendModuleRegistry', () => {
         ],
       })), false);
       assert.ok(registry.errors.some(({ message }) => message.includes("Route 'insights-run' references unknown navigation route 'missing'.")));
+    });
+  });
+  describe('chat message actions', () => {
+    const action = (id, extra = {}) => ({ id, render: () => null, ...extra });
+
+    it('collects the actions of the active modules in order', () => {
+      const registry = new FrontendModuleRegistry([
+        moduleDefinition({ chatMessageActions: [action('b', { order: 2 }), action('a', { order: 1 })] }),
+        moduleDefinition({ id: 'other', label: 'Other', navigationGroups: [], routes: [], navigation: [], requiredBackendModule: 'other', chatMessageActions: [action('c', { order: 0 })] }),
+      ]);
+      assert.deepEqual(registry.getChatMessageActions(context()).map(({ id }) => id), ['a', 'b']);
+      assert.deepEqual(registry.getChatMessageActions(context({ enabledBackendModules: ['other'] })).map(({ id }) => id), ['c', 'a', 'b']);
+    });
+
+    it('rejects an action without an id or a render function, and a duplicated id across modules', () => {
+      const registry = new FrontendModuleRegistry();
+      assert.equal(registry.register(moduleDefinition({ chatMessageActions: [{ id: '', render: () => null }] })), false);
+      assert.equal(registry.register(moduleDefinition({ chatMessageActions: [{ id: 'x' }] })), false);
+      assert.equal(registry.register(moduleDefinition({ chatMessageActions: [action('x')] })), true);
+      assert.equal(registry.register(moduleDefinition({ id: 'second', label: 'Second', routes: [], navigation: [], navigationGroups: [], chatMessageActions: [action('x')] })), false);
+      assert.ok(registry.errors.some(({ message }) => message.includes("Chat message action 'x' is already registered.")));
     });
   });
 });

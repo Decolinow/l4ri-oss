@@ -1,0 +1,2 @@
+{"index":0,"response":{"messages":[{"role":"assistant","contents":[{"$type":"functionCall","callId":"call-1","name":"add","arguments":{"left":2,"right":3}}]}],"modelId":"recorded","finishReason":"tool_calls"}}
+{"index":1,"response":{"messages":[{"role":"assistant","contents":[{"$type":"text","text":"2 + 3 = 5"}]}],"modelId":"recorded","finishReason":"stop"}}

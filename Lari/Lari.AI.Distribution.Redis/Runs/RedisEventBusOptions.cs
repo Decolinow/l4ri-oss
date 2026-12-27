@@ -15,6 +15,13 @@ public sealed partial class RedisEventBusOptions
     /// <summary>Approximate <c>MAXLEN</c> of a run's live-tail stream (history comes from the durable event store). 100 to 50,000.</summary>
     public int RunStreamMaxLength { get; set; } = 2_000;
 
+    /// <summary>
+    /// Whether every event is also written to the feed that the event streaming observer and the all-runs subscription read. Default true.
+    /// Turn it off only where nothing reads the feed, and with the same value in every process that shares the Redis instance: it saves the
+    /// second copy of each event, which otherwise stays until <see cref="FeedHardMaxLength"/>.
+    /// </summary>
+    public bool FeedEnabled { get; set; } = true;
+
     /// <summary>Entries one feed partition keeps while they are acknowledged by the observer group. 1,000 to 1,000,000.</summary>
     public int AllRunsStreamMaxLength { get; set; } = 20_000;
 

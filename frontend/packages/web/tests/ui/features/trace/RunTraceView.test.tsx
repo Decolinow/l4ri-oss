@@ -195,7 +195,14 @@ test.each([
   expect(screen.getAllByText('Awaiting approval').length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: /expand approval requested: publish_draft/i }));
   fireEvent.click(screen.getByRole('button', { name: buttonLabel }));
-  await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith('run-approval', 'call-approval', approved));
+  // Deny asks why before anything is sent; the reason goes with the decision.
+  const reason = 'Not the right draft.';
+  if (!approved) {
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: reason } });
+    fireEvent.click(screen.getByRole('button', { name: buttonLabel }));
+  }
+  const sent = approved ? ['run-approval', 'call-approval', true] : ['run-approval', 'call-approval', false, reason];
+  await waitFor(() => expect(onDecideApproval).toHaveBeenCalledWith(...sent));
 });
 
 test('shows the arguments for a tool call that is denied before execution', () => {
@@ -253,9 +260,11 @@ test('nests a delegation inline as its own section instead of navigating away', 
 
   // The parent's own DelegationStarted step still renders as an ordinary row...
   expect(screen.getByRole('button', { name: /delegation started/i })).toBeInTheDocument();
-  // ...and the delegated agent gets its own nested, expanded-by-default section
+  // ...and the delegated agent gets its own nested section, collapsed until asked for
   // (no navigate-away link on the step itself anymore).
   expect(screen.getByTestId('trace-delegation-section')).toBeInTheDocument();
+  expect(screen.queryByText(/no events recorded for this delegation yet/i)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /expand delegation to/i }));
   expect(screen.getByText(/no events recorded for this delegation yet/i)).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: /open standalone trace/i }));
@@ -299,13 +308,13 @@ test('FE-1.5: copy trace as JSON writes a deterministic payload with no secrets'
   expect(await screen.findByText('Copied!')).toBeInTheDocument();
 });
 
-test('the Agent Runs breadcrumb returns to run history', () => {
+test('the Run history breadcrumb returns to run history', () => {
   mockState.status = 'done';
   const onBack = vi.fn();
   render(<RunTraceView runId="run-1" onBack={onBack} />);
   expect(screen.queryByRole('button', { name: /^back$/i })).not.toBeInTheDocument();
   const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
-  fireEvent.click(within(nav).getByRole('link', { name: 'Agent Runs' }));
+  fireEvent.click(within(nav).getByRole('link', { name: 'Run history' }));
   expect(onBack).toHaveBeenCalled();
   expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('Run trace');
 });

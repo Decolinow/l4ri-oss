@@ -70,6 +70,41 @@ public sealed class InMemoryLoginAttemptStore : ILoginAttemptStore
     }
 
     /// <inheritdoc />
+    public ValueTask<LoginAttemptIncrement> IncrementAsync(
+        string key,
+        int maxAttempts,
+        TimeSpan lockoutDuration,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        while (true)
+        {
+            var now = _timeProvider.GetUtcNow();
+            SweepIfDue(now);
+            var found = _attempts.TryGetValue(key, out var entry);
+            var current = found && entry!.ExpiresAt > now ? entry.State : null;
+            if (current?.LockedUntil is { } lockedUntil && lockedUntil > now)
+            {
+                return ValueTask.FromResult(new LoginAttemptIncrement(current, AlreadyLocked: true));
+            }
+
+            var count = (current?.FailureCount ?? 0) + 1;
+            var state = new LoginAttemptState(count, count >= maxAttempts ? now.Add(lockoutDuration) : null);
+            var expiresAt = now.Add(_entryLifetime);
+            if (state.LockedUntil is { } until && until > expiresAt)
+            {
+                expiresAt = until;
+            }
+
+            var next = new Entry(state, expiresAt);
+            if (found ? _attempts.TryUpdate(key, next, entry!) : _attempts.TryAdd(key, next))
+            {
+                return ValueTask.FromResult(new LoginAttemptIncrement(state, AlreadyLocked: false));
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public ValueTask ResetAsync(
         string key,
         CancellationToken cancellationToken = default)

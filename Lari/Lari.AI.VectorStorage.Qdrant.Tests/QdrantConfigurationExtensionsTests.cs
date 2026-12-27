@@ -73,6 +73,40 @@ public sealed class QdrantConfigurationExtensionsTests
         Assert.Contains(key, error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("qdrant")]
+    [InlineData("qdrant:6334")]
+    [InlineData("https://qdrant.example:443")]
+    public void WithOnlyAConnectionString_TheQdrantModuleAndItsFactoryAreRegistered(string connectionString)
+    {
+        var services = new ServiceCollection();
+
+        services.AddLariApiQdrantVectorStorage(Config(("ConnectionStrings:Qdrant", connectionString)));
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Contains(provider.GetServices<ModuleDescriptor>(), d => d.Name == "qdrant" && d.Category == ModuleCategory.VectorStorage);
+        Assert.Contains(provider.GetServices<IVectorStoreFactory>(), f => f.ModuleName == "qdrant");
+    }
+
+    [Fact]
+    public void AMalformedConnectionString_FailsNamingTheKey()
+    {
+        var error = Assert.Throws<ArgumentException>(
+            () => new ServiceCollection().AddLariApiQdrantVectorStorage(Config(("ConnectionStrings:Qdrant", "ftp://qdrant"))));
+
+        Assert.Contains("ConnectionStrings:Qdrant", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnApiKeyWithOnlyAConnectionString_FailsBecauseNothingWouldPinTheServerThatReceivesIt()
+    {
+        var error = Assert.Throws<ArgumentException>(() => new ServiceCollection().AddLariApiQdrantVectorStorage(
+            Config(("ConnectionStrings:Qdrant", "https://qdrant.example"), ("Modules:qdrant:ApiKey", "synthetic-key-value"))));
+
+        Assert.Contains("Modules:qdrant:Host", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic-key-value", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheMessagesNeverCarryTheApiKey()
     {

@@ -1,3 +1,4 @@
+import { EditOnComputerNotice } from '../admin/EditOnComputerNotice';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   LariFormField as FormField,
@@ -11,11 +12,15 @@ import { useLariConfirm } from '../../design-system/hooks';
 import { LariDataTable as EntityTable } from '../../design-system/components/LariDataTable';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { LariModal as Modal } from '../../design-system/components/LariModal';
-import { LariLoading as LoadingState } from '../../design-system/components/LariLoading';
 import { Button, Input, Typography } from 'antd';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { LoadingOutlined as Loader2, SaveOutlined as Save } from '@ant-design/icons';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { t } from '../../i18n';
+import { TENANTS_MANAGE_PERMISSION } from '../admin/accessControl';
+import { useCanUse } from '../admin/useCanUse';
+import { EncryptionKeySection } from './EncryptionKeySection';
 
 const Key = lariIcons.secret;
 
@@ -36,6 +41,7 @@ export default function SecretsAdminPanel({
 
   const requestJson = useApiRequest();
   const loadFailure = useLoadFailure();
+  const canRotateKey = useCanUse()(TENANTS_MANAGE_PERMISSION);
   const { confirm } = useLariConfirm();
 
   const load = useCallback(async () => {
@@ -52,7 +58,7 @@ export default function SecretsAdminPanel({
 
   const save = async () => {
     if (!newKey.trim() || !newValue.trim()) {
-      onError('Key and value are required.');
+      onError(t('Key and value are required.'));
       return;
     }
 
@@ -67,51 +73,54 @@ export default function SecretsAdminPanel({
           value: newValue.trim(),
         }),
       });
-      onNotice('Secret saved successfully.');
+      onNotice(t('Secret saved successfully.'));
       setNewKey('');
       setNewValue('');
       setIsCreating(false);
       await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save secret.');
+      onError(error instanceof Error ? error.message : t('Failed to save secret.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const remove = async (key: string) => {
-    if (!(await confirm(`Permanently delete the secret "${key}"?`))) return;
+    if (!(await confirm(t('Permanently delete the secret "{key}"?', { key })))) return;
 
     try {
       await requestJson(`/api/admin/secrets/${encodeURIComponent(key)}`, {
         method: 'DELETE',
       });
-      onNotice('Secret removed.');
+      onNotice(t('Secret removed.'));
       await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to remove.');
+      onError(error instanceof Error ? error.message : t('Failed to remove.'));
     }
   };
 
   if (isLoading) {
     return (
       <div className="admin-grid">
-        <LoadingState className="admin-loading-inline" label="Loading secrets..." />
+        <LariPageSkeleton label={t('Loading secrets')} rows={6} card />
       </div>
     );
   }
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Secrets" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Secrets')} onRetry={loadFailure.retry} />;
   }
 
   return (
     <>
-      <Typography.Paragraph type="secondary" className="secrets-intro">
-        Secret values are stored encrypted and are never shown again: a secret can only be replaced or removed.
-      </Typography.Paragraph>
+      <EditOnComputerNotice />
+      {keys.length > 0 && (
+        <Typography.Paragraph type="secondary" className="secrets-intro">
+          {t('Secret values are stored encrypted and are never shown again: a secret can only be replaced or removed.')}
+        </Typography.Paragraph>
+      )}
       <EntityTable
-        newLabel="New secret"
+        newLabel={t('New secret')}
         onNew={() => {
           setNewKey('');
           setNewValue('');
@@ -129,15 +138,29 @@ export default function SecretsAdminPanel({
         }}
         onDelete={(key) => remove(key)}
         getRowLabel={(key) => key}
-        searchPlaceholder="Search secrets…"
+        searchPlaceholder={t('Search secrets…')}
         getSearchText={(key) => key}
-        emptyState={<LariEmptyState>No secrets registered.</LariEmptyState>}
+        emptyState={(
+          <LariEmptyState
+            title={t('No secrets registered')}
+            description={t('Secrets hold values such as API keys that agents and integrations use by name. The value is stored encrypted and is never shown again.')}
+            action={{
+              label: t('Create a secret'),
+              onClick: () => {
+                setNewKey('');
+                setNewValue('');
+                setIsReplacing(false);
+                setIsCreating(true);
+              },
+            }}
+          />
+        )}
         columns={[
           {
-            header: 'Key',
+            header: t('Key'),
             render: (key) => (
               <div className="entity-table__title">
-                <span className="entity-card__icon"><Key className="lari-u-font-size-16px" /></span>
+                <span className="entity-card__icon"><Key aria-hidden className="lari-u-font-size-16px" /></span>
                 <code className="secret-key">{key}</code>
               </div>
             ),
@@ -145,46 +168,48 @@ export default function SecretsAdminPanel({
         ]}
       />
 
+      {canRotateKey && <EncryptionKeySection />}
+
       {isCreating && (
         <Modal
-          title={isReplacing ? 'Replace secret value' : 'New secret'}
+          title={isReplacing ? t('Replace secret value') : t('New secret')}
           subtitle={isReplacing
-            ? 'Enter the new value for this key. It replaces the stored value and is never shown again.'
-            : 'The value will be encrypted with AES-256 and never shown again.'}
-          icon={<Key className="lari-u-font-size-18px" />}
+            ? t('Enter the new value for this key. It replaces the stored value and is never shown again.')
+            : t('The value will be encrypted with AES-256 and never shown again.')}
+          icon={<Key aria-hidden className="lari-u-font-size-18px" />}
           onClose={() => !isSaving && setIsCreating(false)}
           footer={(
             <FormFooter
               onCancel={() => setIsCreating(false)}
-              blockedReason={describeMissingFields([!newKey && 'Key', !newValue && 'Secret value'])}
+              blockedReason={describeMissingFields([!newKey && t('Key'), !newValue && t('Secret value')])}
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2 className="spin lari-u-font-size-16px"  /> : <Save className="lari-u-font-size-16px" />}
+                icon={isSaving ? <Loader2 aria-hidden className="spin lari-u-font-size-16px"  /> : <Save aria-hidden className="lari-u-font-size-16px" />}
                 onClick={save}
                 disabled={isSaving || !newKey || !newValue}
               >
-                Save secret
+                {t('Save secret')}
               </Button>
             </FormFooter>
           )}
         >
           <FormGrid columns={2}>
-            <FormField label="Key" span={2} required hint="The name agents and tools use to refer to this secret.">
+            <FormField label={t('Key')} span={2} required hint={t('The name agents and tools use to refer to this secret.')}>
               <Input
                 type="text"
-                placeholder="E.g.: GOOGLE_API_KEY"
+                placeholder={t('E.g.: GOOGLE_API_KEY')}
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
                 disabled={isSaving || isReplacing}
                 autoFocus={!isReplacing}
               />
             </FormField>
-            <FormField label="Secret value" span={2} required>
+            <FormField label={t('Secret value')} span={2} required>
               <Input
                 type="password"
                 autoComplete="new-password"
-                placeholder="Paste the secret value here"
+                placeholder={t('Paste the secret value here')}
                 value={newValue}
                 onChange={(e) => setNewValue(e.target.value)}
                 disabled={isSaving}
@@ -194,7 +219,7 @@ export default function SecretsAdminPanel({
           </FormGrid>
 
           <LariAlert tone="note" className="secret-value-note">
-            Once saved, the original value cannot be retrieved through the interface — only replaced or removed.
+            {t('Once saved, the original value cannot be retrieved through the interface — only replaced or removed.')}
           </LariAlert>
         </Modal>
       )}

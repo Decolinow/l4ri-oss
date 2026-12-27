@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Lari.AI contributors",
+  "classifications": [ "AI", "Agents", "Console" ],
+  "identity": "Lari.AI.Templates.Agent",
+  "name": "Lari.AI agent",
+  "shortName": "lari-agent",
+  "sourceName": "LariAgent",
+  "preferNameDirectory": true,
+  "tags": { "language": "C#", "type": "solution" },
+  "symbols": {
+    "lariVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.1.0-beta-03",
+      "replaces": "LARI_PACKAGE_VERSION",
+      "description": "Version of the Lari.AI packages."
+    }
+  }
+}

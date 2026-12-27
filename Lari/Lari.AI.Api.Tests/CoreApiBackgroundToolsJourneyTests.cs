@@ -563,7 +563,7 @@ public sealed class CoreApiBackgroundToolsJourneyTests
             var agentId = created.RootElement.GetProperty("id").GetGuid();
 
             var result = new World(factory, chat, admin.Client, agentId, tools);
-            result.Approver = await result.ProfileClientAsync("approver", [BuiltInAccessProfiles.AdministratorId], []);
+            result.Approver = await result.ProfileClientAsync("approver", [BuiltInAccessProfiles.AdministratorId], [SendPermission]);
             result.ApproverId = await IdOfAsync(result.Approver);
             result.Owner = await result.ProfileClientAsync("owner", [], [LariPermissions.RunsExecute, LariPermissions.ToolsExecute, SendPermission]);
             result.OwnerId = await IdOfAsync(result.Owner);

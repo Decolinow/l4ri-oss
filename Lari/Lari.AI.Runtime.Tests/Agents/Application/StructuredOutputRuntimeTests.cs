@@ -113,6 +113,37 @@ public sealed class StructuredOutputRuntimeTests
         }
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ATaggedAgent_SendsItsSchemaOnlyOutsideAConversation(bool inSession, bool sent)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var registry = new InMemoryAgentRegistry();
+        var agent = AgentDefinitions.CreateDefault("Classifier", "Desc", "Classify.") with
+        {
+            ResponseSchema = new AgentResponseSchema("classification", Schema, Strict: false),
+            Tags = [AgentDefinitions.SchemaOutsideConversationsTag]
+        };
+        registry.Register(agent);
+        var model = new ScriptedModel("""{"label":"spam","score":0.9}""");
+        var chats = new Lari.AI.Runtime.Conversations.Infrastructure.InMemory.InMemoryChatStore();
+        var runtime = new InMemoryAgentRuntime(
+            agentRegistry: registry, chatClientProvider: new DefaultChatClientProvider(model), sessionStore: chats, messageStore: chats);
+
+        await runtime.RunAsync(
+                new AgentRunRequest(agent.Id, "Is this spam?")
+                {
+                    TenantId = "tenant-1",
+                    UserId = "user-1",
+                    SessionId = inSession ? Guid.NewGuid().ToString() : null
+                },
+                cancellationToken: ct)
+            .ToListAsync(ct);
+
+        Assert.Equal(sent, Assert.Single(model.Options).ResponseFormat is ChatResponseFormatJson);
+    }
+
     [Fact]
     public async Task TheInMemoryRegistryKeepsTheResponseSchema()
     {

@@ -3,6 +3,7 @@ using Lari.AI.Api.Controllers;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Ports;
+using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
 using Lari.AI.Runtime.Memory.Application;
 using Lari.AI.Runtime.Memory.Infrastructure.InMemory;
 using Microsoft.AspNetCore.Authorization;
@@ -18,11 +19,11 @@ public sealed class UserMemoriesControllerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static UserMemoriesController Controller(IMemoryService? service, string tenant, string user, bool admin = false)
+    private static UserMemoriesController Controller(IMemoryService? service, string tenant, string user, bool admin = false, bool withAuditStore = true)
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user), new(LariClaimTypes.TenantId, tenant) };
         if (admin) claims.AddRange(TestAccess.Administrator());
-        return new UserMemoriesController(service)
+        return new UserMemoriesController(service, null, withAuditStore ? new InMemorySecurityAuditStore() : null)
         {
             ControllerContext = new ControllerContext
             {
@@ -89,7 +90,7 @@ public sealed class UserMemoriesControllerTests
         Assert.All(erased, entry => Assert.Equal(MemoryAuditEntry.RedactedSearchDetail, entry.Detail));
         var untouched = (await audit.ListAsync("other", "u1", 10, Ct)).Where(entry => entry.Action == MemoryAuditAction.Search).ToArray();
         Assert.NotEmpty(untouched);
-        Assert.All(untouched, entry => Assert.Contains("passport", entry.Detail, StringComparison.Ordinal));
+        Assert.All(untouched, entry => Assert.NotEqual(MemoryAuditEntry.RedactedSearchDetail, entry.Detail));
     }
 
     [Fact]
@@ -116,6 +117,28 @@ public sealed class UserMemoriesControllerTests
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(await member.List("u2", Ct)).StatusCode);
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<StatusCodeResult>(await member.EraseAll("u2", Ct)).StatusCode);
         Assert.Single(await service.ListByUserAsync("t", "u2", cancellationToken: Ct));
+    }
+
+    [Fact]
+    public async Task ErasingTheMemoriesOfAnotherUser_WithoutASecurityAuditStore_IsRefusedAndNothingIsDeleted()
+    {
+        var service = await ServiceWithMemoriesAsync();
+        var admin = Controller(service, "t", "boss", admin: true, withAuditStore: false);
+
+        Assert.IsType<ConflictObjectResult>(await admin.EraseAll("u1", Ct));
+
+        Assert.Equal(2, (await service.ListByUserAsync("t", "u1", cancellationToken: Ct)).Count);
+    }
+
+    [Fact]
+    public async Task ErasingYourOwnMemories_WithoutASecurityAuditStore_StillWorks()
+    {
+        var service = await ServiceWithMemoriesAsync();
+        var member = Controller(service, "t", "u1", withAuditStore: false);
+
+        Assert.IsType<OkObjectResult>(await member.EraseAll(null, Ct));
+
+        Assert.Empty(await service.ListByUserAsync("t", "u1", cancellationToken: Ct));
     }
 
     [Fact]

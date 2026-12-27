@@ -1,9 +1,10 @@
 import React from 'react';
 import { Table, Tag } from 'antd';
+import { NODE_KIND_LABELS } from './MemoryGraphCanvas';
 import { GraphStatusTag } from './GraphStatusTag';
 import './memoryGraph.css';
-import { LARI_TABLE_SCROLL_PROPS } from '../../../design-system/components/LariDataTable';
 import type { MemoryGraphEdge, MemoryGraphNode } from './memoryGraphTypes';
+import { t } from '../../../i18n';
 
 /** The same graph as tables, for keyboard and screen reader use: one table of nodes and one of relations. */
 export default function MemoryGraphList({
@@ -22,13 +23,13 @@ export default function MemoryGraphList({
       <Table<MemoryGraphNode>
         size="small"
         rowKey="id"
-        aria-label="Graph nodes"
+        aria-label={t('Graph nodes')}
         pagination={{ pageSize: 25, hideOnSinglePage: true }}
         dataSource={nodes}
-        {...LARI_TABLE_SCROLL_PROPS}
+        className="lari-memory-graph__table"
         columns={[
           {
-            title: 'Name',
+            title: t('Name'),
             dataIndex: 'label',
             sorter: (a, b) => a.label.localeCompare(b.label),
             render: (label: string, node) => (
@@ -43,36 +44,35 @@ export default function MemoryGraphList({
               </a>
             ),
           },
-          { title: 'Kind', dataIndex: 'kind', sorter: (a, b) => a.kind.localeCompare(b.kind) },
-          { title: 'Type', dataIndex: 'type', render: (type?: string | null) => type ?? '—' },
-          { title: 'Mentions', dataIndex: 'mentions', sorter: (a, b) => (a.mentions ?? 0) - (b.mentions ?? 0), render: (value?: number | null) => value ?? '—' },
+          { title: t('Kind'), dataIndex: 'kind', sorter: (a, b) => a.kind.localeCompare(b.kind), render: (kind: string) => t(NODE_KIND_LABELS[kind] ?? kind) },
+          { title: t('Type'), dataIndex: 'type', render: (type?: string | null) => type ?? '—' },
+          { title: t('Mentions'), dataIndex: 'mentions', sorter: (a, b) => (a.mentions ?? 0) - (b.mentions ?? 0), render: (value?: number | null) => value ?? '—' },
         ]}
       />
       {relations.length > 0 ? (
         <Table<MemoryGraphEdge>
           size="small"
           rowKey="id"
-          aria-label="Graph relations"
-          className="lari-memory-graph__relations-table"
+          aria-label={t('Graph relations')}
+          className="lari-memory-graph__table lari-memory-graph__relations-table"
           pagination={{ pageSize: 25, hideOnSinglePage: true }}
           dataSource={relations}
-          {...LARI_TABLE_SCROLL_PROPS}
           columns={[
-            { title: 'From', dataIndex: 'source', render: (id: string) => labels.get(id) ?? id },
+            { title: t('From'), dataIndex: 'source', render: (id: string) => labels.get(id) ?? id },
             {
-              title: 'Relation',
+              title: t('Relation'),
               dataIndex: 'type',
               render: (type: string | null | undefined, edge) => (
                 <>
                   {(type ?? edge.kind).replaceAll('_', ' ')}{' '}
-                  {edge.polarity === 'negated' ? <GraphStatusTag text="denied" tone="error" /> : null}
-                  {edge.hint ? <Tag>possibly the same</Tag> : null}
-                  {edge.verified ? <GraphStatusTag text="checked" tone="success" /> : null}
+                  {edge.polarity === 'negated' ? <GraphStatusTag text={t('denied')} tone="error" /> : null}
+                  {edge.hint ? <Tag>{t('possibly the same')}</Tag> : null}
+                  {edge.verified ? <GraphStatusTag text={t('checked')} tone="success" /> : null}
                 </>
               ),
             },
-            { title: 'To', dataIndex: 'target', render: (id: string) => labels.get(id) ?? id },
-            { title: 'Evidence', dataIndex: 'evidenceCount', sorter: (a, b) => (a.evidenceCount ?? 0) - (b.evidenceCount ?? 0), render: (value?: number | null) => value ?? '—' },
+            { title: t('To'), dataIndex: 'target', render: (id: string) => labels.get(id) ?? id },
+            { title: t('Evidence'), dataIndex: 'evidenceCount', sorter: (a, b) => (a.evidenceCount ?? 0) - (b.evidenceCount ?? 0), render: (value?: number | null) => value ?? '—' },
           ]}
         />
       ) : null}

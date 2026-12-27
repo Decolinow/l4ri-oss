@@ -239,6 +239,62 @@ public sealed class AgentExecutionRuntimeServiceExtensionsTests
     }
 
     [Fact]
+    public void BindsTheConfiguredToolCallAndTreeWideLimits_AndLeavesTheTreeWideOnesOffByDefault()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddLariAgentExecutionRuntime(CreateConfiguration(new Dictionary<string, string?>
+        {
+            ["Runtime:Limits:MaxIterations"] = "16",
+            ["Runtime:Limits:MaxToolCalls"] = "32",
+            ["Runtime:Limits:MaxRootToolCalls"] = "64",
+            ["Runtime:Limits:MaxRootIterations"] = "40",
+            ["Runtime:Limits:MaxPaidToolCallsPerRun"] = "2",
+            ["Runtime:Limits:MaxRunCostUsd"] = "0.75"
+        }));
+
+        using var provider = services.BuildServiceProvider();
+        var limits = provider.GetRequiredService<RuntimeLimits>();
+        Assert.Equal(16, limits.MaxIterations);
+        Assert.Equal(32, limits.MaxToolCalls);
+        Assert.Equal(64, limits.MaxRootToolCalls);
+        Assert.Equal(40, limits.MaxRootIterations);
+        Assert.Equal(2, limits.MaxPaidToolCallsPerRun);
+        Assert.Equal(0.75m, limits.MaxRunCostUsd);
+
+        var defaults = new ServiceCollection();
+        defaults.AddLogging();
+        defaults.AddLariAgentExecutionRuntime(CreateConfiguration(new Dictionary<string, string?>()));
+        using var defaultProvider = defaults.BuildServiceProvider();
+        var defaultLimits = defaultProvider.GetRequiredService<RuntimeLimits>();
+        Assert.Null(defaultLimits.MaxRootToolCalls);
+        Assert.Null(defaultLimits.MaxRootIterations);
+        Assert.Null(defaultLimits.MaxPaidToolCallsPerRun);
+        Assert.Equal(5.00m, defaultLimits.MaxRunCostUsd);
+        Assert.Equal(1, defaultLimits.ModelCallRetries);
+    }
+
+    [Fact]
+    public void TheRunCostCeilingCanBeTurnedOffAndTheModelCallRetrySetToZero()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddLariAgentExecutionRuntime(CreateConfiguration(new Dictionary<string, string?>
+        {
+            ["Runtime:Limits:MaxRunCostUsd"] = "none",
+            ["Runtime:Limits:ModelCallRetries"] = "0"
+        }));
+
+        using var provider = services.BuildServiceProvider();
+        var limits = provider.GetRequiredService<RuntimeLimits>();
+
+        Assert.Null(limits.MaxRunCostUsd);
+        Assert.Equal(0, limits.ModelCallRetries);
+        Assert.Equal(5.00m, new RuntimeLimits().MaxRunCostUsd);
+        Assert.Equal(1, RuntimeLimits.Default.ModelCallRetries);
+    }
+
+    [Fact]
     public void BindsMaxPausedTranscriptBytesAndRejectsNonPositiveValues()
     {
         var services = new ServiceCollection();
@@ -347,6 +403,22 @@ public sealed class AgentExecutionRuntimeServiceExtensionsTests
             .ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(1, stepStore.Begun);
+    }
+
+    [Fact]
+    public void RegistersRunMediaReferencesWithoutInMemoryRuntimeStores()
+    {
+        var toolRegistry = new InMemoryToolRegistry();
+        var services = CreateRuntimeServices(
+            new Dictionary<string, string?>(),
+            new InMemoryAgentRegistry(),
+            new ReflectionToolInvoker(toolRegistry),
+            toolRegistry);
+
+        using var provider = services.BuildServiceProvider();
+        var references = provider.GetService<Lari.AI.Core.UserMedia.Ports.IRunMediaReferences>();
+
+        Assert.IsType<Lari.AI.Runtime.Runs.Application.RunStoreMediaReferences>(references);
     }
 
     private static ServiceCollection CreateRuntimeServices(

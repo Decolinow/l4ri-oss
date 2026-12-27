@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Lari.AI.Core.Shared.Errors;
+using Lari.AI.Core.Shared.Http;
 using Lari.AI.Providers.Pollinations.Configuration;
 using Lari.AI.Providers.Pollinations.Exceptions;
 
@@ -81,12 +83,18 @@ internal static class PollinationsTransport
         CancellationToken cancellationToken)
     {
         var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        var detail = TryReadErrorMessage(payload);
+        // The key of this very request: a service that echoes it must not get it into the exception.
+        var detail = TryReadErrorMessage(payload) is { } text
+            ? OutboundHttp.Redact(text, response.RequestMessage?.Headers.Authorization?.Parameter)
+            : null;
         var category = response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => PollinationsErrorCategory.Unauthorized,
             HttpStatusCode.PaymentRequired => PollinationsErrorCategory.BudgetExceeded,
             HttpStatusCode.TooManyRequests => PollinationsErrorCategory.RateLimited,
+            HttpStatusCode.RequestEntityTooLarge => PollinationsErrorCategory.ContextLimitExceeded,
+            HttpStatusCode.BadRequest when TryReadErrorCode(payload) == "context_length_exceeded"
+                || ContextOverflowMessage.Matches(detail) => PollinationsErrorCategory.ContextLimitExceeded,
             HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => PollinationsErrorCategory.InvalidRequest,
             HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout or HttpStatusCode.ServiceUnavailable => PollinationsErrorCategory.ModelUnavailable,
             _ => PollinationsErrorCategory.InternalError
@@ -150,6 +158,26 @@ internal static class PollinationsTransport
             Math.Max(1, options.RetryBaseDelaySeconds) * Math.Pow(2, attempt - 1));
         var bounded = TimeSpan.FromSeconds(Math.Min(backoff.TotalSeconds, 60));
         await Task.Delay(bounded, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string? TryReadErrorCode(string payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("code", out var code)
+                && code.ValueKind == JsonValueKind.String
+                    ? code.GetString()
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string? TryReadErrorMessage(string payload)

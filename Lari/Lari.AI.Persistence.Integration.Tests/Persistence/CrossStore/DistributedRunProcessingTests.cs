@@ -209,7 +209,7 @@ public sealed class DistributedRunProcessingTests : IAsyncLifetime
             var recovered = await runStore.GetAsync(run.Id, run.TenantId, cancellationToken);
             Assert.NotNull(recovered);
             Assert.Equal(AgentRunState.Failed, recovered.State);
-            Assert.Contains("abandoned", recovered.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("interrupted", recovered.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
 
             Assert.Equal(1, await eventBus.GetLastSequenceAsync(run.Id, cancellationToken));
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -337,7 +337,7 @@ public sealed class DistributedRunProcessingTests : IAsyncLifetime
 
             Assert.NotNull(recovered);
             Assert.Equal(AgentRunState.Failed, recovered!.State);
-            Assert.Contains("abandoned", recovered.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("interrupted", recovered.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1, terminalSequence);
 
             using var eventTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

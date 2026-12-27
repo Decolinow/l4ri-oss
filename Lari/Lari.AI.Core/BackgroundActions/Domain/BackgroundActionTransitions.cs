@@ -23,9 +23,11 @@ public static class BackgroundActionTransitions
             BackgroundActionStatus.Approved => to is BackgroundActionStatus.Running
                 or BackgroundActionStatus.Cancelled
                 or BackgroundActionStatus.Failed,
-            // Running back to Approved is a retry of a retry-safe call; the other moves end the action.
+            // Running back to Approved is a retry of a retry-safe call; the other moves end the action (Cancelled once the executor
+            // stopped a call whose cancellation was asked for).
             BackgroundActionStatus.Running => to is BackgroundActionStatus.Succeeded
                 or BackgroundActionStatus.Failed
+                or BackgroundActionStatus.Cancelled
                 or BackgroundActionStatus.Approved,
             _ => false
         };

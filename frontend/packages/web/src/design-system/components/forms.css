@@ -1,0 +1,333 @@
+/* Form system: one field structure (label above, control, hint or error), one control height
+   (var(--ant-control-height): 40 px comfortable, 32 px compact), one grid, one footer. */
+.lari-form-field.ant-form-item {
+  margin-bottom: 16px;
+}
+
+/* Ant Design pulls the next field up under a hint; the 16 px between a hint and the next label stay. */
+.lari-form-field .ant-form-item-margin-offset {
+  display: none;
+}
+
+.lari-form-field .ant-form-item-label {
+  min-height: 1.5rem;
+  padding-bottom: 4px;
+}
+
+.lari-form-field .ant-form-item-label > label {
+  height: auto;
+  min-height: 1.5rem;
+}
+
+.lari-form-grid {
+  display: grid;
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 0;
+}
+
+.lari-form-grid--columns-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lari-form-grid--columns-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lari-form-grid--columns-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.lari-form-grid--columns-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* As many columns of at least 13 rem as the container holds: 2 or 3 in a dialog, 1 on a phone. */
+.lari-form-grid--columns-auto {
+  grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+}
+
+.lari-form-grid > .lari-form-field--span-2 {
+  grid-column: span 2;
+}
+
+.lari-form-grid > .lari-form-field--span-3 {
+  grid-column: span 3;
+}
+
+.lari-form-grid > .lari-form-field--span-4 {
+  grid-column: span 4;
+}
+
+.lari-form-grid--columns-auto > [class*='lari-form-field--span-'] {
+  grid-column: 1 / -1;
+}
+
+.lari-form-control--full-width {
+  width: 100%;
+}
+
+/* One control height for Input, Select, InputNumber, DatePicker and the multi-select. */
+.lari-form-control:not(textarea) {
+  min-height: var(--ant-control-height);
+}
+
+.lari-form-field .ant-input-number,
+.lari-form-field .ant-picker,
+.lari-form-field .ant-select {
+  width: 100%;
+}
+
+.lari-form-field .ant-input-number,
+.lari-form-field .ant-picker {
+  min-height: var(--ant-control-height);
+}
+
+/* A multi-select never collapses to a sliver: it keeps room for a placeholder or one tag and folds the rest. */
+.lari-multi-select.ant-select {
+  min-width: min(12rem, 100%);
+}
+
+.lari-multi-select.ant-select-multiple .ant-select-selector {
+  min-height: var(--ant-control-height);
+}
+
+/* A checkbox or switch field: the control sits in a box as tall as an input, so the row shares one baseline. */
+.lari-form-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--ant-control-height);
+}
+
+.lari-form-toggle > label {
+  cursor: pointer;
+}
+
+@media (max-width: 992px) {
+  .lari-form-grid--columns-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lari-form-grid--columns-4 > .lari-form-field--span-3,
+  .lari-form-grid--columns-4 > .lari-form-field--span-4 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 768px) {
+  .lari-form-grid--columns-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lari-form-grid--columns-3 > .lari-form-field--span-3 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 576px) {
+  .lari-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lari-form-grid > [class*='lari-form-field--span-'] {
+    grid-column: auto;
+  }
+}
+
+.lari-form-grid > .ant-checkbox-wrapper,
+.lari-form-grid > .ant-radio-wrapper {
+  grid-column: 1 / -1;
+  margin-bottom: 16px;
+}
+
+.lari-form-section + .lari-form-section {
+  margin-top: 24px;
+}
+
+.lari-form-section__header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.lari-form-section__title.ant-typography {
+  margin: 0;
+}
+
+/* A framed group: the same padding, border and surface on every screen, in both themes. */
+.lari-form-section--card {
+  padding: 16px;
+  background: var(--ant-color-fill-quaternary, var(--ink-50));
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: var(--lari-radius-md);
+}
+
+.lari-form-section--card > .lari-form-grid > .lari-form-field:last-child,
+.lari-form-section--card > .lari-form-grid:last-child > .lari-form-field {
+  margin-bottom: 0;
+}
+
+.lari-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px 16px;
+  margin-top: 24px;
+}
+
+.lari-form-footer__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-inline-end: auto;
+}
+
+.lari-form-footer__reason {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--font-size-caption);
+  text-align: end;
+}
+
+.lari-form-footer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 576px) {
+  .lari-form-footer__reason {
+    flex-basis: 100%;
+    order: -1;
+    text-align: start;
+  }
+
+  .lari-form-footer__start {
+    flex: 1 1 100%;
+  }
+
+  .lari-form-footer__actions {
+    flex: 1 1 100%;
+  }
+}
+
+.lari-form-footer--sticky {
+  position: sticky;
+  bottom: var(--lari-bottom-bar-height, 0px);
+  z-index: 1;
+  padding: 12px 0;
+  background: var(--ant-color-bg-container, #fff);
+  border-top: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+}
+
+.lari-form-field .ant-form-item-explain {
+  padding-bottom: 6px;
+}
+
+.ant-modal-footer .lari-form-footer,
+.ant-drawer-footer .lari-form-footer {
+  margin-top: 0;
+}
+
+/* Explanatory block at the top of an editor section (title plus one or two sentences). */
+.lari-admin-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--ant-color-fill-quaternary, var(--ink-50));
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-admin-note > span {
+  color: var(--ant-color-text-secondary, var(--ink-500));
+  line-height: 1.5;
+}
+
+/* Agent editor: tool groups, skill and knowledge pickers, hook rows. */
+.lari-agent-editor__tool-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.lari-agent-editor__tool-group {
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-agent-editor__tool-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.lari-agent-editor__tool-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.lari-agent-editor__tool-group-title small,
+.lari-agent-editor__tool-group-permissions > span {
+  color: var(--ant-color-text-secondary, var(--ink-500));
+}
+
+.lari-agent-editor__tool-group-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.lari-agent-editor__fieldset,
+.agent-hooks__row {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ant-color-border-secondary, var(--ink-100));
+  border-radius: 8px;
+}
+
+.lari-agent-editor__fieldset > legend,
+.agent-hooks__row > legend {
+  width: auto;
+  margin: 0;
+  padding: 0 6px;
+  font-size: var(--ant-font-size, 14px);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.lari-agent-editor__checkbox.ant-checkbox-wrapper {
+  display: flex;
+  margin-bottom: 16px;
+}
+
+.lari-agent-editor__fieldset > small {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ant-color-text-secondary, var(--ink-500));
+}
+
+.agent-hooks__error {
+  color: var(--danger);
+}
+
+.agent-response-schema__text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

@@ -58,9 +58,9 @@ public sealed record BudgetStatus(
 
 ### Pre-flight check and progress
 
-Before each model call the runtime calls `IBudgetService.ReserveTokensAsync` with what the call can cost (the messages, the tool schemas and the agent's output cap) and refuses the call
+Before each model call the runtime calls `IBudgetService.ReserveTokensAsync` with what the call can cost (the messages, the tool schemas and the output the call may produce: the agent's `MaxOutputTokens`, or the host's reserved output as an estimate when the agent sets none, because such a call sends no cap) and refuses the call
 (run state `BudgetExceeded`, no model request) when `used + held + estimate` would cross a token budget, so a budget can block
-while `IsExceeded` is still false. The refusal message states `Limit`, `Used`, `Held`, `Estimated call size` and `Remaining`.
+while `IsExceeded` is still false. The refusal message states `Limit`, `Used`, `Held`, `Estimated call size` and `Remaining`. A priced call is also held against `Currency` budgets with its estimated cost. Cost is recorded in the currency of the pricing catalog (USD), so the administration API accepts money budgets in USD only; a budget in another currency would never count any usage (`BudgetCurrencyPolicy`).
 `BudgetProgress` (`GET /api/admin/budgets/progress`) reports `Scope` (`Tenant`, `User` or `Agent`), `ScopeTarget`,
 `EstimatedNextCallTokens` (computed from the definitions of the agents in scope by `IPreflightEstimator`, with no shared state), `LargestAgentEstimateTokens`, `AgentsInScope`,
 `AgentsBlockedCount`, `EstimatedNextCallUsd`, `HeldTokens` (from `IBudgetService.GetHeldTokensAsync`, the holds of every replica), `WouldBlockNextCall` and `BlockingReason`. Details and limits:
@@ -93,6 +93,8 @@ generation admission. `Tokens` budgets do not limit generation spend.
 
 ### Token usage and cost
 
+**What a token budget counts.** A token budget (and the per-conversation limit) counts input, output and cache-write tokens in full and cache-read tokens at a reduced weight, `TokenUsage.TotalProcessedTokens`. The weight is per model: the cache-read price of the model that served the call divided by its input price, from the price catalog or an operator price (capped at 1). A model whose prices have no cache-read figure, or that is unpriced, uses the fallback weight, 0.1 by default, set by `Lari:Billing:CacheReadTokenWeight` (0 to 1). A conversation's total applies each model's weight to the cache reads that model served (from the per-model breakdown of the session); a CLI attempt is weighted by the price of the model it ran, and the usage a CLI reports mid-attempt for its own allowance uses the fallback. `TotalTokens` keeps meaning input plus output. The sum a budget reads from the ledger (and from the rollups) adds the cache-write tokens in full and the cache-read tokens at the fallback weight (`Lari:Billing:CacheReadTokenWeight`), because the stored totals do not carry the model of each call; the per-conversation limit keeps the per-model weight.
+
 ```csharp
 public sealed record TokenUsage(
     int InputTokens, int OutputTokens,
@@ -105,7 +107,8 @@ public sealed record TokenUsage(
 
 public sealed record LariUsageRecorded(
     TokenUsage Tokens, decimal? EstimatedCost = null,
-    string? Currency = "USD");
+    string? Currency = "USD", decimal? CacheReadWeight = null,
+    int? BudgetTokens = null);
 
 public sealed record ModelPricing(
     string ModelName, decimal PricePer1MInput, decimal PricePer1MOutput,
@@ -117,6 +120,10 @@ public sealed record ModelPricing(
 provider publish a higher or lower rate above a prompt size; `DefaultCostCalculator` picks the tier with the largest
 `MinimumPromptTokens` that the call's prompt (input plus cache tokens) reaches. `ReasoningTokens` is a breakdown of the output
 and is not priced twice. See [Billing and pricing](billing-and-pricing.md#model-pricing).
+
+`CacheReadWeight` is the weight the call's cache reads count with against a token budget (the model's cache-read price over its input
+price, the configured `Lari:Billing:CacheReadTokenWeight` when the price list has no such figure) and `BudgetTokens` is the number of
+tokens the call counts for at that weight; both are `null` for a call that read nothing from the cache (`BudgetTokens` is then the plain total).
 
 Usage ledger rows carry a purpose. The embeddings of a memory save are recorded as `MemoryWrite` and those of a memory search as `MemorySearch` (the vector memory backend asks the RAG service factory for a service with `EmbeddingUsagePurposes.Memory`); RAG collections keep `RagIngest` and `RagSearch`. Besides `ChatCompletion` and the embedding purposes, the supporting model calls are
 recorded as `QueryExpansion`, `Reranking`, `EntityExtraction` and `ContextSummarization` (the model call of a summarising
@@ -173,7 +180,7 @@ A save honours the active tiers of the resolved policy: the full-text tier is al
 
 ### Memory recall
 
-Automatic injection is described under [Automatic recall](#automatic-recall). `search_memory` takes a query of at most 1,000 characters (longer is a
+Automatic injection is described under [Automatic recall](#automatic-recall). `search_memory` takes a query of at most 4,000 characters (longer is a
 validation error) and a limit of 1 to 20.
 
 #### Search pipeline
@@ -188,6 +195,8 @@ validation error) and a limit of 1 to 20.
 6. **Cut.** The result is cut to `FinalTopK` (1 to 20, default 5), or to the limit of the call when that is smaller. Because the cut comes last, the graph recall and the rerank both see the whole pool.
 
 A policy stored with a larger `TopKPerBackend` or `FinalTopK` than these limits is clamped when it is read.
+
+**Search audit configuration.** `Memory:SearchAudit:Mode` is `Hash` (default: the entry keeps the hash and length of the query) or `Off` (a search writes no entry; writes and erasures are still audited); `Memory:SearchAudit:RetentionDays` (default 90, at least 1) is how long the retention sweep keeps a search entry. The sweep reads the expired write entries 500 at a time through `IMemoryAuditStore.ListExpiredWritesPageAsync` (keyset on time then id; the default member pages the whole list for a third-party store).
 
 **Search audit entry.** When an audit store is registered, a search writes one `Search` entry with the query excerpt and, for the first returned memory (the best ranked one): `PerBackendScores` (the score each tier that found it gave it before any ranking, keyed by backend name: `fulltext`, `vector`, `graph`), `FusedScore` (the score of the ranking strategy for it, before the graph recall and the rerank; null when the first memory was added by the graph recall), and `FinalScore` (its score after graph recall and rerank, the relevance the caller sees). `ReturnedCount` is the number of memories returned (0 when none, and then the scores are null). The scores are in the admin audit response as `perBackendScores`, `fusedScore`, `finalScore` and `returnedCount`; an entry stored by an earlier build can lack the last two and may key `perBackendScores` by memory id, so a client treats the keys as labels.
 
@@ -222,8 +231,18 @@ public sealed record MemoryGovernancePolicy(
     bool IsEnabled,
     TimeSpan? RetentionPeriod,
     DateTimeOffset UpdatedAt,
-    string UpdatedBy);
+    string UpdatedBy)
+{
+    public MemoryScope Scope { get; init; }   // Shared (default) or Agent
+}
 ```
+
+**Memory scope.** With `Scope = Agent` a memory is private to the agent that saves it: no other agent gets it from a search, from the
+automatic recall, from the memory tools or from the history of a session that changes agent, on any tier. The scope is stamped on the
+memory when it is saved (`UserMemory.AgentScope`), so memories saved before stay shared, and going back to `Shared` does not open the
+private ones. The user and an administrator still list and delete them. A save that names no agent is shared. The scope covers memories
+only: what an agent wrote in the conversation itself stays in the session transcript. A custom `IMemoryBackend` receives private
+memories only when `SupportsAgentScope` is true and it implements `SearchVisibleAsync`.
 
 Policies may be tenant-wide (`AgentId = null`) or scoped to a specific agent.
 When no agent-specific policy exists, the tenant policy applies as fallback.
@@ -241,6 +260,8 @@ governing policy per entry with `GetAsync(tenantId, agentId)`, always inside the
 entry's own tenant, so an agent policy of one tenant never affects another.
 `save_memory`/`search_memory` — the runtime tools that use `IMemoryService` —
 are documented under [built-in tools](../runtime/built-in-tools.md#memory-tools).
+A memory is written the moment the tool runs: `save_memory` asks for no approval unless the tool is configured to, and a run that
+fails or is cancelled afterwards does not undo it. The user removes it with `delete_memory` or the memory screen.
 
 ### Memory graph
 
@@ -282,6 +303,8 @@ The provider is resolved in this order: the memory policy of the tenant, then `M
 A selection is validated when the policy is saved and the save is refused with `400` and a `code` when it is wrong: the provider must be a registered model provider module, enabled for the tenant, with a client that resolves; the model must be one the provider module lists (its live catalog or its price list; when neither can be read, any model name is accepted). See the [API reference](../api/index.md#get-apiadminmemory-policy) for the codes. At run time a selection that stops working never fails the save of a memory: a provider that cannot be resolved is logged as a warning and the host default is used, and a provider error on the selected target is retried once on the host default for that memory.
 
 The calls are billed to the provider and model that served them, under the same usage purposes as before (`MemoryGraphExtraction`, `MemoryGraphVerification`); the model recorded is the one the provider reports, or else the one that was requested. A model without a price is recorded without a cost like any other unpriced model. Changing the section is written to the security audit trail as `MemoryGraphPolicyChanged` (the previous and the new values, no memory text). The extractor version hash covers the host settings only: the tenant overrides of the verification mode and the minimum confidence are not part of it.
+
+The prompt catalog keys `core.memory-graph-extraction` and `core.memory-graph-verification` replace, for a tenant, the rules of what is extracted and of what the check accepts. The guard against instructions inside the memory, the entity and relation types, the examples and the answer format are always added. An override does not change the extractor version: memories already extracted are read again only by a rebuild.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -333,6 +356,7 @@ public sealed record MemoryConfig
     public bool AutoInjectIntoContext { get; init; }
     public int? AutoInjectTokenBudget { get; init; }
     public bool AutoInjectUsePreviousMessage { get; init; } = true;
+    public double? AutoInjectMinScore { get; init; }
 }
 ```
 
@@ -346,8 +370,9 @@ public sealed record MemoryConfig
 | `TierWeights` | Keys `fulltext`, `vector`, `graph`, each 0 to 1; empty uses the defaults of the strategy. |
 | `RrfK` | 1 to 1000, default 60. |
 | `RerankModelId`, `RerankCandidates` | A registered chat client name (empty is the tenant's default chat client); 1 to 50, default 20. |
-| `AutoInjectTokenBudget` | 1 to 4000 tokens, default 1000. |
+| `AutoInjectTokenBudget` | 1 to 4000 tokens, default 2000. |
 | `AutoInjectUsePreviousMessage` | Default `true`. |
+| `AutoInjectMinScore` | 0 to 1 or `null` (no floor). Only the automatic recall: a memory whose search score is below it is not injected. Rank fusion scores are small. |
 
 The same validation (`MemoryConfigValidation`) runs for a template and for the tenant and agent ranking policy, so both refuse the same values with the same message. The property names `EnableCrossEncoderRerank` and `RerankModelId` keep their names in the API and in stored policies; the feature is called "Rerank with a model".
 
@@ -406,11 +431,19 @@ When `EnableCrossEncoderRerank` is on, a chat model reorders the best candidates
 When `AutoInjectIntoContext` is on, the runtime searches memory at the start of a run and adds the recalled records to the model input as one block marked
 `<DURABLE_MEMORY_CONTEXT>`, sent with the user role because the records are untrusted data. It is **off by default**.
 
-- **Budget.** `AutoInjectTokenBudget` limits the size of the block in tokens: default 1,000, at most 4,000. The estimate is characters divided by four, rounded up (an estimate, not a tokenizer count). Records are added whole, in rank order, while they fit, and the block always ends with its closing `</MEMORIES>` and `</DURABLE_MEMORY_CONTEXT>` tags. The memory id, the session id, the category and the content of each record are written as JSON strings with the angle brackets escaped, so none of them (the model chooses the category) can close the block early. When not even one record fits, no block is added. If the context budget is still too small, the block is removed whole, never cut.
-- **Query.** The search uses the user message, cut to 1,000 characters. A short follow-up (the current message is under 60 characters) is searched with the previous user message of the session followed by the current one on a second line, so "and the second one?" still finds the memory the conversation is about. The combined query is also capped at 1,000 characters: the current message is kept whole and the oldest part of the previous one is dropped. `AutoInjectUsePreviousMessage` (default `true`) turns this off.
+- **Budget.** `AutoInjectTokenBudget` limits the size of the block in tokens: default 2,000, at most 4,000. The estimate is characters divided by four, rounded up (an estimate, not a tokenizer count). Records are added in rank order while they fit: a record that does not fit is shortened (its text ends with a note that says to call `search_memory`) when at least 200 characters of it stay, otherwise it is skipped and the smaller records after it are still tried, and the block says how many recalled memories it left out. The block always ends with its closing `</MEMORIES>` and `</DURABLE_MEMORY_CONTEXT>` tags. The memory id, the session id, the category and the content of each record are written as JSON strings with the angle brackets escaped, so none of them (the model chooses the category) can close the block early. When not even one record fits, no block is added. If the context budget is still too small, the block is removed whole, never cut.
+- **Query.** The search uses the user message; a message over 4,000 characters is searched by its beginning and its end. A short follow-up (the current message is under 60 characters) is searched with the previous user message of the session followed by the current one on a second line, so "and the second one?" still finds the memory the conversation is about. The combined query is also capped at 4,000 characters: the current message is kept whole and the oldest part of the previous one is dropped. `AutoInjectUsePreviousMessage` (default `true`) turns this off.
 - **Failure.** A search that fails is skipped with a warning that names the tenant but not the text; a run never fails because recall did.
 - **Model-facing text.** Memory text reaches the model as JSON that keeps accented letters as they are, so Portuguese text stays readable. The angle brackets stay escaped (`<`, `>`), so a memory that contains a closing tag cannot forge the end of the block.
-- **Metrics.** `lari_memory_autoinject_total` counts recalls by `outcome` (`injected`, `empty`, `skipped`, `error`) and `lari_memory_autoinject_tokens` records the estimated size of the injected block.
+- **Metrics.** `lari_memory_autoinject_total` counts recalls by `outcome` (`injected`, `empty`, `skipped`, `no_terms` for a turn of function words only, `error`) and `lari_memory_autoinject_tokens` records the estimated size of the injected block.
+
+### Searching before answering "I don't know"
+
+With automatic recall off, a memory reaches the model only when it calls `search_memory`. A model with a knowledge base can search only the knowledge base and answer that it does not know a fact that is in memory, so the runtime adds one sentence to the system prompt: search memory with `search_memory` before answering that you do not know something, even when another search found nothing.
+
+- The sentence is added when `search_memory` is offered to the model in the run (the user is allowed to use it) and the agent declares it in its tools or a pre-activated skill grants it. It is part of no stored agent definition.
+- A `search_memory` that a skill adds during a conversation does not change the system prompt, which would lose the provider's cached prefix. The instructions of the built-in `core.user-memory` skill say the same.
+- CLI agents (Claude Code, Codex, OpenCode) get it under the same rule, appended to the system prompt of the attempt when the bridge offers them `search_memory`.
 
 `IMemoryService` has `SaveAsync`, `SearchAsync`, `DeleteAsync`, `ListByUserAsync` and `DeleteAllForUserAsync`. The last two enumerate a
 user's memories from the audit store (they throw without one): `ListByUserAsync` returns the live write entries (memory id and an excerpt, not the
@@ -457,7 +490,7 @@ The vector tier embeds each memory with an embedding model. Which model is a cho
 
 **Policy and host defaults.** The tenant memory policy (`/api/admin/memory-policy`, tenant-wide row only; an agent-scoped policy never carries it) has an `embedding` section `{ module, model, dimensions }`. An empty field follows the host default: `Rag:DefaultEmbeddingModule` for the module, the module's own model for the model, and `Memory:EmbeddingDimensions` for the length of the vectors (1 to 8192; it falls back to `Rag:EmbeddingDimensions`, default 1536). The `module` is a model provider module that offers embeddings and is enabled for the tenant.
 
-**Recorded profile and generations.** The first vector write of a tenant records its embedding profile (module, model, dimensions) as generation 0. From then on the recorded profile wins over the policy and the host default: a policy value that differs waits for a re-embedding. The vectors of a user live in the collection `lari_memory_<hash>` for generation 0 and `lari_memory_<hash>_g<N>` for generation N, so the vectors of two models never share a collection. The state is durable (MongoDB, PostgreSQL or in memory, with the memory governance stores), and each instance caches the resolved profile of a tenant for 30 seconds. A host upgraded from a version that kept no embedding state has vectors in generation 0 and no recorded profile; when the embedding policy is read or changed, a tenant with no recorded profile whose live memories reached the vector tier gets the profile in force (the saved policy, else the host default) recorded at once as generation 0, so a policy changed before the first write after the upgrade is refused until a re-embedding instead of reading the old collection with another model.
+**Recorded profile and generations.** The first vector write of a tenant records its embedding profile (module, model, dimensions) as generation 0. From then on the recorded profile wins over the policy and the host default: a policy value that differs waits for a re-embedding. The vectors of a tenant live in the collection `lari_memory_t_<hash>` for generation 0 and `lari_memory_t_<hash>_g<N>` for generation N, so the vectors of two models never share a collection; each point names its owner and every read and delete is restricted to that owner. The collections that earlier versions kept per user (`lari_memory_<hash>`) are no longer written; they are still searched (a second embedding of the query for a user who has one) and erased, and a re-embedding moves their memories into the tenant collection. The state is durable (MongoDB, PostgreSQL or in memory, with the memory governance stores), and each instance caches the resolved profile of a tenant for 30 seconds. A host upgraded from a version that kept no embedding state has vectors in generation 0 and no recorded profile; when the embedding policy is read or changed, a tenant with no recorded profile whose live memories reached the vector tier gets the profile in force (the saved policy, else the host default) recorded at once as generation 0, so a policy changed before the first write after the upgrade is refused until a re-embedding instead of reading the old collection with another model.
 
 **Guard.** A save of the embedding section that would change a tenant's recorded embedding is refused with `409`, so existing vectors are never mixed with vectors of another model or length:
 
@@ -474,11 +507,11 @@ A tenant that has written no vector yet may change the embedding freely. A save 
 2. *Catch-up.* A re-embedding repeats the enumeration once, after a delay longer than the profile cache, for memories saved while the run started, so none is missed.
 3. *Drain.* The vector job worker embeds the jobs. A re-embedding completes when no job of the target generation is pending, running or failed.
 4. *Atomic switch.* One conditional write makes the target profile the active one; searches use the target generation from then on.
-5. *Cleanup.* The same write that switches records the old generation in the durable embedding state as a generation to drop, due after a grace period (`Memory:EmbeddingReindex:OldGenerationGrace`). The re-embedding service drops its collections (one per user with a live memory) on a pass after that, and a failed drop stays in the state and is retried every `Memory:EmbeddingReindex:PurgeRetryInterval`, so neither a restart nor a refused drop leaves the old collections behind. Erasing a memory removes its point from such a generation too, also for a user who has no live memory left.
+5. *Cleanup.* The same write that switches records the old generation in the durable embedding state as a generation to drop, due after a grace period (`Memory:EmbeddingReindex:OldGenerationGrace`). The re-embedding service drops its collections (the tenant collection and the former ones of users with a live memory) on a pass after that, and a failed drop stays in the state and is retried every `Memory:EmbeddingReindex:PurgeRetryInterval`, so neither a restart nor a refused drop leaves the old collections behind. Erasing a memory removes its point from such a generation too, also for a user who has no live memory left.
 
 A run whose jobs ended dead stops as `Failed` with the error code `jobs_dead`; the active profile is unchanged and searches keep working. Requeueing the dead jobs resumes the run. A run can be cancelled at any time, a `Failed` one included: its jobs are removed and its target generation is recorded as a generation to drop, which the service does after the grace period and repeats until it succeeds (a worker that was still embedding when the run was cancelled may recreate the collection), and the tenant keeps the embedding it has. Starting a new re-embedding over a `Failed` one abandons it in the same way. When the host default changes under a recorded profile, the status shows `hostDefaultChanged` with a warning and the recorded embedding stays in use until a re-embedding adopts the changed default.
 
-**The vector queue (outbox).** A save whose vector write fails (provider error, used-up budget, unavailable vector store) is not lost: the memory is saved in full text, a job is queued and the vector job worker retries it with a doubling delay up to a limit. A configuration error that a retry cannot fix, a dimension mismatch between the model and the collection or a module that is not enabled, makes the job dead at once. While a re-embedding runs, each save also queues the write into the target generation. Dead jobs are kept for 7 days and done jobs for 1 day (the progress counts of a run); jobs never store the memory content, they re-read the memory when they run. Erasing a memory or all memories of a user removes their queued jobs and their points in every generation. Embedding calls of the worker and of a run are attributed to the tenant, user, session, run and agent of the memory (module `memory`), and a used-up budget defers the write instead of dropping it.
+**The vector queue (outbox).** A save whose vector write fails (provider error, used-up budget, unavailable vector store) is not lost: the memory is saved in full text, a job is queued and the vector job worker retries it with a doubling delay up to a limit. A configuration error that a retry cannot fix, a dimension mismatch between the model and the collection or a module that is not enabled, makes the job dead at once. While a re-embedding runs, each save also queues the write into the target generation. A vector write that succeeds later (the retry, a backfill or a re-embedding) adds the vector tier to the memory's audit entry, which is what the memory map and its tier filter show (`IMemoryAuditStore.MarkTierWrittenAsync`; a custom audit store that does not implement it keeps the tiers of the first save). Dead jobs are kept for 7 days and done jobs for 1 day (the progress counts of a run); jobs never store the memory content, they re-read the memory when they run. Erasing a memory or all memories of a user removes their queued jobs and their points in every generation. Embedding calls of the worker and of a run are attributed to the tenant, user, session, run and agent of the memory (module `memory`), and a used-up budget defers the write instead of dropping it.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -513,6 +546,10 @@ A value outside its range stops the host at start with a message that names the 
 | MongoDB | `default_language: none` (no stemming or stop words). | `default_language` `english` or `portuguese`; MongoDB text search already ignores case and diacritics. |
 
 When the setting changes, the index is rebuilt once at start (PostgreSQL drops and recreates the GIN index, which locks the table against writes meanwhile; MongoDB drops and recreates the text index, because it cannot change its language in place; a second replica that starts at the same moment meets the index of the first one, waits a moment and looks again instead of failing). `simple` on MongoDB means `none`, so an install that created the index before this setting existed is rebuilt once on upgrade. Memories are not rewritten. Known limitation on PostgreSQL: the accents are removed before the stop word list is applied, so a stop word that carries an accent in the language's own list is not recognised as one; it is searched as a normal word.
+
+### Erasing a data subject
+
+`IDataSubjectEraser` (`Lari.AI.Core`, registered with agent execution) erases, for one user of one tenant, every memory, every conversation (with its messages, runs, saved long messages and CLI sessions), the user's own sign-ins to per-user MCP servers (revoked at the authorization server, best effort) and the knowledge base documents named in the request; `IncludeUploadedDocuments` also erases those the user last uploaded or updated, which are otherwise only listed in the result. A store that fails is named in `Failures` without its message and does not stop the others, and repeating the request retries it. `NotReached` says what is not covered, such as runs outside a conversation, the usage ledger and the security audit. The port neither authorizes the caller nor writes an audit entry: the host does both, and there is no HTTP route for it.
 
 ### Durable audit and erasure
 
@@ -582,6 +619,7 @@ public sealed record UserAccessProfile(
     public IReadOnlyList<string> ProfileIds { get; init; } = [];
     public IReadOnlyList<AccessProfileReference> Profiles { get; init; } = [];   // { Id, Name, BuiltIn }
     public IReadOnlyList<string> AuthenticationProviders { get; init; } = [];
+    public bool IsServiceAccount { get; init; }   // listed by the host operator; never stored
     public string? Locale { get; init; }
     public string? Currency { get; init; }
     public string? TimeZone { get; init; }

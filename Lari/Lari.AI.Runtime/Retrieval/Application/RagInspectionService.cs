@@ -32,7 +32,7 @@ public sealed class RagInspectionService(
         if (collection is null) return null;
 
         // The catalog's documents in a stable order (by id, ordinal), so the page is the same on every request.
-        var documents = (await catalog.ListDocumentsAsync(collectionId, tenantId, cancellationToken))
+        var documents = (await catalog.ListDocumentSummariesAsync(collectionId, tenantId, cancellationToken))
             .OrderBy(document => document.Id.ToString(), StringComparer.Ordinal)
             .ToList();
         var skip = Math.Max(0, offset);

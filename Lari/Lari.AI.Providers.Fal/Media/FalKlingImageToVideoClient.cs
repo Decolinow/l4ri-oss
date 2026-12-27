@@ -35,9 +35,11 @@ public enum FalCancelOutcome
 public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient httpClient) :
     IVideoGenerationClient,
     IImageToVideoGenerationClient,
-    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>
+    IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>,
+    ICancelableGenerationClient
 {
     private const string ProviderName = "fal";
+    private const int DefaultDurationSeconds = 5;
     private const int MaxPromptCharacters = 2500;
     private readonly FalQueueClient _queue = new(options, httpClient);
     private readonly SafeMediaDownloader _downloader = new(FalDownloadPolicy.From(options), httpClient);
@@ -57,7 +59,7 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
     /// attempts throws one with <see cref="FalException.IsOutcomeUnknown"/> set and the handle, so the render can still be fetched.
     /// </summary>
     /// <param name="request">The prompt, the 5 or 10 second duration and the signed https URL of the start image; see <see cref="SubmitAsync"/>.</param>
-    /// <param name="cancellationToken">Cancels the wait; the render is not cancelled at fal.</param>
+    /// <param name="cancellationToken">Cancels the wait; the render is then cancelled at fal as well, as a best effort with a short deadline.</param>
     /// <returns>The video bytes with their content type and duration.</returns>
     public async Task<VideoGenerationResult> GenerateFromImageAsync(
         VideoImageGenerationRequest request,
@@ -65,24 +67,52 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
     {
         var handle = await SubmitAsync(request, null, cancellationToken).ConfigureAwait(false);
         var interval = TimeSpan.FromSeconds(Math.Max(0, options.PollIntervalSeconds));
-        for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
+        var failedChecks = 0;
+        try
         {
-            var status = await GetStatusAsync(handle, cancellationToken).ConfigureAwait(false);
-            switch (status.State)
+            for (var attempt = 0; attempt < Math.Max(1, options.MaxPollAttempts); attempt++)
             {
-                case GenerationJobState.Completed:
-                    return await GetResultAsync(handle, cancellationToken).ConfigureAwait(false);
-                case GenerationJobState.Failed:
-                    throw new FalException(
-                        $"The fal render failed ({status.FailureCode}): {status.FailureMessage}",
-                        FalErrorCategory.Unknown,
-                        handle: handle);
-            }
+                GenerationJobStatus status;
+                try
+                {
+                    status = await GetStatusAsync(handle, cancellationToken).ConfigureAwait(false);
+                    failedChecks = 0;
+                }
+                catch (FalException exception) when (IsTransient(exception) && ++failedChecks <= MaxTransientPollFailures)
+                {
+                    // One failed check among many must not abort a paid render.
+                    await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
 
-            if (interval > TimeSpan.Zero)
-            {
-                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                switch (status.State)
+                {
+                    case GenerationJobState.Completed:
+                        return await GetResultAsync(handle, cancellationToken).ConfigureAwait(false);
+                    case GenerationJobState.Failed:
+                        throw new FalException(
+                            $"The fal render failed ({status.FailureCode}): {status.FailureMessage}",
+                            FalErrorCategory.Unknown,
+                            handle: handle);
+                }
+
+                if (interval > TimeSpan.Zero)
+                {
+                    await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                }
             }
+        }
+        catch (FalException exception) when (exception.Handle is null)
+        {
+            // The render is submitted and billed: the caller needs its handle to fetch it instead of paying again.
+            exception.Handle = handle;
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Nobody is waiting for this render any more: stop it at fal before leaving.
+            await GenerationJobCancellation.TryCancelAsync(this, handle).ConfigureAwait(false);
+            throw;
         }
 
         throw new FalException(
@@ -97,7 +127,7 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
     /// Validates the request and submits it to the fal queue (<c>POST {BaseUrl}/{ModelId}</c>). The prompt may have up to 2500
     /// characters, the duration must be 5 or 10 seconds and not above <see cref="FalOptions.MaxDurationSeconds"/>, and
     /// <see cref="VideoImageGenerationRequest.ImageUri"/> must be an absolute https URL (image bytes are never sent inline).
-    /// Violations throw <see cref="ArgumentException"/>. The negative prompt, audio and safety checker flags come from the options.
+    /// Violations throw <see cref="ArgumentException"/>. The negative prompt and the audio flag come from the request when it sets them, else from the options; the safety checker flag comes from the options. A seed or a frame rate is refused because fal Kling takes neither.
     /// </summary>
     /// <param name="request">The render to submit.</param>
     /// <param name="idempotencyKey">Ignored: fal has no idempotency header.</param>
@@ -115,8 +145,8 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
                 ["prompt"] = request.Prompt,
                 ["start_image_url"] = request.ImageUri!,
                 ["duration"] = request.DurationSeconds.ToString(CultureInfo.InvariantCulture),
-                ["negative_prompt"] = options.NegativePrompt,
-                ["generate_audio"] = options.GenerateAudio,
+                ["negative_prompt"] = string.IsNullOrWhiteSpace(request.NegativePrompt) ? options.NegativePrompt : request.NegativePrompt,
+                ["generate_audio"] = request.GenerateAudio ?? options.GenerateAudio,
                 ["enable_safety_checker"] = options.EnableSafetyChecker
             },
             cancellationToken).ConfigureAwait(false);
@@ -146,7 +176,8 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
     /// <remarks>
     /// Checks the status first and throws <see cref="InvalidOperationException"/> unless the render is completed, then reads the
     /// video URL and downloads it under the download host allowlist, size limit and <see cref="FalOptions.TimeoutSeconds"/>.
-    /// The duration of the result is the one stored in the handle (0 when it is missing).
+    /// The duration of the result is read from the MP4 header; when that is not possible it is the one stored in the handle, or
+    /// 5 seconds when the handle has none, and the result is marked as an estimate.
     /// </remarks>
     public async Task<VideoGenerationResult> GetResultAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
     {
@@ -162,24 +193,41 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds)));
         var media = await _downloader.DownloadAsync(output.Url, MediaKind.Video, timeout.Token).ConfigureAwait(false);
-        var duration = handle.ProviderData is not null
+        // The length of the file wins; the duration stored in the handle is the one that was asked for; without either,
+        // the shortest supported length is used and the result says it is an estimate.
+        var fromFile = Mp4Duration.TryReadSeconds(media.Content);
+        var requested = handle.ProviderData is not null
             && handle.ProviderData.TryGetValue("durationSeconds", out var stored)
             && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            && parsed > 0
                 ? parsed
-                : 0;
+                : (int?)null;
+        var duration = fromFile ?? requested ?? DefaultDurationSeconds;
         return new VideoGenerationResult(
             new GeneratedVideo(
                 media.Content,
                 media.ContentType,
                 duration,
-                handle.ProviderRequestId),
+                handle.ProviderRequestId)
+            {
+                DurationIsEstimated = fromFile is null
+            },
             ProviderName,
             handle.ModelId ?? options.ModelId);
     }
 
-    /// <summary>Asks fal to cancel a submitted render. This is specific to the fal package and is not part of the Core contract.</summary>
+    /// <summary>Asks fal to cancel a submitted render and says what fal answered.</summary>
     public Task<FalCancelOutcome> CancelAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
         => _queue.CancelAsync(Url(handle, "cancelUrl"), cancellationToken);
+
+    /// <inheritdoc />
+    Task ICancelableGenerationClient.CancelAsync(GenerationJobHandle handle, CancellationToken cancellationToken)
+        => CancelAsync(handle, cancellationToken);
+
+    private const int MaxTransientPollFailures = 3;
+
+    private static bool IsTransient(FalException exception)
+        => exception.IsOutcomeUnknown || exception.Category is FalErrorCategory.RateLimited or FalErrorCategory.Unavailable;
 
     private static string Url(GenerationJobHandle handle, string key)
     {
@@ -209,6 +257,11 @@ public sealed class FalKlingImageToVideoClient(FalOptions options, HttpClient ht
             throw new ArgumentException(
                 $"fal video supports 5 or 10 seconds and at most {options.MaxDurationSeconds}; got {request.DurationSeconds}.",
                 nameof(request));
+        }
+
+        if (request.Seed is not null || request.Fps is not null)
+        {
+            throw new ArgumentException("fal Kling video takes neither a seed nor a frame rate.", nameof(request));
         }
 
         if (!Uri.TryCreate(request.ImageUri, UriKind.Absolute, out var image) || image.Scheme != Uri.UriSchemeHttps)

@@ -74,7 +74,8 @@ public sealed class UsageParquetRoundTripTests
                 InputTokens: full ? 600 + i : null, OutputTokens: full ? 400 : null, CacheReadTokens: full ? 7 : null,
                 CacheWriteTokens: full ? 5 : null, UsageUnavailable: i == 3, IsPartial: i == 4, IsEstimated: i == 5,
                 ReasoningTokens: full ? 2 : null, CacheWrite1hTokens: full ? 1 : null, Executor: full ? "claude-code" : null,
-                RootRunId: full ? "root-" + i : null, RepricedAt: i == 2 ? Base.AddDays(1).AddTicks(3) : null));
+                RootRunId: full ? "root-" + i : null, RepricedAt: i == 2 ? Base.AddDays(1).AddTicks(3) : null,
+                ServiceTier: full ? "priority" : null));
         }
 
         return rows;
@@ -122,6 +123,7 @@ public sealed class UsageParquetRoundTripTests
             Assert.Equal(r.IsEstimated, read["is_estimated", i]);
             Assert.Equal(r.IsPartial, read["is_partial", i]);
             Assert.Equal(r.UsageUnavailable, read["usage_unavailable", i]);
+            Assert.Equal(r.ServiceTier, read["service_tier", i]);
         }
     }
 

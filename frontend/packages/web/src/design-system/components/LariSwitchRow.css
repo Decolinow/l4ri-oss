@@ -1,0 +1,24 @@
+.lari-switch-row {
+  display: flex;
+  min-height: var(--lari-touch-target, 44px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.lari-switch-row > .ant-switch {
+  flex: 0 0 auto;
+}
+
+.lari-switch-row__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lari-switch-row__hint {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}

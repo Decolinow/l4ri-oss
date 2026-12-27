@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { MemoryGraphEdge, MemoryGraphNode } from './memoryGraphTypes';
 import './memoryGraph.css';
 import { clipLabel, entityRadius, layoutGraph } from './memoryGraphLayout';
+import { msg, t } from '../../../i18n';
 
 const WIDTH = 900;
 const HEIGHT = 560;
@@ -22,13 +23,23 @@ export interface MemoryGraphCanvasProps {
   onSelect: (node: MemoryGraphNode) => void;
 }
 
+/** The node kinds in words; an unknown kind is shown as sent. */
+export const NODE_KIND_LABELS: Record<string, string> = {
+  user: msg('user'),
+  memory: msg('memory'),
+  entity: msg('entity'),
+  category: msg('category'),
+  tag: msg('tag'),
+  agent: msg('agent'),
+};
+
 /** The text a screen reader and the tooltip read for an edge. */
 export function edgeDescription(edge: MemoryGraphEdge, labels: Map<string, string>): string {
   const from = labels.get(edge.source) ?? edge.source;
   const to = labels.get(edge.target) ?? edge.target;
   const type = edge.type ?? edge.kind;
-  const verb = edge.polarity === 'negated' ? `does not: ${type}` : type;
-  return edge.hint ? `${from} may be the same as ${to}` : `${from} ${verb.replaceAll('_', ' ')} ${to}`;
+  const verb = edge.polarity === 'negated' ? t('does not: {type}', { type }) : type;
+  return edge.hint ? t('{from} may be the same as {to}', { from, to }) : `${from} ${verb.replaceAll('_', ' ')} ${to}`;
 }
 
 /**
@@ -44,7 +55,7 @@ export default function MemoryGraphCanvas({ nodes, edges, selectedId, onSelect }
   return (
     <svg
       role="group"
-      aria-label="Memory graph"
+      aria-label={t('Memory graph')}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width="100%"
       className="lari-memory-graph__canvas"
@@ -84,7 +95,7 @@ export default function MemoryGraphCanvas({ nodes, edges, selectedId, onSelect }
               key={node.id}
               role="button"
               tabIndex={0}
-              aria-label={`${node.kind} ${node.label}`}
+              aria-label={`${t(NODE_KIND_LABELS[node.kind] ?? node.kind)} ${node.label}`}
               aria-pressed={selected}
               data-node-kind={node.kind}
               className="lari-memory-graph__node"

@@ -34,7 +34,7 @@ The rules of one network are an `IPlatformMetadataValidator` (`Lari.AI.Social.Ap
 | `instagram.cover_asset_key` | Instagram | storage key | Cover of a reel; must have a public URL. Ignored for an image. |
 | `instagram.paid_partnership` | Instagram | boolean | Paid partnership label. |
 | `instagram.sponsor_ids` | Instagram | list, at most two | Branded content sponsor ids. |
-| `facebook.format` | Facebook | `text` / `photo` / `link` / `reel` | Picks the publish flow. Any other value fails with `invalid_facebook_format` before a network call. |
+| `facebook.format` | Facebook | `text` / `photo` / `link` / `reel` / `video` | Picks the publish flow. Any other value fails with `invalid_facebook_format` before a network call. |
 | `facebook.publish_mode` | Facebook | `published` (default) / `unpublished` | `unpublished` creates a post with `published=false`, or a Reel as `DRAFT`. |
 | `facebook.link` | Facebook | absolute http(s) URL | The link of a `link` post. Required by the `link` format and rejected with the other formats. |
 | `facebook.is_ai_generated` | Facebook | boolean | AI label. A Reel sends `is_ai_generated`; `true` on a text, link or photo post fails with `facebook_ai_label_not_supported` (no documented field), `false` sends nothing there. |

@@ -25,7 +25,7 @@ export const catalogue: PermissionCatalogue = {
     },
   ],
   hostLevel: [
-    { id: 'lari.tenants.manage', label: 'Manage tenants', description: 'Host-level.', source: 'core', hostLevel: true, grantable: false },
+    { id: 'lari.tenants.manage', label: 'Manage organizations', description: 'Host-level.', source: 'core', hostLevel: true, grantable: false },
     { id: 'lari.platform.view', label: 'View platform status', description: 'Host-level.', source: 'core', hostLevel: true, grantable: false },
   ],
 };

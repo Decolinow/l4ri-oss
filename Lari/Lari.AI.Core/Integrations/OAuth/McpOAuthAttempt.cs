@@ -21,6 +21,11 @@ public sealed record McpOAuthAttempt(
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt)
 {
+    /// <summary>
+    /// The subject of the connection the attempt is for when each user has their own; <c>null</c> for the tenant's connection.
+    /// </summary>
+    public string? Subject { get; init; }
+
     /// <summary>Identifier of the attempt.</summary>
     public Guid AttemptId { get; init; }
 

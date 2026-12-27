@@ -143,7 +143,7 @@ public sealed class BedrockChatClientTests
                 {
                     Stream = new ConverseStreamOutput(
                         new MemoryStream(new byte[] { 0 }),
-                        new FakeEventStreamDecoder([]))
+                        new FakeEventStreamDecoder([Message("messageStop", """{"stopReason":"end_turn"}""")]))
                 };
             });
 
@@ -173,6 +173,35 @@ public sealed class BedrockChatClientTests
     }
 
     // ---- Response mapping ----
+
+    [Theory]
+    [InlineData("max_tokens")]
+    [InlineData("model_context_window_exceeded")]
+    public async Task GetResponseAsync_DropsTheToolCallTheOutputCeilingCut_AndKeepsTheEarlierOnes(string stopReason)
+    {
+        static ContentBlock Call(string id, string name) => new()
+        {
+            ToolUse = new ToolUseBlock { ToolUseId = id, Name = name, Input = Document.FromObject(new Dictionary<string, object?> { ["city"] = "Pa" }) }
+        };
+        var runtime = new Mock<AmazonBedrockRuntimeClient>(RegionEndpoint.USEast1);
+        runtime
+            .Setup(c => c.ConverseAsync(It.IsAny<ConverseRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConverseResponse
+            {
+                Output = new ConverseOutput
+                {
+                    Message = new Message { Role = ConversationRole.Assistant, Content = [Call("tool_1", "first"), Call("tool_2", "second")] }
+                },
+                StopReason = new StopReason(stopReason)
+            });
+        var chat = new BedrockChatClient(new BedrockOptions { Region = "us-east-1", ModelId = "amazon.titan-text-express-v1" }, runtimeClient: runtime.Object);
+
+        var response = await chat.GetResponseAsync([new ChatMessage(ChatRole.User, "Hi")], cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(ChatFinishReason.Length, response.FinishReason);
+        Assert.Equal("tool_1", Assert.Single(response.Messages.First().Contents.OfType<FunctionCallContent>()).CallId);
+        Assert.Equal("second", response.AdditionalProperties!["lari.bedrock.truncated_tool_call"]);
+    }
 
     [Fact]
     public async Task GetResponseAsync_MapsTextToolUseUsageAndResponseId()
@@ -545,6 +574,36 @@ public sealed class BedrockChatClientTests
                 cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal(LariErrorCategory.ContextLimitExceeded, exception.Category);
+    }
+
+    [Theory]
+    [InlineData("Input is too long for requested model.", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("The model returned the following errors: prompt is too long: 208310 tokens > 200000 maximum", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("The model returned the following errors: input length and `max_tokens` exceed context limit: 188240 + 21333 > 204798", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("Input Tokens Exceeded: Number of input tokens exceeds maximum length. Please update the input to try again.", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("The model returned the following errors: This model's maximum context length is 131072 tokens.", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("Too many input tokens. Max input tokens: 8192, request input token count: 9875", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData("The maximum tokens you requested exceeds the model limit of 4096.", LariErrorCategory.InvalidRequest)]
+    [InlineData("Malformed input request: #/max_tokens: 100000 is not less or equal to 4096", LariErrorCategory.InvalidRequest)]
+    public async Task GetResponseAsync_ValidationException_TellsOverflowFromOtherRefusals(string message, LariErrorCategory expected)
+    {
+        var runtime = new Mock<AmazonBedrockRuntimeClient>(RegionEndpoint.USEast1);
+        runtime
+            .Setup(c => c.ConverseAsync(It.IsAny<ConverseRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ValidationException(message));
+
+        var chat = new BedrockChatClient(new BedrockOptions
+        {
+            Region = "us-east-1",
+            ModelId = "amazon.nova-micro-v1:0"
+        }, runtimeClient: runtime.Object);
+
+        var exception = await Assert.ThrowsAsync<LariException>(() =>
+            chat.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Oi")],
+                cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(expected, exception.Category);
     }
 
     [Fact]

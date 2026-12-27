@@ -71,6 +71,18 @@ public static class EmailServiceExtensions
             client.Timeout = Timeout.InfiniteTimeSpan;
         }).ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateNoRedirectHandler);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelOutboundAdapter, EmailChannelOutboundSender>());
+
+        // Opt in: naming the console address lets password links go by e-mail (the administrator's invite and self-service recovery).
+        if (Read(configuration, "ConsolePublicUrl", "EMAIL_CONSOLE_PUBLIC_URL") is { } consoleUrl
+            && Uri.TryCreate(consoleUrl, UriKind.Absolute, out var console) && console.Scheme is "https" or "http"
+            && !string.IsNullOrWhiteSpace(Read(configuration, "ApiKey", "EMAIL_API_KEY"))
+            && !string.IsNullOrWhiteSpace(Read(configuration, "FromAddress", "EMAIL_FROM_ADDRESS")))
+        {
+            services.TryAddTransient<Lari.AI.Core.Identity.Ports.IPasswordResetNotifier>(provider => new EmailPasswordResetNotifier(
+                provider.GetRequiredService<IEmailProviderClient>(),
+                provider.GetRequiredService<IOptions<EmailOptions>>(),
+                consoleUrl));
+        }
         services.TryAddSingleton<IChannelOutboundSender>(provider =>
         {
             var adapters = provider.GetServices<IChannelOutboundAdapter>().ToArray();

@@ -38,6 +38,7 @@ public sealed class GenerationCostRecordingTests
             { "id": "pic", "displayName": "Pic", "kind": "image", "status": "verified", "prices": { "per_image": 0.04 }, "sourceUrl": "https://example.com" },
             { "id": "talk", "displayName": "Talk", "kind": "speech", "status": "verified", "prices": { "per_1k_characters": 0.3 }, "sourceUrl": "https://example.com" },
             { "id": "tokspeech", "displayName": "Token speech", "kind": "speech", "status": "verified", "prices": { "per_1m_input_tokens": 0.6, "per_1m_audio_output_tokens": 12 }, "sourceUrl": "https://example.com" },
+            { "id": "hear", "displayName": "Hear", "kind": "transcription", "status": "verified", "prices": { "per_minute": 0.006 }, "sourceUrl": "https://example.com" },
             { "id": "clip", "displayName": "Clip", "kind": "video", "status": "verified", "prices": { "per_second": 0.5 }, "sourceUrl": "https://example.com" },
             { "id": "avi", "displayName": "Avi", "kind": "avatar", "status": "verified", "prices": { "per_second": 0.1 }, "sourceUrl": "https://example.com" },
             { "id": "mystery", "displayName": "Mystery", "kind": "image", "status": "unverified", "unverifiedReason": "page unreachable", "prices": {}, "sourceUrl": "https://example.com" }
@@ -95,6 +96,8 @@ public sealed class GenerationCostRecordingTests
 
         public ISpeechSynthesisClient Speech(ISpeechSynthesisClient inner) => GenerationCostRecording.Wrap(inner, Capture, Tenant);
 
+        public ITranscriptionClient Transcription(ITranscriptionClient inner) => GenerationCostRecording.Wrap(inner, Capture, Tenant);
+
         public IVideoGenerationClient Video(IVideoGenerationClient inner) => GenerationCostRecording.Wrap(inner, Capture, Tenant);
 
         public ITalkingAvatarGenerationClient Avatar(ITalkingAvatarGenerationClient inner) => GenerationCostRecording.Wrap(inner, Capture, Tenant);
@@ -126,6 +129,21 @@ public sealed class GenerationCostRecordingTests
         Assert.Equal(
             (Tenant, "user-1", "session-1", run.Value.ToString(), agent.Value.ToString(), "pic", "acme-media"),
             (row.TenantId, row.UserId, row.SessionId, row.RunId, row.AgentId, row.ModelId, row.LineItem.ProviderName));
+    }
+
+    [Theory]
+    [InlineData("comfyui", "flux1-schnell.safetensors")]
+    [InlineData("comfyui-media", "workflow-template")]
+    [InlineData("musetalk", "musetalk-1.5")]
+    [InlineData("voicestudio", "studio-voice")]
+    public async Task ALocalCallWithoutATimeIsPricedZeroNotUnpriced(string provider, string model)
+    {
+        var costs = new DefaultMediaCostService(null);
+
+        var result = await costs.CostAsync("image", provider, model, new MediaUsageMeasure(Images: 1), Ct);
+
+        Assert.True(result.IsPriced);
+        Assert.Equal(0m, result.Cost!.TotalCost);
     }
 
     [Fact]
@@ -195,6 +213,31 @@ public sealed class GenerationCostRecordingTests
         Assert.Equal((2m, 0.6m), (rows["speech:per_1k_characters"].LineItem.Units, rows["speech:per_1k_characters"].LineItem.TotalCost));
         Assert.Equal((6m, 3m), (rows["video:per_second"].LineItem.Units, rows["video:per_second"].LineItem.TotalCost));
         Assert.Equal((10m, 1m), (rows["avatar:per_second"].LineItem.Units, rows["avatar:per_second"].LineItem.TotalCost));
+    }
+
+    [Fact]
+    public async Task ATranscriptionIsRecordedUnderItsOwnKindAndBilledByTheAudioSeconds()
+    {
+        var harness = new Harness();
+
+        await harness.Transcription(new FakeTranscription(duration: 90)).TranscribeAsync(new TranscriptionRequest([1], "audio/mpeg"), Ct);
+
+        var row = Assert.Single(await harness.RowsAsync());
+        Assert.Equal(("transcription:per_minute", 1.5m, 0.009m), (row.LineItem.Operation, row.LineItem.Units, row.LineItem.TotalCost));
+        Assert.Equal("hear", row.ModelId);
+    }
+
+    [Fact]
+    public async Task ATranscriptionWithoutADurationIsRecordedAsUnpricedAndAFailedOneRecordsNothing()
+    {
+        var harness = new Harness();
+
+        await harness.Transcription(new FakeTranscription(duration: null)).TranscribeAsync(new TranscriptionRequest([1], "audio/mpeg"), Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Transcription(new FakeTranscription(fail: true)).TranscribeAsync(new TranscriptionRequest([1], "audio/mpeg"), Ct));
+
+        Assert.Empty(await harness.RowsAsync());
+        Assert.Single(await harness.UnpricedRowsAsync());
     }
 
     [Fact]
@@ -348,6 +391,52 @@ public sealed class GenerationCostRecordingTests
     }
 
     [Fact]
+    public async Task AnEditBilledOnProcessedMegapixelsReadsTheSizeOfTheEditedImage()
+    {
+        var harness = new Harness();
+        await ProcessedMegapixelPriceAsync(harness);
+        var client = harness.Image(new FakeImage("acme", "pic") { Output = Png(1000, 1000) });
+
+        await Assert.IsAssignableFrom<IImageEditingClient>(client)
+            .EditAsync(new ImageEditRequest("brighter", Png(2000, 1000), "image/png", Count: 1), Ct);
+
+        var rows = await harness.RowsAsync();
+        Assert.Equal(
+            [("image:per_input_megapixel", 2m), ("image:per_megapixel", 1m)],
+            rows.Select(row => (row.LineItem.Operation, row.LineItem.Units)).OrderBy(line => line.Operation, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ReferenceImagesWithBytesCountAsInputMegapixels()
+    {
+        var harness = new Harness();
+        await ProcessedMegapixelPriceAsync(harness);
+        var client = harness.Image(new FakeImage("acme", "pic") { Output = Png(1000, 1000) });
+
+        await client.GenerateAsync(new ImageGenerationRequest("x",
+            [new ReferenceAsset("a", "image/png", Content: Png(1000, 500)), new ReferenceAsset("b", "image/png", Content: Png(500, 1000))]), Ct);
+
+        var input = Assert.Single(await harness.RowsAsync(), row => row.LineItem.Operation == "image:per_input_megapixel");
+        Assert.Equal(1m, input.LineItem.Units);
+    }
+
+    private static Task ProcessedMegapixelPriceAsync(Harness harness) => harness.Overrides.UpsertAsync(
+        new EmbeddingPricingOverride(
+            Guid.NewGuid(), "acme", "pic", 0m, "USD", DateTimeOffset.UtcNow, "admin", "image", "contract",
+            new Dictionary<string, decimal> { [PricingUnits.PerMegapixel] = 0.01m, [PricingUnits.PerInputMegapixel] = 0.01m }),
+        Ct);
+
+    /// <summary>The signature and header chunk of a PNG: all the size reader needs.</summary>
+    private static byte[] Png(int width, int height)
+    {
+        var data = new byte[24];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R' }.CopyTo(data, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(20), height);
+        return data;
+    }
+
+    [Fact]
     public async Task AJobIsRecordedWhenItsResultIsFetchedAndOnlyOnce()
     {
         var harness = new Harness();
@@ -366,6 +455,20 @@ public sealed class GenerationCostRecordingTests
     }
 
     [Fact]
+    public async Task AGenerationInsideAToolCallIsReportedToTheCallWithItsCost()
+    {
+        var harness = new Harness();
+
+        using var toolCall = ToolModelSpend.Begin();
+        await harness.Image(new FakeImage("acme-media", "pic")).GenerateAsync(
+            ImageRequest(1), Ct);
+
+        var reported = Assert.Single(toolCall.Spend.Generations);
+        Assert.Equal(("image", "pic", 0.04m, "USD"), (reported.Kind, reported.ModelId, reported.Cost, reported.Currency));
+        Assert.Equal(0m, toolCall.Spend.TotalCostUsd);
+    }
+
+    [Fact]
     public async Task AWrapperKeepsExactlyTheCapabilitiesOfItsInnerClient()
     {
         var harness = new Harness();
@@ -378,9 +481,75 @@ public sealed class GenerationCostRecordingTests
         AssertSameCapabilities(new FakeVideoJobsOnly(), harness.Video(new FakeVideoJobsOnly()));
         AssertSameCapabilities(new FakeAvatar(), harness.Avatar(new FakeAvatar()));
         AssertSameCapabilities(new FakeAvatarPlain(), harness.Avatar(new FakeAvatarPlain()));
+        AssertSameCapabilities(new FakeImageDeletable(), harness.Image(new FakeImageDeletable()));
+        AssertSameCapabilities(new FakeVideoDeletable(), harness.Video(new FakeVideoDeletable()));
+        AssertSameCapabilities(new FakeAvatarDeletable(), harness.Avatar(new FakeAvatarDeletable()));
         Assert.Same(harness.Image(new FakeImage("a", "b")).GetType(), harness.Image(new FakeImage("a", "b")).GetType());
         var once = harness.Image(new FakeImage("a", "b"));
         Assert.Same(once, harness.Image(once));
+    }
+
+    [Fact]
+    public void AWrapperKeepsTheCapabilitiesOfEveryCombinationOfTheInnerClient()
+    {
+        var harness = new Harness();
+
+        // Every combination of the optional capabilities of a video client (32), of an image client (8) and of an avatar client (8):
+        // a combination the wrapper table forgets would lose a capability without any error.
+        for (var flags = 0; flags < 32; flags++)
+        {
+            var video = new Moq.Mock<IVideoGenerationClient>();
+            if ((flags & 1) != 0) video.As<IImageToVideoGenerationClient>();
+            if ((flags & 2) != 0) video.As<IAsyncGenerationClient<VideoGenerationRequest, VideoGenerationResult>>();
+            if ((flags & 4) != 0) video.As<IAsyncGenerationClient<VideoImageGenerationRequest, VideoGenerationResult>>();
+            if ((flags & 8) != 0) video.As<ICancelableGenerationClient>();
+            if ((flags & 16) != 0) video.As<IDeletableGenerationClient>();
+            AssertSameCapabilities(video.Object, harness.Video(video.Object));
+        }
+
+        for (var flags = 0; flags < 16; flags++)
+        {
+            var image = new Moq.Mock<IImageGenerationClient>();
+            if ((flags & 1) != 0) image.As<IImageEditingClient>();
+            if ((flags & 2) != 0) image.As<IAsyncGenerationClient<ImageGenerationRequest, ImageGenerationResult>>();
+            if ((flags & 4) != 0) image.As<IDeletableGenerationClient>();
+            if ((flags & 8) != 0) image.As<IGenerationQueueStatus>();
+            AssertSameCapabilities(image.Object, harness.Image(image.Object));
+
+            var avatar = new Moq.Mock<ITalkingAvatarGenerationClient>();
+            if ((flags & 1) != 0) avatar.As<IAsyncGenerationClient<TalkingAvatarGenerationRequest, TalkingAvatarGenerationResult>>();
+            if ((flags & 2) != 0) avatar.As<ICancelableGenerationClient>();
+            if ((flags & 4) != 0) avatar.As<IDeletableGenerationClient>();
+            AssertSameCapabilities(avatar.Object, harness.Avatar(avatar.Object));
+        }
+    }
+
+    [Theory]
+    [InlineData("RecImageBase", 16)]
+    [InlineData("RecVideoBase", 32)]
+    [InlineData("RecAvatarBase", 8)]
+    public void ThereIsOneWrapperClassForEveryCombinationOfTheCapabilitiesOfAKind(string baseName, int combinations)
+    {
+        // 2 to the number of optional capabilities the test above covers: a capability added there needs its classes too.
+        var wrappers = typeof(GenerationCostRecording)
+            .GetNestedTypes(System.Reflection.BindingFlags.NonPublic)
+            .Where(type => !type.IsAbstract && type.BaseType?.Name == baseName)
+            .ToArray();
+
+        Assert.Equal(combinations, wrappers.Length);
+    }
+
+    [Fact]
+    public async Task AWrapperForwardsADeletionToItsInnerClientAndRecordsNothing()
+    {
+        var harness = new Harness();
+        var handle = new GenerationJobHandle("job", "acme-media", "avi");
+
+        var outcome = await Assert.IsAssignableFrom<IDeletableGenerationClient>(harness.Avatar(new FakeAvatarDeletable()))
+            .DeleteAsync(handle, Ct);
+
+        Assert.Equal(GenerationJobDeletion.JobActive, outcome);
+        Assert.Empty(await harness.RowsAsync());
     }
 
     [Fact]
@@ -461,11 +630,31 @@ public sealed class GenerationCostRecordingTests
         Assert.Equal(Capabilities(inner), Capabilities(wrapped));
     }
 
+    private sealed class FakeImageDeletable() : FakeImage("acme-media", "pic"), IDeletableGenerationClient
+    {
+        public Task<GenerationJobDeletion> DeleteAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
+            => Task.FromResult(GenerationJobDeletion.Deleted);
+    }
+
+    private sealed class FakeVideoDeletable : FakeVideoPlain, IDeletableGenerationClient
+    {
+        public Task<GenerationJobDeletion> DeleteAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
+            => Task.FromResult(GenerationJobDeletion.Deleted);
+    }
+
+    private sealed class FakeAvatarDeletable : FakeAvatarPlain, IDeletableGenerationClient
+    {
+        public Task<GenerationJobDeletion> DeleteAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
+            => Task.FromResult(GenerationJobDeletion.JobActive);
+    }
+
     private class FakeImage(string provider, string model) : IImageGenerationClient, IImageEditingClient
     {
         public Exception? Failure { get; init; }
 
         public string? RequestId { get; init; }
+
+        public byte[] Output { get; init; } = [1];
 
         public int Calls { get; private set; }
 
@@ -480,7 +669,7 @@ public sealed class GenerationCostRecordingTests
             Calls++;
             if (Failure is not null) throw Failure;
             return Task.FromResult(new ImageGenerationResult(
-                Enumerable.Range(0, count).Select(_ => new GeneratedImage([1], "image/png", ProviderRequestId: RequestId)).ToArray(),
+                Enumerable.Range(0, count).Select(_ => new GeneratedImage(Output, "image/png", ProviderRequestId: RequestId)).ToArray(),
                 provider,
                 model));
         }
@@ -499,6 +688,14 @@ public sealed class GenerationCostRecordingTests
 
         public Task<ImageGenerationResult> GetResultAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
             => GenerateAsync(new ImageGenerationRequest("x", []), cancellationToken);
+    }
+
+    private sealed class FakeTranscription(double? duration = null, bool fail = false) : ITranscriptionClient
+    {
+        public Task<TranscriptionResult> TranscribeAsync(TranscriptionRequest request, CancellationToken cancellationToken = default)
+            => fail
+                ? throw new InvalidOperationException("boom")
+                : Task.FromResult(new TranscriptionResult("text", [], "acme-media", "hear", DurationSeconds: duration));
     }
 
     private sealed class FakeSpeech(string model) : ISpeechSynthesisClient

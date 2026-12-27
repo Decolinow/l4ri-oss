@@ -210,6 +210,22 @@
       ],
     },
     {
+      title: 'Retrieval and memory stages',
+      collapsed: true,
+      panels: [
+        { id: 'D4-36', row: 11, w: 12, type: 'timeseries', title: 'Collection search time by stage, p95',
+          desc: 'The 95th percentile in seconds of each stage of a collection search. The sources run at the same time, so the stages do not add up to the search time. The slowest stage is the one to tune.',
+          unit: 's', decimals: 3,
+          q: [{ e: 'histogram_quantile(0.95, sum by (le, stage) (rate(lari_rag_stage_duration_seconds_bucket{@env}[$__rate_interval])))', l: '{{stage}}' }],
+          needs: ['lari_rag_stage_duration_seconds'] },
+        { id: 'D4-37', row: 11, w: 12, type: 'timeseries', title: 'Memory search time by stage, p95',
+          desc: 'The 95th percentile in seconds of each stage of a memory search: configuration, tiers, ranking, graph recall and rerank. Stages that did not run draw nothing.',
+          unit: 's', decimals: 3,
+          q: [{ e: 'histogram_quantile(0.95, sum by (le, stage) (rate(lari_memory_recall_duration_seconds_bucket{@env}[$__rate_interval])))', l: '{{stage}}' }],
+          needs: ['lari_memory_recall_duration_seconds'] },
+      ],
+    },
+    {
       title: 'Cost of retrieval',
       collapsed: true,
       panels: [

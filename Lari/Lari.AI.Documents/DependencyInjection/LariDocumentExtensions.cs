@@ -36,12 +36,16 @@ public static class LariDocumentExtensions
         services.AddSingleton<IChunkerFactory>(sp =>
             new DefaultChunkerFactory(
                 sp.GetService<IEmbeddingGenerator<string, Embedding<float>>>(),
-                sp.GetService<IEmbeddingUsageTracker>()));
+                sp.GetService<IEmbeddingUsageTracker>(),
+                sp.GetService<IModelCallUsageRecorder>()));
 
         services.AddTransient<IDocumentParser, PdfParser>();
         services.AddTransient<IDocumentParser, DocxParser>();
         services.AddTransient<IDocumentParser, ExcelParser>();
         services.AddTransient<IDocumentParser, TextParser>();
+        services.AddTransient<IDocumentParser, HtmlParser>();
+        services.AddTransient<IDocumentParser, PptxParser>();
+        services.AddTransient<IDocumentParser, ImageParser>();
 
         services.AddTransient<DocumentParsingProvider>(sp =>
         {
@@ -51,7 +55,9 @@ public static class LariDocumentExtensions
                 factory,
                 ocrService,
                 sp.GetService<IModuleEnablementStore>(),
-                sp.GetService<ILogger<DocumentParsingProvider>>());
+                sp.GetService<ILogger<DocumentParsingProvider>>(),
+                sp.GetService<IOcrFallbackService>(),
+                sp.GetService<DocumentOcrOptions>());
         });
 
         services.AddTransient<IDocumentContentExtractor, DefaultDocumentContentExtractor>();
@@ -75,6 +81,8 @@ public class DocumentParsingProvider
     private readonly IOcrService? _ocrService;
     private readonly IModuleEnablementStore? _enablement;
     private readonly ILogger<DocumentParsingProvider>? _logger;
+    private readonly IOcrFallbackService? _fallback;
+    private readonly DocumentOcrOptions _ocrOptions;
 
     /// <summary>Name of the module descriptor that gates OCR per tenant.</summary>
     public const string OcrModuleName = "tesseract";
@@ -84,12 +92,18 @@ public class DocumentParsingProvider
     /// <param name="ocrService">OCR engine for embedded images; when <see langword="null"/> no OCR is done.</param>
     /// <param name="enablement">Module enablement store used to check that the <c>tesseract</c> module is enabled for the tenant; when <see langword="null"/> OCR is not gated.</param>
     /// <param name="logger">Logger for the skipped-OCR message; may be <see langword="null"/>.</param>
+    /// <param name="fallback">Reads the images the OCR engine read poorly, for tenants OCR runs for; may be <see langword="null"/>.</param>
+    /// <param name="ocrOptions">When the fallback is asked; <see langword="null"/> keeps the defaults.</param>
     public DocumentParsingProvider(
         DocumentParserFactory factory,
         IOcrService? ocrService = null,
         IModuleEnablementStore? enablement = null,
-        ILogger<DocumentParsingProvider>? logger = null)
+        ILogger<DocumentParsingProvider>? logger = null,
+        IOcrFallbackService? fallback = null,
+        DocumentOcrOptions? ocrOptions = null)
     {
+        _fallback = fallback;
+        _ocrOptions = ocrOptions ?? new DocumentOcrOptions();
         _factory = factory;
         _ocrService = ocrService;
         _enablement = enablement;
@@ -152,7 +166,7 @@ public class DocumentParsingProvider
     // failure keeps propagating unchanged.
     private static readonly HashSet<string> StableErrorExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".docx", ".xlsx", ".xls", ".pdf"
+        ".docx", ".xlsx", ".xls", ".pdf", ".pptx"
     };
 
     private static async Task<DocumentContent> ParseWithStableErrorsAsync(
@@ -161,9 +175,21 @@ public class DocumentParsingProvider
         string fileName,
         CancellationToken ct)
     {
+        // ExcelDataReader also reads the old binary format, so a workbook of that format saved as .xlsx is still parsed:
+        // only a failure of such a file is reported as a password problem.
+        var compoundFile = await IsCompoundOfficeFileAsync(stream, fileName, ct);
+        if (compoundFile && !Path.GetExtension(fileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            throw PasswordProtected(null);
+        }
+
         try
         {
             return await parser.ParseAsync(stream, fileName, ct);
+        }
+        catch (Exception exception) when (IsPasswordFailure(exception) || (compoundFile && exception is not OperationCanceledException))
+        {
+            throw PasswordProtected(exception);
         }
         catch (Exception exception)
             when (exception is not (OperationCanceledException
@@ -177,6 +203,56 @@ public class DocumentParsingProvider
                 exception);
         }
     }
+
+    // A password-protected .docx, .xlsx or .pptx is stored as an OLE compound file instead of a ZIP package, and so is a
+    // file of the old binary formats saved under the new extension.
+    private static readonly byte[] CompoundFileHeader = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
+    private static async ValueTask<bool> IsCompoundOfficeFileAsync(Stream stream, string fileName, CancellationToken ct)
+    {
+        var extension = Path.GetExtension(fileName).ToLowerInvariant();
+        if (extension is not (".docx" or ".xlsx" or ".pptx") || !stream.CanSeek)
+        {
+            return false;
+        }
+
+        var start = stream.Position;
+        var header = new byte[CompoundFileHeader.Length];
+        var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
+        stream.Position = start;
+        return read == header.Length && header.AsSpan().SequenceEqual(CompoundFileHeader);
+    }
+
+    private static bool IsPasswordFailure(Exception exception)
+    {
+        var name = exception.GetType().Name;
+        return name.Contains("Password", StringComparison.Ordinal) || name.Contains("Encrypted", StringComparison.Ordinal);
+    }
+
+    private const int MaxListedDoubtfulValues = 20;
+    private const int MaxListedLines = 20;
+    private const int MaxQuotedCharacters = 200;
+
+    // Text read from an image goes inside a bracketed warning: it must not be able to close it, or its own quotes, or start a line.
+    private static string Quotable(string text)
+    {
+        var safe = new string(text.Select(c => c switch
+        {
+            '[' => '(',
+            ']' => ')',
+            '"' => '\'',
+            _ when char.IsControl(c) || c is '\u2028' or '\u2029' => ' ',
+            _ => c,
+        }).ToArray());
+        return safe.Length <= MaxQuotedCharacters ? safe : safe[..MaxQuotedCharacters] + "...";
+    }
+
+    // Every OCR reading says where it came from, so the answer can say so too. Warnings are added only for an unsure reading.
+    internal const string SourceNote = "[Read by OCR from an image. Say in your answer that you read this from an image.]";
+
+    private static InvalidDataException PasswordProtected(Exception? inner) => new(
+        "The file is password protected or saved in an old format. Remove the password, save it again and upload it.",
+        inner);
 
     private async ValueTask<bool> IsOcrEnabledAsync(string? tenantId, CancellationToken ct)
     {
@@ -222,26 +298,154 @@ public class DocumentParsingProvider
                 return result with { Metadata = metadata };
             }
 
+            // The header and the per-image markers are written only for an image that gave text, so a document of blank
+            // images is not made to look as if it had OCR content. One image that cannot be read does not abort the file:
+            // the text of the others stays and the metadata says the OCR is partial.
             var ocrText = new StringBuilder();
-            ocrText.AppendLf("\n--- OCR Extracted Text ---");
+            var failedImages = 0;
+            var fallbackCalls = 0;
+            var fallbackImages = 0;
+            var doubtfulValues = 0;
+            var lowLines = 0;
 
             foreach (var attachment in result.Attachments)
             {
-                if (attachment.ContentType.StartsWith("image/"))
+                if (!attachment.ContentType.StartsWith("image/", StringComparison.Ordinal))
                 {
-                    var imageBytes = Convert.FromBase64String(attachment.DataBase64);
-                    var extracted = await _ocrService.ExtractTextAsync(imageBytes, attachment.ContentType, ct);
-                    if (!string.IsNullOrWhiteSpace(extracted))
+                    continue;
+                }
+
+                string? extracted = null;
+                float? confidence = null;
+                IReadOnlyList<string> doubtful = [];
+                IReadOnlyList<OcrLine> unsureLines = [];
+                var turned = false;
+                var byFallback = false;
+                var failed = false;
+                byte[]? imageBytes = null;
+                try
+                {
+                    imageBytes = Convert.FromBase64String(attachment.DataBase64);
+                    var recognition = await _ocrService.RecognizeAsync(imageBytes, attachment.ContentType, ct);
+                    (extracted, confidence, doubtful) = (recognition.Text, recognition.Confidence, recognition.DoubtfulValues);
+                    unsureLines = [.. recognition.Lines.Where(line => line.Confidence < _ocrOptions.MinConfidence)];
+                    turned = recognition.QuarterTurns != 0;
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    failed = true;
+                    _logger?.LogWarning(exception, "OCR failed for image '{ImageName}' of '{FileName}'; the other images are kept.", attachment.Name, fileName);
+                }
+
+                var poor = failed || string.IsNullOrWhiteSpace(extracted) || confidence < _ocrOptions.MinConfidence || doubtful.Count > 0;
+                if (poor && _fallback is not null && imageBytes is not null && !string.IsNullOrWhiteSpace(tenantId)
+                    && imageBytes.Length >= _ocrOptions.MinFallbackImageBytes && fallbackCalls < _ocrOptions.MaxFallbackImages)
+                {
+                    fallbackCalls++;
+                    try
                     {
-                        ocrText.AppendLf($"\n[OCR from {attachment.Name}]:");
-                        ocrText.AppendLf(extracted);
+                        if (await _fallback.ReadAsync(tenantId, imageBytes, attachment.ContentType, ct) is { } read && !string.IsNullOrWhiteSpace(read))
+                        {
+                            extracted = read;
+                            failed = false;
+                            doubtful = [];
+                            unsureLines = [];
+                            byFallback = true;
+                            fallbackImages++;
+                        }
                     }
+                    catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        _logger?.LogWarning(exception, "The OCR fallback failed for image '{ImageName}' of '{FileName}'; the local reading is kept.", attachment.Name, fileName);
+                    }
+                }
+
+                if (failed)
+                {
+                    failedImages++;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(extracted))
+                {
+                    continue;
+                }
+
+                if (ocrText.Length == 0)
+                {
+                    ocrText.AppendLf("\n--- OCR Extracted Text ---");
+                }
+
+                ocrText.AppendLf($"\n[OCR from {attachment.Name}]:");
+                ocrText.AppendLf(extracted);
+                if (byFallback)
+                {
+                    ocrText.AppendLf($"[OCR warning: the local reading of {attachment.Name} was unsure, so this text was transcribed by a vision model and may be wrong.]");
+                }
+                else
+                {
+                    if (turned)
+                    {
+                        ocrText.AppendLf($"[OCR warning: {attachment.Name} had to be turned to be read; the text may be wrong.]");
+                    }
+
+                    if (unsureLines.Count > 0)
+                    {
+                        lowLines += unsureLines.Count;
+                        ocrText.AppendLf($"[OCR warning: lines of {attachment.Name} read with low confidence: "
+                            + string.Join("; ", unsureLines.Take(MaxListedLines).Select(line => FormattableString.Invariant($"\"{Quotable(line.Text)}\" ({(int)MathF.Round(line.Confidence * 100)}%)")))
+                            + ". Tell the person to check them against the image.]");
+                    }
+                    else if (confidence < _ocrOptions.MinConfidence)
+                    {
+                        ocrText.AppendLf($"[OCR warning: {attachment.Name} was read with low confidence. Tell the person to check the text against the image.]");
+                    }
+                }
+
+                if (doubtful.Count > 0)
+                {
+                    doubtfulValues += doubtful.Count;
+                    ocrText.AppendLf($"[OCR warning: uncertain values in {attachment.Name}: {string.Join(", ", doubtful.Take(MaxListedDoubtfulValues).Select(Quotable))}. "
+                        + "Tell the person to check them against the image before using them.]");
                 }
             }
 
-            var combinedText = result.Text + ocrText.ToString();
+            if (ocrText.Length > 0)
+            {
+                ocrText.AppendLf("\n" + SourceNote);
+            }
+
             // The OCR text is appended after the parsed text, so the page spans of the parsed text stay valid.
-            return result with { Text = combinedText };
+            var combined = result with { Text = result.Text + ocrText };
+            if (failedImages == 0 && fallbackImages == 0 && doubtfulValues == 0 && lowLines == 0)
+            {
+                return combined;
+            }
+
+            var ocrMetadata = result.Metadata is null
+                ? new Dictionary<string, object>()
+                : new Dictionary<string, object>(result.Metadata);
+            if (failedImages > 0)
+            {
+                ocrMetadata["ocr"] = "partial";
+            }
+
+            if (fallbackImages > 0)
+            {
+                ocrMetadata["ocrFallbackImages"] = fallbackImages;
+            }
+
+            if (doubtfulValues > 0)
+            {
+                ocrMetadata["ocrDoubtfulValues"] = doubtfulValues;
+            }
+
+            if (lowLines > 0)
+            {
+                ocrMetadata["ocrLowConfidenceLines"] = lowLines;
+            }
+
+            return combined with { Metadata = ocrMetadata };
         }
 
         return result;

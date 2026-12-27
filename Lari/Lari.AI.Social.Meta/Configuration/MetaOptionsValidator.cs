@@ -13,6 +13,8 @@ internal sealed class MetaOptionsValidator : IValidateOptions<MetaOptions>
         OptionValues.CheckRange(failures, "Modules:meta:ReelUploadTimeoutSeconds", options.ReelUploadTimeoutSeconds, 1, 3600);
         OptionValues.CheckRange(failures, "Modules:meta:PhotoUploadTimeoutSeconds", options.PhotoUploadTimeoutSeconds, 1, 3600);
         OptionValues.CheckRange(failures, "Modules:meta:MaxPhotoUploadBytes", options.MaxPhotoUploadBytes, 1, 1024L * 1024 * 1024);
+        OptionValues.CheckRange(failures, "Modules:meta:VideoUploadTimeoutSeconds", options.VideoUploadTimeoutSeconds, 1, 3600);
+        OptionValues.CheckRange(failures, "Modules:meta:MaxVideoUploadBytes", options.MaxVideoUploadBytes, 1, 1024L * 1024 * 1024);
         if (!Enum.IsDefined(options.PhotoUploadMode))
         {
             failures.Add("Modules:meta:PhotoUploadMode must be Auto, Url or Binary.");

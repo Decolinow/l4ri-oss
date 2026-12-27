@@ -298,6 +298,32 @@ public abstract class BudgetReservationStoreContractTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task UpTo_ParallelCallers_GrantExactlyTheHeadroom()
+    {
+        var tenant = NewTenant();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => Task.Run(async () =>
+            await Store.TryHoldAsync(Hold(tenant, 30), [Constraint(100)], BudgetHoldMode.UpTo, 1, Ct), Ct)));
+
+        Assert.Equal([10m, 30m, 30m, 30m], results.Where(result => result.Accepted).Select(result => result.Granted).Order());
+        Assert.Equal(100m, await SumAsync(Store, tenant));
+    }
+
+    [Fact]
+    public async Task ScopeIdsThatLookLikeExpressions_AreMatchedLiterally()
+    {
+        var tenant = NewTenant();
+        Assert.True((await TryAsync(Store, Hold(tenant, 60, user: "$user", agent: "$$agent"), 100, "$user", "$$agent")).Accepted);
+
+        var refused = await TryAsync(Store, Hold(tenant, 60, user: "$user", agent: "$$agent"), 100, "$user", "$$agent");
+
+        Assert.False(refused.Accepted);
+        Assert.Equal(60m, refused.HeldAtDecision);
+        Assert.True((await TryAsync(Store, Hold(tenant, 60, user: "$other"), 100, constraintUser: "$other")).Accepted);
+        Assert.Equal(60m, await SumAsync(Store, tenant, user: "$user", agent: "$$agent"));
+    }
+
+    [Fact]
     public async Task TwoInstancesOverOneStore_ShareTheLimit()
     {
         var tenant = NewTenant();

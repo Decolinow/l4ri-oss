@@ -107,7 +107,7 @@ test('a completed run shows its final response as markdown in place of the event
   render(<RunTraceView runId="run-1" />);
 
   const block = screen.getByTestId('trace-final-response');
-  expect(within(block).getByText('Final response')).toBeInTheDocument();
+  expect(within(block).getByText('Answer')).toBeInTheDocument();
   expect(screen.getByTestId('trace-final-response-text').querySelector('strong')).toHaveTextContent('entity extraction');
   expect(screen.queryByTestId('trace-event-data')).not.toBeInTheDocument();
   expect(screen.queryByTestId('trace-final-response-clipped')).not.toBeInTheDocument();
@@ -119,6 +119,19 @@ test('a clipped final response says how much of it is shown', () => {
   render(<RunTraceView runId="run-1" />);
 
   expect(screen.getByTestId('trace-final-response-clipped')).toHaveTextContent('first 4,000 of 9,500 characters');
+});
+
+test('an answer the model did not finish is marked incomplete, not clipped', () => {
+  mockState.trace = withEvent(createEmptyTrace('run-1'), {
+    type: AgentRunEventType.RunCompleted,
+    data: { output: 'Half an ans', outputCharacters: 11, outputTruncated: true },
+    finishReason: 'length',
+  } as any);
+
+  render(<RunTraceView runId="run-1" />);
+
+  expect(screen.getByTestId('trace-final-response-cut-off')).toHaveTextContent('reached its length limit');
+  expect(screen.queryByTestId('trace-final-response-clipped')).not.toBeInTheDocument();
 });
 
 test('the final response can be copied', async () => {
@@ -138,7 +151,7 @@ test.each([[null], [{}], [[]], ['  ']])('a completed run whose event data is %j 
   render(<RunTraceView runId="run-1" />);
   fireEvent.click(screen.getByRole('button', { name: /expand run completed/i }));
 
-  expect(screen.getByText("Run completed for agent 'assistant'.")).toBeInTheDocument();
+  expect(screen.getByText('Run completed for agent assistant.')).toBeInTheDocument();
   expect(screen.queryByTestId('trace-event-data')).not.toBeInTheDocument();
   expect(screen.queryByTestId('trace-final-response')).not.toBeInTheDocument();
 });

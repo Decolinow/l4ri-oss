@@ -137,14 +137,14 @@ describe('MemoryPolicyAdminPanel', () => {
       </AuthProvider>
     );
 
-    expect(await screen.findByText('Tenant memory policy')).toBeInTheDocument();
+    expect(await screen.findByText('Organization memory policy')).toBeInTheDocument();
 
     const retentionInput = screen.getByPlaceholderText('No expiration') as HTMLInputElement;
     await waitFor(() => expect(retentionInput.value).toBe('30'));
 
     await act(async () => {
       fireEvent.change(retentionInput, { target: { value: '90' } });
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save organization policy/i }));
     });
 
     await waitFor(() => expect(putCalls.length).toBeGreaterThanOrEqual(1));
@@ -153,6 +153,7 @@ describe('MemoryPolicyAdminPanel', () => {
     expect(governancePut?.body).toEqual({
       isEnabled: true,
       retentionDays: 90,
+      scope: 'Shared',
       graphExtraction: {
         enabled: 'inherit', provider: null, model: null, verificationProvider: null, verificationModel: null, verificationMode: null, minConfidence: null,
       },
@@ -172,13 +173,13 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={(message) => errors.push(message)} />
       </AuthProvider>
     );
-    expect(await screen.findByText('Tenant memory policy')).toBeInTheDocument();
+    expect(await screen.findByText('Organization memory policy')).toBeInTheDocument();
     const retentionInput = screen.getByPlaceholderText('No expiration') as HTMLInputElement;
     await waitFor(() => expect(retentionInput.value).toBe('30'));
 
     await act(async () => {
       fireEvent.change(retentionInput, { target: { value: '90' } });
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save organization policy/i }));
     });
 
     await waitFor(() => expect(putCalls.some((call) => call.url.endsWith('/api/admin/memory/ranking-policy'))).toBe(true));
@@ -195,7 +196,7 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
     fireEvent.click(screen.getByRole('tab', { name: /Audit trail/i }));
     expect(await screen.findByText('Memory deleted; its text was erased')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\[deleted\]/);
@@ -222,7 +223,7 @@ describe('MemoryPolicyAdminPanel', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Recency + importance' }));
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save tenant policy/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Save organization policy/i }));
     });
 
     await waitFor(() => expect(rankingPutBodies).toHaveLength(1));
@@ -261,7 +262,7 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
 
     expect(screen.getByRole('switch', { name: 'Durable memory enabled' })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'Rerank with a model' })).not.toBeChecked();
@@ -279,7 +280,7 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
 
     expect(screen.getByPlaceholderText('No expiration')).toBeInTheDocument();
     expect(screen.queryByText('Leave empty for no expiration.')).not.toBeInTheDocument();
@@ -294,7 +295,7 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
 
     const summary = container.querySelector('.memory-tier-summary') as HTMLElement;
     expect(summary.querySelectorAll('.lari-status-tag')).toHaveLength(3);
@@ -309,7 +310,7 @@ describe('MemoryPolicyAdminPanel', () => {
         <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
       </AuthProvider>
     );
-    await screen.findByText('Tenant memory policy');
+    await screen.findByText('Organization memory policy');
 
     expect(screen.getByRole('tab', { name: 'Audit trail' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Audit trail' }));
@@ -353,5 +354,29 @@ describe('MemoryPolicyAdminPanel', () => {
     expect(screen.getByRole('option', { name: 'Reciprocal rank fusion' })).toBeInTheDocument();
     // Graph-boosted runs on the memory graph recall of the host, not on a graph storage module: it is always on offer.
     expect(screen.getByRole('option', { name: 'Graph-boosted' })).toBeInTheDocument();
+  });
+});
+
+describe('MemoryPolicyAdminPanel memory scope', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('saves the memories as private to each agent when the toggle is on', async () => {
+    const { fetchMock, putCalls } = createFetchMock();
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <AuthProvider>
+        <MemoryPolicyAdminPanel modules={[]} onNotice={() => undefined} onError={() => undefined} />
+      </AuthProvider>,
+    );
+
+    const toggle = await screen.findByRole('switch', { name: /Keep memories private to each agent/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save organization policy' }));
+
+    await waitFor(() => expect(putCalls.some((call) => call.url.endsWith('/api/admin/memory-policy'))).toBe(true));
+    expect(putCalls.find((call) => call.url.endsWith('/api/admin/memory-policy'))?.body).toMatchObject({ scope: 'Agent' });
   });
 });

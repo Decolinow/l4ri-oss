@@ -63,6 +63,12 @@ public sealed record RagDocumentRecord(
     /// </summary>
     public DateTimeOffset? GraphRebuildUntil { get; init; }
 
+    /// <summary>
+    /// The kept original file; null for a document added as text, for one stored before files were kept and when the file
+    /// could not be stored.
+    /// </summary>
+    public RagSourceFile? SourceFile { get; init; }
+
     /// <summary>Size of the original file in bytes; 0 when unknown.</summary>
     public long FileSizeBytes { get; init; }
     /// <summary>Number of lines of the original text; 0 when unknown.</summary>
@@ -101,4 +107,16 @@ public sealed record RagDocumentRecord(
     /// without pages and for rows stored before this member existed.
     /// </summary>
     public IReadOnlyList<Lari.AI.Core.Documents.Domain.SourceSpan>? PageSpans { get; init; }
+
+    /// <summary>
+    /// While an update of an indexed document is being ingested: the version it replaces, whose chunks stay searchable. It comes back
+    /// when the update fails, also after a restart. Null otherwise.
+    /// </summary>
+    public RagDocumentRecord? PreviousVersion { get; init; }
+
+    /// <summary>
+    /// The chunk ids an unfinished update is writing, recorded before they are written, so that the next attempt can remove them
+    /// without touching the chunks of <see cref="PreviousVersion"/>. Null otherwise.
+    /// </summary>
+    public IReadOnlyList<string>? PendingChunkIds { get; init; }
 }

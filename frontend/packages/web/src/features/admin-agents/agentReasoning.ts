@@ -1,5 +1,6 @@
 import { AgentDelegationMode } from '../../types';
 import type { AgentProviderModel } from '../../types';
+import { msg } from '../../i18n';
 
 /** One choice of a select: the value the API takes and what the editor shows. */
 export interface ReasoningChoice {
@@ -22,35 +23,35 @@ export function fromReasoningOption(value: string): string {
 
 /** Every reasoning effort the API accepts, weakest first. */
 export const REASONING_EFFORTS: ReasoningChoice[] = [
-  { value: 'None', label: 'Off (no reasoning)' },
-  { value: 'Low', label: 'Low' },
-  { value: 'Medium', label: 'Medium' },
-  { value: 'High', label: 'High' },
-  { value: 'ExtraHigh', label: 'Extra high' },
+  { value: 'None', label: msg('Off (no reasoning)') },
+  { value: 'Low', label: msg('Low') },
+  { value: 'Medium', label: msg('Medium') },
+  { value: 'High', label: msg('High') },
+  { value: 'ExtraHigh', label: msg('Extra high') },
 ];
 
 /** What the provider is asked to return of the reasoning. */
 export const REASONING_OUTPUTS: ReasoningChoice[] = [
-  { value: 'None', label: 'Hidden (do not return the reasoning)' },
-  { value: 'Summary', label: 'Summary' },
-  { value: 'Full', label: 'Full' },
+  { value: 'None', label: msg('Hidden (do not return the reasoning)') },
+  { value: 'Summary', label: msg('Summary') },
+  { value: 'Full', label: msg('Full') },
 ];
 
 export const DELEGATION_MODES: Array<ReasoningChoice & { help: string }> = [
   {
     value: AgentDelegationMode.Explicit,
-    label: 'Selected agents only',
-    help: 'The agent can delegate only to the agents selected under Delegation targets.',
+    label: msg('Selected agents only'),
+    help: msg('The agent can delegate only to the agents selected under Delegation targets.'),
   },
   {
     value: AgentDelegationMode.AllVisibleAgents,
-    label: 'All visible agents',
-    help: 'Also offers the newest enabled agents of the tenant (up to the host limit) in addition to the selected ones. Access rules of each target still apply.',
+    label: msg('All visible agents'),
+    help: msg('Also offers the newest enabled agents of the organization (up to the server limit) in addition to the selected ones. Access rules of each target still apply.'),
   },
   {
     value: AgentDelegationMode.FirstLevelAgents,
-    label: 'First-level agents',
-    help: 'Replaces the selected list with the agents no other agent delegates to (the entry points of the tenant). Falls back to the selected list when the host has no topology resolver.',
+    label: msg('First-level agents'),
+    help: msg('Replaces the selected list with the agents no other agent delegates to (the entry points of the organization). Falls back to the selected list when the server has no topology resolver.'),
   },
 ];
 

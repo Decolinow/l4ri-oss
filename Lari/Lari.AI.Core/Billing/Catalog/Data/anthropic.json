@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "provider": "anthropic",
   "aliases": [],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-22",
   "currency": "USD",
   "sources": [
     "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -510,6 +510,30 @@
       "notes": "Cache hit is 0.05x input. Fast mode 8/40. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
     },
     {
+      "id": "claude-opus-5-6",
+      "displayName": "Claude Opus 5.6",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 4,
+        "per_1m_output_tokens": 20,
+        "per_1m_cache_read_tokens": 0.2,
+        "per_1m_cache_write_tokens": 5,
+        "per_1m_cache_write_1h_tokens": 8
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 2,
+            "per_1m_output_tokens": 10
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.05x input. Fast mode 8/40. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
       "id": "claude-sonnet-4",
       "displayName": "Claude Sonnet 4 (alias)",
       "kind": "chat",
@@ -656,6 +680,30 @@
     {
       "id": "claude-sonnet-5-5",
       "displayName": "Claude Sonnet 5.5",
+      "kind": "chat",
+      "status": "verified",
+      "prices": {
+        "per_1m_input_tokens": 2,
+        "per_1m_output_tokens": 10,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_cache_write_1h_tokens": 4
+      },
+      "variants": [
+        {
+          "name": "batch",
+          "prices": {
+            "per_1m_input_tokens": 1,
+            "per_1m_output_tokens": 5
+          }
+        }
+      ],
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "notes": "Cache hit is 0.05x input. Standard Claude API list price; US-only inference (inference_geo us) is 1.1x on 4.6 and later."
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6",
       "kind": "chat",
       "status": "verified",
       "prices": {

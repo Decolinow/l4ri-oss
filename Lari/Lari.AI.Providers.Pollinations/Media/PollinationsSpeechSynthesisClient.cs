@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Lari.AI.Core.Generation.Domain;
+using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.Pollinations.Configuration;
 using Lari.AI.Providers.Pollinations.Transport;
@@ -63,7 +64,8 @@ public sealed class PollinationsSpeechSynthesisClient : ISpeechSynthesisClient
             throw await PollinationsTransport.CreateExceptionAsync(response, "speech synthesis", timeout.Token).ConfigureAwait(false);
         }
 
-        var content = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
+        var content = await PollinationsMediaGuards.ReadBoundedAsync(
+            response.Content, options.MaxDownloadBytes, "speech", timeout.Token).ConfigureAwait(false);
         if (content.Length == 0)
         {
             throw new InvalidDataException("Pollinations returned empty speech content.");
@@ -75,7 +77,8 @@ public sealed class PollinationsSpeechSynthesisClient : ISpeechSynthesisClient
             contentType,
             "pollinations",
             request.ModelId ?? options.SpeechModel,
-            Content: content);
+            Content: content,
+            DurationSeconds: AudioDuration.TryReadSeconds(content, contentType));
     }
 
     private Uri BuildUri(string path)

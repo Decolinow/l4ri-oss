@@ -41,6 +41,9 @@ public sealed record BackgroundAction(
     /// <summary>The top-level run of the delegation tree <see cref="RunId"/> belongs to; null for a top-level run.</summary>
     public Guid? RootRunId { get; init; }
 
+    /// <summary>The permission ceiling of the run, applied when the action executes; null when none.</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
+
     /// <summary>The chat session of the run, when it had one.</summary>
     public string? SessionId { get; init; }
 
@@ -61,6 +64,12 @@ public sealed record BackgroundAction(
 
     /// <summary>The user that approved, rejected or cancelled the action.</summary>
     public string? DecidedBy { get; init; }
+
+    /// <summary>Display name of <see cref="UserId"/> when the action was recorded; filled by the first-party stores, cleared by erasure.</summary>
+    public string? UserName { get; init; }
+
+    /// <summary>Display name of <see cref="DecidedBy"/> when the decision was stored; filled by the first-party stores, cleared by erasure.</summary>
+    public string? DecidedByName { get; init; }
 
     /// <summary>When the decision was taken.</summary>
     public DateTimeOffset? DecidedAt { get; init; }
@@ -86,6 +95,15 @@ public sealed record BackgroundAction(
     /// <summary>A pointer to the full result in tool-output storage when it did not fit <see cref="Result"/>.</summary>
     public string? ResultReference { get; init; }
 
+    /// <summary>How far a running action says it is, 0 to 100, when its tool reported it (<see cref="BackgroundActionProgress"/>); null when it did not.</summary>
+    public int? ProgressPercent { get; init; }
+
+    /// <summary>The step a running action says it is on (redacted, at most <see cref="BackgroundActionProgress.MaxMessageLength"/> characters); null when none was reported.</summary>
+    public string? ProgressMessage { get; init; }
+
+    /// <summary>When the last progress was stored.</summary>
+    public DateTimeOffset? ProgressAt { get; init; }
+
     /// <summary>The failure text of a failed or interrupted attempt, redacted.</summary>
     public string? Error { get; init; }
 
@@ -103,6 +121,15 @@ public sealed record BackgroundAction(
 
     /// <summary>Grows with every claim. A write made under an older token (a replaced executor) is refused.</summary>
     public long FencingToken { get; init; }
+
+    /// <summary>When someone asked to cancel the action while it was running; null when nobody did.</summary>
+    public DateTimeOffset? CancelRequestedAt { get; init; }
+
+    /// <summary>Who asked to cancel the running action.</summary>
+    public string? CancelRequestedBy { get; init; }
+
+    /// <summary>The reason given with the request to cancel.</summary>
+    public string? CancelReason { get; init; }
 
     /// <summary>When the finished action is deleted by the cleanup sweep; null while it is not finished.</summary>
     public DateTimeOffset? RetainUntil { get; init; }
@@ -149,16 +176,22 @@ public sealed record BackgroundAction(
     public BackgroundAction Approve(string? decidedBy, string? reason, DateTimeOffset now)
     {
         Require(BackgroundActionStatus.PendingApproval, BackgroundActionStatus.Approved);
-        return MoveTo(BackgroundActionStatus.Approved) with { DecidedBy = decidedBy, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
+        return MoveTo(BackgroundActionStatus.Approved) with { DecidedBy = decidedBy, DecidedByName = null, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
     }
 
     /// <summary>A human denies the action: pending to rejected, terminal, arguments dropped. The tool never runs.</summary>
     public BackgroundAction Reject(string? decidedBy, string? reason, DateTimeOffset now, TimeSpan retention)
-        => MoveTo(BackgroundActionStatus.Rejected).Finish(now, retention) with { DecidedBy = decidedBy, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
+        => MoveTo(BackgroundActionStatus.Rejected).Finish(now, retention) with { DecidedBy = decidedBy, DecidedByName = null, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
 
-    /// <summary>Cancels an action that has not started: terminal, arguments dropped. Throws when the transition is not legal from the current state.</summary>
+    /// <summary>Asks the executor to stop a running action; the action stays running until the executor ends it.</summary>
+    public BackgroundAction RequestCancellation(string? requestedBy, string? reason, DateTimeOffset now)
+        => Status == BackgroundActionStatus.Running
+            ? this with { CancelRequestedAt = now, CancelRequestedBy = requestedBy, CancelReason = SensitiveText.StripControlCharacters(reason) }
+            : throw new InvalidBackgroundActionTransitionException(Id, Status, BackgroundActionStatus.Cancelled);
+
+    /// <summary>Cancels an action that has not started, or ends a running one that was stopped: terminal, arguments dropped. Throws when the transition is not legal from the current state.</summary>
     public BackgroundAction Cancel(string? decidedBy, string? reason, DateTimeOffset now, TimeSpan retention)
-        => MoveTo(BackgroundActionStatus.Cancelled).Finish(now, retention) with { DecidedBy = decidedBy, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
+        => MoveTo(BackgroundActionStatus.Cancelled).Finish(now, retention) with { DecidedBy = decidedBy, DecidedByName = null, DecidedAt = now, DecisionReason = SensitiveText.StripControlCharacters(reason) };
 
     /// <summary>A pending action reaches its expiry without a decision: terminal, arguments dropped.</summary>
     public BackgroundAction Expire(DateTimeOffset now, TimeSpan retention)
@@ -181,6 +214,32 @@ public sealed record BackgroundAction(
         => Status == BackgroundActionStatus.Running
             ? this with { LeaseExpiresAt = until }
             : throw new InvalidBackgroundActionTransitionException(Id, Status, BackgroundActionStatus.Running);
+
+    /// <summary>
+    /// Stores the progress a running tool reported: the percent clamped to 0..100 and the message without control characters (already
+    /// redacted by the caller) and cut to <see cref="BackgroundActionProgress.MaxMessageLength"/>. A report with no percent keeps the last
+    /// one; a report with no message keeps the last message. Throws <see cref="InvalidBackgroundActionTransitionException"/> unless the action is running.
+    /// </summary>
+    public BackgroundAction ReportProgress(int? percent, string? message, DateTimeOffset now)
+    {
+        if (Status != BackgroundActionStatus.Running)
+        {
+            throw new InvalidBackgroundActionTransitionException(Id, Status, BackgroundActionStatus.Running);
+        }
+
+        var text = SensitiveText.StripControlCharacters(message)?.Trim();
+        if (text is { Length: > BackgroundActionProgress.MaxMessageLength })
+        {
+            text = text[..BackgroundActionProgress.MaxMessageLength];
+        }
+
+        return this with
+        {
+            ProgressPercent = percent is { } value ? Math.Clamp(value, 0, 100) : ProgressPercent,
+            ProgressMessage = string.IsNullOrEmpty(text) ? ProgressMessage : text,
+            ProgressAt = now
+        };
+    }
 
     /// <summary>The tool finished: running to succeeded, terminal. The result is stored without control characters; the arguments are dropped.</summary>
     public BackgroundAction Succeed(string? result, bool truncated, string? resultReference, DateTimeOffset now, TimeSpan retention)

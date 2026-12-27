@@ -4,24 +4,90 @@
   "aliases": [
     "heygen-media"
   ],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-24",
   "currency": "USD",
   "sources": [
     "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
-    "https://developers.heygen.com/docs/pricing"
+    "https://developers.heygen.com/reference/create-video"
   ],
   "entries": [
+    {
+      "id": "avatar_iii",
+      "displayName": "HeyGen Avatar III (engine.type avatar_iii)",
+      "kind": "avatar",
+      "status": "unverified",
+      "unverifiedReason": "Checked 2026-12-24: HeyGen's public docs and help article give no readable per-engine rate for this engine.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
+      "asOf": "2026-12-24"
+    },
+    {
+      "id": "avatar_iv",
+      "displayName": "HeyGen Avatar IV (engine.type avatar_iv)",
+      "kind": "avatar",
+      "status": "verified",
+      "free": false,
+      "prices": {
+        "per_minute": 4.83
+      },
+      "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
+      "asOf": "2026-12-24",
+      "notes": "Digital twin and studio avatar rate (the higher one); photo avatar is $2.31 per minute."
+    },
+    {
+      "id": "avatar_v",
+      "displayName": "HeyGen Avatar V (engine.type avatar_v)",
+      "kind": "avatar",
+      "status": "unverified",
+      "unverifiedReason": "Checked 2026-12-24: HeyGen's public docs and help article give no readable per-engine rate for this engine.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
+      "asOf": "2026-12-24"
+    },
+    {
+      "id": "heygen-avatar-6",
+      "displayName": "HeyGen Avatar 6 (engine.type heygen-avatar-6)",
+      "kind": "avatar",
+      "status": "unverified",
+      "unverifiedReason": "Checked 2026-12-24: HeyGen's public docs and help article give no readable per-engine rate for this engine at every resolution (only 1080p is recorded).",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
+      "asOf": "2026-12-24"
+    },
+    {
+      "id": "heygen-avatar-6-turbo",
+      "displayName": "HeyGen Avatar 6 Turbo (engine.type heygen-avatar-6-turbo)",
+      "kind": "avatar",
+      "status": "unverified",
+      "unverifiedReason": "Checked 2026-12-24: HeyGen's public docs and help article give no readable per-engine rate for this engine.",
+      "free": false,
+      "prices": {},
+      "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
+      "asOf": "2026-12-24"
+    },
     {
       "id": "heygen-video",
       "displayName": "HeyGen talking avatar video (POST /v3/videos)",
       "kind": "avatar",
-      "status": "unverified",
-      "unverifiedReason": "Checked https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained on 2026-11-26: the article says the per-model pricing is in a table that is not in the retrievable page text, and https://developers.heygen.com/docs/pricing returned HTTP 404. HeyGen's own help articles and blog posts give conflicting figures for Avatar IV (about $4 per minute at 1080p, $3.00 per minute at $0.05 per second, $2.31 for a photo avatar and $4.83 for a digital twin), so no number is confirmable.",
+      "status": "verified",
       "free": false,
-      "prices": {},
+      "prices": {
+        "per_minute": 4.83
+      },
+      "scheduledPrices": [
+        {
+          "effectiveFrom": "2027-01-01",
+          "prices": {
+            "per_minute": 6.0
+          }
+        }
+      ],
       "sourceUrl": "https://help.heygen.com/en/articles/10060327-heygen-api-pricing-explained",
-      "notes": "Pay-as-you-go API credits purchased in USD, no plan needed; billed per second of generated output by avatar engine and type, same rate at 720p and 1080p; credits expire after 12 months. Unconfirmed candidates: Avatar IV photo about 2.31/min, Avatar IV digital twin/studio about 4.83/min (help center, via search snippet); not recorded as prices",
-      "asOf": "2026-11-26"
+      "asOf": "2026-12-24",
+      "notes": "Pay-as-you-go API credits in USD (article last updated 2026-12-15), billed per second of output. POST /v3/videos uses Avatar IV when no engine is sent (https://developers.heygen.com/reference/create-video), and Avatar 6 from 2027-01-01. Avatar IV: digital twin and studio avatar $4.83 per minute (recorded, the higher rate), photo avatar $2.31. Avatar 6 1080p: $6.00 per minute. Other engines selected by configuration have their own rates."
     }
   ]
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../../i18n';
 
 interface FrontendModuleBoundaryProps {
   moduleId: string;
@@ -24,10 +25,10 @@ export class FrontendModuleBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <section role="alert" className="module-fallback">
-          <h2>Module unavailable</h2>
-          <p>The {this.props.moduleId} module could not be loaded.</p>
+          <h2>{t('Module unavailable')}</h2>
+          <p>{t('The {module} module could not be loaded.', { module: this.props.moduleId })}</p>
           <button type="button" onClick={() => window.location.reload()}>
-            Reload module
+            {t('Reload module')}
           </button>
         </section>
       );

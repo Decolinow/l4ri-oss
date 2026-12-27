@@ -26,7 +26,14 @@ public sealed class LogRedactor
         "cancellationtoken",
     };
 
+    // Properties that carry a channel sender; their value is masked when it is a bare phone number.
+    private static readonly HashSet<string> PhoneNames = new(StringComparer.Ordinal)
+    {
+        "senderid", "recipientid", "externalconversationid", "waid", "phone", "phonenumber",
+    };
+
     private readonly bool _enabled;
+    private readonly bool _maskNumbers;
     private readonly IReadOnlyList<RedactionPatterns.Rule> _rules;
     private readonly Regex[] _customPatterns;
     private readonly HashSet<string> _extraDenied;
@@ -41,6 +48,7 @@ public sealed class LogRedactor
         options.Validate();
 
         _enabled = options.Enabled;
+        _maskNumbers = !options.DisabledPatterns.Contains("wa-number", StringComparer.OrdinalIgnoreCase);
         _rules = RedactionPatterns.CreateDefaults(
             new HashSet<string>(options.DisabledPatterns, StringComparer.OrdinalIgnoreCase));
         _customPatterns = options.PiiPatterns
@@ -155,7 +163,18 @@ public sealed class LogRedactor
     private LogEventPropertyValue RedactProperty(string name, LogEventPropertyValue value, int depth)
     {
         if (IsDeniedProperty(name)) return new ScalarValue(RedactionOptions.RedactedMarker);
+        if (IsPhoneProperty(name, value)) return new ScalarValue("[redacted:phone]");
         return RedactValue(value, depth);
+    }
+
+    private bool IsPhoneProperty(string name, LogEventPropertyValue value)
+    {
+        if (!_maskNumbers || value is not ScalarValue { Value: string or long } scalar) return false;
+        var normalized = Normalize(name);
+        if (!PhoneNames.Contains(normalized) || _allowed.Contains(normalized)) return false;
+
+        var digits = scalar.Value.ToString()!.TrimStart('+');
+        return digits.Length is >= 8 and <= 15 && digits.All(char.IsAsciiDigit);
     }
 
     private LogEventPropertyValue RedactValue(LogEventPropertyValue value, int depth)

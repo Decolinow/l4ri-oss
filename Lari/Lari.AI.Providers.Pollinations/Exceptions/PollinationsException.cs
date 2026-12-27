@@ -16,7 +16,9 @@ public enum PollinationsErrorCategory
     /// <summary>HTTP 502, 503 or 504: the model or the gateway is unavailable.</summary>
     ModelUnavailable,
     /// <summary>Any other failure status.</summary>
-    InternalError
+    InternalError,
+    /// <summary>The request is longer than the model's context window (HTTP 413, or a 400 that says so).</summary>
+    ContextLimitExceeded
 }
 
 /// <summary>A failed Pollinations HTTP call: the status code is the base <see cref="HttpRequestException.StatusCode"/>, the message holds the provider detail truncated to 500 characters.</summary>

@@ -6,15 +6,15 @@ groups:
     interval: 1m
     rules:
       - record: lari:container_cpu_cores:rate5m
-        expr: 'sum by (compose_project, service, pod) (rate(container_cpu_usage_seconds_total{service!="", service!="POD"}[5m]))'
+        expr: 'sum by (compose_project, service, pod) (rate(container_cpu_usage_seconds_total{service!="", service!="POD", service!~"(.*-)?kubelet"}[5m]))'
       - record: lari:container_memory_working_set_bytes:sum
-        expr: 'sum by (compose_project, service, pod) (container_memory_working_set_bytes{service!="", service!="POD"})'
+        expr: 'sum by (compose_project, service, pod) (container_memory_working_set_bytes{service!="", service!="POD", service!~"(.*-)?kubelet"})'
       - record: lari:container_cpu_limit_cores
-        expr: 'max by (compose_project, service, pod) (container_spec_cpu_quota{service!="", service!="POD"} / container_spec_cpu_period{service!="", service!="POD"} > 0)'
+        expr: 'max by (compose_project, service, pod) (container_spec_cpu_quota{service!="", service!="POD", service!~"(.*-)?kubelet"} / container_spec_cpu_period{service!="", service!="POD", service!~"(.*-)?kubelet"} > 0)'
       - record: lari:container_memory_limit_bytes
-        expr: 'max by (compose_project, service, pod) (container_spec_memory_limit_bytes{service!="", service!="POD"} > 0)'
+        expr: 'max by (compose_project, service, pod) (container_spec_memory_limit_bytes{service!="", service!="POD", service!~"(.*-)?kubelet"} > 0)'
       - record: lari:container_cpu_throttled:ratio5m
-        expr: 'sum by (compose_project, service, pod) (rate(container_cpu_cfs_throttled_periods_total{service!="", service!="POD"}[5m])) / sum by (compose_project, service, pod) (rate(container_cpu_cfs_periods_total{service!="", service!="POD"}[5m]))'
+        expr: 'sum by (compose_project, service, pod) (rate(container_cpu_cfs_throttled_periods_total{service!="", service!="POD", service!~"(.*-)?kubelet"}[5m])) / sum by (compose_project, service, pod) (rate(container_cpu_cfs_periods_total{service!="", service!="POD", service!~"(.*-)?kubelet"}[5m]))'
       - record: lari:container_cpu_request_cores
         expr: 'max by (compose_project, service, pod) (label_replace(label_replace(kube_pod_container_resource_requests{resource="cpu"}, "service", "$1", "container", "(.+)"), "compose_project", "$1", "namespace", "(.+)"))'
       - record: lari:container_memory_request_bytes

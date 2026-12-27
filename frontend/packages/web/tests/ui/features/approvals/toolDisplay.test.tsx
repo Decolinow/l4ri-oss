@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ToolNameText, toolDisplay, toolLabel } from '../../../../dist/features/approvals/toolDisplay.js';
 import { overrideAuthor } from '../../../../dist/features/admin-pricing/pricingModel.js';
@@ -46,4 +46,9 @@ describe('LariDateTimeCell', () => {
     const empty = render(<LariDateTimeCell value={null} />);
     expect(empty.container.textContent).toBe('—');
   });
+});
+
+test('a delegation is named after the agent it hands the work to', () => {
+  expect(toolLabel('delegate_to_QA Chat Api')).toBe('Delegate to QA Chat Api');
+  expect(toolLabel('delegate_to_Research_Desk')).toBe('Delegate to Research Desk');
 });

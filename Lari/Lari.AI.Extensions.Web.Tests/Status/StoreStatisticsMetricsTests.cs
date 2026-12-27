@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Lari.AI.Core.Status.Domain;
 using Lari.AI.Core.Status.Ports;
@@ -8,7 +9,7 @@ using Xunit;
 
 namespace Lari.AI.Extensions.Web.Tests.Status;
 
-/// <summary><c>lari.store.size_bytes</c> and <c>lari.store.objects</c> read the cached figures and never trigger a collection.</summary>
+/// <summary><c>lari.store.size_bytes</c> and <c>lari.store.objects</c> read the cached figures, which the running host collects on its own; a scrape never does.</summary>
 public sealed class StoreStatisticsMetricsTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 26, 10, 0, 0, TimeSpan.Zero);
@@ -68,7 +69,7 @@ public sealed class StoreStatisticsMetricsTests
             });
 
     [Fact]
-    public async Task BeforeTheStorageViewWasCollected_NothingIsReportedAndNothingIsCollected()
+    public async Task BeforeAnyCollection_NothingIsReportedAndAScrapeCollectsNothing()
     {
         var mongo = new FakeStore("mongodb", ("storageSize", 1000, StorageUnit.Bytes));
         await using var provider = Host(new FakeClock(Start), mongo);
@@ -125,5 +126,78 @@ public sealed class StoreStatisticsMetricsTests
         clock.Advance(TimeSpan.FromHours(2));
 
         Assert.Empty(Collect(meter));
+    }
+
+    [Fact]
+    public async Task ARunningHostCollectsOnItsOwn_SoTheFiguresDoNotWaitForSomeoneToOpenTheStorageView()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var clock = new ManualClock(Start);
+        var mongo = new FakeStore("mongodb", ("storageSize", 1000, StorageUnit.Bytes));
+        await using var provider = StatusTestHost.Build(
+            [],
+            new Dictionary<string, string?> { ["System:Status:StorageCacheSeconds"] = "600" },
+            clock,
+            services =>
+            {
+                services.RemoveAll<IStorageStatisticsSource>();
+                services.AddSingleton<IStorageStatisticsSource>(mongo);
+            });
+        using var meter = new Meter("store-stats-test-" + Guid.NewGuid());
+        using var metrics = new StoreStatisticsMetrics(provider.GetRequiredService<StorageStatusService>(), meter);
+
+        await metrics.StartAsync(cancellation);
+        Assert.Equal(0, mongo.Calls);
+
+        await clock.FireNextTimerAsync(cancellation);
+        await UntilAsync(() => Collect(meter).Count == 1, cancellation);
+
+        clock.Advance(TimeSpan.FromSeconds(600));
+        await clock.FireNextTimerAsync(cancellation);
+        await UntilAsync(() => mongo.Calls == 2, cancellation);
+
+        await metrics.StopAsync(cancellation);
+    }
+
+    private static async Task UntilAsync(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 500 && !condition(); attempt++) await Task.Delay(10, cancellationToken);
+        Assert.True(condition());
+    }
+
+    /// <summary>A clock whose timers fire only when the test says so.</summary>
+    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
+    {
+        private readonly ConcurrentQueue<Action> _timers = new();
+        private DateTimeOffset _now = start;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _timers.Enqueue(() => callback(state));
+            return new Stopped();
+        }
+
+        public async Task FireNextTimerAsync(CancellationToken cancellationToken)
+        {
+            Action? fire = null;
+            for (var attempt = 0; attempt < 500 && !_timers.TryDequeue(out fire); attempt++) await Task.Delay(10, cancellationToken);
+            Assert.NotNull(fire);
+            fire();
+        }
+
+        private sealed class Stopped : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }

@@ -23,6 +23,30 @@ public sealed class ChatModelDescriptionSuggestionServiceTests
         Assert.Equal(["thirty days", "original receipt"], result.Evidence);
     }
 
+    private sealed class BlockedGate : Lari.AI.Core.Billing.Ports.IModelCallUsageRecorder
+    {
+        public ValueTask<IAsyncDisposable> BeginCallAsync(
+            Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose purpose, long estimatedTokens, CancellationToken cancellationToken = default)
+            => throw new Lari.AI.Core.Billing.Domain.SupportingCallBlockedException(purpose, "budget used up");
+
+        public ValueTask RecordAsync(
+            Lari.AI.Core.Billing.Domain.EmbeddingUsagePurpose purpose, string? provider, string? model, UsageDetails? usage,
+            CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task GenerateAsync_UsedUpBudget_FailsAsABudgetErrorWithoutCallingTheModel()
+    {
+        var client = new FakeChatClient("{}");
+        var service = new ChatModelDescriptionSuggestionService(new FakeChatClientProvider(client), budgetGate: new BlockedGate());
+
+        var error = await Assert.ThrowsAsync<Lari.AI.Core.Shared.Errors.LariException>(() => service.GenerateAsync(
+            "tenant-a", "content", "title", [], 500, null, 6000, TestContext.Current.CancellationToken).AsTask());
+
+        Assert.Equal(Lari.AI.Core.Shared.Errors.LariErrorCategory.BudgetExceeded, error.Category);
+        Assert.Equal(0, client.Calls);
+    }
+
     [Fact]
     public async Task GenerateAsync_ResponseWrappedInMarkdownFence_StillParses()
     {
@@ -126,11 +150,19 @@ public sealed class ChatModelDescriptionSuggestionServiceTests
 
     private sealed class FakeChatClient(string response) : IChatClient
     {
+        public int Calls { get; private set; }
+
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
-            => Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, response)));
+            => Task.FromResult(CountedResponse());
+
+        private ChatResponse CountedResponse()
+        {
+            Calls++;
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, response));
+        }
 
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,

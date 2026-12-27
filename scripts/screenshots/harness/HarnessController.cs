@@ -9,9 +9,29 @@ using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+
+[assembly: HostingStartup(typeof(Lari.AI.Api.LocalEcho.HarnessStartup))]
 
 namespace Lari.AI.Api.LocalEcho;
+
+/// <summary>
+/// Replaces the outbound HTTP client of API tools with the stub handler, so Program.cs stays untouched. It runs when the process starts with
+/// <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES=Lari.AI.Api</c>. The framework registers its own client with <c>TryAdd</c>, so this registration wins whether the
+/// startup assembly runs before or after it.
+/// </summary>
+public sealed class HarnessStartup : IHostingStartup
+{
+    public void Configure(IWebHostBuilder builder)
+        => builder.ConfigureServices(services =>
+        {
+            services.AddSingleton(
+                Lari.AI.Runtime.Security.OutboundHttpClients.FromUnguarded(new HttpClient(new HarnessStubHandler(), disposeHandler: false)));
+            Console.Error.WriteLine("harness: the outbound HTTP client of API tools is the stub handler");
+        });
+}
 
 public sealed class HarnessStubHandler : HttpMessageHandler
 {

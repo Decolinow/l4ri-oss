@@ -70,7 +70,7 @@ public sealed class CoreApiAgentProviderOptionsJourneyTests
             Assert.True(!parameter.IsReadOnly, label);
             Assert.True(parameter.Type is not null, label);
             Assert.True(parameter.Type is not (Lari.AI.Core.Modules.Domain.ModuleParameterType.Url or Lari.AI.Core.Modules.Domain.ModuleParameterType.Secret), label);
-            Assert.DoesNotMatch("(Key|Secret|Password|Credential|Url|Endpoint|Host|Token(?!s))", parameter.Name);
+            Assert.DoesNotMatch("(Key|Secret|Password|Credential|Url|Endpoint|Host|Token(?!s|Counting))", parameter.Name);
             Assert.True(AgentProviderOptions.IsOverridable(parameter), label);
         }
     }
@@ -181,25 +181,61 @@ public sealed class CoreApiAgentProviderOptionsJourneyTests
         var agentId = created.RootElement.GetProperty("id").GetGuid();
 
         // Same request without the member, other provider: the openrouter settings do not follow.
-        var moved = await Put(tenant.Client, agentId, Payload("switcher", null, provider: "anthropic", model: "claude-test"), ct);
+        var moved = await Put(tenant.Client, agentId, Payload("switcher", null, provider: "anthropic", model: "claude-opus-5-5"), ct);
         Assert.True(moved.StatusCode == HttpStatusCode.OK, await moved.Content.ReadAsStringAsync(ct));
         Assert.Empty((await GetAsync(tenant.Client, agentId, ct)).GetProperty("providerOptions").EnumerateObject());
 
         // The anthropic descriptor offers prompt caching, validated by its own typed rules.
         var caching = await Put(
             tenant.Client, agentId,
-            Payload("switcher", new() { ["PromptCaching"] = "true", ["CacheTtl"] = "1H" }, provider: "anthropic", model: "claude-test"), ct);
+            Payload("switcher", new() { ["PromptCaching"] = "true", ["CacheTtl"] = "1H" }, provider: "anthropic", model: "claude-opus-5-5"), ct);
         Assert.True(caching.StatusCode == HttpStatusCode.OK, await caching.Content.ReadAsStringAsync(ct));
         var stored = (await GetAsync(tenant.Client, agentId, ct)).GetProperty("providerOptions");
         Assert.Equal("true", stored.GetProperty("PromptCaching").GetString());
         Assert.Equal("1h", stored.GetProperty("CacheTtl").GetString());
 
         var badEnum = await Put(
-            tenant.Client, agentId, Payload("switcher", new() { ["CacheTtl"] = "2h" }, provider: "anthropic", model: "claude-test"), ct);
+            tenant.Client, agentId, Payload("switcher", new() { ["CacheTtl"] = "2h" }, provider: "anthropic", model: "claude-opus-5-5"), ct);
         Assert.Equal(HttpStatusCode.BadRequest, badEnum.StatusCode);
     }
 
-    private static object Payload(string name, Dictionary<string, string>? providerOptions, string provider = "openrouter", string model = "openai/gpt-4o-mini") => new
+    [Fact]
+    public async Task SavingSamplingSettingsTheModelDoesNotTakeSaysSoAndStillSaves()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var tenant = await CoreApiTestTenant.CreateAsync(factory);
+        var ct = TestContext.Current.CancellationToken;
+        using (var anthropic = await tenant.Client.PutAsJsonAsync("/api/admin/modules/anthropic", new { isEnabled = true }, ct))
+        {
+            Assert.Equal(HttpStatusCode.OK, anthropic.StatusCode);
+        }
+
+        object Agent(float? temperature) => new
+        {
+            name = "sampled",
+            description = "Sampling test agent",
+            chatClientName = "anthropic",
+            modelId = "claude-sonnet-5-5",
+            isEnabled = true,
+            toolNames = Array.Empty<string>(),
+            knowledgeBases = Array.Empty<string>(),
+            temperature
+        };
+
+        using var create = await tenant.Client.PostAsJsonAsync("/api/admin/agents", Agent(0.3f), ct);
+        Assert.True(create.StatusCode == HttpStatusCode.Created, await create.Content.ReadAsStringAsync(ct));
+        using var created = JsonDocument.Parse(await create.Content.ReadAsStringAsync(ct));
+        var warning = Assert.Single(created.RootElement.GetProperty("warnings").EnumerateArray()).GetString()!;
+        Assert.Contains("claude-sonnet-5-5", warning);
+        Assert.Contains("temperature", warning, StringComparison.OrdinalIgnoreCase);
+
+        using var cleared = await Put(tenant.Client, created.RootElement.GetProperty("id").GetGuid(), Agent(null), ct);
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        using var updated = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync(ct));
+        Assert.Empty(updated.RootElement.GetProperty("warnings").EnumerateArray());
+    }
+
+    private static object Payload(string name,Dictionary<string, string>? providerOptions, string provider = "openrouter", string model = "openai/gpt-4o-mini") => new
     {
         name,
         description = "Provider options test agent",

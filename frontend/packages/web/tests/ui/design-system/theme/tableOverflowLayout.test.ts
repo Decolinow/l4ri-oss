@@ -27,15 +27,15 @@ describe('admin list tables do not scroll sideways at 1280 and 1440 pixels', () 
     expect(declarations('.rag-workspace .entity-table__title')['max-width']).toBeDefined();
   });
 
-  test('the agents table clamps its description, the audit table its detail and the placeholders table its description', () => {
-    expect(read('features/admin-agents/AgentsTab.tsx')).toMatch(/<LariClampedText text=\{agent\.description\}[^>]*maxWidth=\{\d+\}/);
+  test('the agents table clamps its description, the audit table its detail and the placeholders table wraps the whole description', () => {
+    expect(read('features/admin-agents/AgentListPanel.tsx')).toMatch(/<LariClampedText text=\{catalogDescription\(agent\.description\)\}[^>]*maxWidth=\{\d+\}/);
     expect(read('features/admin-security-audit/AuditDetailCell.tsx')).toMatch(/<LariClampedText text={view.text}/);
-    expect(read('features/admin-placeholders/PlaceholdersAdminPanel.tsx')).toMatch(/<LariClampedText text=\{placeholder\.description\}/);
+    expect(read('features/admin-placeholders/PlaceholdersAdminPanel.tsx')).toMatch(/<Typography\.Text>\{t\(placeholder\.description \?\? .{2}\)\}<\/Typography\.Text>/);
   });
 
   test('the agents table keeps a Status column (Enabled or Disabled)', () => {
-    const source = read('features/admin-agents/AgentsTab.tsx');
-    expect(source).toMatch(/header: 'Status'/);
+    const source = read('features/admin-agents/AgentListPanel.tsx');
+    expect(source).toMatch(/header: t\('Status'\)/);
     expect(source).toMatch(/agent\.isEnabled \? 'Enabled' : 'Disabled'/);
   });
 

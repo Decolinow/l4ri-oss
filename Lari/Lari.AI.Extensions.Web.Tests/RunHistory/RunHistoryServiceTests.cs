@@ -17,6 +17,19 @@ public sealed class RunHistoryServiceTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public void TheBrandFilterIsTrimmedNarrowsTheQueryAndIsNamedInTheAudit()
+    {
+        var history = new RunHistoryService(new Mock<IRunStore>().Object, new Mock<IAgentRegistry>().Object, new RunCursorProtector(null));
+        var filters = new RunHistoryFilters { BrandId = " acme ", Count = "exact" };
+
+        var (query, error) = history.BuildQuery(filters, "t", ownerUserId: null, mayChooseOwner: true);
+
+        Assert.Null(error);
+        Assert.Equal("acme", query!.BrandId);
+        Assert.Contains("brandId", RunHistoryService.SetFilterNames(filters));
+    }
+
+    [Fact]
     public async Task AFullPageAsksTheStoreForChildrenOnceAndTheLedgerForCostOnce()
     {
         var agent = new AgentId(Guid.NewGuid());
@@ -48,6 +61,53 @@ public sealed class RunHistoryServiceTests
         // One agent on the page: one registry lookup, not fifty.
         registry.Verify(r => r.GetAsync(It.IsAny<AgentId>(), It.IsAny<string>(), It.IsAny<AgentVersionId?>(), It.IsAny<CancellationToken>()), Times.Once);
         Assert.NotNull(body);
+    }
+
+    [Fact]
+    public async Task ARestrictedReaderIsNotHandedAnEmptyPageThatPromisesMore()
+    {
+        AgentRun Run(string brand) => new(AgentRunId.Create(), new AgentId(Guid.NewGuid()), new AgentVersionId(Guid.NewGuid()), AgentRunState.Completed, "input", "t", At)
+        {
+            UserId = "u",
+            BrandId = brand
+        };
+        var next = RunSearchCursor.After(Run("other"), new RunSearchQuery("t").Sort);
+        var store = new Mock<IRunStore>();
+        store.SetupSequence(s => s.SearchAsync(It.IsAny<RunSearchQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RunSearchPage([Run("other")], next))
+            .ReturnsAsync(new RunSearchPage([Run("mine")], null));
+        store.Setup(s => s.CountChildRunsAsync("t", It.IsAny<IReadOnlyCollection<AgentRunId>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<Guid, int>());
+        var history = new RunHistoryService(store.Object, new Mock<IAgentRegistry>().Object, new RunCursorProtector());
+
+        var (body, returned) = await history.ListAsync(new RunSearchQuery("t"), Ct, run => ValueTask.FromResult(run.BrandId == "mine"));
+
+        Assert.Equal(1, returned);
+        Assert.False(System.Text.Json.JsonSerializer.SerializeToElement(body).GetProperty("hasMore").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(AgentRunState.Running, 4, true)]
+    [InlineData(AgentRunState.Running, 2, false)]
+    [InlineData(AgentRunState.Running, null, true)]
+    [InlineData(AgentRunState.WaitingForApproval, 60, false)]
+    public async Task ARunningRunWhoseWorkerStoppedReportingIsMarkedOverdue(AgentRunState state, int? heartbeatMinutesAgo, bool overdue)
+    {
+        var run = new AgentRun(AgentRunId.Create(), new AgentId(Guid.NewGuid()), new AgentVersionId(Guid.NewGuid()), state, "input", "t", At.AddHours(-2))
+        {
+            UserId = "u",
+            LastHeartbeatAt = heartbeatMinutesAgo is { } minutes ? At.AddMinutes(-minutes) : null
+        };
+        var store = new Mock<IRunStore>();
+        store.Setup(s => s.SearchAsync(It.IsAny<RunSearchQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(new RunSearchPage([run], null));
+        store.Setup(s => s.CountChildRunsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<AgentRunId>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<Guid, int>());
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(c => c.GetUtcNow()).Returns(At);
+        var history = new RunHistoryService(store.Object, new Mock<IAgentRegistry>().Object, new RunCursorProtector(), timeProvider: clock.Object);
+
+        var (body, _) = await history.ListAsync(new RunSearchQuery("t"), Ct);
+
+        var item = System.Text.Json.JsonSerializer.SerializeToElement(body).GetProperty("items")[0];
+        Assert.Equal(overdue, item.GetProperty("heartbeatOverdue").GetBoolean());
     }
 
     [Fact]

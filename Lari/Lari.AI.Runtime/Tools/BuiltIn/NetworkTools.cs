@@ -1,6 +1,8 @@
 ﻿using System.Net;
 using Lari.AI.Core.Tools.Domain;
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Tools.Ports;
+using Lari.AI.Runtime.Security;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel;
 using System.Text;
@@ -10,7 +12,7 @@ namespace Lari.AI.Runtime.Tools.BuiltIn;
 /// <summary>
 /// Basic network tools for AI agents to interact with web services.
 /// </summary>
-public class NetworkTools(HttpClient httpClient, ILogger<NetworkTools>? logger = null)
+public class NetworkTools(OutboundHttpClients clients, ILogger<NetworkTools>? logger = null)
 {
     /// <summary>
     /// Upper bound on the bytes read from a fetched body. Larger bodies are
@@ -18,19 +20,21 @@ public class NetworkTools(HttpClient httpClient, ILogger<NetworkTools>? logger =
     /// </summary>
     public const int MaxResponseBytes = 1024 * 1024;
 
-    private const string TruncationMarker = "\n[Content truncated: the response exceeded the size limit.]";
+    private const string TruncationMarker = "\n[Content truncated: the response was larger than the 1 MiB this tool reads, so only the first 1 MiB is shown.]";
     private const int MaxRedirects = 5;
     private const string GenericNetworkError = "Network error: the URL could not be fetched.";
     private const string GenericError = "Error: the URL could not be fetched.";
 
-    private readonly HttpClient _httpClient = httpClient;
+    private readonly HttpClient _httpClient = clients.ModelSupplied;
     private readonly ILogger<NetworkTools>? _logger = logger;
 
     /// <summary>The <c>fetch_url_content</c> tool: fetches the text of an http or https address.</summary>
-    [Description("Fetches the text content of a URL (HTML, JSON, or plain text).")]
-    [LariTool("fetch_url_content", Annotation = "Fetching ${url}", Risk = ToolRisk.ReadOnly)]
+    [Description("Fetches the content of a URL (HTML, JSON, or plain text). An HTML page is returned as its readable text (title, body and links) without scripts or markup; set raw to true to get the HTML source instead.")]
+    [LariTool("fetch_url_content", Annotation = "Fetching ${url}", Risk = ToolRisk.ReadOnly,
+        RequiredPermissions = [LariPermissions.ToolsExecute])]
     public async Task<string> FetchUrlContentAsync(
         [Description("The absolute URL to fetch content from (http/https).")] string url,
+        [Description("Set to true to get the raw HTML source of a page instead of its readable text. Defaults to false.")] bool raw = false,
         CancellationToken cancellationToken = default)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
@@ -79,7 +83,18 @@ public class NetworkTools(HttpClient httpClient, ILogger<NetworkTools>? logger =
                 throw new ToolExecutionException(ToolErrorCodes.ToolError, GenericNetworkError);
             }
 
-            return await ReadBoundedTextAsync(finalResponse.Content, cancellationToken);
+            if (finalResponse.Content.Headers.ContentType?.MediaType is { } mediaType && !IsTextual(mediaType))
+            {
+                // A PDF, an image or an archive decoded as UTF-8 is unreadable text: say what arrived instead.
+                throw new ToolExecutionException(
+                    ToolErrorCodes.ToolError,
+                    $"Error: the URL returned {SafeMediaType(mediaType)}, which is not text. This tool reads HTML, plain text, JSON and XML.");
+            }
+
+            var text = await ReadBoundedTextAsync(finalResponse.Content, cancellationToken);
+            return !raw && HtmlTextExtractor.LooksLikeHtml(finalResponse.Content.Headers.ContentType?.MediaType, text)
+                ? HtmlTextExtractor.Extract(text)
+                : text;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -100,6 +115,24 @@ public class NetworkTools(HttpClient httpClient, ILogger<NetworkTools>? logger =
             _logger?.LogError(ex, "fetch_url_content failed for {Scheme}://{Host}.", uri.Scheme, uri.Host);
             throw new ToolExecutionException(ToolErrorCodes.ToolError, GenericError);
         }
+    }
+
+    private static bool IsTextual(string mediaType)
+    {
+        var type = mediaType.Trim().ToLowerInvariant();
+        return type.StartsWith("text/", StringComparison.Ordinal)
+            || type.EndsWith("+json", StringComparison.Ordinal)
+            || type.EndsWith("+xml", StringComparison.Ordinal)
+            || type is "application/json" or "application/xml" or "application/xhtml+xml" or "application/javascript"
+                or "application/x-javascript" or "application/ecmascript" or "application/x-ndjson" or "application/yaml"
+                or "application/x-yaml" or "application/x-www-form-urlencoded" or "application/octet-stream";
+    }
+
+    // The type comes from the remote server: keep only a short token of safe characters in the message.
+    private static string SafeMediaType(string mediaType)
+    {
+        var safe = new string(mediaType.Where(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '+' or '.' or '-').Take(60).ToArray());
+        return safe.Length == 0 ? "a binary type" : safe;
     }
 
     private static bool IsRedirect(HttpStatusCode status)
@@ -131,8 +164,16 @@ public class NetworkTools(HttpClient httpClient, ILogger<NetworkTools>? logger =
             buffer.Write(chunk, 0, read);
         }
 
-        var text = ResolveEncoding(content.Headers.ContentType?.CharSet)
-            .GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        var encoding = ResolveEncoding(content.Headers.ContentType?.CharSet);
+        if (encoding is UTF8Encoding && buffer.GetBuffer().AsSpan(0, (int)Math.Min(buffer.Length, 4_096)).Contains((byte)0))
+        {
+            // A NUL byte never occurs in text: the body is binary whatever its declared type says (for example a zip served as octet-stream).
+            throw new ToolExecutionException(
+                ToolErrorCodes.ToolError,
+                "Error: the URL returned binary content, which is not text. This tool reads HTML, plain text, JSON and XML.");
+        }
+
+        var text = encoding.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
         return truncated ? text + TruncationMarker : text;
     }
 

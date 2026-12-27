@@ -111,12 +111,16 @@ beforeEach(() => {
   chatMocks.startRun.mockImplementation(async () => ({ runId: 'run-1', sessionId: 'brand-new-session' }));
 });
 
+/** Opens the overflow menu of a conversation row and chooses an entry. */
+async function chooseRowAction(name: string, action: RegExp) {
+  fireEvent.click(await screen.findByRole('button', { name: `More actions for ${name}` }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+}
+
 test('renames a conversation from its row: the dialog saves the trimmed name and the list and the focus follow', async () => {
   render(<Harness />);
 
-  const renameButton = await screen.findByRole('button', { name: 'Rename Old name' });
-  renameButton.focus();
-  fireEvent.click(renameButton);
+  await chooseRowAction('Old name', /Rename/);
 
   const dialog = await screen.findByRole('dialog');
   const input = within(dialog).getByRole('textbox', { name: /Name/ });
@@ -131,16 +135,15 @@ test('renames a conversation from its row: the dialog saves the trimmed name and
   });
 
   await waitFor(() => expect(patchCalls).toEqual([{ path: '/api/lari/Sessions/s1', body: { title: 'New name' } }]));
-  expect(await screen.findByRole('button', { name: 'Rename New name' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Delete New name' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'More actions for New name' })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  // Closing the dialog gives the focus back to the control that opened it.
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rename New name' })));
+  // Closing the dialog gives the focus back to the row's menu button.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions for New name' })));
 });
 
 test('the rename dialog submits with Enter and does not allow a blank or an over-long name', async () => {
   render(<Harness />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Rename Old name' }));
+  await chooseRowAction('Old name', /Rename/);
   const dialog = await screen.findByRole('dialog');
   const input = within(dialog).getByRole('textbox', { name: /Name/ });
 
@@ -163,7 +166,7 @@ test('the rename dialog submits with Enter and does not allow a blank or an over
 test("shows the API's refusal inside the rename dialog and keeps it open with the typed name", async () => {
   patchResponse = () => jsonResponse({ message: 'The conversation name can have at most 120 characters.' }, false, 400);
   render(<Harness />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Rename Old name' }));
+  await chooseRowAction('Old name', /Rename/);
   const dialog = await screen.findByRole('dialog');
   const input = within(dialog).getByRole('textbox', { name: /Name/ });
   fireEvent.change(input, { target: { value: 'Another name' } });
@@ -176,12 +179,12 @@ test("shows the API's refusal inside the rename dialog and keeps it open with th
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(input).toHaveValue('Another name');
   // The list keeps the old name.
-  expect(screen.getByRole('button', { name: 'Rename Old name' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'More actions for Old name' })).toBeInTheDocument();
 });
 
 test('Cancel closes the rename dialog without a request', async () => {
   render(<Harness />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Rename Old name' }));
+  await chooseRowAction('Old name', /Rename/);
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -238,7 +241,7 @@ test('deleting the open conversation replaces the address with the new-conversat
   render(<Harness initial="s1" />);
   expect(await screen.findByText('Answer of the first chat.')).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Delete Old name' }));
+  await chooseRowAction('Old name', /Delete/);
   const confirmDialog = await screen.findByRole('dialog');
   await act(async () => {
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }));
@@ -259,8 +262,9 @@ test('an address that names a conversation that does not exist shows the not-fou
   // The welcome cards step aside and the composer is a new conversation.
   expect(screen.queryByText('Explore the framework')).not.toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
-  // The 404 is an expected answer, not a logged error (antd's own deprecation warnings are not ours).
-  expect(consoleError.mock.calls.map((c) => String(c[0])).filter((line) => !line.includes('[antd:'))).toEqual([]);
+  // The 404 is an expected answer, not a logged error. antd's deprecation warnings are not ours, and the hub connection
+  // an earlier test left behind may fail at any moment, because no hub listens here.
+  expect(consoleError.mock.calls.map((c) => String(c[0])).filter((line) => !line.includes('[antd:') && !line.includes('Failed to start the connection'))).toEqual([]);
 
   fireEvent.click(within(screen.getByText('Conversation not found').closest('.chat-not-found') as HTMLElement).getByRole('button', { name: 'New conversation' }));
   await waitFor(() => expect(screen.queryByText('Conversation not found')).not.toBeInTheDocument());
@@ -293,4 +297,36 @@ test('while a run is in progress the chat keeps its conversation and puts the ad
 
   await waitFor(() => expect(sessionChanges).toEqual([[null, { replace: true }]]));
   expect(requested.some((entry) => entry.includes('/Sessions/s2/history'))).toBe(false);
+});
+
+test('pins and archives a conversation from its row, then reads the list again', async () => {
+  render(<Harness />);
+
+  await chooseRowAction('Old name', /^Pin/);
+  await waitFor(() => expect(patchCalls).toEqual([{ path: '/api/lari/Sessions/s1', body: { pinned: true } }]));
+  await waitFor(() => expect(requested.filter((entry) => entry === 'GET /api/lari/Sessions')).toHaveLength(2));
+
+  await chooseRowAction('Second chat', /Archive/);
+  await waitFor(() => expect(patchCalls[1]).toEqual({ path: '/api/lari/Sessions/s2', body: { archived: true } }));
+});
+
+test('shows the archived conversations on request and restores one', async () => {
+  render(<Harness />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Show archived' }));
+  await waitFor(() => expect(requested).toContain('GET /api/lari/Sessions?archived=true'));
+  expect(await screen.findByRole('button', { name: 'Back to conversations' })).toBeInTheDocument();
+});
+
+test('rates an answer of a run, shows the stored rating and takes it back', async () => {
+  history.s1 = [{ id: 'm1', role: 'assistant', content: 'Rated answer.', runId: 'run-9', feedback: 'down', createdAt: '2026-01-02T00:00:00Z' }];
+  render(<Harness initial="s1" />);
+
+  const down = await screen.findByRole('button', { name: 'Bad answer' });
+  expect(down).toHaveAttribute('aria-pressed', 'true');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Good answer' }));
+  await waitFor(() => expect(requested).toContain('PUT /api/lari/Sessions/s1/runs/run-9/feedback'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Good answer' })).toHaveAttribute('aria-pressed', 'true'));
+  expect(down).toHaveAttribute('aria-pressed', 'false');
 });

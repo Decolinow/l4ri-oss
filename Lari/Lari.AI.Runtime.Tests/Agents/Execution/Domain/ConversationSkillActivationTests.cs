@@ -11,6 +11,7 @@ using Lari.AI.Runtime.Conversations.Infrastructure.InMemory;
 using Lari.AI.Runtime.Identity.Authorization;
 using Lari.AI.Runtime.Providers.Application;
 using Lari.AI.Runtime.Runs.Infrastructure.InMemory;
+using Lari.AI.Runtime.Skills.Application;
 using Lari.AI.Runtime.Skills.Infrastructure.InMemory;
 using Lari.AI.Runtime.Tools.BuiltIn;
 using Lari.AI.Runtime.Tools.Infrastructure.InMemory;
@@ -31,6 +32,8 @@ public sealed class ConversationSkillActivationTests
 {
     private const string TenantId = "tenant-a";
     private const string UserId = "user-a";
+
+    private static readonly string[] MemoryPermissions = [LariPermissions.ToolsExecute, "memory.search"];
 
     private static SkillDefinition Skill(string key, int version, params string[] allowedTools) => new()
     {
@@ -61,6 +64,23 @@ public sealed class ConversationSkillActivationTests
         Assert.Equal("skill.one", entry.GetProperty("skillKey").GetString());
         Assert.Equal(["tool_one"], entry.GetProperty("grantedToolNames").EnumerateArray().Select(item => item.GetString()));
         Assert.Empty(data.RootElement.GetProperty("dropped").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task APreActivatedSkill_IsActiveFromTheFirstModelCall_WithItsInstructionsAndTools_AndNoReadSkillRound()
+    {
+        var h = await Harness.CreateAsync(
+            [Final()],
+            [Skill("skill.one", 1, "tool_one"), Skill("skill.two", 1, "tool_two")]);
+        h.ReplaceBindings(new AgentSkillBinding("skill.one") { PreActivated = true }, new AgentSkillBinding("skill.two"));
+
+        await h.RunAsync(null);
+
+        var first = Assert.Single(h.Requests);
+        Assert.Contains("Instructions of skill.one.", first.System, StringComparison.Ordinal);
+        Assert.DoesNotContain("Instructions of skill.two.", first.System, StringComparison.Ordinal);
+        Assert.Contains("tool_one", h.ToolLists[0]);
+        Assert.DoesNotContain("tool_two", h.ToolLists[0]);
     }
 
     [Fact]
@@ -159,21 +179,34 @@ public sealed class ConversationSkillActivationTests
     }
 
     [Fact]
-    public async Task TheCap_RefusesTheSkillOverTheLimit_WithoutAnActivatedEvent_AndKeepsTheToolListUnchanged()
+    public async Task TheCap_UnloadsTheOldestSkillOfAnEarlierRun_SoANewSkillCanLoad()
     {
         var h = await Harness.CreateAsync(
             [ReadSkill("skill.one"), Final(), ReadSkill("skill.two"), Final()],
             [Skill("skill.one", 1, "tool_one"), Skill("skill.two", 1, "tool_two")],
             limits: new RuntimeLimits(MaxActiveSkillsPerConversation: 1));
 
-        var first = await h.RunAsync(h.NewSession());
+        await h.RunAsync(h.NewSession());
         var second = await h.RunAsync(h.SessionId);
 
-        Assert.Single(first, evt => evt.Type == AgentRunEventType.SkillActivated);
-        Assert.DoesNotContain(second, evt => evt.Type == AgentRunEventType.SkillActivated);
-        Assert.Contains("tool_one", h.ToolLists[2]);
-        Assert.DoesNotContain("tool_two", h.ToolLists[3]);
-        var refusal = second.Single(evt => evt.Type == AgentRunEventType.ToolCallCompleted);
+        Assert.Single(second, evt => evt.Type == AgentRunEventType.SkillActivated);
+        var result = second.Single(evt => evt.Type == AgentRunEventType.ToolCallCompleted);
+        Assert.Contains("was unloaded", JsonSerializer.Serialize(result.Data));
+        Assert.Equal(["skill.two"], (await h.Sessions.GetAsync(h.SessionGuid, TenantId, TestContext.Current.CancellationToken))!.ActiveSkills.Select(entry => entry.SkillKey));
+    }
+
+    [Fact]
+    public async Task TheCap_RefusesTheSkillOverTheLimit_WhenTheActiveOneWasLoadedInTheSameRun()
+    {
+        var h = await Harness.CreateAsync(
+            [ReadSkill("skill.one"), ReadSkill("skill.two"), Final()],
+            [Skill("skill.one", 1, "tool_one"), Skill("skill.two", 1, "tool_two")],
+            limits: new RuntimeLimits(MaxActiveSkillsPerConversation: 1));
+
+        var events = await h.RunAsync(h.NewSession());
+
+        Assert.Single(events, evt => evt.Type == AgentRunEventType.SkillActivated);
+        var refusal = events.Where(evt => evt.Type == AgentRunEventType.ToolCallCompleted).Last();
         Assert.Contains("1 active skills", JsonSerializer.Serialize(refusal.Data));
         Assert.Equal(["skill.one"], (await h.Sessions.GetAsync(h.SessionGuid, TenantId, TestContext.Current.CancellationToken))!.ActiveSkills.Select(entry => entry.SkillKey));
     }
@@ -320,6 +353,67 @@ public sealed class ConversationSkillActivationTests
         Assert.Empty((await sessions.GetAsync(parent.Id, TenantId, TestContext.Current.CancellationToken))!.ActiveSkills);
     }
 
+    [Fact]
+    public async Task AnAgentThatDeclaresMemorySearch_IsToldToSearchBeforeSayingItDoesNotKnow_TheSameWayOnEveryTurn()
+    {
+        var h = await Harness.CreateAsync([Final()], [], permissions: MemoryPermissions);
+        h.DeclareTools("search_memory");
+
+        await h.RunAsync(h.NewSession());
+        await h.RunAsync(h.SessionId);
+
+        Assert.All(h.Requests, request => Assert.Contains(InMemoryAgentRuntime.MemorySearchInstruction, request.System, StringComparison.Ordinal));
+        Assert.Equal(h.Requests[0].System, h.Requests[1].System);
+    }
+
+    [Fact]
+    public async Task WithoutTheMemorySearchTool_OrWithoutPermissionForIt_ThereIsNoMemoryInstruction()
+    {
+        var undeclared = await Harness.CreateAsync([Final()], [], permissions: MemoryPermissions);
+        var denied = await Harness.CreateAsync([Final()], []);
+        denied.DeclareTools("search_memory");
+
+        await undeclared.RunAsync(null);
+        await denied.RunAsync(null);
+
+        Assert.DoesNotContain("search_memory", Assert.Single(denied.ToolOrder));
+        Assert.DoesNotContain(InMemoryAgentRuntime.MemorySearchInstruction, Assert.Single(undeclared.Requests).System, StringComparison.Ordinal);
+        Assert.DoesNotContain(InMemoryAgentRuntime.MemorySearchInstruction, Assert.Single(denied.Requests).System, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("tool_one", false)]
+    public async Task APreActivatedSkill_BringsTheMemoryInstructionOnlyWhenItGrantsTheSearch(string? toolOverride, bool expected)
+    {
+        var h = await Harness.CreateAsync([Final()], [Skill("skill.memory", 1, "search_memory", "tool_one")], permissions: MemoryPermissions);
+        h.ReplaceBindings(new AgentSkillBinding("skill.memory") { PreActivated = true, ToolOverride = toolOverride is null ? null : [toolOverride] });
+
+        await h.RunAsync(null);
+
+        Assert.Equal(expected, Assert.Single(h.Requests).System.Contains(InMemoryAgentRuntime.MemorySearchInstruction, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AMemorySearchThatASkillAddsLater_NeverChangesTheSystemPrompt()
+    {
+        var h = await Harness.CreateAsync(
+            [ReadSkill("skill.memory"), Final(), Final()], [Skill("skill.memory", 1, "search_memory")], permissions: MemoryPermissions);
+
+        await h.RunAsync(h.NewSession());
+        await h.RunAsync(h.SessionId);
+
+        Assert.Contains("search_memory", h.ToolOrder[2]);
+        Assert.All(h.Requests, request => Assert.Equal(h.Requests[0].System, request.System));
+    }
+
+    [Fact]
+    public void TheBuiltInMemorySkill_SaysToSearchBeforeSayingItDoesNotKnow()
+        => Assert.Contains(
+            "before you answer that you do not know",
+            BuiltInSkillDefinitions.All().Single(skill => skill.Key == "core.user-memory").Instructions.ReplaceLineEndings(" "),
+            StringComparison.Ordinal);
+
     private static void AssertDropped(IReadOnlyList<AgentRunEvent> events, string key, string reason)
     {
         var restored = Assert.Single(events, evt => evt.Type == AgentRunEventType.SkillRestored);
@@ -370,6 +464,12 @@ public sealed class ConversationSkillActivationTests
         public void ReplaceBindings(params AgentSkillBinding[] bindings)
         {
             Agent = Agent with { SkillBindings = bindings };
+            Registry.Register(Agent);
+        }
+
+        public void DeclareTools(params string[] names)
+        {
+            Agent = Agent with { Tools = names.Select(name => new ToolDescriptor(name, name, [])).ToArray() };
             Registry.Register(Agent);
         }
 
@@ -490,6 +590,10 @@ public sealed class ConversationSkillActivationTests
         [Description("A background tool.")]
         [LariTool("tool_background", Risk = ToolRisk.ReadOnly, ExecutionMode = ToolExecutionMode.Background)]
         public string Background() => "background";
+
+        [Description("Searches memory.")]
+        [LariTool("search_memory", RequiredPermissions = ["memory.search"])]
+        public string SearchMemory() => "none";
 
         [Description("Permission protected.")]
         [LariTool("secure_tool", RequiredPermissions = ["invoices.search"])]

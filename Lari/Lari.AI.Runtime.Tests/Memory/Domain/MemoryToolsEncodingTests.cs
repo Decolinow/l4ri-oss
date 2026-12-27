@@ -1,3 +1,4 @@
+using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Ports;
@@ -56,5 +57,32 @@ public sealed class MemoryToolsEncodingTests
         Assert.Contains("preferência", json);
         Assert.DoesNotContain("\\u00", json, StringComparison.OrdinalIgnoreCase);
         Assert.True(JsonDocument.Parse(json).RootElement.GetProperty("saved").GetBoolean());
+    }
+
+    [Fact]
+    public async Task DeleteMemory_DeletesOnlyThroughTheOwnerOfTheContext()
+    {
+        var service = new Mock<IMemoryService>();
+        service.Setup(s => s.DeleteAsync("tenant-a", "user-1", "memory-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        service.Setup(s => s.DeleteAsync("tenant-a", "user-1", "someone-elses", It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var tools = new MemoryTools(service.Object);
+
+        var forgotten = JsonDocument.Parse(await tools.DeleteMemory(Context("delete_memory"), " memory-1 ", TestContext.Current.CancellationToken));
+        var foreign = JsonDocument.Parse(await tools.DeleteMemory(Context("delete_memory"), "someone-elses", TestContext.Current.CancellationToken));
+
+        Assert.True(forgotten.RootElement.GetProperty("deleted").GetBoolean());
+        Assert.False(foreign.RootElement.GetProperty("deleted").GetBoolean());
+        service.Verify(s => s.DeleteAsync("tenant-a", "user-1", "memory-1", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void DeleteMemory_IsAWriteRiskTool()
+    {
+        var attribute = typeof(MemoryTools).GetMethod(nameof(MemoryTools.DeleteMemory))!
+            .GetCustomAttributes(typeof(LariToolAttribute), false).Cast<LariToolAttribute>().Single();
+
+        Assert.Equal("delete_memory", attribute.Name);
+        Assert.Equal(ToolRisk.Write, attribute.Risk);
+        Assert.True(attribute.RequiresApproval);
     }
 }

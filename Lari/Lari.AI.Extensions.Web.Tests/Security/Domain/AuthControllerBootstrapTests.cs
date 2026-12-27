@@ -74,6 +74,24 @@ public sealed class AuthControllerBootstrapTests
         return (controller, tenants, globalSettings);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("true", true)]
+    public async Task Bootstrap_LeavesSelfRegistrationClosedUnlessTheHostAsksForIt(string? configured, bool open)
+    {
+        var settings = new InMemorySystemSettingsStore();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Authentication:SelfRegistrationByDefault"] = configured })
+            .Build();
+        var users = new InMemoryUserAccessStore();
+        var controller = new AuthController(
+            new PasswordAuthenticationService(users, new InMemoryAuthenticationSessionStore()), users, settings, configuration);
+
+        Assert.IsType<CreatedAtActionResult>(await controller.Bootstrap(Request("default"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(open, (await settings.GetAsync("default", TestContext.Current.CancellationToken)).SelfRegistrationEnabled);
+    }
+
     [Fact]
     public async Task Bootstrap_RejectedByAllowlist_LeavesTenantAndGlobalSettingsUntouched()
     {

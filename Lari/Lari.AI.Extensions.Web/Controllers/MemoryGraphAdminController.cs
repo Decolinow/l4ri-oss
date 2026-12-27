@@ -37,6 +37,8 @@ public sealed class MemoryGraphAdminController : ControllerBase
     /// <summary>Most jobs one retry call puts back to pending.</summary>
     public const int MaxRetry = 1000;
 
+    private const int MaxOffset = 100_000;
+
     private readonly MemoryGraphReader _reader;
     private readonly IMemoryGraphStoreResolver? _stores;
     private readonly IMemoryGraphJobStore? _jobs;
@@ -148,9 +150,9 @@ public sealed class MemoryGraphAdminController : ControllerBase
         [FromQuery] string? q, [FromQuery] int limit = 25, [FromQuery] int offset = 0, CancellationToken cancellationToken = default)
     {
         if (!MayReadAll) return MissingPermission();
-        if (limit is < 1 or > 100 || offset < 0 || q is { Length: > 100 })
+        if (limit is < 1 or > 100 || offset is < 0 or > MaxOffset || q is { Length: > 100 })
         {
-            return BadRequest(new { code = "invalid_paging", message = "limit must be 1 to 100, offset at least 0 and q at most 100 characters." });
+            return BadRequest(new { code = "invalid_paging", message = $"limit must be 1 to 100, offset 0 to {MaxOffset} and q at most 100 characters." });
         }
 
         var handle = _stores is null ? null : await _stores.ResolveAsync(TenantId, cancellationToken);
@@ -258,7 +260,7 @@ public sealed class MemoryGraphAdminController : ControllerBase
         [FromQuery] bool all = false, CancellationToken cancellationToken = default)
     {
         if (_jobs is null) return NotFound();
-        if (limit is < 1 or > 100 || offset < 0) return BadRequest(new { code = "invalid_paging", message = "limit must be 1 to 100 and offset at least 0." });
+        if (limit is < 1 or > 100 || offset is < 0 or > MaxOffset) return BadRequest(new { code = "invalid_paging", message = $"limit must be 1 to 100 and offset 0 to {MaxOffset}." });
 
         string? scope = null;
         if (!all)

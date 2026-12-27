@@ -39,6 +39,20 @@ public sealed class LariQdrantExtensionsTests
     }
 
     [Fact]
+    public void TheCanonicalModule_BuildsItsStoreFromTheWiredEndpoint_WhileTheDeclaredDefaultsStand()
+    {
+        var factory = new QdrantVectorStoreFactory(
+            "qdrant", new QdrantConnection("qdrant-primary.example.com", 6444, Https: true, ApiKey: "test-only-key"));
+        var declared = new Dictionary<string, string> { ["Host"] = "localhost", ["Port"] = "6334", ["Https"] = "true" };
+
+        var wired = factory.ResolveConnection(declared);
+        Assert.Equal(("qdrant-primary.example.com", 6444, true, "test-only-key"), (wired.Host, wired.Port, wired.Https, wired.ApiKey));
+
+        var chosen = factory.ResolveConnection(new Dictionary<string, string>(declared) { ["Host"] = "qdrant-other.example.com" });
+        Assert.Equal(("qdrant-other.example.com", 6334, (string?)null), (chosen.Host, chosen.Port, chosen.ApiKey));
+    }
+
+    [Fact]
     public void AddLariQdrantVectorStore_NamedRegistrations_RegisterIndependentFactoriesAndDescriptors()
     {
         var services = new ServiceCollection();

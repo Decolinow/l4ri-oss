@@ -10,6 +10,12 @@ namespace Lari.AI.Runtime.Agents.Execution.Cli;
 /// resumed attempt unpacks it again. The session id is bound as associated data, so a sealed file cannot be moved to
 /// another session, and any tampering fails authentication instead of reaching the CLI.
 /// </summary>
+/// <remarks>
+/// The archive is encrypted and decrypted in chunks of 64 KiB, so the memory used does not grow with the session. Each chunk
+/// has its own tag and binds the session id, its position and whether it is the last one, so chunks cannot be reordered,
+/// removed or cut off the end. A file written in the earlier single-block format is still restored; an earlier version of
+/// this library cannot read the chunked format.
+/// </remarks>
 public sealed class CliSessionVault
 {
     private const int NonceSize = 12;
@@ -63,25 +69,24 @@ public sealed class CliSessionVault
     public void Seal(string sessionDirectory, Guid id)
     {
         if (!Directory.Exists(sessionDirectory)) return;
-        using var archive = new MemoryStream();
-        ZipFile.CreateFromDirectory(sessionDirectory, archive, CompressionLevel.Fastest, includeBaseDirectory: false);
-        var plaintext = archive.ToArray();
-
-        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
-        var ciphertext = new byte[plaintext.Length];
-        var tag = new byte[TagSize];
-        using (var gcm = new AesGcm(_key, TagSize)) gcm.Encrypt(nonce, plaintext, ciphertext, tag, id.ToByteArray());
-
         var target = SealedPath(sessionDirectory);
         var temporary = target + ".tmp";
-        using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        try
         {
-            file.Write(Magic);
-            file.Write(nonce);
-            file.Write(tag);
-            file.Write(ciphertext);
+            using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var sealing = new CliSealingStream(file, _key, id))
+            {
+                // The archive is written straight into the encryption: no plaintext copy of it exists, in memory or on disk.
+                ZipFile.CreateFromDirectory(sessionDirectory, sealing, CompressionLevel.Fastest, includeBaseDirectory: false);
+                sealing.Complete();
+            }
+            File.Move(temporary, target, overwrite: true);
         }
-        File.Move(temporary, target, overwrite: true);
+        catch
+        {
+            SharedFolder.TryDelete(temporary);
+            throw;
+        }
         Directory.Delete(sessionDirectory, recursive: true);
     }
 
@@ -95,18 +100,15 @@ public sealed class CliSessionVault
         if (!File.Exists(source)) return false;
         try
         {
-            var bytes = File.ReadAllBytes(source);
-            if (bytes.Length < Magic.Length + NonceSize + TagSize || !bytes.AsSpan(0, Magic.Length).SequenceEqual(Magic)) return false;
-            var nonce = bytes.AsSpan(Magic.Length, NonceSize);
-            var tag = bytes.AsSpan(Magic.Length + NonceSize, TagSize);
-            var ciphertext = bytes.AsSpan(Magic.Length + NonceSize + TagSize);
-            var plaintext = new byte[ciphertext.Length];
-            using (var gcm = new AesGcm(_key, TagSize)) gcm.Decrypt(nonce, ciphertext, tag, plaintext, id.ToByteArray());
+            using (var file = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                using var archive = OpenArchive(file, id);
+                if (archive is null) return false;
 
-            if (Directory.Exists(sessionDirectory)) Directory.Delete(sessionDirectory, recursive: true);
-            Directory.CreateDirectory(sessionDirectory);
-            using var archive = new MemoryStream(plaintext);
-            ZipFile.ExtractToDirectory(archive, sessionDirectory);
+                if (Directory.Exists(sessionDirectory)) Directory.Delete(sessionDirectory, recursive: true);
+                Directory.CreateDirectory(sessionDirectory);
+                ZipFile.ExtractToDirectory(archive, sessionDirectory);
+            }
             File.Delete(source);
             return true;
         }
@@ -116,6 +118,35 @@ public sealed class CliSessionVault
             Delete(sessionDirectory);
             return false;
         }
+    }
+
+    // The plaintext archive of a sealed file, or null when the file is not a sealed session. The whole file is authenticated
+    // before this returns, so nothing is extracted from a file that was changed anywhere.
+    private Stream? OpenArchive(FileStream file, Guid id)
+    {
+        Span<byte> magic = stackalloc byte[9];
+        if (file.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false) < magic.Length) return null;
+        if (magic.SequenceEqual(CliSealedArchiveStream.Magic))
+        {
+            var archive = CliSealedArchiveStream.Open(file, _key, id);
+            archive?.Authenticate();
+            return archive;
+        }
+
+        return magic.SequenceEqual(Magic) ? OpenSingleBlockArchive(file, id) : null;
+    }
+
+    // The format of earlier versions: one GCM block over the whole archive, which can only be decrypted in one piece.
+    private MemoryStream? OpenSingleBlockArchive(FileStream file, Guid id)
+    {
+        var rest = file.Length - file.Position;
+        if (rest < NonceSize + TagSize || rest > Array.MaxLength) return null;
+        var bytes = new byte[rest];
+        file.ReadExactly(bytes);
+        var plaintext = new byte[bytes.Length - NonceSize - TagSize];
+        using var gcm = new AesGcm(_key, TagSize);
+        gcm.Decrypt(bytes.AsSpan(0, NonceSize), bytes.AsSpan(NonceSize + TagSize), bytes.AsSpan(NonceSize, TagSize), plaintext, id.ToByteArray());
+        return new MemoryStream(plaintext);
     }
 
     /// <summary>Removes a session's plaintext directory and its sealed file.</summary>

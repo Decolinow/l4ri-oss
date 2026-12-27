@@ -4,6 +4,7 @@ using Lari.AI.Channels.WhatsApp.Configuration;
 using Lari.AI.Channels.WhatsApp.Contracts;
 using Lari.AI.Channels.WhatsApp.Domain;
 using Lari.AI.Channels.WhatsApp.Ports;
+using Lari.AI.Core.Identity.Ports;
 using Microsoft.Extensions.Options;
 
 namespace Lari.AI.Channels.WhatsApp.Application;
@@ -20,8 +21,12 @@ public sealed class WhatsAppOutboxDispatcher(
     IChannelOutboxDeliveryPolicy deliveryPolicy,
     IOptions<WhatsAppOptions> options,
     TimeProvider clock,
-    IEnumerable<IChannelActivityObserver>? activityObservers = null)
+    IEnumerable<IChannelActivityObserver>? activityObservers = null,
+    ITenantStore? tenants = null,
+    WhatsAppSpendGuard? spendGuard = null)
 {
+    private const string InactiveTenantReason = "organização inativa";
+
     private readonly IChannelOutboxStore _store = store;
     private readonly IChannelOutboundSender _sender = sender;
     private readonly IChannelOutboxDeliveryPolicy _deliveryPolicy = deliveryPolicy;
@@ -38,11 +43,17 @@ public sealed class WhatsAppOutboxDispatcher(
 
         foreach (var entry in due)
         {
-            if (_deliveryPolicy.Decide(entry, now) == ChannelOutboxDeliveryDecision.Hold)
+            var holdReason =
+                await TenantGate.IsInactiveAsync(tenants, entry.TenantId, cancellationToken) ? InactiveTenantReason
+                : _deliveryPolicy.Decide(entry, now) == ChannelOutboxDeliveryDecision.Hold ? WhatsAppSpendGuard.WindowReason
+                : spendGuard is null ? null
+                : await spendGuard.TryReserveAsync(entry, now, cancellationToken);
+            if (holdReason is not null)
             {
                 await _store.HoldAsync(
                     entry.Id,
                     now + _options.HoldRetryDelay,
+                    holdReason,
                     cancellationToken);
                 continue;
             }
@@ -55,7 +66,8 @@ public sealed class WhatsAppOutboxDispatcher(
             // for a host restart.
             try
             {
-                var result = await _sender.SendAsync(entry.Message, cancellationToken);
+                var result = await _sender.SendAsync(
+                    spendGuard is null ? entry.Message : entry.Message with { SpendReserved = true }, cancellationToken);
 
                 if (result.IsSuccess)
                 {
@@ -64,6 +76,10 @@ public sealed class WhatsAppOutboxDispatcher(
                         result.ExternalMessageId ?? string.Empty,
                         now,
                         cancellationToken);
+                    if (spendGuard is not null)
+                    {
+                        await spendGuard.AcceptedAsync(entry.Id, result.ExternalMessageId);
+                    }
 
                     var providerMessageId = string.IsNullOrWhiteSpace(result.ExternalMessageId)
                         ? entry.Id.ToString("N")
@@ -101,6 +117,11 @@ public sealed class WhatsAppOutboxDispatcher(
                 }
                 else if (result.Retryable)
                 {
+                    if (spendGuard is not null)
+                    {
+                        await spendGuard.ReleaseAsync(entry.Id);
+                    }
+
                     // Transient and classified by the sender (for example HTTP 429 or 5xx):
                     // the provider did not accept the message, so reschedule with backoff.
                     await _store.MarkSendFailedAsync(
@@ -114,6 +135,11 @@ public sealed class WhatsAppOutboxDispatcher(
                 else
                 {
                     // Terminal rejection: re-sending would not change the outcome.
+                    if (spendGuard is not null)
+                    {
+                        await spendGuard.ReleaseAsync(entry.Id);
+                    }
+
                     await _store.MarkDeadLetterAsync(
                         entry.Id,
                         result.ErrorCode,

@@ -9,4 +9,6 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// </summary>
 public sealed record EffectiveRagSearchConfig(
     HybridSearchConfig HybridSearch,
-    bool QueryLogEnabled);
+    bool QueryLogEnabled,
+    string Origin = RagSearchConfigOrigin.ModuleDefault,
+    string? PolicyName = null);

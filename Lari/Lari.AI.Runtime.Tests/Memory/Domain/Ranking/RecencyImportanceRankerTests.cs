@@ -101,4 +101,43 @@ public sealed class RecencyImportanceRankerTests
         Assert.Equal(0.6, half[0].Score, precision: 6);
         Assert.Equal(0.4, recencyOnly[0].Score, precision: 3);
     }
+
+    [Fact]
+    public void Rank_TwoStronglyBoostedMemories_KeepTheirOrderInsteadOfBothSaturatingAtOne()
+    {
+        var ranker = new RecencyImportanceRanker();
+        var resultsByBackend = new Dictionary<string, IReadOnlyList<MemorySearchResult>>
+        {
+            ["fulltext"] =
+            [
+                new MemorySearchResult("strong", "a", 0.9, "s", "c", Importance: 5, "r", DateTimeOffset.UtcNow),
+                new MemorySearchResult("less", "b", 0.7, "s", "c", Importance: 5, "r", DateTimeOffset.UtcNow)
+            ]
+        };
+        var policy = MemoryRankingPolicy.CreateDefault("tenant-1") with { ImportanceWeight = 1.0, FinalTopK = 5 };
+
+        var ranked = ranker.Rank(resultsByBackend, policy);
+
+        Assert.Equal(["strong", "less"], ranked.Select(r => r.Id));
+        Assert.True(ranked[0].Score > ranked[1].Score);
+        Assert.All(ranked, r => Assert.InRange(r.Score, 0, 1));
+        Assert.True(ranked[0].Score < 1.0);
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.5, 0.5)]
+    [InlineData(0.9, 0.9)]
+    public void BendBelowOne_KeepsAScoreUpToTheCeilingStart(double boosted, double expected)
+        => Assert.Equal(expected, RecencyImportanceRanker.BendBelowOne(boosted), 10);
+
+    [Fact]
+    public void BendBelowOne_IsIncreasingAndBelowOneAboveTheCeilingStart()
+    {
+        var values = new[] { 0.95, 1.0, 1.2, 1.6, 2.0 }.Select(RecencyImportanceRanker.BendBelowOne).ToArray();
+
+        Assert.Equal(values.OrderBy(v => v), values);
+        Assert.All(values, v => Assert.InRange(v, 0.9, 1.0));
+        Assert.All(values, v => Assert.True(v < 1.0));
+    }
 }

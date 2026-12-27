@@ -1,3 +1,4 @@
+using Lari.AI.Channels.WhatsApp.Simulator;
 using System.Net;
 using System.Text.RegularExpressions;
 using Lari.AI.Channels.Domain;
@@ -5,6 +6,7 @@ using Lari.AI.Channels.Ports;
 using Lari.AI.Channels.WhatsApp.Contracts;
 using Lari.AI.Channels.WhatsApp.Domain;
 using Lari.AI.Channels.WhatsApp.Infrastructure;
+using Lari.AI.Core.Identity.Domain;
 using Lari.Samples.Common;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -49,10 +51,10 @@ public sealed record BotReport
     /// <summary>Graph sends while that reply was held (not counting the template).</summary>
     public int SendsWhileHeld { get; init; }
 
-    /// <summary>The Graph message type of the next send (the template).</summary>
-    public string TemplateSendType { get; init; } = string.Empty;
+    /// <summary>Graph sends after an approved template was enqueued outside the window: a paid one waits too.</summary>
+    public int SendsAfterTemplate { get; init; }
 
-    /// <summary>Whether the free-text entry is still held after the template went out.</summary>
+    /// <summary>Whether the free-text entry is still held after the template was enqueued.</summary>
     public bool HeldStillPending { get; init; }
 
     /// <summary>Active handoffs after the handoff command.</summary>
@@ -87,6 +89,15 @@ public sealed record BotReport
 
     /// <summary>Number of log lines written.</summary>
     public int LogLines { get; init; }
+
+    /// <summary>The question with its options and previews, as sent to the customer.</summary>
+    public string QuestionText { get; init; } = string.Empty;
+
+    /// <summary>The reply after the customer chose an option.</summary>
+    public string AnswerReply { get; init; } = string.Empty;
+
+    /// <summary>Runs started by the request and the chosen number together (expected: one, the number resumes it).</summary>
+    public int RunsForQuestion { get; init; }
 }
 
 /// <summary>The scripted conversation of the sample. Each step prints what it did and records what it saw.</summary>
@@ -96,6 +107,7 @@ public static class BotScenario
     private const string CustomerB = "5500000000002";
     private const string CustomerC = "5500000000003";
     private const string CustomerD = "5500000000004";
+    private const string CustomerE = "5500000000005";
 
     /// <summary>Runs the whole conversation against an already started harness.</summary>
     public static async Task<BotReport> RunAsync(BotHarness bot, SampleConsole console, CancellationToken ct)
@@ -173,7 +185,7 @@ public static class BotScenario
         report = report with { StatusProgression = progression };
         _ = firstSend;
 
-        console.Step("Outside the 24-hour window free text is held and a template is sent");
+        console.Step("Outside the 24-hour window free text and a paid template are held");
         await sim.PostSignedAsync(sim.TextPayload(CustomerB, "Qual o prazo de entrega?"), ct);
         // The worker was down for 25 hours: the answer is ready only after the service window closed.
         bot.Clock.Advance(TimeSpan.FromHours(25));
@@ -194,14 +206,14 @@ public static class BotScenario
             bot.Clock.GetUtcNow(),
             ct);
         await bot.PumpAsync(ct);
-        var templateSend = graph.Requests[^1];
+        var sendsAfterTemplate = graph.Requests.Count - sendsBefore;
         var stillHeld = bot.Outbox.First(entry => entry.Id == held.Id).Status == OutboxEntryStatus.Pending;
-        console.Line($"Approved template enqueued     -> sent as '{templateSend.Type}' ({templateSend.Text}), the free text is still {(stillHeld ? "held" : "released")}");
+        console.Line($"Approved template enqueued     -> paid, so it waits too: {sendsAfterTemplate} Graph sends, the free text is still {(stillHeld ? "held" : "released")}");
         report = report with
         {
             HeldStatus = held.Status.ToString(),
             SendsWhileHeld = sendsWhileHeld,
-            TemplateSendType = templateSend.Type,
+            SendsAfterTemplate = sendsAfterTemplate,
             HeldStillPending = stillHeld
         };
 
@@ -269,6 +281,21 @@ public static class BotScenario
             LeakedLogLines = leaked,
             LogLines = logLines.Count
         };
+
+        console.Step("The agent asks a question and the customer answers with a number");
+        // Asking needs lari.tools.execute for the run's user, which on this channel is the contact's number.
+        await SampleAccess.SeedUserAsync(
+            bot.Services, CustomerE, "customer-e@example.test", "Customer E", permissions: [LariPermissions.ToolsExecute], cancellationToken: ct);
+        var runsBeforeQuestion = bot.Model.RunCount;
+        await sim.PostSignedAsync(sim.TextPayload(CustomerE, "Quero um reembolso"), ct);
+        await bot.SettleAsync(ct);
+        var question = graph.Requests[^1].Text;
+        console.Line(question);
+        await sim.PostSignedAsync(sim.TextPayload(CustomerE, "2"), ct);
+        await bot.SettleAsync(ct);
+        var answer = graph.Requests[^1].Text;
+        console.Line($"Customer writes '2'            -> {answer}");
+        report = report with { QuestionText = question, AnswerReply = answer, RunsForQuestion = bot.Model.RunCount - runsBeforeQuestion };
 
         console.Result("report", report);
         return report;

@@ -1,0 +1,406 @@
+{
+  "history": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "role": "user",
+      "content": "ask me about the video",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 1,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "role": "assistant",
+      "content": "",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 2,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "role": "assistant",
+      "content": "Got: {\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+      "createdAt": "2026-12-13T10:00:00+00:00",
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "feedback": null,
+      "attachments": [],
+      "sequence": 4,
+      "correlationId": null,
+      "mediaParts": null,
+      "largeInput": null,
+      "inputOrigin": null,
+      "voiceAudioId": null
+    }
+  ],
+  "historyEvents": [
+    {
+      "type": "RunStarted",
+      "message": "Run started for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000005",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 1,
+      "data": {
+        "input": "ask me about the video",
+        "inputCharacters": 22,
+        "inputTruncated": false
+      }
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 2770 | Output: 91 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000007",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 2,
+      "data": {
+        "tokens": {
+          "inputTokens": 2770,
+          "outputTokens": 91,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 2861,
+          "billableInputTokens": 2770,
+          "totalProcessedTokens": 2861
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 2861
+      }
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: ask_user_question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000008",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 3,
+      "data": {
+        "tools": [
+          {
+            "callId": "ask-1",
+            "name": "ask_user_question"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "UserQuestionAsked",
+      "message": "The agent is asking the user a question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000009",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 4,
+      "data": {
+        "toolCallId": "ask-1",
+        "questions": [
+          {
+            "header": "Format",
+            "question": "Which format should the video use?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "9:16 (Recommended)",
+                "description": "Vertical, for Reels and Shorts.",
+                "preview": null
+              },
+              {
+                "label": "16:9",
+                "description": "Landscape.",
+                "preview": null
+              }
+            ]
+          },
+          {
+            "header": "Extras",
+            "question": "Which extras do you want?",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "Captions",
+                "description": null,
+                "preview": null
+              },
+              {
+                "label": "Music",
+                "description": null,
+                "preview": null
+              }
+            ]
+          }
+        ],
+        "expiresAt": "2999-01-01T00:00:00+00:00"
+      }
+    },
+    {
+      "type": "UserQuestionAnswered",
+      "message": "Question ask-1 dismissed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000010",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 5,
+      "data": {
+        "toolCallId": "ask-1",
+        "status": "dismissed"
+      }
+    },
+    {
+      "type": "AgentStarted",
+      "message": "Resuming run after the user's response.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000011",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 6,
+      "data": null
+    },
+    {
+      "type": "ToolCallRequested",
+      "message": "Model requested 1 tool call: ask_user_question.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000012",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 7,
+      "data": {
+        "tools": [
+          {
+            "callId": "ask-1",
+            "name": "ask_user_question"
+          }
+        ],
+        "brandId": null,
+        "channelId": null
+      }
+    },
+    {
+      "type": "ToolCallStarted",
+      "message": "Starting tool 'ask_user_question' (ask-1).",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000013",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 8,
+      "data": {
+        "toolCallId": "ask-1",
+        "toolName": "ask_user_question",
+        "arguments": {
+          "questions": [
+            {
+              "header": "Format",
+              "question": "Which format should the video use?",
+              "options": [
+                {
+                  "label": "9:16 (Recommended)",
+                  "description": "Vertical, for Reels and Shorts."
+                },
+                {
+                  "label": "16:9",
+                  "description": "Landscape."
+                }
+              ]
+            },
+            {
+              "header": "Extras",
+              "question": "Which extras do you want?",
+              "multiSelect": true,
+              "options": [
+                {
+                  "label": "Captions"
+                },
+                {
+                  "label": "Music"
+                }
+              ]
+            }
+          ]
+        },
+        "annotation": "Asking you a question",
+        "annotationText": "Asking you a question"
+      }
+    },
+    {
+      "type": "ToolCallCompleted",
+      "message": "Tool 'ask_user_question' (ask-1) completed.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000014",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 9,
+      "data": {
+        "toolCallId": "ask-1",
+        "toolName": "ask_user_question",
+        "annotation": "Asking you a question",
+        "annotationText": "Asking you a question",
+        "result": "{\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+        "isError": false
+      }
+    },
+    {
+      "type": "ModelRequestStarted",
+      "message": "Reiterating with tool results (Iteration 2).",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000015",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 10,
+      "data": null
+    },
+    {
+      "type": "OutputDeltaProduced",
+      "message": "Got: {\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000016",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 11,
+      "data": "Got: {\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}"
+    },
+    {
+      "type": "UsageRecorded",
+      "message": "Input: 2892 | Output: 33 | Cost: unpriced | Estimated (the provider reported no usage)",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000017",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 12,
+      "data": {
+        "tokens": {
+          "inputTokens": 2892,
+          "outputTokens": 33,
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": null,
+          "reasoningTokens": 0,
+          "cacheWrite1hTokens": null,
+          "totalTokens": 2925,
+          "billableInputTokens": 2892,
+          "totalProcessedTokens": 2925
+        },
+        "estimatedCost": null,
+        "currency": "USD",
+        "cacheReadWeight": null,
+        "budgetTokens": 2925
+      }
+    },
+    {
+      "type": "RunCompleted",
+      "message": "Run completed for agent 'DefaultAgent'.",
+      "timestamp": "2026-12-13T10:00:00+00:00",
+      "eventId": "00000000-0000-0000-0000-000000000018",
+      "schemaVersion": 1,
+      "runId": "00000000-0000-0000-0000-000000000002",
+      "rootRunId": "00000000-0000-0000-0000-000000000002",
+      "parentRunId": null,
+      "sourceRunId": null,
+      "agentName": "DefaultAgent",
+      "tenantId": "default",
+      "sessionId": "00000000-0000-0000-0000-000000000006",
+      "sequence": 13,
+      "data": {
+        "output": "Got: {\"status\":\"dismissed\",\"message\":\"The user did not answer. Continue with a sensible default, or stop and say what you need.\"}",
+        "outputCharacters": 129,
+        "outputTruncated": false,
+        "iterations": 1,
+        "toolCalls": 1,
+        "reason": null,
+        "cappedBy": null
+      }
+    }
+  ]
+}

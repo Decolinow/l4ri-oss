@@ -13,16 +13,31 @@ namespace Lari.AI.Runtime.Billing.Application;
 /// seeded provider data) first, then the bundled <see cref="IPricingCatalog"/> of public list prices, then
 /// <c>null</c> (unknown: the caller records the cost as unknown, never as zero).
 /// </summary>
-public sealed class PricingService : IPricingService, IPricingSourceService
+public sealed class PricingService : IPricingService, IPricingSourceService, IPricingTableSource, IPricingOverrideCache
 {
     private readonly IEnumerable<IPricingProvider> _providers;
     private readonly ConcurrentDictionary<string, (DateTimeOffset Expiration, IEnumerable<ModelPricing> Pricing)> _cache = new();
     private readonly TimeSpan _cacheDuration;
     private readonly IPricingCatalog? _catalog;
     private readonly IEmbeddingPricingOverrideStore? _overrides;
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _failedUntil = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _fetchGates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TimeSpan _failureBackoff;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<PricingService>? _logger;
+    private readonly TimeSpan _overridesCacheDuration;
+    private (DateTimeOffset Expiration, IReadOnlyList<EmbeddingPricingOverride> Overrides)? _overridesCache;
+    private int _overridesVersion;
+
+    private static readonly System.Diagnostics.Metrics.Counter<long> TableFetchFailures =
+        new System.Diagnostics.Metrics.Meter(LariDiagnostics.ServiceName).CreateCounter<long>(
+            "lari.pricing.table_fetch_failures",
+            description: "Failed fetches of a provider's live price table, by provider.");
 
     /// <summary>
     /// Creates the service from the price providers; prices are cached for <paramref name="cacheDuration"/>, default 1 hour.
+    /// A failed fetch of a provider's table is remembered for <paramref name="failureBackoff"/> (default 2 minutes) before the
+    /// provider is asked again.
     /// </summary>
     public PricingService(
         IEnumerable<IPricingProvider> providers,
@@ -30,9 +45,17 @@ public sealed class PricingService : IPricingService, IPricingSourceService
         IPricingCatalog? catalog = null,
         BillingOptions? billingOptions = null,
         ILogger<PricingService>? logger = null,
-        IEmbeddingPricingOverrideStore? overrides = null)
+        IEmbeddingPricingOverrideStore? overrides = null,
+        TimeSpan? failureBackoff = null,
+        TimeProvider? timeProvider = null,
+        TimeSpan? overridesCacheDuration = null)
     {
         _overrides = overrides;
+        _overridesCacheDuration = overridesCacheDuration
+            ?? (billingOptions is null ? TimeSpan.Zero : TimeSpan.FromSeconds(billingOptions.PricingOverridesCacheSeconds));
+        _logger = logger;
+        _failureBackoff = failureBackoff ?? TimeSpan.FromMinutes(2);
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _providers = providers;
         _cacheDuration = cacheDuration ?? TimeSpan.FromHours(1);
         _catalog = catalog;
@@ -107,9 +130,17 @@ public sealed class PricingService : IPricingService, IPricingSourceService
     }
 
     /// <inheritdoc />
+    public Task<UnitPricesResolution?> ResolveUnitPricesAsync(
+        string provider,
+        string modelId,
+        CancellationToken cancellationToken = default)
+        => ResolveUnitPricesAsync(provider, modelId, variant: null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<UnitPricesResolution?> ResolveUnitPricesAsync(
         string provider,
         string modelId,
+        string? variant,
         CancellationToken cancellationToken = default)
     {
         if (await FindOverrideAsync(provider, modelId, cancellationToken).ConfigureAwait(false) is { } pricingOverride)
@@ -130,6 +161,11 @@ public sealed class PricingService : IPricingService, IPricingSourceService
         if (scoped is IPricingCatalogScope { CatalogPricesApply: false }) return null;
         var currency = _catalog.Providers
             .FirstOrDefault(info => info.Provider.Equals(catalogKey, StringComparison.OrdinalIgnoreCase))?.Currency ?? "USD";
+        if (MediaVariants.Select(entry.Variants, variant) is { } chosen)
+        {
+            return new UnitPricesResolution(MediaVariants.Apply(entry.Kind, entry.Prices, chosen), currency, PricingSources.Catalog, chosen.Name);
+        }
+
         return new UnitPricesResolution(entry.Prices, currency, PricingSources.Catalog);
     }
 
@@ -138,6 +174,12 @@ public sealed class PricingService : IPricingService, IPricingSourceService
 
     /// <summary>The override that fits best: an exact model id beats a vendor-prefix-insensitive one, which beats an any-region one.</summary>
     private EmbeddingPricingOverride? BestOverride(IReadOnlyList<EmbeddingPricingOverride> overrides, string provider, string modelId)
+        => BestNamedOverride(overrides, provider, modelId)
+            ?? (PricingProviderMatch.AliasTarget(_catalog, provider, modelId) is { } entryId
+                ? BestNamedOverride(overrides, provider, entryId)
+                : null);
+
+    private EmbeddingPricingOverride? BestNamedOverride(IReadOnlyList<EmbeddingPricingOverride> overrides, string provider, string modelId)
         => overrides
             .Where(candidate => SameProvider(candidate.Provider, provider))
             .Select(candidate => (Override: candidate, Rank: PricingModelKeys.Rank(candidate.ModelName, modelId)))
@@ -146,10 +188,43 @@ public sealed class PricingService : IPricingService, IPricingSourceService
             .Select(pair => pair.Override)
             .FirstOrDefault();
 
+    /// <summary>
+    /// The overrides, read from the store at most once per cache duration (30 seconds in a host, from <see cref="BillingOptions.PricingOverridesCacheSeconds"/>) instead of on every price resolution.
+    /// A change made through this process calls <see cref="Invalidate"/>; a change made by another process shows up when the copy expires.
+    /// </summary>
     private async Task<IReadOnlyList<EmbeddingPricingOverride>> ListOverridesAsync(CancellationToken cancellationToken)
-        => _overrides is null ? [] : await _overrides.ListAsync(cancellationToken).ConfigureAwait(false);
+    {
+        if (_overrides is null) return [];
+        var now = _timeProvider.GetUtcNow();
+        if (_overridesCache is { } cached && cached.Expiration > now) return cached.Overrides;
+
+        var version = Volatile.Read(ref _overridesVersion);
+        var loaded = await _overrides.ListAsync(cancellationToken).ConfigureAwait(false);
+        // A copy read before an invalidation is not stored: it may predate the change.
+        if (_overridesCacheDuration > TimeSpan.Zero && version == Volatile.Read(ref _overridesVersion))
+        {
+            _overridesCache = (now + _overridesCacheDuration, loaded);
+        }
+
+        return loaded;
+    }
+
+    /// <inheritdoc />
+    public void Invalidate()
+    {
+        Interlocked.Increment(ref _overridesVersion);
+        _overridesCache = null;
+    }
 
     /// <summary>The same provider: equal names, or the same catalog key (a key or alias, case-insensitive).</summary>
+    /// <summary>False when any rate of the row, of one of its tiers or of one of its service tier prices is negative.</summary>
+    private static bool HasNoNegativeRate(ModelPricing item)
+        => item.PricePer1MInput >= 0 && item.PricePer1MOutput >= 0
+            && (item.PricePer1MCacheRead ?? 0m) >= 0 && (item.PricePer1MCacheWrite ?? 0m) >= 0 && (item.PricePer1MCacheWrite1h ?? 0m) >= 0
+            && (item.Tiers ?? []).All(tier => tier.PricePer1MInput >= 0 && tier.PricePer1MOutput >= 0
+                && (tier.PricePer1MCacheRead ?? 0m) >= 0 && (tier.PricePer1MCacheWrite ?? 0m) >= 0 && (tier.PricePer1MCacheWrite1h ?? 0m) >= 0)
+            && (item.ServiceTierPrices?.Values ?? []).All(HasNoNegativeRate);
+
     private bool SameProvider(string left, string right) => PricingProviderMatch.Same(_catalog, left, right);
 
     private string? CatalogKey(string provider)
@@ -200,28 +275,84 @@ public sealed class PricingService : IPricingService, IPricingSourceService
     }
 
     /// <summary>The provider's own price table (cached), or <c>null</c> when it has none or cannot be read and nothing is cached.</summary>
-    private async Task<IReadOnlyList<ModelPricing>?> GetProviderTableAsync(string provider, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ModelPricing>?> GetProviderTableAsync(string provider, CancellationToken cancellationToken = default)
     {
         var pricingProvider = _providers.FirstOrDefault(p => p.ProviderName.Equals(provider, StringComparison.OrdinalIgnoreCase));
         if (pricingProvider == null) return null;
 
-        if (_cache.TryGetValue(provider, out var entry) && entry.Expiration > DateTimeOffset.UtcNow)
+        if (TryReadFresh(provider, out var fresh))
         {
-            return AsList(entry.Pricing);
+            return fresh;
         }
 
+        // One fetch at a time per provider: concurrent callers wait for it and then read what it stored.
+        var gate = _fetchGates.GetOrAdd(provider, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var allPricing = await pricingProvider.GetAllPricingAsync(cancellationToken);
-            var pricingList = allPricing.ToList();
-            _cache[provider] = (DateTimeOffset.UtcNow.Add(_cacheDuration), pricingList);
+            if (TryReadFresh(provider, out fresh))
+            {
+                return fresh;
+            }
 
-            return pricingList;
+            try
+            {
+                var allPricing = await pricingProvider.GetAllPricingAsync(cancellationToken).ConfigureAwait(false);
+                var listed = allPricing.ToList();
+                var pricingList = listed.Where(HasNoNegativeRate).ToList();
+                var dropped = listed.Count - pricingList.Count;
+                if (dropped > 0)
+                {
+                    // A negative rate would book a negative cost and lower a budget's spend: the row is treated as not listed.
+                    _logger?.LogWarning(
+                        "The price table of provider {Provider} has {Count} rows with a negative rate; they were ignored.", provider, dropped);
+                }
+
+                _cache[provider] = (_timeProvider.GetUtcNow().Add(_cacheDuration), pricingList);
+                _failedUntil.TryRemove(provider, out _);
+
+                return pricingList;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                _failedUntil[provider] = _timeProvider.GetUtcNow().Add(_failureBackoff);
+                TableFetchFailures.Add(1, new KeyValuePair<string, object?>("provider", provider));
+                _logger?.LogWarning(
+                    exception,
+                    "Could not fetch the price table of provider {Provider}; using {Source} and not trying again for {Backoff}",
+                    provider,
+                    _cache.ContainsKey(provider) ? "the last table it returned" : "the bundled catalog",
+                    _failureBackoff);
+                return _cache.TryGetValue(provider, out var staleEntry) ? AsList(staleEntry.Pricing) : null;
+            }
         }
-        catch
+        finally
         {
-            return _cache.TryGetValue(provider, out var staleEntry) ? AsList(staleEntry.Pricing) : null;
+            gate.Release();
         }
+    }
+
+    private bool TryReadFresh(string provider, out IReadOnlyList<ModelPricing>? table)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (_cache.TryGetValue(provider, out var entry) && entry.Expiration > now)
+        {
+            table = AsList(entry.Pricing);
+            return true;
+        }
+
+        if (_failedUntil.TryGetValue(provider, out var until) && until > now)
+        {
+            table = _cache.TryGetValue(provider, out var stale) ? AsList(stale.Pricing) : null;
+            return true;
+        }
+
+        table = null;
+        return false;
     }
 
     // The cache stores lists; this only guards the type, it never copies them.

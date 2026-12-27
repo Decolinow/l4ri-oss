@@ -89,6 +89,18 @@ public sealed class RetrievalLabTests
     }
 
     [Fact(Timeout = 120000)]
+    public async Task Timings_add_a_latency_table_with_the_graph_fallbacks()
+    {
+        using var output = new StringWriter();
+
+        var exit = await RetrievalLabApp.RunAsync(["--timings", "--no-embedding-task"], output, _ => null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Contains("p95 ms", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Graph fallbacks", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = 120000)]
     public async Task With_the_graph_slower_than_its_budget_the_result_equals_the_vector_ranking_and_each_cut_is_logged()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -149,6 +161,12 @@ public sealed class RetrievalLabTests
         Assert.Equal(0.30657, ndcg2, 4);
         Assert.Equal(0.0, RetrievalMetrics.ReciprocalRank(["n"], new Dictionary<string, int> { ["r"] = 1 }, 5));
         Assert.Equal(1.0, RetrievalMetrics.NdcgAtK([], new Dictionary<string, int>(), 5));
+        Assert.Equal(1.0, RetrievalMetrics.RecallAtK([], new Dictionary<string, int>(), 5));
+        Assert.Equal(1.0, RetrievalMetrics.ReciprocalRank([], new Dictionary<string, int>(), 5));
+        // A query nothing in the corpus answers scores 0 in every metric when the ranking returns something.
+        Assert.Equal(0.0, RetrievalMetrics.NdcgAtK(["a"], new Dictionary<string, int>(), 5));
+        Assert.Equal(0.0, RetrievalMetrics.RecallAtK(["a"], new Dictionary<string, int>(), 5));
+        Assert.Equal(0.0, RetrievalMetrics.ReciprocalRank(["a"], new Dictionary<string, int> { ["x"] = 0 }, 5));
     }
 
     [Fact(Timeout = 120000)]
@@ -262,6 +280,18 @@ public sealed class RetrievalLabTests
     }
 
     [Fact(Timeout = 120000)]
+    public async Task Hyde_is_refused_offline_and_without_a_chat_client()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var offline = await RunAppAsync(["--hyde"], ct);
+
+        Assert.Equal(2, offline.Exit);
+        Assert.Contains("--hyde needs real mode", offline.Output);
+        await Assert.ThrowsAsync<ArgumentException>(() => RetrievalLab.CreateAsync(Options() with { Hyde = true }, ct));
+    }
+
+    [Fact(Timeout = 120000)]
     public async Task Offline_mode_ignores_the_endpoint_variables_of_the_environment()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -291,7 +321,7 @@ public sealed class RetrievalLabTests
     }
 
     [Fact(Timeout = 120000)]
-    public async Task The_heuristic_reranker_keeps_the_same_candidates_and_the_run_is_repeatable()
+    public async Task The_heuristic_reranker_orders_the_candidate_pool_and_the_run_is_repeatable()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var lab = await RetrievalLab.CreateAsync(Options(), ct);
@@ -305,7 +335,9 @@ public sealed class RetrievalLabTests
         Assert.Equal(first.Runs.Select(run => run.Ranked), second.Runs.Select(run => run.Ranked));
         for (var i = 0; i < queries.Count; i++)
         {
-            Assert.Equal(rrf.Runs[i].Ranked.Order(StringComparer.Ordinal), first.Runs[i].Ranked.Order(StringComparer.Ordinal));
+            // The reranker orders the whole candidate pool (deeper than the 10 results kept), so its top 10 can hold a chunk the fusion
+            // alone ranked lower; the number of results does not change.
+            Assert.Equal(rrf.Runs[i].Ranked.Count, first.Runs[i].Ranked.Count);
         }
     }
 

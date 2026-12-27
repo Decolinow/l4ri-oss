@@ -17,8 +17,12 @@ public sealed class GoogleVeoGenerationClientFactory(
     /// <inheritdoc/>
     /// <remarks>Builds the options like the Imagen factory: <c>ProjectId</c> is required and the <c>BaseUrl</c> is checked against the operator host list.</remarks>
     public IVideoGenerationClient CreateClient(string moduleName, IReadOnlyDictionary<string, string> config)
-        => new GoogleVeoGenerationClient(
-            GoogleImagenGenerationClientFactory.BuildOptions(config, hostPolicy?.Value),
+    {
+        var options = GoogleImagenGenerationClientFactory.BuildOptions(config, hostPolicy?.Value);
+        var tokens = GoogleImagenGenerationClientFactory.Tokens(config, hostPolicy?.Value);
+        return new GoogleVeoGenerationClient(
+            options,
             httpClientFactory.CreateClient(GoogleMediaHostPolicy.HttpClientName),
-            new GoogleAccessTokenProvider());
+            tokens);
+    }
 }

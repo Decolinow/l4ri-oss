@@ -113,15 +113,35 @@ export interface ChatLimits {
   inlineInputCharacters: number;
   /** `Lari:Chat:MaxInputCharacters`: a longer message is refused by the host (413). */
   maxInputCharacters: number;
+  /** Whether the host takes pictures in a message (`imageUpload` of the same answer); absent on an older host. */
+  imageUpload: ImageUploadLimits;
 }
+
+/** What the host accepts as a picture in a message: on only when its media store and image sanitizer are both configured. */
+export interface ImageUploadLimits {
+  enabled: boolean;
+  /** `Lari:UserMedia:MaxImageBytes`. */
+  maxBytes: number;
+  contentTypes: string[];
+}
+
+export const IMAGE_UPLOAD_OFF: ImageUploadLimits = { enabled: false, maxBytes: 0, contentTypes: [] };
+
+const parseImageUpload = (value: unknown): ImageUploadLimits => {
+  if (typeof value !== 'object' || value === null) return IMAGE_UPLOAD_OFF;
+  const { enabled, maxBytes, contentTypes } = value as Record<string, unknown>;
+  if (enabled !== true || typeof maxBytes !== 'number' || !(maxBytes > 0) || !Array.isArray(contentTypes)) return IMAGE_UPLOAD_OFF;
+  const types = contentTypes.filter((type): type is string => typeof type === 'string' && type.startsWith('image/'));
+  return types.length ? { enabled: true, maxBytes, contentTypes: types } : IMAGE_UPLOAD_OFF;
+};
 
 /** The limits from the answer of the host, or null when the answer is not the expected shape (an older host, an error body). */
 export const parseChatLimits = (value: unknown): ChatLimits | null => {
   if (typeof value !== 'object' || value === null) return null;
-  const { inlineInputCharacters, maxInputCharacters } = value as Record<string, unknown>;
+  const { inlineInputCharacters, maxInputCharacters, imageUpload } = value as Record<string, unknown>;
   if (typeof inlineInputCharacters !== 'number' || typeof maxInputCharacters !== 'number') return null;
   if (!(inlineInputCharacters > 0) || !(maxInputCharacters >= inlineInputCharacters)) return null;
-  return { inlineInputCharacters, maxInputCharacters };
+  return { inlineInputCharacters, maxInputCharacters, imageUpload: parseImageUpload(imageUpload) };
 };
 
 /**

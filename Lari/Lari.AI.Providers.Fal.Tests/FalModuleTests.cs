@@ -60,6 +60,7 @@ public sealed class FalModuleTests
         Assert.Equal(200, options.MaxPollAttempts);
         Assert.Equal(600, options.StartTimeoutSeconds);
         Assert.Equal(900, options.TimeoutSeconds);
+        Assert.Equal(60, options.MaxRetryAfterSeconds);
         Assert.Equal(10, options.MaxDurationSeconds);
         Assert.Equal(["fal.media"], options.DownloadHostAllowlist);
         Assert.Equal(200_000_000, options.MaxDownloadBytes);

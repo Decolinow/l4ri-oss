@@ -23,6 +23,12 @@ test('reads the Tenants and Pricing screens from their paths, and the old Model 
   expect(readAdminNavigation()).toEqual({ tab: 'pricing', systemSubTab: 'settings' });
 });
 
+test('maps the images query shortcut to the Images subtab of System', () => {
+  window.history.pushState(null, '', '/admin?tab=images');
+
+  expect(readAdminNavigation()).toEqual({ tab: 'settings', systemSubTab: 'images' });
+});
+
 test('maps the regional query shortcut to the Regional subtab of System', () => {
   window.history.pushState(null, '', '/admin?tab=regional');
 

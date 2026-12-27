@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HubConnection } from '@microsoft/signalr';
 import { HUB_STATE, loadSignalR } from '../services/realtime/signalr';
+import { fetchHubTicket } from '../services/realtime/hubTicket';
 import { RunTrace } from '../types';
 import { createEmptyTrace, isTerminalTraceState, reduceTraceEvent } from '../features/trace/traceProjection';
 import { API_URL } from '../services/http/api';
 import { getAgentRunEventIdentity } from '../utils/runEventIdentity';
 import { normalizeAgentRunEvent } from '../utils/normalizeRunEvent';
+import { t } from '../i18n';
 
 /**
  * Loads durable run history first, then follows live events over SignalR while
@@ -52,8 +54,8 @@ export const useRunTrace = (
       );
       if (!response.ok) {
         throw new Error(response.status === 404
-          ? 'Run not found or access denied.'
-          : `Could not load the run trace (${response.status}).`);
+          ? t('Run not found or access denied.')
+          : t('Could not load the run trace ({status}).', { status: response.status }));
       }
 
       const payload = await response.json() as unknown;
@@ -84,7 +86,7 @@ export const useRunTrace = (
     } catch (historyError) {
       if (generationRef.current === generation) {
         setStatus('error');
-        setError(historyError instanceof Error ? historyError.message : 'Could not load the run trace.');
+        setError(historyError instanceof Error ? historyError.message : t('Could not load the run trace.'));
       }
       return;
     }
@@ -95,7 +97,7 @@ export const useRunTrace = (
     } catch (loadError) {
       if (generationRef.current === generation) {
         setStatus('error');
-        setError(loadError instanceof Error ? loadError.message : 'Could not load the live connection.');
+        setError(loadError instanceof Error ? loadError.message : t('Could not load the live connection.'));
       }
       return;
     }
@@ -103,7 +105,7 @@ export const useRunTrace = (
 
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(`${baseUrl}/hubs/lari/runs`, {
-        accessTokenFactory: () => accessToken,
+        accessTokenFactory: () => fetchHubTicket(baseUrl, accessToken),
         // The hub authenticates with the bearer token; credentialed requests would need a credentialed CORS policy.
         withCredentials: false,
         // WebSockets only, with no negotiate request: a connection token is valid only on the replica that issued it, so a
@@ -139,7 +141,7 @@ export const useRunTrace = (
           && connection.state === HUB_STATE.Connected
         ) {
           setStatus('error');
-          setError('Could not subscribe to the run trace.');
+          setError(t('Could not subscribe to the run trace.'));
         }
       });
     };
@@ -186,7 +188,7 @@ export const useRunTrace = (
           setStatus('done');
         } else {
           setStatus('error');
-          setError('The real-time trace connection was closed.');
+          setError(t('The real-time trace connection was closed.'));
         }
       }
     });
@@ -207,7 +209,7 @@ export const useRunTrace = (
     } catch (connectError) {
       if (generationRef.current === generation) {
         setStatus('error');
-        setError('Could not load the run trace.');
+        setError(t('Could not load the run trace.'));
       }
     }
   }, [runId, accessToken, baseUrl]);

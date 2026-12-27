@@ -19,6 +19,7 @@ interface Production {
 const rows: Production[] = [
   { id: 'p1', name: 'First', status: 'Active', channel: 'Alpha', kind: 'Long video', scenes: 3 },
   { id: 'p2', name: 'Second', status: 'Failed', channel: 'Beta', kind: null, scenes: 1 },
+  { id: 'p3', name: 'Third', status: 'Active', channel: 'Gamma', kind: 'Short video', scenes: 2 },
 ];
 
 const columns = [
@@ -60,7 +61,8 @@ describe('record row zones', () => {
     expect(rowsTierFor(1280, 4)).toBe('lg');
     expect(rowsTierFor(900, 4)).toBe('md');
     expect(rowsTierFor(900, 7)).toBe('sm');
-    expect(rowsTierFor(1280, 8)).toBe('lg');
+    expect(rowsTierFor(1360, 8)).toBe('lg');
+    expect(rowsTierFor(899, 1)).toBe('sm');
     expect(rowsTierFor(400, 1)).toBe('xs');
   });
 
@@ -70,6 +72,7 @@ describe('record row zones', () => {
         {...props}
         columns={[{ ...columns[0], sortValue: (item: Production) => item.name }, ...columns.slice(1)]}
         getSearchText={(item: Production) => item.name}
+        searchMinItems={0}
         searchPlaceholder="Search productions"
         filters={<button type="button">Status filter</button>}
         toolbarExtra={<button type="button">Refresh</button>}
@@ -133,7 +136,7 @@ describe('toolbar with only a sort control', () => {
 
   test('keeps the sort beside the search and the actions instead of on a line of its own', () => {
     const { container } = render(
-      <LariDataTable {...props} columns={sortable} containerWidth={1000} getSearchText={(item: Production) => item.name} toolbarExtra={<button type="button">Refresh</button>} />,
+      <LariDataTable {...props} columns={sortable} containerWidth={1000} getSearchText={(item: Production) => item.name} searchMinItems={0} toolbarExtra={<button type="button">Refresh</button>} />,
     );
     expect(container.querySelector('.lari-dt-toolbar__filters')).toHaveClass('lari-dt-toolbar__filters--sort-only');
     expect(container.querySelector('.lari-dt-toolbar__actions')).toHaveClass('lari-dt-toolbar__actions--last');
@@ -141,7 +144,7 @@ describe('toolbar with only a sort control', () => {
 
   test('a toolbar with a real filter next to the sort keeps its two-line arrangement', () => {
     const { container } = render(
-      <LariDataTable {...props} columns={sortable} containerWidth={1000} getSearchText={(item: Production) => item.name} filters={<span>Filter</span>} toolbarExtra={<button type="button">Refresh</button>} />,
+      <LariDataTable {...props} columns={sortable} containerWidth={1000} getSearchText={(item: Production) => item.name} searchMinItems={0} filters={<span>Filter</span>} toolbarExtra={<button type="button">Refresh</button>} />,
     );
     expect(container.querySelector('.lari-dt-toolbar__filters')).not.toHaveClass('lari-dt-toolbar__filters--sort-only');
     expect(container.querySelector('.lari-dt-toolbar__actions')).not.toHaveClass('lari-dt-toolbar__actions--last');

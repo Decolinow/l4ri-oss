@@ -2,9 +2,11 @@ import { DatePicker, Input, Select, Space } from 'antd';
 import type { RangePickerProps } from 'antd/es/date-picker';
 import dayjs from 'dayjs';
 import { ReactNode } from 'react';
-import { LARI_ANTD_LOCALE } from '../theme/antdLocale';
+import { antdLocaleFor } from '../theme/antdLocale';
+import { getLanguage } from '../../app/preferences/userPreferences';
 import { LariDensity } from '../theme/LariDensity';
 import type { LariDensityValue } from '../theme/LariDensity';
+import { t } from '../../i18n';
 
 type DateRangeValue = RangePickerProps['value'];
 type RangePresets = NonNullable<RangePickerProps['presets']>;
@@ -13,9 +15,9 @@ type RangePresets = NonNullable<RangePickerProps['presets']>;
 export function lariDateRangePresets(): RangePresets {
   const lastDays = (days: number) => () => [dayjs().subtract(days - 1, 'day'), dayjs()] as [dayjs.Dayjs, dayjs.Dayjs];
   return [
-    { label: 'Last 7 days', value: lastDays(7) },
-    { label: 'Last 30 days', value: lastDays(30) },
-    { label: 'Last 90 days', value: lastDays(90) },
+    { label: t('Last 7 days'), value: lastDays(7) },
+    { label: t('Last 30 days'), value: lastDays(30) },
+    { label: t('Last 90 days'), value: lastDays(90) },
   ];
 }
 
@@ -67,8 +69,8 @@ export function LariFilterBar({
         <Input.Search
           value={search.value}
           onChange={(event) => search.onChange(event.target.value)}
-          placeholder={search.placeholder ?? 'Search'}
-          aria-label={search.ariaLabel ?? search.placeholder ?? 'Search'}
+          placeholder={search.placeholder ?? t('Search')}
+          aria-label={search.ariaLabel ?? search.placeholder ?? t('Search')}
           allowClear
         />
       )}
@@ -77,8 +79,8 @@ export function LariFilterBar({
           value={select.value || undefined}
           onChange={select.onChange}
           options={select.options}
-          placeholder={select.placeholder ?? 'Filter'}
-          aria-label={select.ariaLabel ?? select.placeholder ?? 'Filter'}
+          placeholder={select.placeholder ?? t('Filter')}
+          aria-label={select.ariaLabel ?? select.placeholder ?? t('Filter')}
           allowClear
         />
       )}
@@ -87,9 +89,9 @@ export function LariFilterBar({
           value={dateRange.value as never}
           onChange={(value) => dateRange.onChange(value as DateRangeValue)}
           placeholder={dateRange.placeholder}
-          locale={LARI_ANTD_LOCALE.DatePicker}
+          locale={antdLocaleFor(getLanguage()).DatePicker}
           presets={dateRange.presets === true ? lariDateRangePresets() : dateRange.presets || undefined}
-          aria-label={dateRange.ariaLabel ?? 'Date range'}
+          aria-label={dateRange.ariaLabel ?? t('Date range')}
           allowClear
         />
       )}

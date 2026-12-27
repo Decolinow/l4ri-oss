@@ -28,12 +28,27 @@ The [multi-tenant host example](../examples/multi-tenant-host.md) runs this flow
 - Passwords are stored using PBKDF2-SHA256 with per-user salt.
 - Successful authentication creates an opaque, revocable session token.
 - Subject to brute-force lockout: 5 failed attempts lock the identifier for 15 minutes (per tenant+identifier).
+- The session length, the minimum password length and the lockout are settings of the host: `Lari:Authentication:SessionLifetimeMinutes` (default 720, 12 hours), `MinimumPasswordLength` (default 10, which is also the lowest value), `MaxFailedSignIns` (default 5) and `LockoutMinutes` (default 15). A value outside its range stops the host at start and names the setting. A longer minimum applies to new accounts and to password changes; existing passwords are not checked. Common passwords are refused by a list inside the host.
+- `Lari:Authentication:IdleTimeoutMinutes` (default 60, 0 turns it off) ends a session that is not used; the console also signs out after that long without keyboard or pointer input.
+- `Lari:Authentication:RequireMfaForAdministrators` (default off) makes two-step verification mandatory for accounts that hold the Administrator profile or manage tenants and sign in with a local password. Until they enroll, their sessions only reach the account routes (`403` `mfa_enrollment_required` elsewhere), and they cannot turn it off. External sign-ins rely on the provider.
+- `Authentication:BootstrapToken`, from a secret or an environment variable, is the setup code the first administrator must type on a new installation.
+- `Lari:HumanChallenge:SiteKey` and `SecretKey` (Cloudflare Turnstile; the secret from a secret or an environment variable) turn on a human challenge after `AfterFailures` (default 3) failed sign-ins. A passed challenge is not held back by the lockout or by the per-identifier limit. A console that sends a content security policy has to allow `https://challenges.cloudflare.com` for scripts and frames.
 
 ### Self-Registration
 
 - `POST /api/auth/register` with tenant, user details, and password.
-- Can be enabled/disabled per tenant via system settings.
+- Off for a new tenant. Enable it per tenant in the system settings, or set `Authentication:SelfRegistrationByDefault=true` on the host to open it for the tenant created at bootstrap.
 - New users receive the access profiles in the tenant's `defaultProfileIds` (`viewer` unless changed; `administrator` can never be a default).
+
+### Password reset
+
+- `POST /api/admin/users/{userId}/password-reset` (`lari.profiles.manage`) returns a single-use token valid for 24 hours. Hand it to the user; you never choose or see their password. You cannot issue one for a user who holds a permission you do not hold, or (without `lari.tenants.manage`) for an account that also belongs to another tenant.
+- `POST /api/auth/password/reset` with `tenantId`, `token` and `newPassword` sets the password and ends the user's sessions.
+- `POST /api/auth/password/forgot` with `tenantId` and `identifier` sends a 30-minute token to the account owner. It needs a host that registers an `IPasswordResetNotifier` (for example one that sends email); otherwise it answers `404`.
+- The `@lari/web` console has the screens: **Forgot your password?** on the sign-in page (shown when the host can send reset links), **Reset password** on a row of the Users screen, and the new-password page at `/reset-password`. A notifier must link to that page as `https://<console>/reset-password#tenant=<tenantId>&token=<token>`; the fragment is never sent to a server.
+
+A new password link revokes the one issued before for the same account: only the newest link sets a password. Links issued before this behaviour was
+introduced no longer work; issue a new one.
 
 ### Google and GitHub OAuth
 
@@ -69,25 +84,27 @@ Every admin route needs the permission of its area; without it the answer is `40
 
 | Permission | Description |
 | --- | --- |
-| `lari.runs.execute` | Run agents and chat (`/api/lari/runs`, the chat endpoints) |
-| `lari.tools.execute` | Required by tools whose descriptors declare it, and by `write_file` and `replace_text` together with `lari.tools.files.write`; not a global check on every tool call |
+| `lari.runs.execute` | Run agents and chat (`/api/lari/runs`, the chat endpoints); also required by the memory tools, which reach only the caller's own memories |
+| `lari.tools.execute` | Required by tools whose descriptors declare it, by `write_file` and `replace_text` together with `lari.tools.files.write`, and by the workspace tools of a CLI agent; not a global check on every tool call |
 | `lari.tools.privileged` | Required by tools that declare it and to approve a `Privileged`-risk call through the API or SignalR hub; also by `delete_file` and `move` together with `lari.tools.files.manage` |
 | `lari.tools.files.write` | The built-in `write_file` and `replace_text` tools |
 | `lari.tools.files.manage` | The built-in `delete_file` and `move` tools |
 | `lari.runs.read_all` | Lists the runs of every user of the tenant (`GET /api/admin/runs`, `GET /api/admin/runs/filters`). Every list request is audited (`RunHistoryListed`) |
 | `lari.runs.manage_all` | Approve, reject, resume, cancel and subscribe to runs owned by someone else (REST and hub), and the approvals inboxes; act on unassigned runs |
 | `lari.memories.manage_all` | Read and delete another user's memories |
+| `lari.media.manage_all` | List and delete another user's media (`api/admin/media?userId=`), audited |
 | `lari.memories.read_all` | Read the memory graph, the memories behind it and the export of another user, without the power to delete. Every view is audited (`MemoryGraphViewed`, `MemoryGraphMemoryRead`, `MemoryExported`) |
 | `lari.profiles.manage` | Users and their profiles, access profiles, the permission catalogue and the registration defaults |
 | `lari.agents.manage` | Agents, tools, agent providers, hook commands, placeholders and prompts |
 | `lari.system.configure` | System, context and presentation settings |
-| `lari.knowledge.manage` | RAG collections and policies, memory policy and ranking, the graph explorer |
+| `lari.knowledge.manage` | RAG collections and policies, source downloads, memory policy and ranking, the graph explorer |
 | `lari.integrations.manage` | Managed API tools, MCP servers and their OAuth sign-in |
 | `lari.audit.read` | The security audit trail |
 | `lari.billing.manage` | Budgets, price overrides, the pricing catalogue and overview, usage rollups, repricing and the export |
 | `lari.usage.read` | The usage analytics |
 | `lari.secrets.manage` | The tenant's secrets |
 | `lari.status.view` | The tenant part of the system status |
+| `lari.channels.simulate` | The WhatsApp simulator: fake phones, messages and attack commands |
 | `lari.tenants.manage` | **Host-level**, on the membership: the tenant catalog and host pricing writes. No profile can hold it |
 | `lari.platform.view` | **Host-level**, on the membership: shows the `host` section of `GET /api/admin/system/status` (host persistence, dependency health, retention, limits, backup, storage provider, telemetry hosts, remote MCP hosts, build), the host part of the support report and the install-wide part of `GET /api/admin/system/storage`. `lari.tenants.manage` does not open it. No profile can hold it |
 
@@ -106,7 +123,7 @@ A caller may hand on only what it holds. The rule is the same on every route tha
 - On an update only what is newly added is checked; removing access is always allowed.
 - A caller cannot change their own profiles or deactivate themselves (`cannot_change_own_access`), and a tenant always keeps at least one active user with the `administrator` profile (`last_administrator`).
 - Self-registration and external sign-in never give a new account a host-level permission or the `administrator` profile.
-- Refusals are audited (`AccessGrantRefused`); successful changes are audited as `AccessProfileCreated`, `AccessProfileUpdated`, `AccessProfileDeleted` and `UserAccessChanged`.
+- Refusals are audited (`AccessGrantRefused`); successful changes are audited as `AccessProfileCreated`, `AccessProfileUpdated`, `AccessProfileDeleted`, `UserAccessChanged`, `UserDeleted` and `UserDataErased`.
 
 #### Grant-restricted permissions
 
@@ -119,6 +136,12 @@ A permission that must stay under separation of duties (for example a permission
 - The rule restricts who may **grant** the permission. Whether an administrator may **use** the module's endpoints is decided by the module (a module that wants separation of duties checks the permission claim alone, not the Administrator role).
 
 A profile that references an id that no longer resolves contributes nothing, and the counter `lari.access.unknown_profile` increases ([observability](../observability/index.md)).
+
+### Service accounts
+
+Some accounts are used by a service, not by a person (for example the user that scheduled agent stages run as). The host operator names them in `Authentication:ServiceAccountUserIds`, a comma-separated list of user ids (empty by default). The API then returns `isServiceAccount: true` for them, and the Users screen marks each one "Service account" and offers no Edit.
+
+The list only describes the accounts: it grants and removes nothing, and it cannot be changed through the API. Because the screen offers no Edit for a listed account, give it its access profiles before you list it; to change them or deactivate it later, use `PUT /api/admin/users/{userId}` or remove the id from the list for a moment.
 
 ### Tool Authorization
 
@@ -148,13 +171,15 @@ The React administration console provides:
 - **System settings**: Registration options, default access profiles, default agent, DefaultAgent context blocks, provider configuration; the regional settings are on the System Regional tab.
 - **Users**: Activation and the access profiles of each user.
 - **Access profiles**: Create, edit, clone and delete custom profiles from the permission catalogue and see who uses each one (`lari.profiles.manage`).
-- **Tenants**: Tenant catalog, single/multi-tenant mode and cross-tenant user access (`TenantCatalogManage` policy). The first tenant cannot be suspended or deleted (`409`, enforced by every tenant store), and an administrator cannot suspend or delete the tenant they are signed in to (`409`).
+- **Tenants**: Tenant catalog, single/multi-tenant mode and cross-tenant user access (`TenantCatalogManage` policy). The first tenant cannot be suspended or deleted (`409`, enforced by every tenant store), and an administrator cannot suspend or delete the tenant they are signed in to (`409`). Background work does not run for a suspended or deleted tenant: scheduled triggers, document indexing, memory embedding and graph extraction, the continuation of runs whose question or tool approval expired, WhatsApp replies and approved background actions. Documents, memory jobs, waiting runs and unsent WhatsApp messages are kept and go on when the tenant is active again; a WhatsApp message received meanwhile is not answered.
 - **Agents**: Create, edit, delete agents with model or CLI execution profile, prompt, tools, skills, delegation, knowledge bases and policies; reset a module-owned agent to its default. The API also sets a response schema for a model-loop agent so its answer must follow a JSON Schema ([API](../api/index.md#response-schema-of-an-agent), [behavior](../runtime/execution-loop.md#structured-output)); the agent editor has a Response schema section for it (a name, the schema document and a strict switch; not offered for CLI agents). The editor also sets the model's reasoning effort and output (selects that start at "Not set", not offered for CLI agents) and the delegation mode (selected agents only, all visible agents, or first-level agents); see [reasoning and delegation mode](../api/index.md#reasoning-and-delegation-mode-of-an-agent). Hooks (an action run when a run event is published) are set here too; `ExecuteTool` hooks are available to any tenant administrator, host-command hooks only for tenants the operator lists in `Runtime:Hooks:CommandHookTenants` (see [hooks](../runtime/hooks-and-placeholders.md#authoring-hooks-through-the-admin-api)).
 - **Pricing**: One screen with the price in force for every model and its source (override, host config, provider, catalog or unknown), how prices are resolved, and host-wide overrides of any price of any model kind with a note, a cost preview and a revert to the table price; it replaces the former Embedding pricing and Model pricing screens ([billing](../core/billing-and-pricing.md#pricing-screen)).
 - **Budgets**: Create and manage tenant, user or agent budgets (currency or tokens, with periods and alert thresholds) and view progress.
-- **RAG**: Collections, documents, upload preview, batch import limits, search policies and search preview.
+- **RAG**: Collections, documents, upload preview, batch import limits, search policies and search preview. The switch **Allow downloading source documents** (off by default) and the per-document **Source download** choice, at upload, at import and later, control [who can download the files](../rag/index.md#downloading-source-documents).
 - **API Tools**: HTTP endpoint tool configuration with typed parameters, headers, templates, and testing. Authentication (none, bearer, API key header or basic) refers to a secret by its key; the credential value is never typed here or shown.
 - **MCP Servers**: Register, discover, review, and enable MCP tools. The transport is a select: stdio (a local process, with environment variables that are plain values or references to secrets read when the process starts), HTTP (Streamable HTTP) or SSE; the last two take a URL and an optional bearer or API key header taken from a secret, and need the host operator to list the host in `Lari:Runtime:Mcp:AllowedHosts` (the form says so). When the operator has turned on the OAuth sign-in (`Lari:Runtime:Mcp:OAuth:Enabled`, off by default), a remote server can use "Sign in with OAuth" instead of a header: an optional client id (and the secret holding its client secret) for a client registered by hand, and optional scopes. The row then shows a status chip (Not connected, Connected, Needs authorization, Authorization failed) and the buttons Connect, Reconnect and Disconnect. Connect opens a review of the authorization server, the scopes, how the client is registered and the return address; "Continue to sign in" sends the browser to the provider, which returns to the console page `/oauth/mcp/callback` that finishes the connection and shows the result. The connection is shared by the whole tenant, so only administrators see and use it. A server that needs authorization again also appears as a warning on the System status screen. See [MCP servers](../runtime/mcp-servers.md#oauth-sign-in).
+- **Webhooks**: The outbound webhooks of the tenant (needs `lari.integrations.manage`). Create a webhook with a public https address and the event types it wants (`run.completed`, `run.failed`, `approval.requested`, a prefix such as `run.*`, or `*`), enable or disable it, send a test event, rotate its signing secret and delete it. The secret is shown once, in a dialog, when the webhook is created or its secret rotated, and is never listed. Below the list, the delivery log shows the status, the attempts and the last answer of each delivery, with a manual resend. See [Admin webhooks](../api/index.md#admin--webhooks-apiadminwebhooks).
+- **Personal tokens**: The personal access tokens of the tenant, read from `GET /api/admin/personal-tokens` (needs `lari.profiles.manage`): name, owner, permissions count, status (active, revoked or expired), expiry and last use, with Revoke for an active token. Values are never shown; a person creates a token for themselves under **Preferences, Access tokens** or through `POST /api/me/tokens`.
 - **Placeholders**: Manage `${{name}}` variable substitutions.
 - **Prompts**: Manage reusable prompt templates and tenant overrides used by `${{prompt:key}}` ([guide](../prompts/index.md)).
 - **Skills**: Manage the tenant skill catalog and import or export `SKILL.md` files ([guide](../skills/index.md)).
@@ -164,6 +189,17 @@ The React administration console provides:
 - **Usage and audit**: Usage analytics (`/api/admin/analytics/usage`), embedding price overrides (provider and model chosen from the enabled model providers and their catalogs, with a custom entry) and the security audit trail (and the memory audit trail), both filtered by a searchable select of users.
 
 Every page above is a client of the routes in the [API reference](../api/index.md); the frontend itself is documented in [Frontend](../frontend/index.md).
+
+### Who acted, after the account is gone
+
+A security audit event keeps the name of who acted (`actorName`), so screens still show it after the account is deleted and to readers who cannot list
+users. Erasing a person's data removes that name; an event without one says there is no record of who it was.
+
+### Access check on approvals
+
+Every way of approving (approvals screen, live connection, backup approver, background action, plan and CLI request) asks the registered
+`IApprovalAccessCheck`s whether the approver reaches what the action belongs to, so a host can refuse an approver who lacks access to it. The check
+runs on the server. Not yet proven in a running installation.
 
 ## Tenant Locale, Currency and Time Zone
 

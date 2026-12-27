@@ -10,6 +10,13 @@ public sealed class ToolNameAttribute(string name) : Attribute
     public string Name { get; } = name;
 }
 
+/// <summary>Supplies the statements a person makes to approve a tool, for <see cref="LariToolAttribute.ApprovalRequirement"/>.</summary>
+public interface IApprovalRequirementSource
+{
+    /// <summary>The requirement of the tool.</summary>
+    ApprovalRequirement Requirement { get; }
+}
+
 /// <summary>Marks a method as a tool and sets its name, risk and limits.</summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public sealed class LariToolAttribute : Attribute
@@ -24,6 +31,12 @@ public sealed class LariToolAttribute : Attribute
     public bool RequiresApproval { get; set; }
 
     /// <summary>
+    /// A type with a parameterless constructor that implements <see cref="IApprovalRequirementSource"/>, for a tool whose approval
+    /// needs statements from a person; <c>null</c> for a plain yes or no.
+    /// </summary>
+    public Type? ApprovalRequirement { get; set; }
+
+    /// <summary>
     /// <see cref="ToolExecutionMode.Background"/> records each call as a durable background action and returns its id to the model at
     /// once; the default <see cref="ToolExecutionMode.Inline"/> runs the call inside the model turn.
     /// </summary>
@@ -31,6 +44,25 @@ public sealed class LariToolAttribute : Attribute
 
     /// <summary>True when the tool may safely run twice with the same effect, which lets a background action be retried.</summary>
     public bool Idempotent { get; set; }
+
+    /// <summary>
+    /// True for a tool the model is meant to call again and again with the same arguments while it waits for something to change
+    /// (the status of a job, a queue length). The runtime does not count its identical calls toward the repeated-call stop, which
+    /// otherwise ends a run on the third identical call in a row. The other limits (iterations, tool calls) still apply.
+    /// </summary>
+    public bool Polling { get; set; }
+
+    /// <summary>
+    /// True when the arguments of the tool are sensitive as a whole: an approver sees the one-line summary but never the arguments
+    /// object. By default the redacted arguments are shown to the people allowed to decide a call.
+    /// </summary>
+    public bool HideApprovalArguments { get; set; }
+
+    /// <summary>Asks the provider to guarantee arguments that match the schema (<see cref="ToolDescriptor.Strict"/>).</summary>
+    public bool Strict { get; set; }
+
+    /// <summary>Releases the tool to calls made from code (<see cref="ToolDescriptor.AllowCodeCalls"/>).</summary>
+    public bool AllowCodeCalls { get; set; }
 
     /// <summary>Roles of which the caller needs at least one.</summary>
     public string[] RequiredRoles { get; set; } = Array.Empty<string>();

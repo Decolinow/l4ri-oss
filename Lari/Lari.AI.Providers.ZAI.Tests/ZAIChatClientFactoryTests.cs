@@ -98,6 +98,31 @@ public sealed class ZAIChatClientFactoryTests
         Assert.Equal(12, result.Usage.TotalTokenCount);
     }
 
+    [Fact]
+    public async Task ReasoningTokensAreReportedAsAPartOfTheOutput()
+    {
+        const string json = """
+            {
+              "id": "gen-3",
+              "model": "glm-4",
+              "choices": [
+                { "index": 0, "message": { "role": "assistant", "content": "hello" }, "finish_reason": "stop" }
+              ],
+              "usage": {
+                "prompt_tokens": 10, "completion_tokens": 50, "total_tokens": 60,
+                "completion_tokens_details": { "reasoning_tokens": 40 }
+              }
+            }
+            """;
+        var factory = new ZAIChatClientFactory(handler: new FixedBodyHandler(json), hostPolicy: TestPolicy);
+
+        using var client = factory.CreateClient("zai", Config("key-1"));
+        var result = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(50, result.Usage!.OutputTokenCount);
+        Assert.Equal(40, result.Usage.ReasoningTokenCount);
+    }
+
     private static Dictionary<string, string> Config(string apiKey) => new()
     {
         ["ApiKey"] = apiKey,

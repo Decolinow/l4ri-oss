@@ -1,7 +1,11 @@
 import { AgentRunEvent, AgentRunEventType } from '../../types/chat';
 import { EVENT_TYPE_OUTCOME, RunTrace, TraceStep } from '../../types/trace';
 import { getAgentRunEventIdentity } from '../../utils/runEventIdentity';
+import { toolLabel } from '../../utils/toolName';
 import { isRawUserId } from '../../utils/userLabels';
+import { isPausedDelegation } from '../chat/runEventReducer';
+import { parseQuestionStatus, parseUserQuestions } from '../chat/userQuestions';
+import { msg, t } from '../../i18n';
 
 const terminalTypes = new Set<AgentRunEventType>([
   AgentRunEventType.RunCompleted,
@@ -15,6 +19,9 @@ const stateForType = (type: AgentRunEventType): RunTrace['state'] | undefined =>
   switch (type) {
     case AgentRunEventType.ApprovalRequested:
       return 'awaiting-approval';
+    case AgentRunEventType.UserQuestionAsked:
+      return 'awaiting-input';
+    case AgentRunEventType.UserQuestionAnswered:
     case AgentRunEventType.ToolCallStarted:
       return 'streaming';
     case AgentRunEventType.RunCompleted:
@@ -46,7 +53,7 @@ export const isOpaqueToolId = (value: string): boolean => OPAQUE_ID.test(value.t
  */
 export const friendlyToolName = (name: string): string => {
   const trimmed = name.trim();
-  return isOpaqueToolId(trimmed) ? `Tool ${trimmed.slice(0, 8)}` : trimmed;
+  return isOpaqueToolId(trimmed) ? t('Tool {id}', { id: trimmed.slice(0, 8) }) : toolLabel(trimmed);
 };
 
 /** The raw id behind a friendly tool name, when the event only carried an id; `undefined` for a real name. */
@@ -58,17 +65,17 @@ export const opaqueToolIdOf = (event: AgentRunEvent): string | undefined => {
 /** "Tool requested: search" when the tool is known, plain "Tool requested" otherwise. */
 const toolTitle = (label: string, event: AgentRunEvent): string => {
   const name = toolNameOf(event);
-  return name ? `${label}: ${friendlyToolName(name)}` : label;
+  return name ? `${t(label)}: ${friendlyToolName(name)}` : t(label);
 };
 
-const backgroundTitle = (verb: string, event: AgentRunEvent): string => {
+const backgroundTitle = (title: string, event: AgentRunEvent): string => {
   const tool = typeof event.data?.toolName === 'string' ? friendlyToolName(event.data.toolName) : '';
-  return tool ? `Background action ${verb}: ${tool}` : `Background action ${verb}`;
+  return tool ? `${t(title)}: ${tool}` : t(title);
 };
 
-const hookTitle = (verb: string, event: AgentRunEvent): string => {
+const hookTitle = (title: string, event: AgentRunEvent): string => {
   const name = typeof event.data?.hookName === 'string' ? event.data.hookName : '';
-  return name ? `Hook ${verb}: ${name}` : `Hook ${verb}`;
+  return name ? `${t(title)}: ${name}` : t(title);
 };
 
 /**
@@ -82,7 +89,7 @@ const hookDetail = (event: AgentRunEvent): string | undefined => {
   if (typeof data.actionType === 'string') {
     parts.push(typeof data.target === 'string' && data.target ? `${data.actionType} ${friendlyToolName(data.target)}` : data.actionType);
   }
-  if (typeof data.triggerEventType === 'string') parts.push(`on ${data.triggerEventType}`);
+  if (typeof data.triggerEventType === 'string') parts.push(t('on {event}', { event: data.triggerEventType }));
   if (typeof data.durationMs === 'number') parts.push(`${data.durationMs} ms`);
   if (typeof data.error === 'string' && data.error) parts.push(data.error);
   return parts.length > 0 ? parts.join(' · ') : event.message || undefined;
@@ -102,67 +109,92 @@ const approvalDecidedDetail = (event: AgentRunEvent): string | undefined => {
   const decision = approvalDecisionOf(event);
   const who = typeof event.data?.decidedBy === 'string' ? event.data.decidedBy.trim() : '';
   const reason = typeof event.data?.reason === 'string' ? event.data.reason.trim() : '';
-  const verb = decision === 'decided' ? 'Decided' : decision === 'approved' ? 'Approved' : 'Rejected';
-  const head = who && !isRawUserId(who) ? `${verb} by ${who}` : verb;
-  return reason ? `${head}. Reason: ${reason}` : head;
+  const named = who && !isRawUserId(who);
+  const head = decision === 'approved'
+    ? (named ? t('Approved by {who}', { who }) : t('Approved'))
+    : decision === 'rejected'
+      ? (named ? t('Rejected by {who}', { who }) : t('Rejected'))
+      : (named ? t('Decided by {who}', { who }) : t('Decided'));
+  return reason ? t('{decision}. Reason: {reason}', { decision: head, reason }) : head;
 };
 
 const titleForEvent = (event: AgentRunEvent): string => {
   switch (event.type) {
-    case AgentRunEventType.RunCreated: return 'Run created';
-    case AgentRunEventType.RunStarted: return 'Run started';
-    case AgentRunEventType.AgentStarted: return 'Agent started';
-    case AgentRunEventType.ContextAssemblyStarted: return 'Assembling context';
-    case AgentRunEventType.RetrievalCompleted: return 'Retrieval completed';
-    case AgentRunEventType.ModelRequestStarted: return 'Model request started';
-    case AgentRunEventType.OutputDeltaProduced: return 'Output produced';
-    case AgentRunEventType.ReasoningDeltaProduced: return 'Reasoning';
-    case AgentRunEventType.ToolCallRequested: return toolTitle('Tool requested', event);
-    case AgentRunEventType.ApprovalRequested: return toolTitle('Approval requested', event);
-    case AgentRunEventType.ToolCallStarted: return toolTitle('Tool started', event);
-    case AgentRunEventType.ToolCallProgressed: return toolTitle('Tool progress', event);
-    case AgentRunEventType.ToolCallCompleted: return toolTitle('Tool completed', event);
-    case AgentRunEventType.DelegationStarted: return 'Delegation started';
-    case AgentRunEventType.DelegationCompleted: return 'Delegation completed';
-    case AgentRunEventType.UsageRecorded: return 'Usage recorded';
-    case AgentRunEventType.ArtifactProduced: return 'Artifact produced';
-    case AgentRunEventType.RunCompleted: return 'Run completed';
-    case AgentRunEventType.RunFailed: return 'Run failed';
-    case AgentRunEventType.RunCancelled: return 'Run cancelled';
-    case AgentRunEventType.ToolAuthorizationDenied: return toolTitle('Tool authorization denied', event);
-    case AgentRunEventType.BudgetExceeded: return 'Budget exceeded';
-    case AgentRunEventType.BudgetAlert: return 'Budget alert';
-    case AgentRunEventType.ContextCompacted: return 'Context compacted';
-    case AgentRunEventType.ContextLimitExceeded: return 'Context limit exceeded';
-    case AgentRunEventType.SkillActivated: return `Skill activated: ${event.data?.skillKey ?? 'skill'}`;
-    case AgentRunEventType.SkillSearchPerformed: return 'Skill search performed';
+    case AgentRunEventType.RunCreated: return t('Run created');
+    case AgentRunEventType.RunStarted: return t('Run started');
+    case AgentRunEventType.AgentStarted: return t('Agent started');
+    case AgentRunEventType.ContextAssemblyStarted: return t('Assembling context');
+    case AgentRunEventType.RetrievalCompleted: return t('Retrieval completed');
+    case AgentRunEventType.ModelRequestStarted: return t('Model request started');
+    case AgentRunEventType.OutputCheckStarted: return t('Checking the answer');
+    case AgentRunEventType.OutcomeEvaluated: return t('Answer reviewed');
+    case AgentRunEventType.OutputDeltaProduced: return t('Output produced');
+    case AgentRunEventType.ReasoningDeltaProduced: return t('Reasoning');
+    case AgentRunEventType.ToolCallRequested: return toolTitle(msg('Tool requested'), event);
+    case AgentRunEventType.ApprovalRequested: return toolTitle(msg('Approval requested'), event);
+    case AgentRunEventType.ToolCallStarted: return toolTitle(msg('Tool started'), event);
+    case AgentRunEventType.ToolCallProgressed: return toolTitle(msg('Tool progress'), event);
+    case AgentRunEventType.ToolCallCompleted: return toolTitle(msg('Tool completed'), event);
+    case AgentRunEventType.DelegationStarted: return t('Delegation started');
+    case AgentRunEventType.DelegationCompleted: return isPausedDelegation(event) ? t('Delegation paused') : t('Delegation completed');
+    case AgentRunEventType.UsageRecorded: return t('Usage recorded');
+    case AgentRunEventType.ArtifactProduced: return t('Artifact produced');
+    case AgentRunEventType.GenerationRecorded: return t('Media generated: {kind}', { kind: event.data?.kind ?? t('media') });
+    case AgentRunEventType.RunCompleted: return t('Run completed');
+    case AgentRunEventType.RunFailed: return t('Run failed');
+    case AgentRunEventType.RunCancelled: return t('Run cancelled');
+    case AgentRunEventType.ToolAuthorizationDenied: return toolTitle(msg('Tool authorization denied'), event);
+    case AgentRunEventType.BudgetExceeded: return t('Budget exceeded');
+    case AgentRunEventType.BudgetAlert: return t('Budget alert');
+    case AgentRunEventType.ContextCompacted: return t('Context compacted');
+    case AgentRunEventType.ContextLimitExceeded: return t('Context limit exceeded');
+    case AgentRunEventType.SkillActivated: return t('Skill activated: {skill}', { skill: event.data?.skillKey ?? t('skill') });
+    case AgentRunEventType.SkillSearchPerformed: return t('Skill search performed');
     case AgentRunEventType.SkillRestored: {
       const restored = Array.isArray(event.data?.restored) ? event.data.restored.length : 0;
       const dropped = Array.isArray(event.data?.dropped) ? event.data.dropped.length : 0;
-      return dropped > 0 ? `Skills restored: ${restored}, dropped: ${dropped}` : `Skills restored: ${restored}`;
+      return dropped > 0
+        ? t('Skills restored: {restored}, dropped: {dropped}', { restored, dropped })
+        : t('Skills restored: {restored}', { restored });
     }
     case AgentRunEventType.DomainStageCompleted:
-      return `Stage completed: ${event.data?.domainEventType ?? 'domain stage'}`;
-    case AgentRunEventType.CitationsRecorded: return 'Sources recorded';
-    case AgentRunEventType.AttachmentsStaged: return 'Attachments staged';
-    case AgentRunEventType.BackgroundActionRequested: return backgroundTitle('requested', event);
-    case AgentRunEventType.BackgroundActionApproved: return backgroundTitle('approved', event);
-    case AgentRunEventType.BackgroundActionRejected: return backgroundTitle('denied', event);
-    case AgentRunEventType.BackgroundActionStarted: return backgroundTitle('started', event);
-    case AgentRunEventType.BackgroundActionSucceeded: return backgroundTitle('succeeded', event);
-    case AgentRunEventType.BackgroundActionFailed: return backgroundTitle('failed', event);
-    case AgentRunEventType.BackgroundActionCancelled: return backgroundTitle('cancelled', event);
-    case AgentRunEventType.BackgroundActionExpired: return backgroundTitle('expired', event);
-    case AgentRunEventType.HookStarted: return hookTitle('started', event);
-    case AgentRunEventType.HookCompleted: return hookTitle('completed', event);
-    case AgentRunEventType.HookFailed: return hookTitle('failed', event);
+      return t('Stage completed: {stage}', { stage: event.data?.domainEventType ?? t('domain stage') });
+    case AgentRunEventType.CitationsRecorded: return t('Sources recorded');
+    case AgentRunEventType.AttachmentsStaged: return t('Attachments staged');
+    case AgentRunEventType.BackgroundActionRequested: return backgroundTitle(msg('Background action requested'), event);
+    case AgentRunEventType.BackgroundActionApproved: return backgroundTitle(msg('Background action approved'), event);
+    case AgentRunEventType.BackgroundActionRejected: return backgroundTitle(msg('Background action denied'), event);
+    case AgentRunEventType.BackgroundActionStarted: return backgroundTitle(msg('Background action started'), event);
+    case AgentRunEventType.BackgroundActionSucceeded: return backgroundTitle(msg('Background action succeeded'), event);
+    case AgentRunEventType.BackgroundActionFailed: return backgroundTitle(msg('Background action failed'), event);
+    case AgentRunEventType.BackgroundActionCancelled: return backgroundTitle(msg('Background action cancelled'), event);
+    case AgentRunEventType.BackgroundActionExpired: return backgroundTitle(msg('Background action expired'), event);
+    case AgentRunEventType.BackgroundActionProgress: {
+      const percent = typeof event.data?.percent === 'number' ? ` (${Math.round(event.data.percent)}%)` : '';
+      return `${backgroundTitle(msg('Background action progress'), event)}${percent}`;
+    }
+    case AgentRunEventType.HookStarted: return hookTitle(msg('Hook started'), event);
+    case AgentRunEventType.HookCompleted: return hookTitle(msg('Hook completed'), event);
+    case AgentRunEventType.HookFailed: return hookTitle(msg('Hook failed'), event);
     case AgentRunEventType.ApprovalDecided: {
       const decision = approvalDecisionOf(event);
-      return decision === 'approved' ? 'Approval granted' : decision === 'rejected' ? 'Approval rejected' : 'Approval decided';
+      return decision === 'approved' ? t('Approval granted') : decision === 'rejected' ? t('Approval rejected') : t('Approval decided');
+    }
+    case AgentRunEventType.UserQuestionAsked: return t('Question asked');
+    case AgentRunEventType.UserQuestionAnswered: {
+      const status = parseQuestionStatus(event.data?.status);
+      if (status === 'answered') return t('Question answered');
+      if (status === 'dismissed') return t('Question dismissed');
+      if (status === 'expired') return t('Question expired');
+      return t('Question closed');
     }
     default: return event.type;
   }
 };
+
+/** The message without the markers a module wraps around it for the model, such as `<SOME_CONTEXT>`. */
+export const withoutContextTags = (input: string): string =>
+  input.replace(/<\/?[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+>/g, ' ').replace(/\s{2,}/g, ' ').trim();
 
 /** The line under the title: the runtime message, and for the start of a run the message the user sent. */
 const detailForEvent = (event: AgentRunEvent): string | undefined => {
@@ -172,9 +204,14 @@ const detailForEvent = (event: AgentRunEvent): string | undefined => {
     return hookDetail(event);
   }
   if (event.type === AgentRunEventType.ApprovalDecided) return approvalDecidedDetail(event);
+  if (event.type === AgentRunEventType.UserQuestionAsked) {
+    const questions = parseUserQuestions(event.data?.questions).map((question) => question.question);
+    if (questions.length > 0) return questions.join(' · ');
+  }
   if (event.type === AgentRunEventType.RunStarted && typeof event.data?.input === 'string' && event.data.input.trim()) {
-    const clipped = event.data.inputTruncated === true ? ' (clipped)' : '';
-    return `User message${clipped}: ${event.data.input}`;
+    return event.data.inputTruncated === true
+      ? t('User message (clipped): {input}', { input: withoutContextTags(event.data.input) })
+      : t('User message: {input}', { input: withoutContextTags(event.data.input) });
   }
   return event.message || undefined;
 };
@@ -224,6 +261,8 @@ export interface FinalResponse {
   characters: number;
   /** The runtime clipped the response on the event (the chat keeps the whole text). */
   truncated: boolean;
+  /** The model stopped at its output or context limit, so the answer itself is incomplete. */
+  cutOff?: boolean;
   /** The text was assembled from the output events because the completion event carries none (a run completed before it did). */
   assembled: boolean;
 }
@@ -236,16 +275,20 @@ export interface FinalResponse {
 export function finalResponseOf(step: TraceStep, assembledOutput = ''): FinalResponse | undefined {
   if (step.type !== AgentRunEventType.RunCompleted) return undefined;
   const data = step.event.data;
+  const cutOff = step.event.finishReason === 'length' ? { cutOff: true } : {};
   if (typeof data?.output === 'string' && data.output.trim()) {
+    const characters = typeof data.outputCharacters === 'number' ? data.outputCharacters : data.output.length;
     return {
       text: data.output,
-      characters: typeof data.outputCharacters === 'number' ? data.outputCharacters : data.output.length,
-      truncated: data.outputTruncated === true,
+      characters,
+      // `outputTruncated` is also set for an answer the model did not finish; only a shorter text here was clipped.
+      truncated: data.outputTruncated === true && characters > data.output.length,
       assembled: false,
+      ...cutOff,
     };
   }
   return assembledOutput.trim()
-    ? { text: assembledOutput, characters: assembledOutput.length, truncated: false, assembled: true }
+    ? { text: assembledOutput, characters: assembledOutput.length, truncated: false, assembled: true, ...cutOff }
     : undefined;
 }
 
@@ -256,6 +299,8 @@ const outcomeForEvent = (event: AgentRunEvent): TraceStep['outcome'] => {
     if (decision === 'approved') return 'success';
     if (decision === 'rejected') return 'denied';
   }
+  if (event.type === AgentRunEventType.UserQuestionAnswered && parseQuestionStatus(event.data?.status) === 'answered') return 'success';
+  if (isPausedDelegation(event)) return event.data?.status === 'WaitingForInput' ? 'awaiting-input' : 'awaiting-approval';
   return EVENT_TYPE_OUTCOME[event.type] ?? 'info';
 };
 
@@ -542,4 +587,105 @@ export function summarizeTrace(steps: TraceStep[], rootRunId: string): TraceSumm
     models,
     toolCalls: callIds.size + Math.max(anonymousStarted, anonymousCompleted),
   };
+}
+
+/** What the usage events of a run add up to: tokens by kind, the budget tokens they count for and the cache-read weight. */
+export interface TraceUsage {
+  /** The model calls the usage events record. */
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  /** Tokens counted against a token budget (cache reads at their weight); only events that carry the figure add to it. */
+  budgetTokens?: number;
+  /** The weights of the cache reads of the run, each once, sorted: one value when every model weighs the same. */
+  cacheReadWeights: number[];
+  /** The estimated cost per currency; a call without a price adds nothing. */
+  costs: { amount: number; currency: string }[];
+  /** Calls that had no price. */
+  unpricedCalls: number;
+  /** Calls whose event carries no token at all (a provider that reported no usage): zero there means "not reported", not "free". */
+  unreportedCalls: number;
+}
+
+const finiteNumber = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+
+/**
+ * A count of the `tokens` object of a usage event, read by its camelCase name and by the capitalised name an older server stored
+ * (`InputTokens`): the event normaliser lower-cases only the first level of the data, so the nested counts of a stored history keep
+ * the capital and would read as zero next to the usage message that states them.
+ */
+const tokenCount = (tokens: Record<string, unknown>, name: string): number | undefined =>
+  finiteNumber(tokens[name]) ?? finiteNumber(tokens[name.charAt(0).toUpperCase() + name.slice(1)]);
+
+/**
+ * The usage panel of a run: the sum of its usage events, delegations included once. Null when no event carries tokens, so a run
+ * without usage shows no panel.
+ */
+export function summarizeTraceUsage(steps: TraceStep[], rootRunId: string): TraceUsage | null {
+  const usage: TraceUsage = {
+    calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0,
+    cacheReadWeights: [], costs: [], unpricedCalls: 0, unreportedCalls: 0,
+  };
+  const costByCurrency = new Map<string, number>();
+  const weights = new Set<number>();
+  for (const step of flattenTraceTree(buildTraceTree(steps, rootRunId))) {
+    if (step.type !== AgentRunEventType.UsageRecorded) continue;
+    const data = step.event.data as Record<string, unknown> | undefined;
+    const tokens = data?.tokens as Record<string, unknown> | undefined;
+    if (!tokens) continue;
+    usage.calls += 1;
+    const input = tokenCount(tokens, 'inputTokens') ?? 0;
+    const output = tokenCount(tokens, 'outputTokens') ?? 0;
+    const cacheRead = tokenCount(tokens, 'cacheReadTokens') ?? 0;
+    const cacheWrite = tokenCount(tokens, 'cacheWriteTokens') ?? 0;
+    const reasoning = tokenCount(tokens, 'reasoningTokens') ?? 0;
+    usage.inputTokens += input;
+    usage.outputTokens += output;
+    usage.cacheReadTokens += cacheRead;
+    usage.cacheWriteTokens += cacheWrite;
+    usage.reasoningTokens += reasoning;
+    if (input + output + cacheRead + cacheWrite + reasoning === 0) usage.unreportedCalls += 1;
+    const budget = finiteNumber(data?.budgetTokens);
+    if (budget !== undefined) usage.budgetTokens = (usage.budgetTokens ?? 0) + budget;
+    const weight = finiteNumber(data?.cacheReadWeight);
+    if (weight !== undefined) weights.add(weight);
+    const cost = finiteNumber(data?.estimatedCost);
+    if (cost === undefined) {
+      usage.unpricedCalls += 1;
+      continue;
+    }
+    const currency = typeof data?.currency === 'string' && data.currency ? data.currency : 'USD';
+    costByCurrency.set(currency, (costByCurrency.get(currency) ?? 0) + cost);
+  }
+  if (usage.calls === 0) return null;
+  usage.cacheReadWeights = [...weights].sort((a, b) => a - b);
+  usage.costs = Array.from(costByCurrency, ([currency, amount]) => ({ currency, amount }));
+  return usage;
+}
+
+/**
+ * The name of the agent a run belongs to, read from its start event ("Run started for agent 'Support Bot'."), so the trace is titled
+ * by what ran and not by its id. Undefined when the run has no start event or it carries no name.
+ */
+export function traceAgentName(steps: TraceStep[], runId: string): string | undefined {
+  const own = steps.filter((step) => step.type === AgentRunEventType.RunStarted && (!step.event.runId || step.event.runId === runId));
+  for (const step of own.length > 0 ? own : steps.filter((candidate) => candidate.type === AgentRunEventType.RunStarted)) {
+    const match = /agent '(.+)'\.?$/.exec(step.event.message ?? '');
+    if (match?.[1].trim()) return match[1].trim();
+  }
+  return undefined;
+}
+
+/**
+ * The answer of the run itself (not of a delegated agent): the final response of its completion event, or the text of its own
+ * output events. Undefined while the run has not completed with a text.
+ */
+export function rootFinalResponse(steps: TraceStep[], runId: string): FinalResponse | undefined {
+  const completed = [...steps].reverse().find((step) => step.type === AgentRunEventType.RunCompleted && (!step.event.runId || step.event.runId === runId));
+  if (!completed) return undefined;
+  const own = steps.filter((step) => !step.event.runId || step.event.runId === runId);
+  return finalResponseOf(completed, assembleOutputText(own));
 }

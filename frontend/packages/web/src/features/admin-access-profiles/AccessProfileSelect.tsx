@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { LariMultiSelect } from '../../design-system/components/LariMultiSelect';
 import type { LariMultiSelectOption } from '../../design-system/components/LariMultiSelect';
 import type { AccessProfile, AccessProfileRef } from '../../types';
+import { t } from '../../i18n';
 
 /** The ids of the four profiles that live in code, the same in every tenant. */
 export const BUILT_IN_PROFILE_IDS = ['administrator', 'developer', 'operator', 'viewer'] as const;
@@ -27,7 +28,7 @@ export interface AccessProfileSelectProps {
 
 /** A built-in profile reads "Developer (built-in)" so the two kinds are told apart in the list and in the selected tags. */
 export function profileOptionLabel(profile: Pick<AccessProfileRef, 'name' | 'builtIn'>): string {
-  return profile.builtIn ? `${profile.name} (built-in)` : profile.name;
+  return profile.builtIn ? t('{name} (built-in)', { name: t(profile.name) }) : t(profile.name);
 }
 
 /**
@@ -42,7 +43,7 @@ export function AccessProfileSelect({
   excludeIds = [],
   maxSelected,
   disabled,
-  placeholder = 'Select access profiles',
+  placeholder = t('Select access profiles'),
   'aria-label': ariaLabel,
   id,
 }: AccessProfileSelectProps) {

@@ -1,7 +1,10 @@
 using Lari.AI.Api.Security;
+using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Documents.Domain;
 using Lari.AI.Core.Documents.Ports;
 using Lari.AI.Core.Identity.Domain;
+using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Tools.Domain;
@@ -33,7 +36,11 @@ public sealed class RagAdminController : ControllerBase
     private readonly IRagImportSettingsStore _settingsStore;
     private readonly IRagDocumentPreviewService _preview;
     private readonly IRagPolicyStore _policies;
+    private readonly IAgentRegistry? _agents;
+    private readonly EmbeddingDimensionProbe? _dimensionProbe;
     private readonly IRagInspectionService? _inspection;
+    private readonly IRagSourceSettingsStore? _sourceSettings;
+    private readonly IReadOnlyList<IRagCollectionKeeperSource> _keepers;
 
     internal const int MaxInspectionPageSize = 100;
     internal const int MaxInspectionEntities = 50;
@@ -49,6 +56,10 @@ public sealed class RagAdminController : ControllerBase
     /// <param name="preview">Creates, consumes and describes upload previews.</param>
     /// <param name="policies">RAG policies, used as the default source of chunking options.</param>
     /// <param name="inspection">Graph and chunk inspection; when <see langword="null"/> the inspection routes answer <c>501</c>.</param>
+    /// <param name="sourceSettings">Who may download source files; when <see langword="null"/> the source download routes answer <c>501</c> and nothing is downloadable.</param>
+    /// <param name="keepers">Modules that keep collections of their own, which are read only here; none when <see langword="null"/>.</param>
+    /// <param name="agents">Used to check that an agent a test search simulates belongs to the tenant.</param>
+    /// <param name="dimensionProbe">Measures the vector size of an embedding model; when <see langword="null"/> that route answers <c>501</c>.</param>
     public RagAdminController(
         IRagCatalogStore catalog,
         IRagManagementService management,
@@ -57,8 +68,16 @@ public sealed class RagAdminController : ControllerBase
         IRagImportSettingsStore settingsStore,
         IRagDocumentPreviewService preview,
         IRagPolicyStore policies,
-        IRagInspectionService? inspection = null)
+        IRagInspectionService? inspection = null,
+        IRagSourceSettingsStore? sourceSettings = null,
+        IEnumerable<IRagCollectionKeeperSource>? keepers = null,
+        IAgentRegistry? agents = null,
+        EmbeddingDimensionProbe? dimensionProbe = null)
     {
+        _agents = agents;
+        _dimensionProbe = dimensionProbe;
+        _keepers = keepers?.ToList() ?? [];
+        _sourceSettings = sourceSettings;
         _policies = policies;
         _inspection = inspection;
         _catalog = catalog;
@@ -69,13 +88,91 @@ public sealed class RagAdminController : ControllerBase
         _preview = preview;
     }
 
+    /// <summary>
+    /// <c>POST api/admin/rag/embedding-dimension</c>. The vector size of an embedding module and model (both optional, as on a
+    /// collection), found by embedding one short text: <c>200</c> <c>{ dimensions }</c>, <c>400</c>
+    /// <c>{ code: "rag_embedding_probe_failed", message }</c> when the model did not answer.
+    /// </summary>
+    [HttpPost("embedding-dimension")]
+    public async Task<IActionResult> MeasureEmbeddingDimension(
+        [FromBody] RagEmbeddingDimensionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (_dimensionProbe is null)
+        {
+            return StatusCode(StatusCodes.Status501NotImplemented, new { message = "This host cannot test an embedding model." });
+        }
+
+        try
+        {
+            var dimensions = await _dimensionProbe.MeasureAsync(
+                TenantId, request.EmbeddingModuleName, request.EmbeddingModel, cancellationToken);
+            return Ok(new { dimensions });
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException and not ModuleNotEnabledException)
+        {
+            // The provider's own message may carry addresses or account details, so it is not passed on.
+            return BadRequest(new { code = "rag_embedding_probe_failed", message = "The embedding model did not answer the test." });
+        }
+    }
+
     /// <summary><c>GET api/admin/rag/collections</c>. Lists the collections of the caller's tenant.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><c>200</c> with the collections.</returns>
     [HttpGet("collections")]
+    [AgentManagersMayRead]
     public async Task<IActionResult> ListCollections(
         CancellationToken cancellationToken)
         => Ok(await _catalog.ListCollectionsAsync(TenantId, cancellationToken));
+
+    /// <summary><c>GET api/admin/rag/collections/keepers</c>. The collections a module keeps, which are read only.</summary>
+    [HttpGet("collections/keepers")]
+    [AgentManagersMayRead]
+    public async Task<IActionResult> ListCollectionKeepers(CancellationToken cancellationToken)
+        => Ok(await KeepersAsync(await _catalog.ListCollectionsAsync(TenantId, cancellationToken), cancellationToken));
+
+    private async Task<IReadOnlyList<RagCollectionKeeper>> KeepersAsync(
+        IReadOnlyList<RagCollectionRecord> collections, CancellationToken cancellationToken)
+    {
+        var found = new List<RagCollectionKeeper>();
+        foreach (var source in _keepers) found.AddRange(await source.FindAsync(TenantId, collections, cancellationToken));
+        return found;
+    }
+
+    // The refusal of a change to a collection a module keeps, or null when people may change it.
+    private async Task<IActionResult?> RefuseKeptAsync(Guid collectionId, CancellationToken cancellationToken)
+    {
+        if (_keepers.Count == 0) return null;
+        var collections = await _catalog.ListCollectionsAsync(TenantId, cancellationToken);
+        var keeper = (await KeepersAsync(collections, cancellationToken)).FirstOrDefault(kept => kept.CollectionId == collectionId);
+        return keeper is null
+            ? null
+            : Conflict(new { code = "rag_collection_kept", message = "This collection is kept automatically and is read only here." });
+    }
+
+    // A collection of the wrong size accepts no vector, so a typed size is held against what the model returns. A model that
+    // does not answer is not held against the request: the typed size stands.
+    private async Task<IActionResult?> RefuseWrongDimensionsAsync(SaveRagCollectionRequest request, CancellationToken cancellationToken)
+    {
+        if (_dimensionProbe is null || request.EmbeddingDimensions is not { } expected) return null;
+        int actual;
+        try
+        {
+            actual = await _dimensionProbe.MeasureAsync(TenantId, request.EmbeddingModuleName, request.EmbeddingModel, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException and not ModuleNotEnabledException)
+        {
+            return null;
+        }
+
+        return actual <= 0 || actual == expected
+            ? null
+            : BadRequest(new
+            {
+                code = "rag_dimension_mismatch",
+                message = $"The embedding model returns {actual} numbers, not {expected}. Leave the dimensions empty to use the size of the model."
+            });
+    }
 
     /// <summary><c>POST api/admin/rag/collections</c>. Creates a collection (the name is trimmed; embedding dimensions default to the host default when omitted).</summary>
     /// <param name="request">The collection to create.</param>
@@ -86,6 +183,7 @@ public sealed class RagAdminController : ControllerBase
         [FromBody] SaveRagCollectionRequest request,
         CancellationToken cancellationToken)
     {
+        if (await RefuseWrongDimensionsAsync(request, cancellationToken) is { } wrongSize) return wrongSize;
         try
         {
             var collection = await _management.CreateCollectionAsync(
@@ -121,6 +219,7 @@ public sealed class RagAdminController : ControllerBase
         [FromBody] SaveRagCollectionRequest request,
         CancellationToken cancellationToken)
     {
+        if (await RefuseKeptAsync(collectionId, cancellationToken) is { } kept) return kept;
         try
         {
             var collection = await _management.UpdateCollectionAsync(
@@ -153,12 +252,8 @@ public sealed class RagAdminController : ControllerBase
     public async Task<IActionResult> DeleteCollection(
         Guid collectionId,
         CancellationToken cancellationToken)
-        => await _management.DeleteCollectionAsync(
-            collectionId,
-            TenantId,
-            cancellationToken)
-            ? NoContent()
-            : NotFound();
+        => await RefuseKeptAsync(collectionId, cancellationToken)
+            ?? (await _management.DeleteCollectionAsync(collectionId, TenantId, cancellationToken) ? NoContent() : NotFound());
 
     /// <summary>
     /// The Graph tab of a collection: the summary of its graph and one page of its documents with their entity counts. Answers 200 with
@@ -224,7 +319,7 @@ public sealed class RagAdminController : ControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// <c>200</c> with the documents (id, title, description, tags, importance, file name, content type, size, line count, status, chunk counts and progress,
-    /// error and warning, <c>graphRebuildRunning</c>, timestamps; never the content); <c>404</c> when the collection does not exist in the tenant.
+    /// error and warning, <c>graphRebuildRunning</c>, <c>sourceAccess</c>, <c>hasSourceFile</c>, timestamps; never the content); <c>404</c> when the collection does not exist in the tenant.
     /// </returns>
     [HttpGet("collections/{collectionId:guid}/documents")]
     public async Task<IActionResult> ListDocuments(
@@ -239,11 +334,12 @@ public sealed class RagAdminController : ControllerBase
             return NotFound();
         }
 
-        var documents = await _catalog.ListDocumentsAsync(
+        var documents = await _catalog.ListDocumentSummariesAsync(
             collectionId,
             TenantId,
             cancellationToken);
-        return Ok(documents.Select(document => ToDocumentResponse(document)));
+        var referenceOnly = await ReferenceOnlyAsync(documents.Select(document => document.Id).ToArray(), cancellationToken);
+        return Ok(documents.Select(document => ToDocumentResponse(document, referenceOnly.Contains(document.Id))));
     }
 
     /// <summary>
@@ -257,6 +353,7 @@ public sealed class RagAdminController : ControllerBase
     /// <returns>
     /// <c>201</c> with the document, or <c>202</c> when background ingestion only queued it as <c>Processing</c>; <c>200</c> with <c>replaced: true</c> when an existing document
     /// was replaced; <c>409</c> <c>{ code: "rag_document_duplicate", message, existingDocumentId, existingTitle, existingStatus, collectionId, contentHash }</c> for a duplicate;
+    /// <c>413</c> <c>{ code: "rag_document_too_large", message, limit, actual, unit }</c> when the text is longer than <c>Rag:Ingestion:MaxContentCharacters</c> or chunks into more than <c>Rag:Ingestion:MaxChunksPerDocument</c>;
     /// <c>404</c> <c>{ message }</c> for an unknown collection; <c>400</c> <c>{ message }</c> for invalid input.
     /// </returns>
     [HttpPost("collections/{collectionId:guid}/documents")]
@@ -266,12 +363,27 @@ public sealed class RagAdminController : ControllerBase
         CancellationToken cancellationToken,
         [FromQuery] bool replace = false)
     {
+        if (await RefuseKeptAsync(collectionId, cancellationToken) is { } kept) return kept;
         try
         {
+            // Without a policy or a chunking field the service keeps its own default.
+            var (chunkingOptions, chunkingError) = await ResolveChunkingAsync(
+                request.PolicyId,
+                request.Strategy,
+                request.MaxTokensPerChunk,
+                request.OverlapTokens,
+                request.SemanticBreakpointPercentile,
+                applyRouteDefaults: false,
+                cancellationToken);
+            if (chunkingError is not null)
+            {
+                return chunkingError;
+            }
+
             return await AddOrReplaceDocumentAsync(
                 collectionId,
                 request.ToCommand(),
-                chunkingOptions: null,
+                chunkingOptions,
                 replace,
                 cancellationToken);
         }
@@ -308,9 +420,15 @@ public sealed class RagAdminController : ControllerBase
         CancellationToken cancellationToken,
         [FromQuery] bool replace = false)
     {
+        if (await RefuseKeptAsync(collectionId, cancellationToken) is { } kept) return kept;
         if (request.File is null || request.File.Length == 0)
         {
             return BadRequest(new { message = "Select a file." });
+        }
+
+        if (SourceAccessError(request.SourceAccess) is { } sourceAccessError)
+        {
+            return sourceAccessError;
         }
 
         try
@@ -346,13 +464,15 @@ public sealed class RagAdminController : ControllerBase
                     fileBytes = buffer.ToArray();
                 }
 
-                content = await _preview.ConsumePreviewAsync(
+                var consumed = await _preview.ConsumePreviewAsync(
                     TenantId,
                     collectionId,
                     previewId,
                     fileBytes,
                     chunkingOptions!,
                     cancellationToken);
+                content = consumed.Text;
+                pageSpans = consumed.PageSpans;
             }
             else
             {
@@ -380,7 +500,9 @@ public sealed class RagAdminController : ControllerBase
                     content,
                     request.File.Length,
                     ToolResponseLimits.CountLogicalLines(content),
-                    pageSpans),
+                    pageSpans,
+                    ToSourceUpload(request.File),
+                    request.SourceAccess),
                 chunkingOptions,
                 replace,
                 cancellationToken);
@@ -568,6 +690,7 @@ public sealed class RagAdminController : ControllerBase
         [FromForm] ImportRagCollectionRequest request,
         CancellationToken cancellationToken)
     {
+        if (await RefuseKeptAsync(collectionId, cancellationToken) is { } kept) return kept;
         // An unknown (or other tenant's) collection is a 404 for the whole request, not a per-file error inside a 200.
         if (await _catalog.GetCollectionAsync(collectionId, TenantId, cancellationToken) is null)
         {
@@ -577,6 +700,11 @@ public sealed class RagAdminController : ControllerBase
         if (request.Files.Count == 0)
         {
             return BadRequest(new { message = "Select at least one file to import." });
+        }
+
+        if (SourceAccessError(request.SourceAccess) is { } sourceAccessError)
+        {
+            return sourceAccessError;
         }
 
         var importSettings = await _settingsStore.GetAsync(TenantId, cancellationToken);
@@ -633,7 +761,9 @@ public sealed class RagAdminController : ControllerBase
                 content,
                 file.Length,
                 ContentAlreadyExtracted: true,
-                PageSpans: pageSpans));
+                PageSpans: pageSpans,
+                Source: ToSourceUpload(file),
+                SourceAccess: request.SourceAccess));
         }
 
         var (options, chunkingError) = await ResolveChunkingAsync(
@@ -722,6 +852,76 @@ public sealed class RagAdminController : ControllerBase
         return Ok(settings);
     }
 
+    /// <summary><c>GET api/admin/rag/source-settings</c>. Whether the tenant allows downloading source documents (off when never saved).</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>200</c> with <c>{ allowSourceDownload }</c>; <c>501</c> when the host has no source settings store.</returns>
+    [HttpGet("source-settings")]
+    public async Task<IActionResult> GetSourceSettings(CancellationToken cancellationToken)
+        => _sourceSettings is null
+            ? SourceSettingsUnavailable()
+            : Ok(new { allowSourceDownload = await _sourceSettings.GetAllowDownloadAsync(TenantId, cancellationToken) });
+
+    /// <summary><c>PUT api/admin/rag/source-settings</c>. Turns the download of source documents on or off for the tenant; effective at once.</summary>
+    /// <param name="request">Body <c>{ allowSourceDownload }</c>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>200</c> with the saved setting; <c>400</c> without the field; <c>501</c> when the host has no source settings store.</returns>
+    [HttpPut("source-settings")]
+    public async Task<IActionResult> UpdateSourceSettings(
+        [FromBody] SaveRagSourceSettingsRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.AllowSourceDownload is not { } allow)
+        {
+            return BadRequest(new { message = "allowSourceDownload is required." });
+        }
+
+        if (_sourceSettings is null)
+        {
+            return SourceSettingsUnavailable();
+        }
+
+        await _sourceSettings.SetAllowDownloadAsync(TenantId, allow, cancellationToken);
+        return Ok(new { allowSourceDownload = allow });
+    }
+
+    /// <summary>
+    /// <c>PUT api/admin/rag/documents/{documentId}/source-access</c>. Makes a document reference only, or lets it follow the
+    /// tenant setting again; effective at once, without indexing the document again.
+    /// </summary>
+    /// <param name="documentId">Document id (a GUID route segment).</param>
+    /// <param name="request">Body <c>{ sourceAccess: "FollowTenant" | "ReferenceOnly" }</c>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>
+    /// <c>200</c> with the document; <c>400</c> without a valid value; <c>404</c> when the document does not exist in the tenant;
+    /// <c>501</c> when the host has no source settings store.
+    /// </returns>
+    [HttpPut("documents/{documentId:guid}/source-access")]
+    public async Task<IActionResult> UpdateSourceAccess(
+        Guid documentId,
+        [FromBody] SaveRagSourceAccessRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.SourceAccess is not { } access)
+        {
+            return BadRequest(new { message = "sourceAccess is required." });
+        }
+
+        if (_sourceSettings is null)
+        {
+            return SourceSettingsUnavailable();
+        }
+
+        var document = await _catalog.GetDocumentAsync(documentId, TenantId, cancellationToken);
+        if (document is null)
+        {
+            return NotFound();
+        }
+
+        var referenceOnly = access == RagSourceAccess.ReferenceOnly;
+        await _sourceSettings.SetReferenceOnlyAsync(TenantId, documentId, referenceOnly, cancellationToken);
+        return Ok(ToDocumentResponse(document, referenceOnly));
+    }
+
     /// <summary>
     /// <c>PUT api/admin/rag/documents/{documentId}</c>. Updates the metadata and, when a non-blank <c>content</c> is sent, the content of a document; a blank content keeps
     /// the stored content and page spans.
@@ -748,6 +948,8 @@ public sealed class RagAdminController : ControllerBase
             return NotFound();
         }
 
+        if (await RefuseKeptAsync(existing.CollectionId, cancellationToken) is { } kept) return kept;
+
         try
         {
             var updated = await _management.UpdateDocumentAsync(
@@ -757,7 +959,11 @@ public sealed class RagAdminController : ControllerBase
                 cancellationToken);
             return updated is null
                 ? NotFound()
-                : Ok(ToDocumentResponse(updated));
+                : Ok(await DocumentResponseAsync(updated, cancellationToken));
+        }
+        catch (RagDocumentTooLargeException tooLarge)
+        {
+            return TooLarge(tooLarge);
         }
         catch (RagDuplicateDocumentException duplicate)
         {
@@ -789,7 +995,7 @@ public sealed class RagAdminController : ControllerBase
             var document = await _management.RetryDocumentAsync(documentId, TenantId, cancellationToken);
             return document is null
                 ? NotFound()
-                : Accepted(ToDocumentResponse(document));
+                : Accepted(await DocumentResponseAsync(document, cancellationToken));
         }
         catch (RagDocumentNotRetryableException exception)
         {
@@ -817,11 +1023,56 @@ public sealed class RagAdminController : ControllerBase
             var document = await _management.RebuildGraphAsync(documentId, TenantId, cancellationToken);
             return document is null
                 ? NotFound()
-                : Accepted(ToDocumentResponse(document));
+                : Accepted(await DocumentResponseAsync(document, cancellationToken));
         }
         catch (RagGraphRebuildNotPossibleException exception)
         {
             return Conflict(new { code = exception.Code, message = exception.Message });
+        }
+        catch (NotSupportedException exception)
+        {
+            return BadRequest(new { message = exception.Message });
+        }
+    }
+
+    /// <summary>
+    /// <c>GET api/admin/rag/collections/{collectionId}/vectors</c>. Reads the chunks of the collection's Ready documents back from the
+    /// vector store and lists the documents that miss some: <c>200</c> with <c>documentsChecked</c>, <c>documentsMissingVectors</c> and
+    /// <c>complete</c>, <c>404</c> for an unknown collection or another tenant's.
+    /// </summary>
+    [HttpGet("collections/{collectionId:guid}/vectors")]
+    public async Task<IActionResult> CheckVectors(Guid collectionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var check = await _management.CheckVectorsAsync(collectionId, TenantId, cancellationToken);
+            return check is null
+                ? NotFound()
+                : Ok(new { collectionId = check.CollectionId, documentsChecked = check.DocumentsChecked, documentsMissingVectors = check.DocumentsMissingVectors, complete = check.IsComplete });
+        }
+        catch (NotSupportedException exception)
+        {
+            return BadRequest(new { message = exception.Message });
+        }
+    }
+
+    /// <summary>
+    /// <c>POST api/admin/rag/collections/{collectionId}/reindex?missingOnly=true</c>. Indexes the Ready documents of the collection again
+    /// from the content stored in the catalog (all of them, or only those the vector store lost when <c>missingOnly</c> is true, the
+    /// default): <c>200</c> with the counts and the failed document ids, <c>404</c> for an unknown collection or another tenant's.
+    /// </summary>
+    [HttpPost("collections/{collectionId:guid}/reindex")]
+    public async Task<IActionResult> ReindexCollection(
+        Guid collectionId,
+        [FromQuery] bool missingOnly = true,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _management.ReindexCollectionAsync(collectionId, TenantId, missingOnly, cancellationToken);
+            return result is null
+                ? NotFound()
+                : Ok(new { collectionId = result.CollectionId, documentsChecked = result.DocumentsChecked, requeued = result.Requeued, ready = result.Ready, failed = result.Failed });
         }
         catch (NotSupportedException exception)
         {
@@ -837,43 +1088,103 @@ public sealed class RagAdminController : ControllerBase
     public async Task<IActionResult> DeleteDocument(
         Guid documentId,
         CancellationToken cancellationToken)
-        => await _management.DeleteDocumentAsync(
-            documentId,
-            TenantId,
-            cancellationToken)
-            ? NoContent()
-            : NotFound();
+    {
+        if (_keepers.Count > 0 && await _catalog.GetDocumentAsync(documentId, TenantId, cancellationToken) is { } document
+            && await RefuseKeptAsync(document.CollectionId, cancellationToken) is { } kept) return kept;
+        return await _management.DeleteDocumentAsync(documentId, TenantId, cancellationToken) ? NoContent() : NotFound();
+    }
 
-    /// <summary><c>POST api/admin/rag/collections/{collectionId}/search</c>. Runs a search against a collection (an admin test of retrieval).</summary>
+    /// <summary>
+    /// <c>POST api/admin/rag/collections/{collectionId}/search</c>. Runs a search against a collection (an admin test of retrieval).
+    /// With <c>agentId</c> the search follows that agent's search rule; <c>tags</c> keeps documents with one of them. The answer is the
+    /// list of results; with <c>?explain=true</c> it is <c>{ results, summary, settings }</c> and each result says why it ranked.
+    /// </summary>
     /// <param name="collectionId">Collection id (a GUID route segment).</param>
-    /// <param name="request">Body <c>{ query, limit }</c>.</param>
+    /// <param name="request">Body <c>{ query, limit, agentId?, tags? }</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns><c>200</c> with the results; <c>404</c> <c>{ message }</c> for an unknown collection; <c>400</c> <c>{ message }</c> for invalid input.</returns>
+    /// <param name="explain">Whether to answer with the explanation.</param>
+    /// <returns><c>200</c>; <c>404</c> <c>{ message }</c> for an unknown collection or agent; <c>400</c> <c>{ message }</c> for invalid input.</returns>
     [HttpPost("collections/{collectionId:guid}/search")]
     public async Task<IActionResult> Search(
         Guid collectionId,
         [FromBody] RagSearchRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool explain = false)
     {
         try
         {
-            var results = await _management.SearchAsync(
-                collectionId,
-                TenantId,
-                request.Query,
-                request.Limit,
-                cancellationToken);
-            return Ok(results);
+            var filter = new RagDocumentFilter(request.Tags);
+            if (!explain && request.AgentId is null && filter.IsEmpty)
+            {
+                return Ok(await _management.SearchAsync(collectionId, TenantId, request.Query, request.Limit, cancellationToken));
+            }
+
+            var (agentId, unknown) = await ResolveSimulatedAgentAsync(request.AgentId, cancellationToken);
+            if (unknown is not null)
+            {
+                return unknown;
+            }
+
+            var outcome = await _management.SearchExplainedAsync(
+                collectionId, TenantId, request.Query, request.Limit, agentId, filter, cancellationToken);
+            return explain
+                ? Ok(outcome)
+                : Ok(outcome.Results.Select(result => new RagQueryResult(result.Content, result.Score, result.Metadata)).ToList());
         }
         catch (KeyNotFoundException exception)
         {
             return NotFound(new { message = exception.Message });
         }
         catch (Exception exception)
-            when (exception is ArgumentException or InvalidOperationException)
+            when (exception is ArgumentException or InvalidOperationException or NotSupportedException)
         {
             return BadRequest(new { message = exception.Message });
         }
+    }
+
+    /// <summary>
+    /// <c>GET api/admin/rag/collections/{collectionId}/search-settings/effective?agentId=</c>. The search settings in force, where they
+    /// come from and whether this host can expand queries.
+    /// </summary>
+    [HttpGet("collections/{collectionId:guid}/search-settings/effective")]
+    public async Task<IActionResult> EffectiveSearchSettings(
+        Guid collectionId,
+        [FromQuery] Guid? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (agent, unknown) = await ResolveSimulatedAgentAsync(agentId, cancellationToken);
+        if (unknown is not null)
+        {
+            return unknown;
+        }
+
+        try
+        {
+            return Ok(await _management.GetSearchSettingsAsync(collectionId, TenantId, agent, cancellationToken));
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return NotFound(new { message = exception.Message });
+        }
+        catch (Exception exception)
+            when (exception is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            return BadRequest(new { message = exception.Message });
+        }
+    }
+
+    // An agent of another tenant, or none with that id, is not silently searched with the default rule.
+    private async Task<(AgentId? Agent, IActionResult? Error)> ResolveSimulatedAgentAsync(Guid? id, CancellationToken cancellationToken)
+    {
+        if (id is not { } value)
+        {
+            return (null, null);
+        }
+
+        var agentId = new AgentId(value);
+        return _agents is not null && await _agents.GetAsync(agentId, TenantId, cancellationToken: cancellationToken) is not null
+            ? (agentId, null)
+            : (null, NotFound(new { message = "Agent not found." }));
     }
 
     private const string DocumentMalformedCode = "document_malformed";
@@ -974,13 +1285,48 @@ public sealed class RagAdminController : ControllerBase
     /// <c>201</c> with the indexed document; <c>202</c> when background ingestion
     /// (<c>Rag:Ingestion:Background</c>) only queued it as <c>Processing</c> for the recovery worker.
     /// </summary>
-    private IActionResult DocumentCreatedOrAccepted(Guid collectionId, RagDocumentRecord document)
-        => document.Status == RagDocumentStatus.Processing
-            ? Accepted(ToDocumentResponse(document))
+    private async Task<IActionResult> DocumentCreatedOrAcceptedAsync(
+        Guid collectionId,
+        RagDocumentRecord document,
+        CancellationToken cancellationToken)
+    {
+        var response = await DocumentResponseAsync(document, cancellationToken);
+        return document.Status == RagDocumentStatus.Processing
+            ? Accepted(response)
             : CreatedAtAction(
                 nameof(ListDocuments),
                 new { collectionId },
-                ToDocumentResponse(document));
+                response);
+    }
+
+    private async Task<IReadOnlySet<Guid>> ReferenceOnlyAsync(Guid[] documentIds, CancellationToken cancellationToken)
+        => _sourceSettings is null
+            ? new HashSet<Guid>()
+            : await _sourceSettings.GetReferenceOnlyAsync(TenantId, documentIds, cancellationToken);
+
+    private async Task<object> DocumentResponseAsync(
+        RagDocumentRecord document,
+        CancellationToken cancellationToken,
+        bool replaced = false)
+    {
+        var referenceOnly = await ReferenceOnlyAsync([document.Id], cancellationToken);
+        return ToDocumentResponse(document, referenceOnly.Contains(document.Id), replaced);
+    }
+
+    private ObjectResult SourceSettingsUnavailable()
+        => StatusCode(StatusCodes.Status501NotImplemented, new { message = "Source downloads are not available on this host." });
+
+    private IActionResult? SourceAccessError(RagSourceAccess? access)
+        => access is { } value && !Enum.IsDefined(value)
+            ? BadRequest(new { message = "sourceAccess must be FollowTenant or ReferenceOnly." })
+            : null;
+
+    private static RagSourceUpload ToSourceUpload(IFormFile file)
+        => new(
+            file.OpenReadStream,
+            file.Length,
+            Path.GetFileName(file.FileName),
+            string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType);
 
     /// <summary>
     /// Adds the document. A collection holds one document per content, and the check lives in
@@ -1004,27 +1350,48 @@ public sealed class RagAdminController : ControllerBase
                 command,
                 chunkingOptions,
                 cancellationToken);
-            return DocumentCreatedOrAccepted(collectionId, document);
+            return await DocumentCreatedOrAcceptedAsync(collectionId, document, cancellationToken);
+        }
+        catch (RagDocumentTooLargeException tooLarge)
+        {
+            return TooLarge(tooLarge);
         }
         catch (RagDuplicateDocumentException duplicate)
         {
             if (replace && duplicate.ExistingStatus != RagDocumentStatus.Deleting)
             {
-                var updated = await _management.UpdateDocumentAsync(
-                    duplicate.ExistingDocumentId,
-                    TenantId,
-                    command,
-                    chunkingOptions,
-                    cancellationToken);
-                if (updated is not null)
+                try
                 {
-                    return Ok(ToDocumentResponse(updated, replaced: true));
+                    var updated = await _management.UpdateDocumentAsync(
+                        duplicate.ExistingDocumentId,
+                        TenantId,
+                        command,
+                        chunkingOptions,
+                        cancellationToken);
+                    if (updated is not null)
+                    {
+                        return Ok(await DocumentResponseAsync(updated, cancellationToken, replaced: true));
+                    }
+                }
+                catch (RagDocumentTooLargeException tooLarge)
+                {
+                    return TooLarge(tooLarge);
                 }
             }
 
             return DuplicateConflict(duplicate);
         }
     }
+
+    private IActionResult TooLarge(RagDocumentTooLargeException tooLarge)
+        => StatusCode(StatusCodes.Status413PayloadTooLarge, new
+        {
+            code = RagDocumentTooLargeException.Code,
+            message = tooLarge.Message,
+            limit = tooLarge.Limit,
+            actual = tooLarge.Actual,
+            unit = tooLarge.LimitName
+        });
 
     private IActionResult DuplicateConflict(RagDuplicateDocumentException duplicate)
         => Conflict(new
@@ -1038,7 +1405,7 @@ public sealed class RagAdminController : ControllerBase
             contentHash = duplicate.ContentHash
         });
 
-    private static object ToDocumentResponse(RagDocumentRecord document, bool replaced = false)
+    private static object ToDocumentResponse(RagDocumentRecord document, bool referenceOnly, bool replaced = false)
         => new
         {
             Replaced = replaced,
@@ -1062,6 +1429,8 @@ public sealed class RagAdminController : ControllerBase
             document.Error,
             document.Warning,
             GraphRebuildRunning = document.GraphRebuildUntil > DateTimeOffset.UtcNow,
+            SourceAccess = referenceOnly ? RagSourceAccess.ReferenceOnly : RagSourceAccess.FollowTenant,
+            HasSourceFile = document.SourceFile is not null,
             document.CreatedAt,
             document.UpdatedAt
         };
@@ -1085,6 +1454,7 @@ public sealed class RagAdminController : ControllerBase
 /// <param name="QueryLogEnabled">Whether searches are query-logged; omitted leaves the stored value unchanged on update.</param>
 /// <param name="EmbeddingModuleName">Name of the embedding module to use; omitted leaves the stored value unchanged on update.</param>
 /// <param name="EmbeddingModel">Embedding model of that module; omitted leaves the stored value unchanged on update.</param>
+/// <param name="ScopeLabel">Scope the collection belongs to; omitted leaves it unchanged on update, blank removes it.</param>
 public sealed record SaveRagCollectionRequest(
     string Name,
     string? Description,
@@ -1093,12 +1463,24 @@ public sealed record SaveRagCollectionRequest(
     HybridSearchConfig? HybridSearch = null,
     bool? QueryLogEnabled = null,
     string? EmbeddingModuleName = null,
-    string? EmbeddingModel = null)
+    string? EmbeddingModel = null,
+    string? ScopeLabel = null)
 {
     /// <summary>Maps the request to the create/update command of the management service.</summary>
     public SaveRagCollectionCommand ToCommand()
-        => new(Name, Description, EmbeddingDimensions, IsEnabled, HybridSearch, QueryLogEnabled, EmbeddingModuleName, EmbeddingModel);
+        => new(Name, Description, EmbeddingDimensions, IsEnabled, HybridSearch, QueryLogEnabled, EmbeddingModuleName, EmbeddingModel, ScopeLabel)
+        {
+            ClearHybridSearch = ClearHybridSearch
+        };
+
+    /// <summary>On update, removes the collection's own search settings, so it follows the common ones again.</summary>
+    public bool ClearHybridSearch { get; init; }
 }
+
+/// <summary>Body of <c>POST api/admin/rag/embedding-dimension</c>.</summary>
+/// <param name="EmbeddingModuleName">Embedding module; empty follows the host default.</param>
+/// <param name="EmbeddingModel">Embedding model of that module; empty uses the module's.</param>
+public sealed record RagEmbeddingDimensionRequest(string? EmbeddingModuleName = null, string? EmbeddingModel = null);
 
 /// <summary>Body of <c>PUT api/admin/rag/import-settings</c>.</summary>
 /// <param name="MaxUploadBatchSize">Most files in one import batch; at least 1.</param>
@@ -1109,11 +1491,23 @@ public sealed record SaveRagImportSettingsRequest(
     int MaxFileSizeMb,
     IReadOnlyList<string> AllowedExtensions);
 
+/// <summary>Body of <c>PUT api/admin/rag/source-settings</c>.</summary>
+/// <param name="AllowSourceDownload">Whether the tenant allows downloading source documents; required.</param>
+public sealed record SaveRagSourceSettingsRequest(bool? AllowSourceDownload = null);
+
+/// <summary>Body of <c>PUT api/admin/rag/documents/{documentId}/source-access</c>.</summary>
+/// <param name="SourceAccess">The choice for the document, by name; required.</param>
+public sealed record SaveRagSourceAccessRequest(
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(NamedEnumConverter<RagSourceAccess>))]
+    RagSourceAccess? SourceAccess = null);
+
 /// <summary>Form of <c>POST api/admin/rag/collections/{collectionId}/import</c>.</summary>
 public sealed class ImportRagCollectionRequest
 {
     /// <summary>The files to import (form files); at least one, at most the tenant's batch size.</summary>
     public IReadOnlyList<IFormFile> Files { get; init; } = [];
+    /// <summary>Whether the files may be downloaded (<c>FollowTenant</c> or <c>ReferenceOnly</c>); omitted follows the tenant for new documents.</summary>
+    public RagSourceAccess? SourceAccess { get; init; }
     /// <summary>Optional RAG policy whose chunking is the default for fields not sent.</summary>
     public Guid? PolicyId { get; init; }
     /// <summary>Chunking strategy; falls back to the policy's, then to the default (Markdown-aware).</summary>
@@ -1134,6 +1528,11 @@ public sealed class ImportRagCollectionRequest
 /// <param name="FileName">Original file name; defaults to <c>{Title}.txt</c> when blank.</param>
 /// <param name="ContentType">Media type; defaults to <c>text/plain</c> when blank.</param>
 /// <param name="Content">The text content; on update a blank value keeps the stored content (and its page spans).</param>
+/// <param name="PolicyId">Add only: RAG policy whose chunking is the default for fields not sent.</param>
+/// <param name="Strategy">Add only: chunking strategy, as on an upload.</param>
+/// <param name="MaxTokensPerChunk">Add only: upper bound of tokens per chunk.</param>
+/// <param name="OverlapTokens">Add only: tokens repeated between chunks.</param>
+/// <param name="SemanticBreakpointPercentile">Add only: breakpoint percentile of the semantic strategy.</param>
 public sealed record SaveRagDocumentRequest(
     string Title,
     string? Description,
@@ -1141,7 +1540,12 @@ public sealed record SaveRagDocumentRequest(
     int Importance,
     string? FileName,
     string? ContentType,
-    string? Content)
+    string? Content,
+    Guid? PolicyId = null,
+    ChunkingStrategyKind? Strategy = null,
+    int? MaxTokensPerChunk = null,
+    int? OverlapTokens = null,
+    double? SemanticBreakpointPercentile = null)
 {
     /// <summary>Maps the request to the document command, applying the file name and content type defaults.</summary>
     /// <param name="fallbackContent">Content to use when the request content is blank (the stored content on update).</param>
@@ -1174,6 +1578,8 @@ public sealed class UploadRagDocumentRequest
     public string? Tags { get; init; }
     /// <summary>Importance from 1 to 5; default 3.</summary>
     public int Importance { get; init; } = 3;
+    /// <summary>Whether the file may be downloaded (<c>FollowTenant</c> or <c>ReferenceOnly</c>); omitted follows the tenant, or keeps the choice of a replaced document.</summary>
+    public RagSourceAccess? SourceAccess { get; init; }
     /// <summary>Id of a preview of the same file; when set, the previewed content is indexed and the chunking options must match the preview.</summary>
     public Guid? PreviewId { get; init; }
     /// <summary>Optional RAG policy whose chunking is the default for fields not sent.</summary>
@@ -1215,4 +1621,6 @@ public sealed record GenerateRagDescriptionRequest(
 /// <summary>Body of <c>POST api/admin/rag/collections/{collectionId}/search</c>.</summary>
 /// <param name="Query">The search text.</param>
 /// <param name="Limit">Most results to return; the service clamps it to its ceiling and to the collection's hybrid search maximum. Default 5.</param>
-public sealed record RagSearchRequest(string Query, int Limit = 5);
+/// <param name="AgentId">Agent whose search policy is simulated; none when omitted.</param>
+/// <param name="Tags">Only documents that carry these tags; all documents when omitted.</param>
+public sealed record RagSearchRequest(string Query, int Limit = 5, Guid? AgentId = null, IReadOnlyList<string>? Tags = null);

@@ -75,7 +75,7 @@
 {{- end -}}
 
 {{- define "l4ri-app.redis.internal" -}}
-{{- if and .Values.api.enabled .Values.redis.enabled (not (.Values.api.secrets.redisConnectionString | default "" | trim)) (not (include "l4ri-app.api.existingSecret" .)) -}}true{{- end -}}
+{{- if and .Values.api.enabled .Values.redis.enabled (not (.Values.api.secrets.redisConnectionString | default "" | trim)) (or (not (include "l4ri-app.api.existingSecret" .)) (.Values.redis.auth.existingSecret | default "" | trim)) -}}true{{- end -}}
 {{- end -}}
 
 {{/* The persistence provider the API is given: api.config.persistence.provider (mongodb by default), lower-cased. api-contract-validation.yaml rejects an unknown value and a provider without its connection string. */}}

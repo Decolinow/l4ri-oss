@@ -132,6 +132,14 @@ public sealed class MongoCliApprovalStore : ICliApprovalStore, IMongoCollectionM
     }
 
     /// <inheritdoc/>
+    public async ValueTask<CliApprovalRecord?> GetAsync(Guid id, string tenantId, CancellationToken cancellationToken)
+    {
+        var build = Builders<ApprovalDocument>.Filter;
+        var document = await _records.Find(build.Eq(d => d.Id, id) & build.Eq(d => d.TenantId, tenantId)).FirstOrDefaultAsync(cancellationToken);
+        return document?.ToRecord(_clock.GetUtcNow());
+    }
+
+    /// <inheritdoc/>
     /// <remarks>Newest first, capped at 1000 records; a pending or approved record past its expiry is reported as expired.</remarks>
     public async ValueTask<IReadOnlyList<CliApprovalRecord>> ListAsync(string tenantId, string? userId, CancellationToken cancellationToken)
     {

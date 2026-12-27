@@ -87,7 +87,7 @@ public sealed class AgentRuntimeUsageLedgerTests
     }
 
     [Fact]
-    public async Task RunAsync_WhenBudgetBreached_StillWritesTheLedgerEntryButNotTheSessionCache()
+    public async Task RunAsync_WhenBudgetBreached_WritesTheLedgerEntryAndTheSessionTotals()
     {
         // The ledger records what actually happened (a real LLM call that cost
         // real money) even for a run that gets rejected going forward — that's
@@ -109,7 +109,7 @@ public sealed class AgentRuntimeUsageLedgerTests
                 Guid.CreateVersion7(),
                 "tenant-1",
                 LimitType: BudgetLimitType.Tokens,
-                Limit: 1000,
+                Limit: 100_000, // above the call's hold: the output reserve of the host counts
                 MaxTokensPerConversation: 50,
                 Period: BudgetPeriod.Monthly),
             cancellationToken);
@@ -154,11 +154,9 @@ public sealed class AgentRuntimeUsageLedgerTests
         var record = Assert.Single(records);
         Assert.Equal(70, record.Tokens);
 
-        // ...but the session's live cache, used for the next call's budget
-        // projection, was never touched (no compensation needed, since the
-        // decision happens before the cache is updated).
+        // ...and in the session totals, which the check ahead of the next call reads.
         var session = await sessionStore.GetAsync(sessionId, "tenant-1", cancellationToken);
-        Assert.Equal(0, session!.TotalUsage.TotalTokens);
+        Assert.Equal(70, session!.TotalUsage.TotalTokens);
     }
 
     [Fact]

@@ -25,6 +25,7 @@ import {
   type StrategyInfo,
   type TierKey,
 } from './memoryRetrieval';
+import { t } from '../../i18n';
 
 const isBlank = (value: string) => value.trim() === '';
 
@@ -93,48 +94,48 @@ export function MemoryRetrievalFields({
     <>
       <LariFormSection title={rankingTitle} description={rankingDescription}>
         {draft.strategy === 'GraphBoosted' && graphRecallEnabled === false && (
-          <LariAlert tone="warning">The memory graph recall is off in this host, so graph-boosted searches run as score merge. The audit trail shows the strategy that ran.</LariAlert>
+          <LariAlert tone="warning">{t('The memory graph recall is off in this server, so graph-boosted searches run as score merge. The audit trail shows the strategy that ran.')}</LariAlert>
         )}
         <FormGrid columns={2}>
-          <FormField label="Strategy" span={2} hint={info.help}>
+          <FormField label={t('Strategy')} span={2} hint={t(info.help)}>
             <FormSelect
-              aria-label="Strategy"
+              aria-label={t('Strategy')}
               value={draft.strategy}
               onChange={(event) => onChange({ strategy: event.target.value as MemoryRankingStrategyKind })}
             >
-              {listed.map((strategy) => <option key={strategy.value} value={strategy.value}>{strategy.label}</option>)}
+              {listed.map((strategy) => <option key={strategy.value} value={strategy.value}>{t(strategy.label)}</option>)}
             </FormSelect>
           </FormField>
           <FormField
-            label="Recency half-life (hours)"
+            label={t('Recency half-life (hours)')}
             error={errors.recencyHalfLifeHours}
             hint={info.usesRecencyImportance
-              ? '0 turns recency weighting off. A memory loses half of its recency boost after this many hours.'
-              : 'Used by Recency + importance only.'}
+              ? t('0 turns recency weighting off. A memory loses half of its recency boost after this many hours.')
+              : t('Used by Recency + importance only.')}
           >
             <Input
               type="number"
               min={0}
               step="any"
-              aria-label="Recency half-life (hours)"
+              aria-label={t('Recency half-life (hours)')}
               disabled={!info.usesRecencyImportance}
               value={draft.recencyHalfLifeHours}
               onChange={(event) => onChange({ recencyHalfLifeHours: event.target.value })}
             />
           </FormField>
           <FormField
-            label="Importance weight"
+            label={t('Importance weight')}
             error={errors.importanceWeight}
             hint={info.usesRecencyImportance
-              ? 'From 0 to 1: the share of the boost that comes from importance (scale 1 to 5), the rest comes from recency. 0 is recency only, 1 is importance only.'
-              : 'Used by Recency + importance only.'}
+              ? t('From 0 to 1: the share of the boost that comes from importance (scale 1 to 5), the rest comes from recency. 0 is recency only, 1 is importance only.')
+              : t('Used by Recency + importance only.')}
           >
             <Input
               type="number"
               min={0}
               max={1}
               step={0.05}
-              aria-label="Importance weight"
+              aria-label={t('Importance weight')}
               disabled={!info.usesRecencyImportance}
               value={draft.importanceWeight}
               onChange={(event) => onChange({ importanceWeight: event.target.value })}
@@ -142,12 +143,12 @@ export function MemoryRetrievalFields({
           </FormField>
         </FormGrid>
 
-        <fieldset className="memory-tier-weights" aria-label="Tier weights" disabled={!weightsEnabled}>
-          <legend>Tier weights</legend>
+        <fieldset className="memory-tier-weights" aria-label={t('Tier weights')} disabled={!weightsEnabled}>
+          <legend>{t('Tier weights')}</legend>
           <p className="admin-card__meta">
             {weightsEnabled
-              ? `From 0 to 1 for each tier; leave empty for the default of ${info.label.replace(' (default)', '').toLowerCase()}. At least one active tier needs a weight above 0.`
-              : 'Used by weighted fusion and reciprocal rank fusion only; this strategy ignores them. The values are kept.'}
+              ? t('From 0 to 1 for each tier; leave empty for the default of {strategy}. At least one active tier needs a weight above 0.', { strategy: t(info.label).replace(` ${t('(default)')}`, '').toLowerCase() })
+              : t('Used by weighted fusion and reciprocal rank fusion only; this strategy ignores them. The values are kept.')}
           </p>
           <FormGrid columns={3}>
             {TIER_KEYS.map((key) => {
@@ -155,16 +156,16 @@ export function MemoryRetrievalFields({
               return (
                 <FormField
                   key={key}
-                  label={`${TIER_LABELS[key]} weight`}
+                  label={t('{tier} weight', { tier: t(TIER_LABELS[key]) })}
                   error={errors.tierWeights && tierWeightErrorKey(errors.tierWeights) === key ? errors.tierWeights : undefined}
-                  hint={active ? undefined : 'This tier is not active here.'}
+                  hint={active ? undefined : t('This tier is not active here.')}
                 >
                   <Input
                     type="number"
                     min={0}
                     max={1}
                     step={0.05}
-                    aria-label={`${TIER_LABELS[key]} weight`}
+                    aria-label={t('{tier} weight', { tier: t(TIER_LABELS[key]) })}
                     disabled={!weightsEnabled}
                     value={draft.tierWeights[key]}
                     placeholder={String((draft.strategy === 'ReciprocalRankFusion' ? RRF_DEFAULTS : WEIGHTED_DEFAULTS)[key])}
@@ -175,25 +176,25 @@ export function MemoryRetrievalFields({
             })}
           </FormGrid>
           {weightsEnabled && (
-            <p className="admin-card__meta" aria-label="Effective tier weights">
-              {`In effect: ${TIER_KEYS.map((key) => `${TIER_LABELS[key].toLowerCase()} ${weights[key]}`).join(', ')}`}
+            <p className="admin-card__meta" aria-label={t('Effective tier weights')}>
+              {t('In effect: {weights}', { weights: TIER_KEYS.map((key) => `${t(TIER_LABELS[key]).toLowerCase()} ${weights[key]}`).join(', ') })}
             </p>
           )}
         </fieldset>
 
         <FormGrid columns={2}>
           <FormField
-            label="RRF k"
+            label={t('RRF k')}
             error={errors.rrfK}
             hint={info.usesRrfK
-              ? `From ${resolved.minRrfK} to ${resolved.maxRrfK}. A larger k flattens the difference between ranks. ${describeEffective(effectiveRrfK, isBlank(draft.rrfK) ? 'default' : 'policy')}`
-              : 'Used by reciprocal rank fusion only.'}
+              ? `${t('From {min} to {max}. A larger k flattens the difference between ranks.', { min: resolved.minRrfK, max: resolved.maxRrfK })} ${describeEffective(effectiveRrfK, isBlank(draft.rrfK) ? 'default' : 'policy')}`
+              : t('Used by reciprocal rank fusion only.')}
           >
             <Input
               type="number"
               min={resolved.minRrfK}
               max={resolved.maxRrfK}
-              aria-label="RRF k"
+              aria-label={t('RRF k')}
               disabled={!info.usesRrfK}
               value={draft.rrfK}
               placeholder={String(DEFAULT_RRF_K)}
@@ -203,82 +204,82 @@ export function MemoryRetrievalFields({
         </FormGrid>
       </LariFormSection>
 
-      <LariFormSection title="Results and relevance" description="How many candidates each tier returns, how many memories are kept, and the relevance floor.">
+      <LariFormSection title={t('Results and relevance')} description={t('How many candidates each tier returns, how many memories are kept, and the relevance floor.')}>
         <FormGrid columns={2}>
-          <FormField label="Candidates per backend" error={errors.topKPerBackend} hint={`From 1 to ${resolved.maxTopKPerBackend}. How many memories each tier returns before ranking.`}>
+          <FormField label={t('Candidates per backend')} error={errors.topKPerBackend} hint={t('From 1 to {max}. How many memories each tier returns before ranking.', { max: resolved.maxTopKPerBackend })}>
             <Input
               type="number"
               min={1}
               max={resolved.maxTopKPerBackend}
-              aria-label="Candidates per backend"
+              aria-label={t('Candidates per backend')}
               value={draft.topKPerBackend}
               onChange={(event) => onChange({ topKPerBackend: event.target.value })}
             />
           </FormField>
-          <FormField label="Final results" error={errors.finalTopK} hint={`From 1 to ${resolved.maxFinalTopK}. How many memories a search returns at most.`}>
+          <FormField label={t('Final results')} error={errors.finalTopK} hint={t('From 1 to {max}. How many memories a search returns at most.', { max: resolved.maxFinalTopK })}>
             <Input
               type="number"
               min={1}
               max={resolved.maxFinalTopK}
-              aria-label="Final results"
+              aria-label={t('Final results')}
               value={draft.finalTopK}
               onChange={(event) => onChange({ finalTopK: event.target.value })}
             />
           </FormField>
           <FormField
-            label="Minimum score"
+            label={t('Minimum score')}
             error={errors.minScore}
-            hint="From 0 to 1. A memory is kept only when its best raw score in a tier reaches it, checked before ranking (fused scores are on another scale). Leave empty for no minimum."
+            hint={t('From 0 to 1. A memory is kept only when its best raw score in a tier reaches it, checked before ranking (fused scores are on another scale). Leave empty for no minimum.')}
           >
             <Input
               type="number"
               min={0}
               max={1}
               step={0.05}
-              aria-label="Minimum score"
+              aria-label={t('Minimum score')}
               value={draft.minScore}
-              placeholder="No minimum"
+              placeholder={t('No minimum')}
               onChange={(event) => onChange({ minScore: event.target.value })}
             />
           </FormField>
         </FormGrid>
       </LariFormSection>
 
-      <LariFormSection title="Rerank with a model" description="A chat model reads the best candidates and puts them in order of relevance.">
+      <LariFormSection title={t('Rerank with a model')} description={t('A chat model reads the best candidates and puts them in order of relevance.')}>
         <div className="memory-policy__stack">
           <LariSettingToggle
-            title="Rerank with a model"
-            description="Costs one model call per search. The model changes the order only: every memory keeps its retrieval score. If the call fails, the search keeps the original order."
+            title={t('Rerank with a model')}
+            description={t('Costs one model call per search. The model changes the order only: every memory keeps its retrieval score. If the call fails, the search keeps the original order.')}
             checked={draft.enableRerank}
             onChange={(enableRerank) => onChange({ enableRerank })}
           />
           {(draft.enableRerank || errors.rerankModelId || errors.rerankCandidates) && (
             <FormGrid columns={2}>
               <FormField
-                label="Rerank model"
+                label={t('Rerank model')}
                 error={errors.rerankModelId}
                 hint={rerankOptions && rerankOptions.length > 0
-                  ? 'The model provider that runs the ranking. Empty uses the host default.'
-                  : 'Name of a registered chat client, for example openai. Empty uses the host default.'}
+                  ? t('The model provider that runs the ranking. Empty uses the server default.')
+                  : t('Name of a registered chat client, for example openai. Empty uses the server default.')}
               >
                 <ChatClientSelect
-                  aria-label="Rerank model"
+                  aria-label={t('Rerank model')}
                   value={draft.rerankModelId || null}
                   options={rerankOptions}
-                  placeholder="Chat client name, e.g. openai"
+                  placeholder={t('Chat client name, e.g. openai')}
                   onChange={(rerankModelId) => onChange({ rerankModelId: rerankModelId ?? '' })}
                 />
               </FormField>
               <FormField
-                label="Candidates to rerank"
+                label={t('Candidates to rerank')}
                 error={errors.rerankCandidates}
-                hint={`From 1 to ${resolved.maxRerankCandidates}; never fewer than the final results. The first candidates of the ranking go to the model, the rest follow in their order. ${describeEffective(effectiveCandidates, isBlank(draft.rerankCandidates) ? 'default' : 'policy')}`}
+                hint={`${t('From 1 to {max}; never fewer than the final results. The first candidates of the ranking go to the model, the rest follow in their order.', { max: resolved.maxRerankCandidates })} ${describeEffective(effectiveCandidates, isBlank(draft.rerankCandidates) ? 'default' : 'policy')}`}
               >
                 <Input
                   type="number"
                   min={1}
                   max={resolved.maxRerankCandidates}
-                  aria-label="Candidates to rerank"
+                  aria-label={t('Candidates to rerank')}
                   value={draft.rerankCandidates}
                   placeholder={String(DEFAULT_RERANK_CANDIDATES)}
                   onChange={(event) => onChange({ rerankCandidates: event.target.value })}
@@ -289,26 +290,26 @@ export function MemoryRetrievalFields({
         </div>
       </LariFormSection>
 
-      <LariFormSection title="Context auto-injection" description="Memories added to the conversation without the agent asking for them. Off by default.">
+      <LariFormSection title={t('Context auto-injection')} description={t('Memories added to the conversation without the agent asking for them. Off by default.')}>
         <div className="memory-policy__stack">
           <LariSettingToggle
-            title="Auto-inject into context"
-            description="Add the best matching memories to the conversation at the start of a run. They count against the token budget below."
+            title={t('Auto-inject into context')}
+            description={t('Add the best matching memories to the conversation at the start of a run. They count against the token budget below.')}
             checked={draft.autoInjectIntoContext}
             onChange={(autoInjectIntoContext) => onChange({ autoInjectIntoContext })}
           />
           {(draft.autoInjectIntoContext || errors.autoInjectTokenBudget) && (
             <FormGrid columns={2}>
               <FormField
-                label="Auto-inject token budget"
+                label={t('Auto-inject token budget')}
                 error={errors.autoInjectTokenBudget}
-                hint={`From 1 to ${resolved.maxAutoInjectTokenBudget} tokens (an estimate of one token per 4 characters). Whole memories only. ${describeEffective(effectiveBudget, isBlank(draft.autoInjectTokenBudget) ? 'default' : 'policy')}`}
+                hint={`${t('From 1 to {max} tokens (an estimate of one token per 4 characters). Whole memories only.', { max: resolved.maxAutoInjectTokenBudget })} ${describeEffective(effectiveBudget, isBlank(draft.autoInjectTokenBudget) ? 'default' : 'policy')}`}
               >
                 <Input
                   type="number"
                   min={1}
                   max={resolved.maxAutoInjectTokenBudget}
-                  aria-label="Auto-inject token budget"
+                  aria-label={t('Auto-inject token budget')}
                   value={draft.autoInjectTokenBudget}
                   placeholder={String(DEFAULT_AUTO_INJECT_BUDGET)}
                   onChange={(event) => onChange({ autoInjectTokenBudget: event.target.value })}
@@ -318,8 +319,8 @@ export function MemoryRetrievalFields({
           )}
           {draft.autoInjectIntoContext && (
             <LariSettingToggle
-              title="Use the previous message for short follow-ups"
-              description="When the new message is short (under 60 characters), the search also uses the previous user message of the conversation, so a follow-up such as 'and the other one?' still finds its memories."
+              title={t('Use the previous message for short follow-ups')}
+              description={t("When the new message is short (under 60 characters), the search also uses the previous user message of the conversation, so a follow-up such as 'and the other one?' still finds its memories.")}
               checked={draft.autoInjectUsePreviousMessage}
               onChange={(autoInjectUsePreviousMessage) => onChange({ autoInjectUsePreviousMessage })}
             />

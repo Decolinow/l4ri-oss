@@ -15,6 +15,7 @@ public sealed class DefaultToolOutputMaterializer : IToolOutputMaterializer
 {
     private const string TemporaryDirectoryName = ".lari-temp";
     private const string OutputDirectoryName = "tool-output";
+    private const int WrapWidth = 2_000;
     private readonly string _workingDirectory;
     private readonly IAgentWorkspaceDirectory? _workspaceDirectory;
     private readonly TimeSpan _retention;
@@ -71,9 +72,12 @@ public sealed class DefaultToolOutputMaterializer : IToolOutputMaterializer
         var value = output ?? string.Empty;
         await CleanupIfDueAsync(cancellationToken).ConfigureAwait(false);
 
-        if (ToolResponseLimits.CountLogicalLines(value) <= maxInlineLines)
+        var characterLimit = Math.Max(256, maxInlineCharacters);
+        var overLines = ToolResponseLimits.CountLogicalLines(value) > maxInlineLines;
+        var overCharacters = value.Length > characterLimit;
+        if (!overLines && !overCharacters)
         {
-            return ToolResponseLimits.Bound(value, maxInlineCharacters);
+            return value;
         }
 
         try
@@ -82,7 +86,7 @@ public sealed class DefaultToolOutputMaterializer : IToolOutputMaterializer
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             await File.WriteAllTextAsync(
                 path,
-                value,
+                WrapLongLines(value),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
                 cancellationToken).ConfigureAwait(false);
 
@@ -90,8 +94,15 @@ public sealed class DefaultToolOutputMaterializer : IToolOutputMaterializer
                     ResolveOutputWorkspace(context),
                     path)
                 .Replace(Path.DirectorySeparatorChar, '/');
-            return $"Tool output exceeded {maxInlineLines} lines and was saved to '{relativePath}'. "
-                + "Use read_file with this path and a line range to inspect it.";
+            if (overLines)
+            {
+                return $"Tool output exceeded {maxInlineLines} lines and was saved to '{relativePath}'. "
+                    + "Use read_file with this path and a line range to inspect it.";
+            }
+
+            // Over the character limit only: keep the head inline and save everything, so no part of the result is lost.
+            return $"{value[..characterLimit]}\n[tool response is {value.Length} characters; the first {characterLimit} are shown. "
+                + $"The complete result was saved to '{relativePath}': use read_file with this path and a line range to read the rest.]";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -100,10 +111,29 @@ public sealed class DefaultToolOutputMaterializer : IToolOutputMaterializer
                 "Could not materialize tool output for run {RunId} and tool use {ToolUseId}.",
                 context.RunId.Value,
                 context.ToolUseId);
-            return $"Tool output exceeded {maxInlineLines} lines but could not be saved. "
+            return (overLines ? $"Tool output exceeded {maxInlineLines} lines but could not be saved. " : "Tool output exceeded the inline limit but could not be saved. ")
                 + $"Materialization error: {exception.Message}\n"
                 + ToolResponseLimits.Bound(value, maxInlineCharacters);
         }
+    }
+
+    /// <summary>Wraps lines longer than the read width so the file tools return all of them; text without such a line is unchanged.</summary>
+    private static string WrapLongLines(string value)
+    {
+        var lineLength = 0;
+        foreach (var character in value)
+        {
+            if (character is '\n' or '\r')
+            {
+                lineLength = 0;
+            }
+            else if (++lineLength > WrapWidth)
+            {
+                return Lari.AI.Runtime.Conversations.LargeInput.LargeInputText.Normalize(value, WrapWidth).Text;
+            }
+        }
+
+        return value;
     }
 
     /// <summary>

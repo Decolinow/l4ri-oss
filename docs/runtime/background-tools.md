@@ -43,7 +43,7 @@ The result of the call, immediately:
 { "actionId": "bga_Q1vK0mY7u2m9o8vN3yJ0yQ", "status": "PendingApproval", "message": "The action was recorded and is waiting for a person to approve it. ..." }
 ```
 
-`get_background_action(actionId)` returns `{ actionId, toolName, status, requestedAt, decidedAt, finishedAt, decidedBy, reason, argumentsSummary, result, resultTruncated, resultReference, error, errorCode }`. `decidedBy` is `"system"`, `"user"` or `null`, never a user id. `result` is redacted and cut to 8,000 characters. `list_background_actions(status?, toolName?, since?, limit?, cursor?, currentSessionOnly?)` lists the actions of **this agent for this user in this tenant**, newest first, without results, 10 per page by default (at most 50) with a `nextCursor`.
+`get_background_action(actionId)` returns `{ actionId, toolName, status, requestedAt, decidedAt, finishedAt, decidedBy, reason, argumentsSummary, result, resultTruncated, resultReference, error, errorCode, progressPercent, progressMessage }`. `decidedBy` is `"system"`, `"user"` or `null`, never a user id. `result` is redacted and cut to 8,000 characters. `list_background_actions(status?, toolName?, since?, limit?, cursor?, currentSessionOnly?)` lists the actions of **this agent for this user in this tenant**, newest first, without results, 10 per page by default (at most 50) with a `nextCursor`.
 
 Both tools are `ReadOnly`, need no approval and run inline. They are offered to an agent together with its first background tool; an agent can also list them explicitly in its tools. Chat shows "Checking background action ${actionId}" and "Listing background actions".
 
@@ -61,6 +61,7 @@ stateDiagram-v2
     PendingApproval --> Expired: no decision in PendingExpiry
     Approved --> Running: executor claims (lease)
     Approved --> Cancelled: cancel before it starts
+    Running --> Cancelled: cancel asked and the call stopped
     Approved --> Failed: refused before running
     Running --> Succeeded
     Running --> Failed
@@ -80,17 +81,25 @@ A tool call is recorded once per `(tenant, run, tool call id)`: a replayed model
 
 ## Approval
 
-Decide in the Approvals screen or with the endpoints below. Access follows the inline approvals: an administrator reaches every action of the tenant, any other user the actions they requested; anything outside that scope answers `404`. A privileged tool needs `lari.tools.privileged` (or the Administrator role) to approve, and, as for an inline call, the user who requested a privileged action cannot approve it (`409`); denying and cancelling never need either. Deciding records `decidedBy`, writes a security audit entry and publishes a run event; approving does not touch the agent run.
+Decide in the Approvals screen or with the endpoints below. Access follows the inline approvals: an administrator reaches every action of the tenant, any other user the actions they requested; anything outside that scope answers `404`. A privileged tool needs `lari.tools.privileged` (or the Administrator role) to approve, and, as for an inline call, the user who requested a privileged action cannot approve it (`409`); denying and cancelling never need either. A tenant can require a second person for every approval, of any risk, at all three places a decision is taken (a paused run, a background action and a CLI approval request): list it in `Lari:ToolApprovals:SecondPersonTenants` (`*` for every tenant; empty by default). A tenant with one approver can name a backup for paused calls in `Lari:ToolApprovals:BackupApprovers:<tenant>` (a user id with an authenticator enrolled): the backup approves the privileged calls and background actions of that approver with a fresh code and a reason (denying a background action takes a reason only), never their own, and while the backup can act the requester cannot approve their own. The backup finds them at `GET /api/lari/approvals/backup` and decides an action at `POST /api/lari/approvals/backup/background/{actionId}/approve` or `/reject`; an expired action is not listed, and a personal or narrowed token gets `404`. A backup does not decide CLI requests, so it changes nothing about them. Deciding records `decidedBy`, writes a security audit entry and publishes a run event; approving does not touch the agent run.
 
 | Endpoint | Effect | Answers |
 | --- | --- | --- |
-| `GET /api/lari/approvals/background` | List (`view=pending\|history`, `status`, `tool`, `agentId`, `limit`, `offset`) | `200` `{ items, hasMore, limit, offset }`, `400` |
+| `GET /api/lari/approvals/background` | List (`view=pending\|history`, `status`, `tool`, `agentId`, `limit`, `offset` 0 to 10,000) | `200` `{ items, hasMore, limit, offset }`, `400` |
 | `GET /api/lari/approvals/background/{actionId}` | One action and its timeline | `200`, `404` |
 | `POST .../{actionId}/approve` | `PendingApproval` to `Approved` | `200`, `403` privileged without the permission, `404`, `409` (also: a privileged action approved by its requester) |
 | `POST .../{actionId}/deny` (body `{ "reason" }`, required, at most 500 characters) | `PendingApproval` to `Rejected`; the tool never runs | `200`, `400` no reason or too long, `404`, `409` |
-| `POST .../{actionId}/cancel` (body `{ "reason" }`, optional, at most 500 characters) | `PendingApproval` or `Approved`-not-started to `Cancelled` | `200`, `400` too long, `404`, `409` (already started or finished) |
+| `POST .../{actionId}/cancel` (body `{ "reason" }`, optional, at most 500 characters) | `PendingApproval` or `Approved` to `Cancelled`; a `Running` action records the request and ends `Cancelled` once the call stopped | `200`, `400` too long, `404`, `409` (already finished) |
 
 Request and response shapes are in the [API reference](../api/index.md#background-actions-apilariapprovalsbackground). A pending action past its expiry reads as `Expired` before the sweep reaches it and can no longer be decided.
+
+A person who reaches another user's action but lacks the permissions its tool requires sees neither its arguments nor its result, and approving
+answers `403`. An approval whose target no longer exists answers `409` `approval_target_missing`; deny it instead. Inline approvals follow the same two
+rules.
+
+A host can register `IBackgroundApprovalObserver` to be told when an action starts waiting for a decision (not again for a replayed request) and when it
+stops (approved, denied, cancelled or expired), for example to send and withdraw a notice. It decides nothing, and its failure is logged without
+changing the action.
 
 ## The executor
 
@@ -113,6 +122,10 @@ Then it calls the same `IToolCallPipeline` as an inline call: rate limits and co
 
 The outcome is written on the action: `Succeeded` with the redacted, capped result, or `Failed` with a redacted error and a code. Events and audit entries follow (below). The result is never delivered to the run, the session or the chat.
 
+**Progress.** A background tool tells how far it is with `await BackgroundActionProgress.ReportAsync(percent, message)` (`Lari.AI.Core.BackgroundActions.Domain`): `percent` is 0 to 100 (clamped) and `message` names the step (secrets redacted, at most 200 characters); either may be omitted. The executor opens the scope around the tool call, so the call needs no argument and does nothing outside a background call or when the action is not running. A report is stored on the action (`ProgressPercent`, `ProgressMessage`, `ProgressAt`, written under the same version check as the lease renewal), published as `BackgroundActionProgress`, shown by `get_background_action` and by `GET /api/lari/approvals/background` (`progressPercent`, `progressMessage`, `progressAt`). A report closer than `ProgressMinInterval` to the last stored one is dropped, a failure to store one never fails the tool, and a tool that never reports leaves the fields empty. The progress stays on the action when it ends.
+
+The `@lari/web` chat turns the `BackgroundAction*` events of the run into one **job card** per action (`kind: 'job'` in the message timeline, rendered by `BackgroundJobCard`): waiting for approval, queued, running with the reported step and a progress bar, finished, failed with the reason, or ended without running (not approved, cancelled, expired). The card follows the events as they arrive and is not rebuilt from the stored history of a conversation that is opened again later; the job itself stays readable with `get_background_action` and on the approvals page.
+
 **Sweeps** run every `SweepInterval`: pending actions past `PendingExpiry` become `Expired`; running actions whose lease ended (an executor died) are settled; finished actions past `ResultRetention` are deleted (the row, the result and the error with it; a large result saved by the tool-output materializer follows that file's own retention, 24 hours by default, not `ResultRetention`).
 
 ## Guarantees and non-guarantees
@@ -123,7 +136,7 @@ Guaranteed:
 - **At-most-once by default.** A tool that is not retry-safe is tried once. If its executor dies mid-call, the action becomes `Failed` with code `interrupted` ("It was not run again because the tool is not safe to repeat.") when its lease ends; it is not started again behind the user's back. A retry-safe tool (`ReadOnly` risk, or declared `Idempotent`) goes back to the queue instead, up to `MaxAttempts`, with a doubling wait from `RetryBackoff` (at most 10 minutes). Each retry uses its own tool call id (`<id>~<attempt>`), so the run's step record of an earlier attempt never answers it.
 - **A failure before the tool starts is retried, whatever the tool does.** If a dependency fails while the executor is still checking the action (the tenant, agent, tool or budget lookups, the permission store, the step store refusing to begin the call), nothing ran, so the action goes back to the queue with the same backoff and ends `Failed` with code `executor_error` only when `MaxAttempts` are used up. The line is the pipeline's invocation stage: from the moment the tool may run, an exception, a timeout or a lost lease is never retried for a tool that is not retry-safe. A step store that fails while recording the outcome after the tool ran leaves the action `Failed`, and the tool is not run again.
 - **Automatic retries only for a failure the tool itself marks retryable** (an error result with `IsRetryable`), only when the tool is retry-safe. A timeout, an exception and a shutdown are never retried automatically for a tool that is not retry-safe, because the side effect may have happened. A call the pipeline refused because of a rate limit did not run, so it is queued again whatever the tool does (it still counts as an attempt).
-- **A decision is final**: cancel, approve and deny race through the same compare-and-set; the loser gets `409` and the winner's outcome stands. An action cancelled before it was claimed never runs; one that was claimed first cannot be cancelled.
+- **A decision is final**: cancel, approve and deny race through the same compare-and-set; the loser gets `409` and the winner's outcome stands. An action cancelled before it was claimed never runs. One that is running is asked to stop: the executor sees the request within its poll interval, cancels the call and ends the action `Cancelled` without trying it again. Part of the effect may already have happened, and a tool that ignores the request and succeeds keeps its `Succeeded` outcome.
 - **Secrets are not stored** in the action: the summary masks sensitive-looking names, the result and error are redacted for credentials (bearer tokens, API-key shapes, JWTs, values of fields named like a password or token), and the full arguments are encrypted and dropped once the action ends.
 - **The result is not returned to the run.** The model must ask for it.
 - **A store outage while recording the request does not fail the run.** The model gets an error result for the call ("could not be queued in the background right now") and the run continues; the failure is logged with its type and message only, never the arguments.
@@ -145,6 +158,7 @@ Events (appended to `AgentRunEventType`, after the run's own events; they can be
 | `BackgroundActionRequested` | In the turn, when the tool was called | `actionId, toolCallId, toolName, status, argumentsSummary, risk, requiresApproval, annotation` (a summary, never the raw arguments) |
 | `BackgroundActionApproved` / `Rejected` / `Cancelled` | A decision | `actionId, toolName, decidedBy, reason` |
 | `BackgroundActionStarted` | A claim | `actionId, toolName, attempt` |
+| `BackgroundActionProgress` | The running tool reported progress (at most one a second per action, `ProgressMinInterval`) | `actionId, toolName, percent, message` (both null when the tool gave none) |
 | `BackgroundActionSucceeded` | The tool finished | `actionId, toolName, attempts, resultTruncated` |
 | `BackgroundActionFailed` | The action failed | `actionId, toolName, attempts, error, errorCode` |
 | `BackgroundActionExpired` | No decision in time | `actionId, toolName` |
@@ -163,6 +177,7 @@ Section `Lari:Runtime:BackgroundActions`. A value outside its range, or one that
 | --- | --- | --- | --- |
 | `ExecutorEnabled` | `true` | | Run the executor and the sweeps in this process. Turn it off on replicas that only accept requests |
 | `PendingExpiry` | `7.00:00:00` | 1 minute to 365 days | How long a pending action waits for a decision |
+| `ProgressMinInterval` | `00:00:01` | 0 to 1 hour | The shortest time between two progress reports of one action that are stored and published; closer ones are dropped |
 | `ResultRetention` | `30.00:00:00` | 1 hour to 3650 days | How long a finished action and its result are kept |
 | `PollInterval` | `00:00:02` | 100 ms to 5 minutes | How often the executor looks for approved actions |
 | `MaxConcurrency` | `4` | 1 to 64 | Actions this process runs at once |
@@ -171,7 +186,7 @@ Section `Lari:Runtime:BackgroundActions`. A value outside its range, or one that
 | `MaxAttempts` | `3` | 1 to 10 | Attempts of a retry-safe tool (others run once), and of any action whose failure came before the tool started |
 | `RetryBackoff` | `00:00:10` | 1 second to 10 minutes | Wait before the first retry; doubles each time up to 10 minutes |
 | `SweepInterval` | `00:00:30` | 1 second to 1 hour | Expiry, crash recovery and retention sweeps |
-| `MaxResultCharacters` | `8000` | 256 to 1,000,000 | Characters of a result kept on the action |
+| `MaxResultCharacters` | `32000` | 256 to 1,000,000 | Characters of a result kept on the action |
 | `MaxPendingPerUser` | `100` | 1 to 200 | Actions of one user waiting for approval; a request over it is refused and the model is told |
 | `MaxActivePerUser` | `50` | 1 to 200 | Actions of one user that are queued (approved, not started) or running; checked when the action is requested, whether or not it needs approval; a request over it is refused and the model is told |
 | `MaxActivePerTenant` | `200` | 1 to 200 | The same bound for the whole tenant |

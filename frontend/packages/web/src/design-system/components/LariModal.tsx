@@ -11,6 +11,7 @@ import {
 import { Alert, Modal as AntModal, Space, Typography } from 'antd';
 import { useLariConfirm } from '../hooks/useLariConfirm';
 import { useDialogTabWrap, useRestoreFocus } from '../hooks/useDialogFocus';
+import { t } from '../../i18n';
 
 interface AdminModalErrorContextValue {
   error: string | null;
@@ -89,10 +90,10 @@ export function LariModal({ title, icon, subtitle, onClose, children, footer, wi
   const isDirty = useRef(false);
   const markDirty = useCallback(() => { isDirty.current = true; }, []);
   const requestClose = useCallback(async () => {
-    if (isDirty.current && !(await confirm('Your changes have not been saved.', {
-      title: 'Discard changes?',
-      confirmLabel: 'Discard changes',
-      cancelLabel: 'Keep editing',
+    if (isDirty.current && !(await confirm(t('Your changes have not been saved.'), {
+      title: t('Discard changes?'),
+      confirmLabel: t('Discard changes'),
+      cancelLabel: t('Keep editing'),
     }))) return;
     onClose();
   }, [confirm, onClose]);

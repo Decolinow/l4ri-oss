@@ -27,6 +27,13 @@ public interface ICliApprovalStore
     /// <summary>Withdraws a pending or approved record so it can no longer be consumed. Null when there is nothing to revoke.</summary>
     ValueTask<CliApprovalRecord?> RevokeAsync(Guid id, string tenantId, string revokedBy, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The tenant's record with this id, with expiry already applied; null when the tenant has none. The default lists the
+    /// tenant's records and picks one; a durable adapter should read by id.
+    /// </summary>
+    async ValueTask<CliApprovalRecord?> GetAsync(Guid id, string tenantId, CancellationToken cancellationToken)
+        => (await ListAsync(tenantId, null, cancellationToken)).FirstOrDefault(record => record.Id == id);
+
     /// <summary>Records of the tenant (optionally one user's), newest first, with expiry already applied.</summary>
     ValueTask<IReadOnlyList<CliApprovalRecord>> ListAsync(string tenantId, string? userId, CancellationToken cancellationToken);
 }

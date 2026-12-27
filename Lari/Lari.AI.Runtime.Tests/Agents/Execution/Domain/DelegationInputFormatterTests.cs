@@ -135,6 +135,17 @@ public sealed class DelegationInputFormatterTests
     }
 
     [Fact]
+    public async Task ACustomFormatter_LeavesTheRunHistoryPreviewOfTheChildOnTheTask_NotOnTheWrapper()
+    {
+        var formatter = new RecordingFormatter(request => $"<WRAPPER>\ncontext\n</WRAPPER>\n\n{request.Task}");
+
+        var outcome = await DelegateAsync(formatter);
+
+        Assert.StartsWith("<WRAPPER>", outcome.Child!.Input, StringComparison.Ordinal);
+        Assert.Equal(TaskText, outcome.Child.InputPreview);
+    }
+
+    [Fact]
     public async Task ACustomFormatter_ShapesTheChildInput_AndReceivesIdsNamesAndTheTaskOnly()
     {
         var formatter = new RecordingFormatter(request => $"[{request.TargetOwnerModule}] {request.Task}");

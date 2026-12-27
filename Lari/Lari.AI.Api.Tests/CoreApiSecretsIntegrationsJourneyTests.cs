@@ -20,7 +20,10 @@ public sealed class CoreApiSecretsIntegrationsJourneyTests
     [Fact]
     public async Task SecretsAndManagedIntegrationsAreAuthorizedTenantScopedAndMasked()
     {
-        await using var factory = new CoreApiFactory();
+        await using var factory = new CoreApiFactory
+        {
+            Settings = new Dictionary<string, string?> { ["Integrations:Mcp:AllowedCommands:0"] = "not-launched-by-admin-api-tests" }
+        };
         await using var tenantA = await CoreApiTestTenant.CreateAsync(factory);
         await using var tenantB = await CoreApiTestTenant.CreateAdditionalAsync(factory, tenantA);
         using var anonymous = factory.CreateClient();

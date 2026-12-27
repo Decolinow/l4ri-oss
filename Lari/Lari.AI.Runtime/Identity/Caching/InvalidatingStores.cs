@@ -152,6 +152,20 @@ public sealed class InvalidatingUserAccessStore(IUserAccessStore inner, IAccessI
         }
     }
 
+    /// <inheritdoc />
+    public async ValueTask<bool> DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await invalidator.InvalidateTenantAsync(tenantId, AccessInvalidationReasons.Account, cancellationToken);
+        try
+        {
+            return await inner.DeleteAsync(tenantId, userId, cancellationToken);
+        }
+        finally
+        {
+            await invalidator.InvalidateAfterWriteAsync(tenantId, AccessInvalidationReasons.Account, CancellationToken.None);
+        }
+    }
+
     private static bool AccessRelevantChange(UserAccessProfile before, UserAccessProfile after)
         => before.IsActive != after.IsActive
             || !string.Equals(before.Email, after.Email, StringComparison.Ordinal)

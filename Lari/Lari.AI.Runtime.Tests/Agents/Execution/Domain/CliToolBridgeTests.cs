@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
@@ -11,6 +12,7 @@ using Lari.AI.Runtime.Agents.Execution;
 using Lari.AI.Runtime.Agents.Execution.Cli;
 using Lari.AI.Runtime.Agents.Infrastructure.InMemory;
 using Lari.AI.Runtime.Conversations.Infrastructure.InMemory;
+using Lari.AI.Runtime.Identity.Authorization;
 using Lari.AI.Runtime.Runs.Infrastructure.InMemory;
 using Xunit;
 
@@ -67,7 +69,7 @@ public sealed class CliToolBridgeTests
     [Fact]
     public async Task SpeaksInitializeListAndCall()
     {
-        var gateway = new FakeGateway(Lookup, new ToolDescriptor("bad name!", "skipped", []));
+        var gateway = new FakeGateway(Lookup, new ToolDescriptor("bad name!", "sent under a safe name", []));
         await using var bridge = (await CliToolBridge.TryStartAsync(gateway, TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken))!;
 
         var init = (await Post(bridge, new { jsonrpc = "2.0", id = 1, method = "initialize", @params = new { protocolVersion = "2025-03-26" } }, bridge.Token)).Body!.Value;
@@ -78,7 +80,9 @@ public sealed class CliToolBridgeTests
         Assert.Equal(HttpStatusCode.Accepted, notification.Status);
 
         var list = (await Post(bridge, new { jsonrpc = "2.0", id = 2, method = "tools/list" }, bridge.Token)).Body!.Value;
-        var tool = Assert.Single(list.GetProperty("result").GetProperty("tools").EnumerateArray());
+        var tools = list.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
+        Assert.Equal(["lookup", "bad_name_"], tools.Select(entry => entry.GetProperty("name").GetString()));
+        var tool = tools[0];
         Assert.Equal("lookup", tool.GetProperty("name").GetString());
         var schema = tool.GetProperty("inputSchema");
         Assert.Equal("integer", schema.GetProperty("properties").GetProperty("limit").GetProperty("type").GetString());
@@ -103,6 +107,48 @@ public sealed class CliToolBridgeTests
     }
 
     /// <summary>A gateway whose call signals that it started and then waits until the test lets it finish.</summary>
+    private sealed class FailingGateway(Exception failure, params ToolDescriptor[] tools) : IAgentToolGateway
+    {
+        public ValueTask<IReadOnlyList<ToolDescriptor>> ListAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ToolDescriptor>>(tools);
+        public ValueTask<AgentToolCallOutcome> CallAsync(string toolName, string argumentsJson, CancellationToken cancellationToken)
+            => throw failure;
+    }
+
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<(string Message, Exception? Error)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (Entries) Entries.Add((formatter(state, exception), exception));
+        }
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(TaskCanceledException))]
+    public async Task AToolThatThrowsIsAnsweredWithItsRequestIdAndLoggedWithTheRun(Type type)
+    {
+        var failure = (Exception)Activator.CreateInstance(type, "secret detail")!;
+        var logger = new ListLogger();
+        await using var bridge = (await CliToolBridge.TryStartAsync(new FailingGateway(failure, Lookup), TimeSpan.FromMinutes(1),
+            logger, "run-42", TestContext.Current.CancellationToken))!;
+
+        var (status, body) = await Post(bridge, new { jsonrpc = "2.0", id = 7, method = "tools/call", @params = new { name = "lookup" } }, bridge.Token);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(7, body!.Value.GetProperty("id").GetInt32());
+        Assert.Equal(-32603, body.Value.GetProperty("error").GetProperty("code").GetInt32());
+        Assert.DoesNotContain("secret detail", body.Value.GetRawText());
+        var entry = Assert.Single(logger.Entries);
+        Assert.Contains("run-42", entry.Message);
+        Assert.Contains("lookup", entry.Message);
+        Assert.Same(failure, entry.Error);
+    }
+
     private sealed class GatedGateway(params ToolDescriptor[] tools) : IAgentToolGateway
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -118,6 +164,30 @@ public sealed class CliToolBridgeTests
     }
 
     private static readonly object CallLookup = new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "lookup" } };
+
+    private sealed class ThrowingGateway(params ToolDescriptor[] tools) : IAgentToolGateway
+    {
+        public ValueTask<IReadOnlyList<ToolDescriptor>> ListAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ToolDescriptor>>(tools);
+        public ValueTask<AgentToolCallOutcome> CallAsync(string toolName, string argumentsJson, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("secret detail");
+    }
+
+    [Fact]
+    public async Task AMalformedRequestAndAThrowingToolAreAnsweredWithJsonRpcErrors()
+    {
+        await using var bridge = (await CliToolBridge.TryStartAsync(new ThrowingGateway(Lookup), TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken))!;
+
+        var numericMethod = await Post(bridge, new { jsonrpc = "2.0", id = 1, method = 5 }, bridge.Token);
+        Assert.Equal(HttpStatusCode.OK, numericMethod.Status);
+        Assert.Equal(-32600, numericMethod.Body!.Value.GetProperty("error").GetProperty("code").GetInt32());
+
+        var throwing = await Post(bridge, CallLookup, bridge.Token);
+        Assert.Equal(HttpStatusCode.OK, throwing.Status);
+        var error = throwing.Body!.Value.GetProperty("error");
+        Assert.Equal(-32603, error.GetProperty("code").GetInt32());
+        Assert.DoesNotContain("secret detail", error.GetProperty("message").GetString());
+    }
 
     [Fact]
     public async Task ACallInFlightWhenTheBridgeIsDisposedStillCompletes()
@@ -329,6 +399,8 @@ public sealed class CliToolBridgeTests
         var workspace = Path.Combine(Path.GetTempPath(), "lari-ws-events-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workspace);
         var outcomes = new List<AgentToolCallOutcome>();
+        var access = new Lari.AI.Runtime.Tests.Shared.AccessFixture();
+        await access.SeedAsync("t", "u", permissions: [LariPermissions.ToolsExecute], cancellationToken: token);
         try
         {
             var backend = new CallingBackend(async gateway =>
@@ -339,9 +411,9 @@ public sealed class CliToolBridgeTests
             });
             var runtime = new InMemoryAgentRuntime(agentRegistry: registry, sessionStore: new InMemoryChatStore(),
                 runStore: new InMemoryRunStore(), runtimeLimits: RuntimeLimits.Default with { MaxToolCalls = 1 },
-                executionBackends: [backend]);
+                authorizationService: new DefaultAuthorizationService(access.Resolver), executionBackends: [backend]);
 
-            var events = await runtime.RunAsync(new AgentRunRequest(agent.Id, "go") { TenantId = "t" }, token)
+            var events = await runtime.RunAsync(new AgentRunRequest(agent.Id, "go") { TenantId = "t", UserId = "u" }, token)
                 .ToListAsync(cancellationToken: token);
 
             Assert.Equal([false, true], outcomes.Select(o => o.IsError));

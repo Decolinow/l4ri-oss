@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Billing.Domain;
@@ -46,6 +47,8 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
     private readonly IEntityExtractor? _entityExtractor;
     private readonly RagIngestionRunner _runner;
     private readonly IQueryLogStore _queryLogStore;
+    private readonly IRagSourceSettingsStore? _sourceSettings;
+    private readonly IRagSourceFileStore? _sourceFiles;
     private readonly IRagSearchConfigResolver? _configResolver;
     private readonly IChunkerFactory? _chunkerFactory;
     private readonly IKeywordRetrievalBackend? _keywordBackend;
@@ -116,8 +119,13 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         RagIngestionOptions? ingestionOptions = null,
         TimeProvider? timeProvider = null,
         RagIngestionSignal? ingestionSignal = null,
-        IModelCallUsageRecorder? usageRecorder = null)
+        IModelCallUsageRecorder? usageRecorder = null,
+        IRagSourceSettingsStore? sourceSettings = null,
+        IRagSourceFileStore? sourceFiles = null)
     {
+        _usageRecorder = usageRecorder;
+        _sourceSettings = sourceSettings;
+        _sourceFiles = sourceFiles;
         _ingestionSignal = ingestionSignal;
         _ingestionOptions = ingestionOptions ?? new RagIngestionOptions();
         _time = timeProvider ?? TimeProvider.System;
@@ -150,7 +158,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             chunkerFactory,
             keywordBackend,
             entityExtractor,
-            ResolveStoreAsync,
+            (tenant, module, collection, token) => ResolveStoreAsync(tenant, module, collection, token, recordEmbedder: true),
             ResolveVectorStoreAsync,
             ResolveGraphStoresAsync,
             (collection, document, token) => DeleteChunksAsync(collection, document, document.TenantId, token),
@@ -158,11 +166,18 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             _ingestionOptions.Lease,
             _time,
             _ingestionOptions.FailDocumentOnEntityExtractionError,
-            usageRecorder);
+            usageRecorder,
+            _ingestionOptions.MaxChunksPerDocument);
     }
+
+    private readonly IModelCallUsageRecorder? _usageRecorder;
 
     /// <summary>The ingestion pipeline that the add and update calls run; exposed to tests that retry a persisted record.</summary>
     internal RagIngestionRunner Runner => _runner;
+
+    // Also the chunks of a version that an unfinished update keeps, and those the update is writing.
+    private static string[] AllChunkIds(RagDocumentRecord document)
+        => [.. document.ChunkIds.Concat(document.PreviousVersion?.ChunkIds ?? []).Concat(document.PendingChunkIds ?? []).Distinct(StringComparer.Ordinal)];
 
     /// <summary>Resolves only the vector store, for calls that never embed text.</summary>
     private async ValueTask<IVectorStore> ResolveVectorStoreAsync(string tenantId, CancellationToken cancellationToken)
@@ -184,7 +199,8 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         string tenantId,
         string? embeddingModuleName = null,
         RagCollectionRecord? collection = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool recordEmbedder = false)
     {
         var vectorStore = _vectorStoreResolver is null
             ? _vectorStore
@@ -215,13 +231,69 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             vectorStore,
             tenantId,
             embeddingModuleName,
+            EmbeddingUsagePurposes.Rag,
+            collection?.EmbeddingModel,
             cancellationToken);
         if (rag is DefaultRagService described)
         {
             embedder = described.EmbedderDescription;
+            if (collection is not null)
+            {
+                await GuardEmbedderUnchangedAsync(collection, described, recordEmbedder, cancellationToken);
+            }
         }
 
         return (vectorStore, rag);
+    }
+
+    /// <summary>
+    /// A collection that pins no embedding module resolves its embedder at every call: the default module, or the host generator
+    /// when the tenant has not enabled it. When that choice changes after documents were embedded, the new vectors and the
+    /// queries come from another model and the similarities mean nothing, even with the same dimension. The module and model that
+    /// served the first ingestion are recorded on the collection; a different embedder is refused with
+    /// <see cref="RagEmbeddingChangeRefusedException"/> for ingestion and search while the collection holds embedded documents, and an
+    /// empty collection takes the new embedder.
+    /// </summary>
+    private async ValueTask GuardEmbedderUnchangedAsync(
+        RagCollectionRecord collection,
+        DefaultRagService embedder,
+        bool record,
+        CancellationToken cancellationToken)
+    {
+        var module = embedder.EmbedderModule;
+        var model = embedder.EmbedderModel;
+        var recorded = collection.ResolvedEmbeddingModule;
+        var same = recorded is not null
+            && string.Equals(recorded, module, StringComparison.Ordinal)
+            && (collection.ResolvedEmbeddingModel is null
+                || model is null
+                || string.Equals(collection.ResolvedEmbeddingModel, model, StringComparison.Ordinal));
+        if (same)
+        {
+            return;
+        }
+
+        if (recorded is not null
+            && (await _catalog.ListDocumentSummariesAsync(collection.Id, collection.TenantId, cancellationToken))
+                .Any(document => AllChunkIds(document).Length > 0))
+        {
+            throw new RagEmbeddingChangeRefusedException(
+                $"The collection '{collection.Name}' was embedded with {Describe(recorded, collection.ResolvedEmbeddingModel)} and the embedder is now " +
+                $"{Describe(module, model)}. Restore the previous embedder, or delete the documents or create a new collection and re-index.");
+        }
+
+        if (!record)
+        {
+            return;
+        }
+
+        // Only the first batch of an empty collection (or of one that never recorded an embedder) writes the record.
+        var current = await _catalog.GetCollectionAsync(collection.Id, collection.TenantId, cancellationToken) ?? collection;
+        await _catalog.UpsertCollectionAsync(
+            current with { ResolvedEmbeddingModule = module, ResolvedEmbeddingModel = model, UpdatedAt = _time.GetUtcNow() },
+            cancellationToken);
+
+        static string Describe(string module, string? model) => model is null ? $"'{module}'" : $"'{module}' ({model})";
     }
 
     /// <summary>
@@ -283,6 +355,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             QueryLogEnabled = command.QueryLogEnabled ?? true,
             EmbeddingModuleName = NormalizeOptional(command.EmbeddingModuleName),
             EmbeddingModel = NormalizeOptional(command.EmbeddingModel),
+            ScopeLabel = NormalizeOptional(command.ScopeLabel),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -408,7 +481,9 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             : NormalizeOptional(command.EmbeddingModel);
         if ((!string.Equals(requestedModule, existing.EmbeddingModuleName, StringComparison.Ordinal)
                 || !string.Equals(requestedModel, existing.EmbeddingModel, StringComparison.Ordinal))
-            && (await _catalog.ListDocumentsAsync(id, tenantId, cancellationToken)).Count > 0)
+            // A document whose ingestion failed holds no vectors (they were removed), so it does not tie the collection to a model.
+            && (await _catalog.ListDocumentSummariesAsync(id, tenantId, cancellationToken))
+                .Any(document => document.Status != RagDocumentStatus.Failed || document.ChunkIds.Count > 0))
         {
             throw new RagEmbeddingChangeRefusedException(
                 "The embedding module or model cannot be changed while the collection has documents. " +
@@ -420,7 +495,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             Name = command.Name.Trim(),
             Description = command.Description?.Trim() ?? string.Empty,
             IsEnabled = command.IsEnabled,
-            HybridConfig = command.HybridSearch ?? existing.HybridConfig,
+            HybridConfig = command.ClearHybridSearch ? null : command.HybridSearch ?? existing.HybridConfig,
             QueryLogEnabled = command.QueryLogEnabled ?? existing.QueryLogEnabled,
             EmbeddingModuleName = command.EmbeddingModuleName is null
                 ? existing.EmbeddingModuleName
@@ -428,6 +503,9 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             EmbeddingModel = command.EmbeddingModel is null
                 ? existing.EmbeddingModel
                 : NormalizeOptional(command.EmbeddingModel),
+            ScopeLabel = command.ScopeLabel is null
+                ? existing.ScopeLabel
+                : NormalizeOptional(command.ScopeLabel),
             UpdatedAt = DateTimeOffset.UtcNow
         };
         await _catalog.UpsertCollectionAsync(updated, cancellationToken);
@@ -462,7 +540,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // can observe as "search silently returns nothing".
         // The catalog deletes the document records together with the collection, so they are read first: they
         // say which keyword and graph entries have to go.
-        var documents = await _catalog.ListDocumentsAsync(id, tenantId, cancellationToken);
+        var documents = await _catalog.ListDocumentSummariesAsync(id, tenantId, cancellationToken);
 
         // The cleanup task is written before the catalog row is dropped and only completed when every backend cleanup
         // succeeded; otherwise the reconciler repeats the (idempotent) cleanup. Without a cleanup store the steps
@@ -477,7 +555,14 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             VectorStoreName = collection.VectorStoreName,
             EmbeddingModuleName = collection.EmbeddingModuleName,
             DocumentChunks = documents
-                .Select(document => new RagCleanupDocument(document.Id, document.ChunkIds.ToArray()))
+                .Select(document => new RagCleanupDocument(document.Id, AllChunkIds(document))
+                {
+                    SourceRevision = document.SourceFile?.Revision
+                })
+                // The file of a version that an unfinished update keeps, when it is another one.
+                .Concat(documents
+                    .Where(document => document.PreviousVersion?.SourceFile is { } file && file.Revision != document.SourceFile?.Revision)
+                    .Select(document => new RagCleanupDocument(document.Id, []) { SourceRevision = document.PreviousVersion!.SourceFile!.Revision }))
                 .ToArray(),
             CreatedAt = now,
             UpdatedAt = now
@@ -547,11 +632,35 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             errors.Add($"vector collection '{task.VectorStoreName}': {exception.Message}");
         }
 
+        var keywordCollectionRemoved = false;
+        if (_keywordBackend is not null)
+        {
+            try
+            {
+                // The whole collection at once: every entry goes, also those of documents the catalog never listed.
+                await _keywordBackend.DeleteCollectionAsync(task.VectorStoreName, cancellationToken);
+                keywordCollectionRemoved = true;
+            }
+            catch (NotSupportedException)
+            {
+                // A backend without the delete by collection: the recorded chunk ids of each document are removed below.
+            }
+            catch (Exception exception) when (IsCleanupFailure(exception, cancellationToken))
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Failed to delete the keyword entries of collection {VectorStoreName} after its catalog record was removed; " +
+                    "they are orphans until the cleanup is retried.",
+                    task.VectorStoreName);
+                errors.Add($"keyword entries of collection '{task.VectorStoreName}': {exception.Message}");
+            }
+        }
+
         foreach (var document in task.DocumentChunks)
         {
             try
             {
-                if (_keywordBackend is not null)
+                if (_keywordBackend is not null && !keywordCollectionRemoved)
                 {
                     foreach (var chunkId in document.ChunkIds)
                     {
@@ -576,10 +685,124 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             {
                 errors.Add($"graph document {document.DocumentId}");
             }
+
+            try
+            {
+                if (document.SourceRevision is { } revision && _sourceFiles is not null)
+                {
+                    await _sourceFiles.DeleteAsync(
+                        new RagSourceFileKey(task.TenantId, task.CollectionId, document.DocumentId, revision),
+                        cancellationToken);
+                }
+
+                await SetSourceAccessAsync(task.TenantId, document.DocumentId, RagSourceAccess.FollowTenant, cancellationToken);
+            }
+            catch (Exception exception) when (IsCleanupFailure(exception, cancellationToken))
+            {
+                _logger.LogWarning(exception, "Failed to delete the source file of document {DocumentId}.", document.DocumentId);
+                errors.Add($"source file of document {document.DocumentId}: {exception.Message}");
+            }
         }
 
         return errors.Count == 0 ? null : TruncateError(string.Join("; ", errors));
     }
+
+    /// <summary>Stores a reference-only choice; <c>null</c> keeps the current one.</summary>
+    private async ValueTask SetSourceAccessAsync(
+        string tenantId,
+        Guid documentId,
+        RagSourceAccess? access,
+        CancellationToken cancellationToken)
+    {
+        if (access is null)
+        {
+            return;
+        }
+
+        if (_sourceSettings is null)
+        {
+            if (access == RagSourceAccess.ReferenceOnly)
+            {
+                throw new InvalidOperationException("Reference-only documents require an IRagSourceSettingsStore.");
+            }
+
+            return;
+        }
+
+        await _sourceSettings.SetReferenceOnlyAsync(
+            tenantId,
+            documentId,
+            access == RagSourceAccess.ReferenceOnly,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Keeps the original file. A store that fails does not fail the ingestion: the document is indexed without a file and
+    /// cannot be downloaded.
+    /// </summary>
+    private async ValueTask<RagSourceFile?> SaveSourceAsync(
+        RagDocumentRecord document,
+        RagSourceUpload? upload,
+        CancellationToken cancellationToken)
+    {
+        if (upload is null || _sourceFiles is null || upload.SizeBytes <= 0)
+        {
+            return null;
+        }
+
+        var file = new RagSourceFile(Guid.NewGuid().ToString("N"), upload.FileName, upload.ContentType, upload.SizeBytes);
+        try
+        {
+            await using var content = upload.OpenRead();
+            await _sourceFiles.SaveAsync(SourceKey(document, file), content, upload.SizeBytes, upload.ContentType, cancellationToken);
+            return file;
+        }
+        catch (Exception exception) when (IsCleanupFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(
+                exception,
+                "The original file of document {DocumentId} could not be stored; the document is indexed without it and " +
+                "cannot be downloaded.",
+                document.Id);
+            return null;
+        }
+    }
+
+    /// <summary>Writes the record; a file saved for a record that could not be written is removed again.</summary>
+    private async ValueTask UpsertWithSourceAsync(RagDocumentRecord document, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _catalog.UpsertDocumentAsync(document, cancellationToken);
+        }
+        catch
+        {
+            await TryDeleteSourceAsync(document, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async ValueTask<bool> TryDeleteSourceAsync(RagDocumentRecord document, CancellationToken cancellationToken)
+    {
+        if (document.SourceFile is not { } file || _sourceFiles is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            await _sourceFiles.DeleteAsync(SourceKey(document, file), cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (IsCleanupFailure(exception, cancellationToken))
+        {
+            _logger.LogWarning(exception, "Failed to delete the source file of document {DocumentId}.", document.Id);
+            return false;
+        }
+    }
+
+    private static RagSourceFileKey SourceKey(RagDocumentRecord document, RagSourceFile file)
+        => new(document.TenantId, document.CollectionId, document.Id, file.Revision);
 
     private static bool IsCleanupFailure(Exception exception, CancellationToken cancellationToken)
         => exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
@@ -698,11 +921,15 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // exception.
         await EnsureNoDuplicateAsync(document.CollectionId, document.TenantId, document.ContentHash!, exceptDocumentId: null, cancellationToken);
 
+        // The choice is written before the document, so a reference-only document is never downloadable in between.
+        await SetSourceAccessAsync(document.TenantId, document.Id, command.SourceAccess, cancellationToken);
+        document = document with { SourceFile = await SaveSourceAsync(document, command.Source, cancellationToken) };
+
         if (_ingestionOptions.BackgroundEnabled && await CatalogSupportsClaimsAsync(document.TenantId, cancellationToken))
         {
             // Background ingestion (Rag:Ingestion:Background): store the document Processing, unclaimed, with its content and
             // options, and let the recovery worker index it. Nothing touches the vector store in this request.
-            await _catalog.UpsertDocumentAsync(document, cancellationToken);
+            await UpsertWithSourceAsync(document, cancellationToken);
             _ingestionSignal?.Notify();
             return document;
         }
@@ -710,7 +937,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // The record is written already claimed, so a recovery worker can never pick it up between the write and a
         // separate claim call while this request is indexing it.
         document = await WithOwnClaimAsync(document, cancellationToken);
-        await _catalog.UpsertDocumentAsync(document, cancellationToken);
+        await UpsertWithSourceAsync(document, cancellationToken);
         return await _runner.RunAsync(
             collection,
             document,
@@ -739,7 +966,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         Guid? exceptDocumentId,
         CancellationToken cancellationToken)
     {
-        var documents = await _catalog.ListDocumentsAsync(collectionId, tenantId, cancellationToken);
+        var documents = await _catalog.ListDocumentSummariesAsync(collectionId, tenantId, cancellationToken);
         foreach (var other in documents.Where(candidate =>
                      candidate.Id != exceptDocumentId
                      && string.Equals(candidate.ContentHash, hash, StringComparison.Ordinal)))
@@ -792,6 +1019,12 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             exceptDocumentId: existing.Id,
             cancellationToken);
 
+        // The indexed version that stays searchable until the new one is written: the document as it is, or, when an unfinished
+        // update is being replaced, the one that update had kept.
+        var previous = existing.Status == RagDocumentStatus.Ready && existing.ChunkIds.Count > 0
+            ? existing with { PreviousVersion = null, PendingChunkIds = null }
+            : existing.PreviousVersion;
+
         // Record the new content as Processing before anything is removed: a crash after this write leaves a Processing
         // document that a worker re-runs, never a Ready record whose chunks are gone. The previous attempt's chunks
         // (also those a failed attempt left) are removed afterwards by a delete on the document id.
@@ -806,6 +1039,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             Content = command.Content,
             ContentHash = RagContentHash.Compute(command.Content),
             PageSpans = command.PageSpans,
+            PreviousVersion = previous,
             IndexingOptions = chunkingOptions ?? existing.IndexingOptions,
             Status = RagDocumentStatus.Processing,
             ChunkIds = [],
@@ -827,14 +1061,60 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // Claimed in the same write (see AddDocumentAsync). A worker or an earlier request that still holds the old claim
         // stops at its next renewal, because the claim holder changed.
         updated = await WithOwnClaimAsync(updated, cancellationToken);
-        await _catalog.UpsertDocumentAsync(updated, cancellationToken);
-        await DeleteChunksAsync(collection, existing, tenantId, cancellationToken);
-        return await _runner.RunAsync(
-            collection,
-            updated,
-            progress: null,
-            cancellationToken,
-            cleanBeforeAttempt: false);
+        await SetSourceAccessAsync(updated.TenantId, updated.Id, command.SourceAccess, cancellationToken);
+
+        // A new file replaces the kept one. Without a new file the kept one stays only while the indexed text is unchanged:
+        // a file that no longer matches what answers cite must not be offered.
+        var keepsSource = command.Source is null
+            && string.Equals(existing.ContentHash ?? RagContentHash.Compute(existing.Content), updated.ContentHash, StringComparison.Ordinal);
+        // A Ready document keeps its chunks (and its source file) searchable while the new text is embedded; they are removed
+        // only once the new chunks are written, and a failed replacement puts the old record back.
+        var keepsPrevious = previous is not null;
+        if (keepsSource)
+        {
+            await _catalog.UpsertDocumentAsync(updated, cancellationToken);
+        }
+        else
+        {
+            updated = updated with { SourceFile = await SaveSourceAsync(updated, command.Source, cancellationToken) };
+            await UpsertWithSourceAsync(updated, cancellationToken);
+            if (!keepsPrevious)
+            {
+                await TryDeleteSourceAsync(existing, cancellationToken);
+            }
+        }
+
+        if (!keepsPrevious)
+        {
+            await DeleteChunksAsync(collection, existing, tenantId, cancellationToken);
+        }
+
+        try
+        {
+            var result = await _runner.RunAsync(
+                collection,
+                updated,
+                progress: null,
+                cancellationToken,
+                cleanBeforeAttempt: false,
+                replaces: previous);
+            if (keepsPrevious && !keepsSource)
+            {
+                await TryDeleteSourceAsync(existing, cancellationToken);
+                if (previous!.SourceFile?.Revision != existing.SourceFile?.Revision)
+                {
+                    await TryDeleteSourceAsync(previous, cancellationToken);
+                }
+            }
+
+            return result;
+        }
+        catch when (keepsPrevious && !keepsSource)
+        {
+            // The old record is back with its own source file; the file saved for the replacement belongs to nothing.
+            await TryDeleteSourceAsync(updated, CancellationToken.None);
+            throw;
+        }
     }
 
     /// <summary>
@@ -850,10 +1130,17 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
 
         return document with
         {
-            ClaimedBy = _workerId,
+            ClaimedBy = NewAttemptToken(),
             ClaimExpiresAt = _time.GetUtcNow() + _ingestionOptions.Lease
         };
     }
+
+    /// <summary>
+    /// The claim holder of one ingestion attempt: the instance id plus a fresh value. Two attempts of the same instance (two requests that
+    /// replace the same document, a request and the recovery worker) hold different tokens, so the older one loses its claim at its next
+    /// renewal instead of renewing a claim it no longer owns.
+    /// </summary>
+    private string NewAttemptToken() => $"{_workerId}:{Guid.NewGuid():N}";
 
     private async ValueTask<bool> CatalogSupportsClaimsAsync(string tenantId, CancellationToken cancellationToken)
     {
@@ -1204,6 +1491,151 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         return recovered;
     }
 
+    /// <inheritdoc />
+    public async ValueTask<RagVectorCheck?> CheckVectorsAsync(
+        Guid collectionId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        await GuardVectorStorageEnabledAsync(tenantId, cancellationToken);
+        var collection = await _catalog.GetCollectionAsync(collectionId, tenantId, cancellationToken);
+        if (collection is null)
+        {
+            return null;
+        }
+
+        var ready = (await _catalog.ListDocumentSummariesAsync(collectionId, tenantId, cancellationToken))
+            .Where(document => document.Status == RagDocumentStatus.Ready && document.ChunkIds.Count > 0)
+            .ToArray();
+        var missing = await FindDocumentsMissingVectorsAsync(collection, ready, cancellationToken);
+        return new RagVectorCheck(collectionId, ready.Length, missing.Select(document => document.Id).ToArray());
+    }
+
+    private async Task<IReadOnlyList<RagDocumentRecord>> FindDocumentsMissingVectorsAsync(
+        RagCollectionRecord collection,
+        IReadOnlyList<RagDocumentRecord> documents,
+        CancellationToken cancellationToken)
+    {
+        if (documents.Count == 0)
+        {
+            return [];
+        }
+
+        var vectorStore = await ResolveVectorStoreAsync(collection.TenantId, cancellationToken);
+        var missing = new List<RagDocumentRecord>();
+        foreach (var document in documents)
+        {
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var batch in document.ChunkIds.Chunk(VectorCheckBatchSize))
+            {
+                foreach (var point in await vectorStore.GetPointsAsync(collection.VectorStoreName, batch, includeVectors: false, cancellationToken))
+                {
+                    found.Add(point.Id);
+                }
+            }
+
+            if (document.ChunkIds.Any(chunkId => !found.Contains(chunkId)))
+            {
+                missing.Add(document);
+            }
+        }
+
+        return missing;
+    }
+
+    /// <summary>Chunk ids read from the vector store in one call while a collection is checked.</summary>
+    private const int VectorCheckBatchSize = 100;
+
+    /// <inheritdoc />
+    public async ValueTask<RagReindexResult?> ReindexCollectionAsync(
+        Guid collectionId,
+        string tenantId,
+        bool missingOnly = true,
+        CancellationToken cancellationToken = default)
+    {
+        await GuardVectorStorageEnabledAsync(tenantId, cancellationToken);
+        var collection = await _catalog.GetCollectionAsync(collectionId, tenantId, cancellationToken);
+        if (collection is null)
+        {
+            return null;
+        }
+
+        if (!await CatalogSupportsClaimsAsync(tenantId, cancellationToken))
+        {
+            throw new NotSupportedException(
+                $"{_catalog.GetType().Name} does not support ingestion claims, so a collection cannot be re-indexed.");
+        }
+
+        var ready = (await _catalog.ListDocumentsAsync(collectionId, tenantId, cancellationToken))
+            .Where(document => document.Status == RagDocumentStatus.Ready && document.ChunkIds.Count > 0)
+            .ToArray();
+        var targets = missingOnly
+            ? await FindDocumentsMissingVectorsAsync(collection, ready, cancellationToken)
+            : ready;
+
+        // The user who asks pays for the embeddings of every document.
+        var requestedBy = ModelCallUsageScope.CurrentFor(tenantId)?.UserId;
+        var retry = new IngestionRetryPolicy(_ingestionOptions.MaxAttempts, _ingestionOptions.BackoffFor);
+        var failed = new List<Guid>();
+        var readyAgain = 0;
+        foreach (var target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var requeued = target with
+            {
+                Status = RagDocumentStatus.Processing,
+                Error = null,
+                Warning = null,
+                Attempt = 0,
+                NextAttemptAt = null,
+                ClaimedBy = null,
+                ClaimExpiresAt = null,
+                ChunksTotal = 0,
+                ChunksDone = 0,
+                UpdatedAt = _time.GetUtcNow(),
+                RequestedByUserId = requestedBy ?? target.RequestedByUserId
+            };
+            await _catalog.UpsertDocumentAsync(requeued, cancellationToken);
+            try
+            {
+                await RecoverDocumentAsync(requeued, retry, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // The runner has recorded the outcome (retry or Failed) and logged it; one document never stops the pass.
+                _logger.LogWarning(
+                    exception,
+                    "Re-indexing document {DocumentId} of collection {CollectionId} ended with an error.",
+                    target.Id,
+                    collectionId);
+            }
+
+            var after = await _catalog.GetDocumentAsync(target.Id, tenantId, cancellationToken);
+            if (after?.Status == RagDocumentStatus.Ready)
+            {
+                readyAgain++;
+            }
+            else if (after?.Status == RagDocumentStatus.Failed)
+            {
+                failed.Add(target.Id);
+            }
+        }
+
+        _logger.LogInformation(
+            "Re-indexed collection {CollectionId} of tenant {TenantId}: {Requeued} of {Checked} documents requeued, {Ready} ready, {Failed} failed.",
+            collectionId,
+            tenantId,
+            targets.Count,
+            ready.Length,
+            readyAgain,
+            failed.Count);
+        return new RagReindexResult(collectionId, ready.Length, targets.Count, readyAgain, failed);
+    }
+
     /// <summary>Documents a recovery pass looks at per tenant.</summary>
     internal const int RecoveryBatchSize = 50;
 
@@ -1218,7 +1650,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             claimed = await _catalog.TryClaimDocumentAsync(
                 candidate.Id,
                 candidate.TenantId,
-                _workerId,
+                NewAttemptToken(),
                 _time.GetUtcNow(),
                 _ingestionOptions.Lease,
                 cancellationToken);
@@ -1256,13 +1688,21 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         try
         {
             await GuardEmbeddingModuleEnabledAsync(claimed.TenantId, collection.EmbeddingModuleName, cancellationToken);
-            await _runner.RunAsync(
+            var outcome = await _runner.RunAsync(
                 collection,
                 claimed,
                 progress: null,
                 cancellationToken,
                 cleanBeforeAttempt: true,
                 retry);
+
+            // The update is done: the file of the version it replaced belongs to nothing.
+            if (outcome.Status == RagDocumentStatus.Ready
+                && claimed.PreviousVersion is { SourceFile: { } replaced } before
+                && replaced.Revision != outcome.SourceFile?.Revision)
+            {
+                await TryDeleteSourceAsync(before, cancellationToken);
+            }
         }
         catch (ModuleNotEnabledException exception)
         {
@@ -1297,10 +1737,12 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                 return;
             }
 
+            // An update that cannot run leaves the version it was replacing, which is still indexed.
             await _catalog.UpsertDocumentAsync(
-                current with
+                (current.PreviousVersion ?? current) with
                 {
-                    Status = RagDocumentStatus.Failed,
+                    Status = current.PreviousVersion is null ? RagDocumentStatus.Failed : RagDocumentStatus.Ready,
+                    Warning = current.PreviousVersion is null ? current.Warning : RagIngestionRunner.UpdateFailedWarning,
                     Error = error,
                     ClaimedBy = null,
                     ClaimExpiresAt = null,
@@ -1376,6 +1818,15 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             }
         }
 
+        // A file that cannot be deleted keeps the record in the Deleting state, like the chunks, so the delete is retried.
+        if (!await TryDeleteSourceAsync(document, cancellationToken)
+            || (document.PreviousVersion is { SourceFile: { } kept } previous
+                && kept.Revision != document.SourceFile?.Revision
+                && !await TryDeleteSourceAsync(previous, cancellationToken)))
+        {
+            return true;
+        }
+
         var catalogDeleted = await _catalog.DeleteDocumentAsync(
             id,
             tenantId,
@@ -1385,6 +1836,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             return false;
         }
 
+        await SetSourceAccessAsync(tenantId, id, RagSourceAccess.FollowTenant, cancellationToken);
         return true;
     }
 
@@ -1589,12 +2041,20 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         int limit,
         EffectiveRagSearchConfig effectiveConfig,
         CancellationToken cancellationToken,
-        string? documentIdFilter = null)
+        string? documentIdFilter = null,
+        RagSearchTrace? trace = null,
+        IReadOnlyDictionary<string, string>? metadataFilter = null,
+        IReadOnlySet<string>? allowedDocumentIds = null)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var mode = new System.Runtime.CompilerServices.StrongBox<string?>(null);
         var results = await PerformHybridSearchCoreAsync(
-            collection, tenantId, query, limit, effectiveConfig, mode, cancellationToken, documentIdFilter);
+            collection, tenantId, query, limit, effectiveConfig, mode, cancellationToken, documentIdFilter, trace ?? new RagSearchTrace(), metadataFilter, allowedDocumentIds);
+        if (effectiveConfig.HybridSearch.CompactPassages)
+        {
+            results = PassageCompactor.Compact(results);
+        }
+
         if (mode.Value is { } ran)
         {
             LariDiagnostics.RecordRagQuery(ran, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds, results.Count);
@@ -1626,7 +2086,10 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         EffectiveRagSearchConfig effectiveConfig,
         System.Runtime.CompilerServices.StrongBox<string?> mode,
         CancellationToken cancellationToken,
-        string? documentIdFilter = null)
+        string? documentIdFilter,
+        RagSearchTrace trace,
+        IReadOnlyDictionary<string, string>? metadataFilter = null,
+        IReadOnlySet<string>? allowedDocumentIds = null)
     {
         // Query expansion, entity extraction and reranking below are model calls the retrieval ports cannot attribute on
         // their own; the scope lets the usage recorder bill them to this tenant and collection.
@@ -1638,6 +2101,30 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // A stored MaxResults below 1 (a record older than the save validation) still returns one result, like every other path.
         clampedLimit = Math.Min(clampedLimit, Math.Max(1, hybridConfig.MaxResults));
 
+        // The sources the configuration asks for; the summary tells which of them answered.
+        if (hybridConfig.VectorEnabled)
+        {
+            trace.Request("vector");
+        }
+
+        if (hybridConfig.KeywordEnabled)
+        {
+            trace.Request("keyword");
+        }
+
+        if (hybridConfig.GraphEnabled)
+        {
+            trace.Request("graph");
+        }
+
+        // The floor was set for the scores of the last stage the configuration asks for: the reranker when one is on, else the fusion.
+        var rerankerWanted = hybridConfig.RerankerEnabled && hybridConfig.RerankerKind != RerankerKind.None;
+        // Each source is asked for the candidate pool, deeper than the final list, so the fusion and the reranker see more than k.
+        // A filter over several documents is applied to the candidates of each source, so they are asked for as many as the pool allows.
+        var poolLimit = allowedDocumentIds is null
+            ? hybridConfig.EffectiveCandidatePool(clampedLimit)
+            : HybridSearchConfig.MaximumCandidatePool;
+
         // Phase 6.2: resolve the tenant's graph store/retrieval backend once,
         // used for both the vector-only enrichment path and the hybrid graph
         // strategy below (falls back to the startup singletons without a resolver).
@@ -1645,11 +2132,17 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
 
         // G15: Expand query using HyDE if enabled
         var expandedQueries = new List<string> { query };
+        var vectorOptions = new VectorQueryOptions(hybridConfig.HyDEAnswersAsDocuments, hybridConfig.LexicalIncludesContent);
         // HyDE only feeds the vector source, so a disabled vector source never pays for it.
-        if (hybridConfig.VectorEnabled && hybridConfig.HyDEEnabled && _queryExpander is not null)
+        if (hybridConfig.VectorEnabled && hybridConfig.HyDEEnabled && _queryExpander is null)
+        {
+            trace.Degrade("hyde", "unavailable");
+        }
+        else if (hybridConfig.VectorEnabled && hybridConfig.HyDEEnabled && _queryExpander is not null)
         {
             try
             {
+                using var stage = LariDiagnostics.BeginRagStage("hyde");
                 var hydeAnswers = await _queryExpander.ExpandAsync(
                     query,
                     Math.Clamp(hybridConfig.HyDECount, 1, 5),
@@ -1659,6 +2152,12 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                     .Where(answer => !string.IsNullOrWhiteSpace(answer) && !string.Equals(answer, query, StringComparison.Ordinal))
                     .Distinct(StringComparer.Ordinal)
                     .Take(Math.Clamp(hybridConfig.HyDECount, 1, 5)));
+                // No model, a used-up budget or an unusable answer: the query was searched as typed.
+                if (expandedQueries.Count == 1)
+                {
+                    trace.Degrade("hyde", "no-answers");
+                }
+
                 _logger.LogDebug(
                     "HyDE expanded query '{OriginalQuery}' into {Count} queries",
                     query,
@@ -1666,6 +2165,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             }
             catch (Exception ex)
             {
+                trace.Degrade("hyde", "failed");
                 _logger.LogWarning(
                     ex,
                     "HyDE query expansion failed for query '{Query}'; falling back to original query",
@@ -1678,9 +2178,21 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             || (_keywordBackend is null && graphBackend is null)
             || (!hybridConfig.KeywordEnabled && !hybridConfig.GraphEnabled))
         {
+            // A source the configuration asks for but no backend serves did not answer.
+            if (hybridConfig.KeywordEnabled)
+            {
+                trace.Degrade("keyword", "unavailable");
+            }
+
+            if (hybridConfig.GraphEnabled && graphBackend is null)
+            {
+                trace.Degrade("graph", "unavailable");
+            }
+
             // A disabled vector source is never queried, so without any usable source the search is empty.
             if (!hybridConfig.VectorEnabled)
             {
+                trace.Degrade("search", "no-usable-source");
                 if (_noUsableSourceWarned.TryAdd(collection.Id, 0))
                 {
                     _logger.LogWarning(
@@ -1692,64 +2204,123 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                 return [];
             }
 
-            var (_, rag) = await ResolveStoreAsync(tenantId, collection.EmbeddingModuleName, collection, cancellationToken);
-            var vectorResults = await SearchVectorAsync(
-                rag,
-                collection,
-                expandedQueries,
-                documentIdFilter,
-                clampedLimit,
-                cancellationToken);
+            IReadOnlyList<RagQueryResult> vectorResults;
+            using (LariDiagnostics.BeginRagStage("vector"))
+            {
+                var (_, rag) = await ResolveStoreAsync(tenantId, collection.EmbeddingModuleName, collection, cancellationToken);
+                vectorResults = await SearchVectorAsync(
+                    rag,
+                    collection,
+                    expandedQueries,
+                    documentIdFilter,
+                    rerankerWanted || allowedDocumentIds is not null ? poolLimit : clampedLimit,
+                    vectorOptions,
+                    cancellationToken,
+                    metadataFilter);
+            }
+
+            trace.Answered("vector");
 
             // Enrich vector results with graph scores when graph is enabled
+            var graphScaleKept = true;
             if (hybridConfig.GraphEnabled
                 && hybridConfig.FusionType != FusionStrategyKind.GraphVector
                 && _entityExtractor is not null
                 && graphStore is not NullGraphDocumentStore)
             {
+                using var rescoreStage = LariDiagnostics.BeginRagStage("graph_rescore");
                 vectorResults = await EnrichWithGraphScoresAsync(
                     graphStore,
                     tenantId,
                     query,
                     vectorResults,
                     TimeSpan.FromMilliseconds(Math.Clamp(hybridConfig.GraphTimeoutMilliseconds, 50, 30_000)),
-                    cancellationToken);
+                    hybridConfig.GraphRescoreWeight,
+                    cancellationToken,
+                    reason =>
+                    {
+                        graphScaleKept = false;
+                        trace.Degrade("graph-rescore", reason);
+                    });
             }
 
+            vectorResults = OnlyDocuments(vectorResults, allowedDocumentIds);
+            trace.Ranked("vector", vectorResults.Select(result => (BuildGraphChunkId(result.Metadata), result.Score)));
             mode.Value = LariDiagnostics.RagModeVector;
-            return ApplyScoreFloor(vectorResults, hybridConfig);
+
+            // The reranker also runs on the vector-only path: a configuration that turns it on gets it.
+            var vectorReranked = false;
+            var vectorRerankerAnswered = true;
+            if (rerankerWanted)
+            {
+                (vectorResults, vectorReranked, vectorRerankerAnswered) = await RerankVectorResultsAsync(
+                    hybridConfig, tenantId, query, vectorResults, clampedLimit, trace, cancellationToken);
+                if (vectorReranked)
+                {
+                    trace.MarkReranked();
+                }
+            }
+            else
+            {
+                vectorResults = vectorResults.Take(clampedLimit).ToList();
+            }
+
+            // With fewer than two candidates the reranker had nothing to order: the floor is skipped without calling it a degradation.
+            var nothingToRank = rerankerWanted && vectorRerankerAnswered && !vectorReranked && vectorResults.Count < 2;
+            return ApplyScoreFloor(
+                vectorResults, hybridConfig, trace, graphScaleKept && (!rerankerWanted || vectorReranked), reportSkip: !nothingToRank);
         }
 
-        // Perform hybrid search across enabled backends
-        var resultsByStrategy = new Dictionary<string, IReadOnlyList<RankedResult>>();
+        // The sources are searched at the same time. Each branch keeps what went wrong to itself; the trace and the strategy map are
+        // filled afterwards in the fixed order vector, keyword, graph, so the outcome does not depend on which source answered first.
+        using var sources = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var sourceToken = sources.Token;
+        string? rescoreDegraded = null;
+        var keywordFailed = false;
+        string? graphDegraded = null;
 
-        if (hybridConfig.VectorEnabled)
+        async Task<IReadOnlyList<RankedResult>?> SearchVectorSourceAsync()
         {
-            var (_, rag) = await ResolveStoreAsync(tenantId, collection.EmbeddingModuleName, collection, cancellationToken);
-            var vectorResults = await SearchVectorAsync(
-                rag,
-                collection,
-                expandedQueries,
-                documentIdFilter,
-                clampedLimit,
-                cancellationToken);
+            if (!hybridConfig.VectorEnabled)
+            {
+                return null;
+            }
 
-            // Enrich vector results with graph scores when graph is enabled
+            IReadOnlyList<RagQueryResult> vectorResults;
+            using (LariDiagnostics.BeginRagStage("vector"))
+            {
+                var (_, rag) = await ResolveStoreAsync(tenantId, collection.EmbeddingModuleName, collection, sourceToken);
+                vectorResults = await SearchVectorAsync(
+                    rag,
+                    collection,
+                    expandedQueries,
+                    documentIdFilter,
+                    poolLimit,
+                    vectorOptions,
+                    sourceToken,
+                    metadataFilter);
+            }
+
+            // Re-score with the graph only when the graph is not also a fused source below: counting it in both places would weigh it twice.
             if (hybridConfig.GraphEnabled
+                && graphBackend is null
                 && hybridConfig.FusionType != FusionStrategyKind.GraphVector
                 && _entityExtractor is not null
                 && graphStore is not NullGraphDocumentStore)
             {
+                using var rescoreStage = LariDiagnostics.BeginRagStage("graph_rescore");
                 vectorResults = await EnrichWithGraphScoresAsync(
                     graphStore,
                     tenantId,
                     query,
                     vectorResults,
                     TimeSpan.FromMilliseconds(Math.Clamp(hybridConfig.GraphTimeoutMilliseconds, 50, 30_000)),
-                    cancellationToken);
+                    hybridConfig.GraphRescoreWeight,
+                    sourceToken,
+                    reason => rescoreDegraded = reason);
             }
 
-            resultsByStrategy["vector"] = vectorResults
+            return vectorResults
                 .Select(r =>
                 {
                     var docId = r.Metadata.TryGetValue(RagMetadataKeys.DocumentId, out var d) ? d.ToString() : "unknown";
@@ -1760,29 +2331,35 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                 .ToList();
         }
 
-        if (hybridConfig.KeywordEnabled && _keywordBackend is not null && !KeywordBackendUsable)
+        var keywordWanted = hybridConfig.KeywordEnabled && _keywordBackend is not null;
+        var keywordSkipped = keywordWanted && !KeywordBackendUsable;
+        // A collection saved before the keyword backend was known to be process-local: its index is lost on restart
+        // and not shared between replicas, so the source is skipped (once per collection per process in the log).
+        if (keywordSkipped && _processLocalKeywordWarned.TryAdd(collection.Id, 0))
         {
-            // A collection saved before the keyword backend was known to be process-local: its index is lost on restart
-            // and not shared between replicas, so the source is skipped (once per collection per process in the log).
-            if (_processLocalKeywordWarned.TryAdd(collection.Id, 0))
-            {
-                _logger.LogWarning(
-                    "Keyword search is enabled on collection {CollectionId} but the registered keyword backend is process-local; " +
-                    "the keyword source is skipped. Register a durable keyword backend, or opt in for a single-process host.",
-                    collection.Id);
-            }
+            _logger.LogWarning(
+                "Keyword search is enabled on collection {CollectionId} but the registered keyword backend is process-local; " +
+                "the keyword source is skipped. Register a durable keyword backend, or opt in for a single-process host.",
+                collection.Id);
         }
-        else if (hybridConfig.KeywordEnabled && _keywordBackend is not null)
+
+        async Task<IReadOnlyList<RankedResult>?> SearchKeywordSourceAsync()
         {
+            if (!keywordWanted || keywordSkipped)
+            {
+                return null;
+            }
+
             // Keyword retrieval is a best-effort stage: a failure is logged and the search continues without it.
             try
             {
-                var keywordResults = await _keywordBackend.SearchAsync(
+                using var stage = LariDiagnostics.BeginRagStage("keyword");
+                var keywordResults = await _keywordBackend!.SearchAsync(
                     collection.VectorStoreName,
-                    query,
-                    clampedLimit,
+                    hybridConfig.KeywordDropStopWords ? QueryTerms.WithoutStopWords(query) : query,
+                    poolLimit,
                     documentIdFilter,
-                    cancellationToken);
+                    sourceToken);
                 if (documentIdFilter is not null)
                 {
                     keywordResults = keywordResults
@@ -1790,43 +2367,133 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                             && docId?.ToString() == documentIdFilter)
                         .ToList();
                 }
+
                 // Fusion keys on the id, so the keyword candidates use the same chunk id as the vector candidates: <documentId>-<chunkIndex>.
-                resultsByStrategy["keyword"] = keywordResults
+                return keywordResults
+                    .Where(result => MatchesMetadata(result.Metadata, metadataFilter))
                     .Select(result => result.Metadata is not null && BuildGraphChunkId(result.Metadata) is { } key
                         ? result with { Id = key }
                         : result)
                     .ToList();
             }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception exception) when (exception is not OperationCanceledException || !sourceToken.IsCancellationRequested)
             {
+                keywordFailed = true;
                 _logger.LogWarning(
                     exception,
                     "Keyword retrieval failed for collection {CollectionId}; continuing without it.",
                     collection.Id);
+                return null;
             }
         }
 
-        if (hybridConfig.GraphEnabled && graphBackend is not null)
+        async Task<IReadOnlyList<RankedResult>?> SearchGraphSourceAsync()
         {
+            if (!hybridConfig.GraphEnabled || graphBackend is null)
+            {
+                return null;
+            }
+
             // Graph candidates come under the latency budget and fall back to vector-only, whatever the fusion type.
             // Under a document filter the graph port cannot narrow by document, so more candidates are requested and the
             // result is trimmed back after filtering.
             var graphWanted = hybridConfig.FusionType == FusionStrategyKind.GraphVector
-                ? Math.Min(clampedLimit * 2, 40)
-                : clampedLimit;
+                ? Math.Min(poolLimit * 2, 40)
+                : poolLimit;
+            using var stage = LariDiagnostics.BeginRagStage("graph");
             var graphCandidates = await GraphCandidateSource.SearchAsync(
                 graphBackend,
                 tenantId,
                 query,
-                documentIdFilter is null ? graphWanted : Math.Min(clampedLimit * 10, 200),
+                documentIdFilter is null ? graphWanted : Math.Min(poolLimit * 10, 200),
                 TimeSpan.FromMilliseconds(Math.Clamp(hybridConfig.GraphTimeoutMilliseconds, 50, 30_000)),
                 documentIdFilter,
                 collection.Id,
                 _logger,
-                cancellationToken);
-            resultsByStrategy["graph"] = documentIdFilter is null
+                sourceToken,
+                reason => graphDegraded = reason);
+            if (metadataFilter is not null)
+            {
+                graphCandidates = graphCandidates?.Where(candidate => MatchesMetadata(candidate.Metadata, metadataFilter)).ToList();
+            }
+
+            return documentIdFilter is null
                 ? graphCandidates
-                : graphCandidates.Take(graphWanted).ToList();
+                : graphCandidates?.Take(graphWanted).ToList();
+        }
+
+        var vectorSource = SearchVectorSourceAsync();
+        var keywordSource = SearchKeywordSourceAsync();
+        var graphSource = SearchGraphSourceAsync();
+        try
+        {
+            await vectorSource;
+            await Task.WhenAll(keywordSource, graphSource);
+        }
+        catch
+        {
+            // A source that fails the search stops the others before the error leaves.
+            await sources.CancelAsync();
+            await ((Task)Task.WhenAll(vectorSource, keywordSource, graphSource)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+
+        var resultsByStrategy = new Dictionary<string, IReadOnlyList<RankedResult>>();
+        if (await vectorSource is { } vectorRanked)
+        {
+            resultsByStrategy["vector"] = vectorRanked;
+            trace.Answered("vector");
+            if (rescoreDegraded is not null)
+            {
+                trace.Degrade("graph-rescore", rescoreDegraded);
+            }
+        }
+
+        var keywordRanked = await keywordSource;
+        if (keywordSkipped)
+        {
+            trace.Degrade("keyword", "skipped");
+        }
+        else if (keywordFailed)
+        {
+            trace.Degrade("keyword", "failed");
+        }
+        else if (keywordRanked is not null)
+        {
+            resultsByStrategy["keyword"] = keywordRanked;
+            trace.Answered("keyword");
+        }
+
+        if (hybridConfig.GraphEnabled && graphBackend is null)
+        {
+            trace.Degrade("graph", "unavailable");
+        }
+
+        if (await graphSource is { } graphRanked)
+        {
+            if (graphDegraded is null)
+            {
+                trace.Answered("graph");
+            }
+            else
+            {
+                trace.Degrade("graph", graphDegraded);
+            }
+
+            resultsByStrategy["graph"] = graphRanked;
+        }
+
+        foreach (var source in resultsByStrategy.Keys.ToList())
+        {
+            if (allowedDocumentIds is not null)
+            {
+                resultsByStrategy[source] = resultsByStrategy[source]
+                    .Where(result => IsInDocuments(result.Metadata, allowedDocumentIds))
+                    .ToList();
+            }
+
+            trace.Ranked(source, resultsByStrategy[source].Select(result =>
+                ((string?)(result.Metadata is null ? result.Id : BuildGraphChunkId(result.Metadata) ?? result.Id), result.Score)));
         }
 
         mode.Value = RagModeOf(resultsByStrategy.Keys);
@@ -1834,75 +2501,430 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         // Fuse and rerank results
         var hybridService = await HybridRetrievalService.FromConfigAsync(
             hybridConfig, _hybridComponentFactory, tenantId, _logger, cancellationToken);
-        var fusedResults = await hybridService.RetrieveAsync(query, resultsByStrategy, clampedLimit, cancellationToken);
+        var retrieval = await hybridService.RetrieveDetailedAsync(query, resultsByStrategy, clampedLimit, cancellationToken);
+        if (rerankerWanted)
+        {
+            if (retrieval.RerankerFailed)
+            {
+                trace.Degrade("reranker", "failed");
+            }
+            else if (!retrieval.RerankerConfigured)
+            {
+                trace.Degrade("reranker", "unavailable");
+            }
+            else if (!retrieval.Reranked && retrieval.CandidatesRanked > 1)
+            {
+                trace.Degrade("reranker", "not-applied");
+            }
+        }
 
-        // Convert back to RagQueryResult
-        return ApplyScoreFloor(
-            fusedResults
+        if (retrieval.Reranked)
+        {
+            trace.MarkReranked();
+        }
+
+        // Convert back to RagQueryResult. The floor judges the scores of the last stage the configuration asks for: when the reranker
+        // was asked for and did not score the list, the scores are the fusion's and the floor is not applied.
+        var floored = ApplyScoreFloor(
+            retrieval.Results
                 .Select(r => new RagQueryResult(
                     r.Content,
                     r.Score,
                     r.Metadata ?? new Dictionary<string, object>()))
                 .ToList(),
-            hybridConfig);
+            hybridConfig,
+            trace,
+            scaleKept: !rerankerWanted || retrieval.Reranked,
+            reportSkip: !(retrieval.RerankerConfigured && !retrieval.RerankerFailed && retrieval.CandidatesRanked < 2));
+        if (hybridConfig.CompactPassages && resultsByStrategy.TryGetValue("keyword", out var keywordHits))
+        {
+            floored = PassageCompactor.WithKeywordScores(floored, keywordHits, BuildGraphChunkId);
+        }
+
+        using var citationStage = LariDiagnostics.BeginRagStage("citations");
+        return await HydrateCitationMetadataAsync(collection, tenantId, floored, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fills the citation metadata (title, file name, page range) of final results that only the keyword or the graph source
+    /// found: those sources do not carry the title or the pages of the chunk, so without this a chunk of a paged document is cited
+    /// without its page and a graph hit with a generic title. The document comes from the catalog and the page keys from the stored
+    /// chunk payload, by chunk id. Values the result already holds are kept, and a store or catalog that cannot answer leaves the
+    /// result as it was.
+    /// </summary>
+    private async ValueTask<IReadOnlyList<RagQueryResult>> HydrateCitationMetadataAsync(
+        RagCollectionRecord collection,
+        string tenantId,
+        IReadOnlyList<RagQueryResult> results,
+        CancellationToken cancellationToken)
+    {
+        static bool Lacks(IDictionary<string, object> metadata, string key)
+            => !metadata.TryGetValue(key, out var value) || value is null || (value is string text && text.Length == 0);
+
+        var wanted = results
+            .Where(result => result.Metadata.TryGetValue(RagMetadataKeys.DocumentId, out var id)
+                && Guid.TryParse(id?.ToString(), out _)
+                && (Lacks(result.Metadata, RagMetadataKeys.Title) || Lacks(result.Metadata, RagMetadataKeys.PageStart)))
+            .ToList();
+        if (wanted.Count == 0)
+        {
+            return results;
+        }
+
+        try
+        {
+            var documentIds = wanted
+                .Select(result => Guid.Parse(result.Metadata[RagMetadataKeys.DocumentId].ToString()!))
+                .Distinct()
+                .ToList();
+            var stored = await Task.WhenAll(documentIds.Select(
+                id => _catalog.GetDocumentAsync(id, tenantId, cancellationToken).AsTask()));
+            var documents = new Dictionary<Guid, RagDocumentRecord?>();
+            for (var index = 0; index < documentIds.Count; index++)
+            {
+                documents[documentIds[index]] = stored[index] is { } record && record.CollectionId == collection.Id ? record : null;
+            }
+
+            // The page keys live in the stored chunk payload; the catalog knows the stored id of every chunk by its index.
+            var pointIds = new List<string>();
+            foreach (var result in wanted)
+            {
+                if (Lacks(result.Metadata, RagMetadataKeys.PageStart)
+                    && StoredChunkId(result, documents) is { } pointId)
+                {
+                    pointIds.Add(pointId);
+                }
+            }
+
+            var points = new Dictionary<string, IDictionary<string, object>>(StringComparer.Ordinal);
+            if (pointIds.Count > 0)
+            {
+                try
+                {
+                    var vectorStore = await ResolveVectorStoreAsync(tenantId, cancellationToken);
+                    foreach (var point in await vectorStore.GetPointsAsync(
+                                 collection.VectorStoreName, pointIds.Distinct(StringComparer.Ordinal).ToList(), includeVectors: false, cancellationToken))
+                    {
+                        points[point.Id] = point.Metadata;
+                    }
+                }
+                catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException)
+                {
+                    _logger.LogDebug(exception, "The stored chunks could not be read to complete citations.");
+                }
+            }
+
+            var hydrated = new List<RagQueryResult>(results.Count);
+            foreach (var result in results)
+            {
+                if (!wanted.Contains(result))
+                {
+                    hydrated.Add(result);
+                    continue;
+                }
+
+                var metadata = new Dictionary<string, object>(result.Metadata);
+                var documentId = Guid.Parse(result.Metadata[RagMetadataKeys.DocumentId].ToString()!);
+                if (documents[documentId] is { } document)
+                {
+                    Fill(metadata, RagMetadataKeys.Title, document.Title);
+                    Fill(metadata, RagMetadataKeys.FileName, document.FileName);
+                    Fill(metadata, RagMetadataKeys.Description, document.Description);
+                    Fill(metadata, RagMetadataKeys.CollectionId, document.CollectionId.ToString());
+                    if (Lacks(metadata, RagMetadataKeys.Tags) && document.Tags.Count > 0)
+                    {
+                        metadata[RagMetadataKeys.Tags] = string.Join(", ", document.Tags);
+                    }
+
+                    if (Lacks(metadata, RagMetadataKeys.Importance))
+                    {
+                        metadata[RagMetadataKeys.Importance] = document.Importance;
+                    }
+                }
+
+                if (StoredChunkId(result, documents) is { } pointId && points.TryGetValue(pointId, out var payload))
+                {
+                    foreach (var key in new[]
+                             {
+                                 RagMetadataKeys.PageStart, RagMetadataKeys.PageEnd, RagMetadataKeys.CharStart,
+                                 RagMetadataKeys.CharEnd, RagMetadataKeys.SectionPath, RagMetadataKeys.Title
+                             })
+                    {
+                        if (payload.TryGetValue(key, out var value) && value is not null && Lacks(metadata, key))
+                        {
+                            metadata[key] = value;
+                        }
+                    }
+                }
+
+                hydrated.Add(result with { Metadata = metadata });
+            }
+
+            return hydrated;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "Citation metadata could not be completed for collection {CollectionId}.", collection.Id);
+            return results;
+        }
+
+        static void Fill(IDictionary<string, object> metadata, string key, string value)
+        {
+            if (Lacks(metadata, key) && value.Length > 0)
+            {
+                metadata[key] = value;
+            }
+        }
+    }
+
+    private static string? StoredChunkId(RagQueryResult result, IReadOnlyDictionary<Guid, RagDocumentRecord?> documents)
+    {
+        if (!Guid.TryParse(result.Metadata[RagMetadataKeys.DocumentId].ToString(), out var documentId)
+            || !documents.TryGetValue(documentId, out var document)
+            || document is null
+            || !result.Metadata.TryGetValue(RagMetadataKeys.ChunkIndex, out var rawIndex)
+            || !int.TryParse(Convert.ToString(rawIndex, System.Globalization.CultureInfo.InvariantCulture), out var index)
+            || index < 0
+            || index >= document.ChunkIds.Count)
+        {
+            return null;
+        }
+
+        return document.ChunkIds[index];
     }
 
     /// <summary>
     /// The optional relevance floor (<see cref="HybridSearchConfig.MinScore"/>): results below it are dropped, in their order,
-    /// before the tools format them. Without a floor the list is returned as it is.
+    /// before the tools format them. Without a floor the list is returned as it is. The floor is set for the scores of the last stage the
+    /// configuration asks for; when that stage did not produce the scores (<paramref name="scaleKept"/> is false: a reranker that
+    /// failed, was blocked or had nothing to order, a graph re-scoring that failed) the scores are on another scale and the floor is
+    /// skipped, so a stage that failed does not turn every result into "nothing found". The summary says so.
     /// </summary>
     private static IReadOnlyList<RagQueryResult> ApplyScoreFloor(
         IReadOnlyList<RagQueryResult> results,
-        HybridSearchConfig config)
-        => config.MinScore is { } floor && double.IsFinite(floor)
-            ? results.Where(result => result.Score >= floor).ToList()
-            : results;
+        HybridSearchConfig config,
+        RagSearchTrace? trace = null,
+        bool scaleKept = true,
+        bool reportSkip = true)
+    {
+        if (config.MinScore is not { } floor || !double.IsFinite(floor))
+        {
+            return results;
+        }
+
+        if (!scaleKept)
+        {
+            trace?.SkipScoreFloor();
+            if (reportSkip)
+            {
+                trace?.Degrade("score-floor", "skipped");
+            }
+
+            return results;
+        }
+
+        var kept = results.Where(result => result.Score >= floor).ToList();
+        trace?.FloorRemoved(results.Count - kept.Count);
+        return kept;
+    }
 
     /// <summary>
-    /// Runs the vector search once per query (the original and each HyDE answer), merges the results by chunk
-    /// identity and keeps the best score per chunk.
+    /// Reranks the vector-only candidates with the configured reranker and cuts the list to <paramref name="limit"/>. A reranker that is
+    /// not available, that fails, or that gives the candidates back leaves the vector order (and the vector scores).
     /// </summary>
+    private async Task<(IReadOnlyList<RagQueryResult> Results, bool Reranked, bool Answered)> RerankVectorResultsAsync(
+        HybridSearchConfig config,
+        string tenantId,
+        string query,
+        IReadOnlyList<RagQueryResult> candidates,
+        int limit,
+        RagSearchTrace trace,
+        CancellationToken cancellationToken)
+    {
+        var kept = candidates.Take(limit).ToList();
+        IReranker? reranker;
+        try
+        {
+            reranker = await _hybridComponentFactory!.CreateRerankerAsync(config, tenantId, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "The reranker could not be created; the vector order is kept.");
+            trace.Degrade("reranker", "failed");
+            return (kept, false, false);
+        }
+
+        if (reranker is null)
+        {
+            trace.Degrade("reranker", "unavailable");
+            return (kept, false, false);
+        }
+
+        if (candidates.Count < 2)
+        {
+            return (kept, false, true);
+        }
+
+        var shown = config.RerankCandidateLimit is { } cap ? candidates.Take(Math.Max(limit, cap)) : candidates;
+        var ranked = shown
+            .Select((result, index) => new RankedResult(
+                BuildGraphChunkId(result.Metadata) ?? $"vector-{index}",
+                result.Content,
+                result.Score,
+                "vector",
+                result.Metadata))
+            .ToList();
+        try
+        {
+            var reordered = await HybridRetrievalService.RerankAsync(
+                reranker,
+                query,
+                ranked,
+                config.RerankTimeoutMilliseconds is { } milliseconds ? TimeSpan.FromMilliseconds(milliseconds) : null,
+                cancellationToken);
+            if (ReferenceEquals(reordered, ranked))
+            {
+                trace.Degrade("reranker", "not-applied");
+                return (kept, false, false);
+            }
+
+            var results = reordered
+                .Take(limit)
+                .Select(item => new RagQueryResult(item.Content, item.Score, item.Metadata ?? new Dictionary<string, object>()))
+                .ToList();
+            return (results, true, true);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "Reranker {Reranker} failed; keeping the vector order.", reranker.Name);
+            trace.Degrade("reranker", "failed");
+            return (kept, false, false);
+        }
+    }
+
+    /// <summary>
+    /// Runs the vector search for the query and each HyDE answer and merges the lists by chunk identity (see
+    /// <see cref="FuseQueryLists"/>). A service that can take all the texts at once embeds them in one call and matches the lexical
+    /// term against the query as typed.
+    /// </summary>
+    private static bool MatchesMetadata<TValue>(IEnumerable<KeyValuePair<string, TValue>>? metadata, IReadOnlyDictionary<string, string>? filter)
+        => filter is null
+            || (metadata is not null && filter.All(pair => metadata.Any(entry =>
+                entry.Key == pair.Key && string.Equals(entry.Value?.ToString(), pair.Value, StringComparison.Ordinal))));
+
     private async Task<IReadOnlyList<RagQueryResult>> SearchVectorAsync(
         IRagService rag,
         RagCollectionRecord collection,
         IReadOnlyList<string> queries,
         string? documentIdFilter,
         int limit,
-        CancellationToken cancellationToken)
+        VectorQueryOptions options,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? metadataFilter = null)
     {
-        var best = new Dictionary<string, RagQueryResult>(StringComparer.Ordinal);
-        var unkeyed = new List<RagQueryResult>();
-        foreach (var searchQuery in queries)
+        var filter = metadataFilter?.ToDictionary(pair => pair.Key, pair => (object)pair.Value);
+        if (documentIdFilter is not null)
         {
-            var found = documentIdFilter is not null
-                ? await rag.SearchAsync(
-                    collection.VectorStoreName,
-                    searchQuery,
-                    new Dictionary<string, object> { [RagMetadataKeys.DocumentId] = documentIdFilter },
-                    limit,
-                    cancellationToken)
-                : await rag.SearchAsync(collection.VectorStoreName, searchQuery, limit, cancellationToken);
-            if (queries.Count == 1)
+            (filter ??= [])[RagMetadataKeys.DocumentId] = documentIdFilter;
+        }
+
+        var tuned = options.Any ? rag as ITunedVectorSearch : null;
+        var multiple = rag as IRagMultiQuerySearch;
+        if (tuned is not null || (queries.Count > 1 && multiple is not null))
+        {
+            var batchHold = await BeginSearchCallAsync(queries, cancellationToken);
+            if (batchHold is null)
             {
-                return found;
+                return [];
             }
 
-            foreach (var result in found)
+            await using (batchHold)
             {
-                var key = BuildGraphChunkId(result.Metadata);
-                if (key is null)
-                {
-                    unkeyed.Add(result);
-                }
-                else if (!best.TryGetValue(key, out var existing) || result.Score > existing.Score)
-                {
-                    best[key] = result;
-                }
+                var found = tuned is not null
+                    ? await tuned.SearchTunedAsync(collection.VectorStoreName, queries, filter, limit, options, cancellationToken)
+                    : await multiple!.SearchManyAsync(collection.VectorStoreName, queries, queries[0], filter, limit, cancellationToken);
+                return queries.Count == 1 ? found[0] : FuseQueryLists(found, limit);
             }
         }
 
-        return best.Values.Concat(unkeyed)
-            .OrderByDescending(result => result.Score)
+        var lists = new List<IReadOnlyList<RagQueryResult>?>(queries.Count);
+        foreach (var searchQuery in queries)
+        {
+            var hold = await BeginSearchCallAsync([searchQuery], cancellationToken);
+            if (hold is null)
+            {
+                lists.Add(null);
+                continue;
+            }
+
+            await using (hold)
+            {
+                lists.Add(filter is not null
+                    ? await rag.SearchAsync(collection.VectorStoreName, searchQuery, filter, limit, cancellationToken)
+                    : await rag.SearchAsync(collection.VectorStoreName, searchQuery, limit, cancellationToken));
+            }
+        }
+
+        return queries.Count == 1 ? lists[0] ?? [] : FuseQueryLists(lists, limit);
+    }
+
+    /// <summary>
+    /// The embedding of the query texts passes the budget check before the call. A used-up budget returns <c>null</c> and the vector
+    /// search of those texts is skipped (the recorder logs the reason and counts it), so the other retrieval sources still answer.
+    /// </summary>
+    private async ValueTask<IAsyncDisposable?> BeginSearchCallAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SupportingModelCalls.BeginAsync(
+                _usageRecorder, EmbeddingUsagePurpose.RagSearch, texts.Sum(text => text.Length / 4 + 1), cancellationToken);
+        }
+        catch (SupportingCallBlockedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Merges the list of the query (the first) with the lists of the hypothetical answers. The score of a chunk is half its score for
+    /// the query and half its mean score over the answers, so the answers together weigh as much as the query and no single one of them
+    /// outvotes it. A list that does not hold the chunk gives it the lowest score of that list, the most it can have had there. A list
+    /// that was not searched (<c>null</c>) or found nothing takes no part.
+    /// </summary>
+    private static IReadOnlyList<RagQueryResult> FuseQueryLists(IReadOnlyList<IReadOnlyList<RagQueryResult>?> lists, int limit)
+    {
+        var chunks = new Dictionary<string, RagQueryResult>(StringComparer.Ordinal);
+        var scored = new List<(bool Original, double Floor, Dictionary<string, double> Scores)>();
+        for (var index = 0; index < lists.Count; index++)
+        {
+            if (lists[index] is not { Count: > 0 } list)
+            {
+                continue;
+            }
+
+            var scores = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var result in list)
+            {
+                var key = BuildGraphChunkId(result.Metadata) ?? result.Content;
+                chunks.TryAdd(key, result);
+                scores[key] = scores.TryGetValue(key, out var best) ? Math.Max(best, result.Score) : result.Score;
+            }
+
+            scored.Add((index == 0, scores.Values.Min(), scores));
+        }
+
+        double Score(string key)
+        {
+            var original = scored.Where(list => list.Original).Select(list => list.Scores.GetValueOrDefault(key, list.Floor)).ToList();
+            var answers = scored.Where(list => !list.Original).Select(list => list.Scores.GetValueOrDefault(key, list.Floor)).ToList();
+            return original.Concat(answers.Count > 0 ? [answers.Average()] : []).Average();
+        }
+
+        return chunks
+            .Select(chunk => (chunk.Key, Result: chunk.Value with { Score = Score(chunk.Key) }))
+            .OrderByDescending(entry => entry.Result.Score)
+            .ThenBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => entry.Result)
             .Take(limit)
             .ToList();
     }
@@ -1915,6 +2937,164 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         int limit = 5,
         AgentId? agentId = null,
         CancellationToken cancellationToken = default)
+        => (await SearchCollectionWithSummaryAsync(collectionName, tenantId, query, limit, agentId, cancellationToken)).Results;
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<RagQueryResult>> SearchCollectionByMetadataAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        IReadOnlyDictionary<string, string> metadata,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return (await SearchNamedCollectionAsync(
+            collectionName, tenantId, query, limit, agentId, metadata, cancellationToken)).Results;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<RagSearchOutcome> SearchCollectionWithSummaryAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+        => SearchNamedCollectionAsync(collectionName, tenantId, query, limit, agentId, null, cancellationToken);
+
+    /// <inheritdoc />
+    public async ValueTask<RagSearchSettings> GetSearchSettingsAsync(
+        Guid collectionId,
+        string tenantId,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var collection = await GetEnabledCollectionAsync(collectionId, tenantId, cancellationToken);
+        return SettingsOf(await ResolveEffectiveConfigAsync(collection, tenantId, agentId, cancellationToken));
+    }
+
+    private RagSearchSettings SettingsOf(EffectiveRagSearchConfig effective)
+        => new(effective.HybridSearch, effective.Origin, effective.PolicyName, _queryExpander is not null);
+
+    /// <inheritdoc />
+    public async ValueTask<RagExplainedOutcome> SearchExplainedAsync(
+        Guid collectionId,
+        string tenantId,
+        string query,
+        int limit = 5,
+        AgentId? agentId = null,
+        RagDocumentFilter? filter = null,
+        CancellationToken cancellationToken = default)
+    {
+        await GuardVectorStorageEnabledAsync(tenantId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            throw new ArgumentException("Provide the search text.", nameof(query));
+        }
+
+        var collection = await GetEnabledCollectionAsync(collectionId, tenantId, cancellationToken);
+        var effectiveConfig = await ResolveEffectiveConfigAsync(collection, tenantId, agentId, cancellationToken);
+        var trace = new RagSearchTrace();
+        var results = await SearchFilteredAsync(collection, tenantId, query.Trim(), limit, effectiveConfig, filter, trace, cancellationToken);
+        await RecordQueryLogAsync(collection, tenantId, query.Trim(), results, effectiveConfig, cancellationToken);
+        return new RagExplainedOutcome(
+            [.. results.Select(result => Explain(result, trace))],
+            trace.ToSummary(),
+            SettingsOf(effectiveConfig));
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<RagSearchOutcome> SearchCollectionFilteredAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        RagDocumentFilter filter,
+        int limit = 5,
+        AgentId? agentId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return await SearchNamedCollectionAsync(collectionName, tenantId, query, limit, agentId, null, cancellationToken, filter);
+    }
+
+    private async ValueTask<IReadOnlyList<RagQueryResult>> SearchFilteredAsync(
+        RagCollectionRecord collection,
+        string tenantId,
+        string query,
+        int limit,
+        EffectiveRagSearchConfig effectiveConfig,
+        RagDocumentFilter? filter,
+        RagSearchTrace trace,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? metadataFilter = null)
+    {
+        string? onlyDocument = null;
+        HashSet<string>? documents = null;
+        if (filter is { IsEmpty: false })
+        {
+            var tags = (filter.Tags ?? []).Where(tag => !string.IsNullOrWhiteSpace(tag)).Select(tag => tag.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var title = filter.DocumentTitle?.Trim();
+            documents = (await _catalog.ListDocumentSummariesAsync(collection.Id, tenantId, cancellationToken))
+                .Where(document => (tags.Count == 0 || document.Tags.Any(tags.Contains))
+                    && (string.IsNullOrEmpty(title) || document.Title.Equals(title, StringComparison.OrdinalIgnoreCase)))
+                .Select(document => document.Id.ToString())
+                .ToHashSet(StringComparer.Ordinal);
+            if (documents.Count == 0)
+            {
+                return [];
+            }
+
+            // One document is filtered by the sources themselves.
+            if (documents.Count == 1)
+            {
+                onlyDocument = documents.First();
+                documents = null;
+            }
+        }
+
+        return await PerformHybridSearchAsync(
+            collection, tenantId, query, limit, effectiveConfig, cancellationToken,
+            documentIdFilter: onlyDocument, trace: trace, metadataFilter: metadataFilter, allowedDocumentIds: documents);
+    }
+
+    private static RagExplainedResult Explain(RagQueryResult result, RagSearchTrace trace)
+    {
+        var sources = trace.SourcesOf(BuildGraphChunkId(result.Metadata));
+        double? ScoreOf(string name) => sources.FirstOrDefault(source => source.Source == name)?.Score;
+        return new RagExplainedResult(
+            result.Content,
+            result.Score,
+            result.Metadata,
+            sources,
+            ScoreOf("vector"),
+            ScoreOf("keyword"),
+            ScoreOf("graph"),
+            trace.Reranked ? result.Score : null,
+            result.Metadata.TryGetValue(RagMetadataKeys.SectionPath, out var section) ? section?.ToString() : null,
+            RagChunkLocation.FromMetadata(result.Metadata).PageLabel);
+    }
+
+    private static bool IsInDocuments(IDictionary<string, object>? metadata, IReadOnlySet<string> documentIds)
+        => metadata is not null
+            && metadata.TryGetValue(RagMetadataKeys.DocumentId, out var id)
+            && id?.ToString() is { } text
+            && documentIds.Contains(text);
+
+    private static IReadOnlyList<RagQueryResult> OnlyDocuments(IReadOnlyList<RagQueryResult> results, IReadOnlySet<string>? documentIds)
+        => documentIds is null ? results : results.Where(result => IsInDocuments(result.Metadata, documentIds)).ToList();
+
+    private async ValueTask<RagSearchOutcome> SearchNamedCollectionAsync(
+        string collectionName,
+        string tenantId,
+        string query,
+        int limit,
+        AgentId? agentId,
+        IReadOnlyDictionary<string, string>? metadataFilter,
+        CancellationToken cancellationToken,
+        RagDocumentFilter? documentFilter = null)
     {
         await GuardVectorStorageEnabledAsync(tenantId, cancellationToken);
         if (string.IsNullOrWhiteSpace(collectionName))
@@ -1943,15 +3123,11 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             ?? throw new KeyNotFoundException(
                 "Collection not found for this tenant.");
         var effectiveConfig = await ResolveEffectiveConfigAsync(collection, tenantId, agentId, cancellationToken);
-        var results = await PerformHybridSearchAsync(
-            collection,
-            tenantId,
-            query.Trim(),
-            limit,
-            effectiveConfig,
-            cancellationToken);
+        var trace = new RagSearchTrace();
+        var results = await SearchFilteredAsync(
+            collection, tenantId, query.Trim(), limit, effectiveConfig, documentFilter, trace, cancellationToken, metadataFilter);
         await RecordQueryLogAsync(collection, tenantId, query.Trim(), results, effectiveConfig, cancellationToken);
-        return results;
+        return new RagSearchOutcome(results, trace.ToSummary());
     }
 
     /// <inheritdoc />
@@ -2090,7 +3266,17 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
 
         if (_keywordBackend is not null)
         {
-            foreach (var chunkId in document.ChunkIds)
+            // By document first: the entries of an attempt that died before recording its chunk ids are not in ChunkIds.
+            try
+            {
+                await _keywordBackend.DeleteByDocumentAsync(collection.VectorStoreName, document.Id.ToString(), cancellationToken);
+            }
+            catch (NotSupportedException)
+            {
+                // A backend without the delete by document: the recorded chunk ids below are all that can be removed.
+            }
+
+            foreach (var chunkId in AllChunkIds(document))
             {
                 await _keywordBackend.DeleteAsync(
                     collection.VectorStoreName,
@@ -2182,7 +3368,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         }
     }
 
-    private static void ValidateDocument(SaveRagDocumentCommand command)
+    private void ValidateDocument(SaveRagDocumentCommand command)
     {
         if (string.IsNullOrWhiteSpace(command.Title))
         {
@@ -2192,6 +3378,12 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         if (string.IsNullOrWhiteSpace(command.Content))
         {
             throw new ArgumentException("The document has no content.");
+        }
+
+        if (command.Content.Length > _ingestionOptions.MaxContentCharacters)
+        {
+            throw new RagDocumentTooLargeException(
+                "characters", command.Content.Length, _ingestionOptions.MaxContentCharacters);
         }
 
         if (command.Importance is < 1 or > 5)
@@ -2226,14 +3418,13 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             slug.ToString().Split(
                 '-',
                 StringSplitOptions.RemoveEmptyEntries));
-        if (normalized.Length > 42)
+        // 63 characters are accepted: "lari-", the slug, "-" and the 32 of the id, which is never cut.
+        if (normalized.Length > 25)
         {
-            normalized = normalized[..42].TrimEnd('-');
+            normalized = normalized[..25].TrimEnd('-');
         }
 
-        return $"lari-{normalized}-{id:N}"[..Math.Min(
-            63,
-            $"lari-{normalized}-{id:N}".Length)];
+        return $"lari-{normalized}-{id:N}";
     }
 
     private static string NormalizeTenant(string tenantId)
@@ -2292,9 +3483,11 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         return ValueTask.CompletedTask;
     }
 
+    private const int GraphLookupParallelism = 8;
+
     /// <summary>
     /// Enriches vector search results with graph-aware scores using the 4-term formula:
-    /// score = (vector × 0.50) + (importance × 0.15) + (lexical × 0.10) + (graph × 0.25)
+    /// score = (vector × 0.50) + (importance × 0.15) + (lexical × 0.10) + (graph × 0.25) at the default graph weight (<see cref="HybridSearchConfig.GraphRescoreWeight"/>)
     /// where graph = fraction of query entities found in the chunk's neighbourhood.
     /// </summary>
     private async Task<IReadOnlyList<RagQueryResult>> EnrichWithGraphScoresAsync(
@@ -2303,7 +3496,9 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         string query,
         IReadOnlyList<RagQueryResult> vectorResults,
         TimeSpan budget,
-        CancellationToken cancellationToken)
+        double graphWeight,
+        CancellationToken cancellationToken,
+        Action<string>? onDegraded = null)
     {
         if (_entityExtractor is null || vectorResults.Count == 0)
         {
@@ -2316,7 +3511,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         timeout.CancelAfter(budget);
         try
         {
-            return await EnrichCoreAsync(graphStore, tenantId, query, vectorResults, timeout.Token);
+            return await EnrichCoreAsync(graphStore, tenantId, query, vectorResults, graphWeight, timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -2324,6 +3519,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                 "Graph re-scoring exceeded its {Budget} budget for tenant {TenantId}; continuing with vector scores only.",
                 budget,
                 tenantId);
+            onDegraded?.Invoke("timeout");
             return vectorResults;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -2332,6 +3528,7 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
                 exception,
                 "Graph re-scoring failed for tenant {TenantId}; continuing with vector scores only.",
                 tenantId);
+            onDegraded?.Invoke("failed");
             return vectorResults;
         }
     }
@@ -2341,21 +3538,50 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         string tenantId,
         string query,
         IReadOnlyList<RagQueryResult> vectorResults,
+        double graphWeight,
         CancellationToken cancellationToken)
     {
+        // The graph term takes graphWeight of the score; similarity, importance and lexical match share the rest in the
+        // proportions 0.50 : 0.15 : 0.10, so the default weight of 0.25 gives the weights 0.50, 0.15, 0.10 and 0.25.
+        var graphShare = double.IsFinite(graphWeight) ? Math.Clamp(graphWeight, 0.0, 1.0) : 0.25;
+        var vectorWeight = HybridScoringDefaults.VectorWeight - 0.25;
+        var restShare = (1.0 - graphShare) / (vectorWeight + HybridScoringDefaults.SecondaryWeight + HybridScoringDefaults.TertiaryWeight);
         // Extract entities from query
         var queryEntities = await _entityExtractor!.ExtractAsync(query, tenantId, cancellationToken);
-        if (queryEntities.Count == 0)
-        {
-            return vectorResults;
-        }
-
+        // A query without entities is scored with the same formula (a graph term of 0), so the scores are on one scale whether or not
+        // the extractor found entities and a relevance floor decides the same way in both cases.
         var queryEntityNames = queryEntities
             .Select(e => e.NormalizedName)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var enrichedResults = new List<RagQueryResult>();
+
+        // The graph lookups are independent reads: they run a few at a time and are consumed below in the order of the results.
+        using var lookups = new SemaphoreSlim(GraphLookupParallelism);
+        async Task<double> ScoreAsync(string id)
+        {
+            await lookups.WaitAsync(cancellationToken);
+            try
+            {
+                return await CalculateGraphScoreAsync(graphStore, tenantId, id, queryEntityNames, cancellationToken);
+            }
+            finally
+            {
+                lookups.Release();
+            }
+        }
+
+        var graphScores = new Dictionary<string, Task<double>>(StringComparer.Ordinal);
+        foreach (var result in vectorResults)
+        {
+            if (BuildGraphChunkId(result.Metadata) is { } id && !graphScores.ContainsKey(id))
+            {
+                graphScores[id] = ScoreAsync(id);
+            }
+        }
+
+        await Task.WhenAll(graphScores.Values);
 
         foreach (var result in vectorResults)
         {
@@ -2378,12 +3604,9 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
             var chunkId = $"{docId}-{chunkIndex}";
 
             // Query graph for entities in this chunk
-            var graphScore = await CalculateGraphScoreAsync(
-                graphStore,
-                tenantId,
-                chunkId,
-                queryEntityNames,
-                cancellationToken);
+            var graphScore = graphScores.TryGetValue(chunkId, out var scored)
+                ? await scored
+                : await CalculateGraphScoreAsync(graphStore, tenantId, chunkId, queryEntityNames, cancellationToken);
 
             // Get original vector similarity from metadata
             var vectorSimilarity = result.Metadata.TryGetValue("vectorSimilarity", out var simObj) &&
@@ -2402,10 +3625,10 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
 
             // Apply 4-term formula
             var newScore = Math.Clamp(
-                (vectorSimilarity * 0.50) +
-                (importanceNorm * 0.15) +
-                (lexicalScore * 0.10) +
-                (graphScore * 0.25),
+                (vectorSimilarity * vectorWeight * restShare) +
+                (importanceNorm * HybridScoringDefaults.SecondaryWeight * restShare) +
+                (lexicalScore * HybridScoringDefaults.TertiaryWeight * restShare) +
+                (graphScore * graphShare),
                 0.0,
                 1.0);
 
@@ -2434,6 +3657,11 @@ public sealed class DefaultRagManagementService : IRagManagementService, IDispos
         HashSet<string> queryEntityNames,
         CancellationToken cancellationToken)
     {
+        if (queryEntityNames.Count == 0)
+        {
+            return 0.0;
+        }
+
         try
         {
             // Get entities for this chunk from the graph

@@ -45,6 +45,7 @@ internal static class PostgresMemoryTextSearch
         WHERE tenant_id = @tenant AND user_id = @user
           AND {VectorExpression(language)} @@ {QueryExpression(language)}
           AND (@session::text IS NULL OR session_id = @session::text)
+          AND (agent_scope IS NULL OR agent_scope = @scope::text)
         ORDER BY score DESC, id
         LIMIT @limit
         """;

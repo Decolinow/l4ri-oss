@@ -10,6 +10,10 @@ public sealed class MongoFullTextMemoryBackendContractTests : MemoryBackendContr
 {
     private IMongoDatabase? _database;
 
+    protected override bool SupportsContentLookup => true;
+
+    protected override bool RefusesDuplicateContent => true;
+
     protected override async Task<IMemoryBackend?> CreateBackendAsync()
     {
         _database = await IntegrationInfrastructure.TryCreateMongoDatabaseAsync(

@@ -22,4 +22,8 @@
     <PackageReference Include="Lari.AI.Storage" Condition="'$(LariUseModulePackages)' == 'true'" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lari.AI.Storage.Google.Gcs.Tests" />
+  </ItemGroup>
+
 </Project>

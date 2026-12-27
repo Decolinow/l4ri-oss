@@ -23,6 +23,7 @@ const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | und
 export function toServerDocument(preferences: UserPreferences, theme: ThemePreference): Record<string, string> {
   return {
     theme,
+    language: preferences.language,
     density: preferences.density,
     chatDisplayMode: preferences.chatDisplayMode,
     messageTextSize: preferences.messageTextSize,
@@ -30,6 +31,9 @@ export function toServerDocument(preferences: UserPreferences, theme: ThemePrefe
     sendMode: preferences.sendMode,
     locale: preferences.locale,
     timeZone: preferences.timeZone,
+    consoleNoticeApprovals: preferences.consoleNoticeApprovals,
+    consoleNoticeFailures: preferences.consoleNoticeFailures,
+    consoleNoticeVideoReady: preferences.consoleNoticeVideoReady,
   };
 }
 
@@ -41,6 +45,7 @@ export function fromServerDocument(input: unknown): ServerPreferenceValues {
   const source = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
   const values: ServerPreferenceValues = {
     theme: oneOf(source.theme, ['system', 'light', 'dark']),
+    language: oneOf(source.language, ['pt-BR', 'en-US']),
     density: oneOf(source.density, ['compact', 'default', 'comfortable']),
     chatDisplayMode: oneOf(source.chatDisplayMode, ['default', 'debug']),
     messageTextSize: oneOf(source.messageTextSize, ['small', 'default', 'large']),
@@ -48,6 +53,9 @@ export function fromServerDocument(input: unknown): ServerPreferenceValues {
     sendMode: oneOf(source.sendMode, ['enter', 'modifier']),
     locale: oneOf(source.locale, ['tenant', ...REGIONAL_LOCALES.map((entry) => entry.value)]),
     timeZone: oneOf(source.timeZone, ['tenant', 'browser']),
+    consoleNoticeApprovals: oneOf(source.consoleNoticeApprovals, ['on', 'off']),
+    consoleNoticeFailures: oneOf(source.consoleNoticeFailures, ['on', 'off']),
+    consoleNoticeVideoReady: oneOf(source.consoleNoticeVideoReady, ['on', 'off']),
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as ServerPreferenceValues;
 }

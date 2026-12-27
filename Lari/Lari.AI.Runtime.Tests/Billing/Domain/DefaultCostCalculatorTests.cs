@@ -6,6 +6,35 @@ namespace Lari.AI.Runtime.Tests.Billing.Domain;
 
 public class DefaultCostCalculatorTests
 {
+    private sealed class WarningCounter : Microsoft.Extensions.Logging.ILogger<DefaultCostCalculator>
+    {
+        public int Warnings { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning) Warnings++;
+        }
+    }
+
+    [Fact]
+    public void Calculate_WarnsOncePerModelWhenCacheWritesHaveNoPrice()
+    {
+        var logger = new WarningCounter();
+        var calculator = new DefaultCostCalculator(logger);
+        var usage = new TokenUsage(InputTokens: 0, OutputTokens: 0, CacheWriteTokens: 1_000_000);
+
+        var first = calculator.Calculate(usage, new ModelPricing("no-cache-write-price-model", 2m, 0m));
+        calculator.Calculate(usage, new ModelPricing("no-cache-write-price-model", 2m, 0m));
+        calculator.Calculate(usage, new ModelPricing("priced-cache-write-model", 2m, 0m, PricePer1MCacheWrite: 3m));
+
+        Assert.Equal(2m, first);
+        Assert.Equal(1, logger.Warnings);
+    }
+
     [Fact]
     public void Calculate_WithOnlyInputAndOutputTokens_SumsBothAtPer1MRate()
     {

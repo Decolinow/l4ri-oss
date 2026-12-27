@@ -169,6 +169,45 @@ public sealed class RunsControllerLargeInputTests
     }
 
     [Fact]
+    public async Task ARefusedRequestForANewSession_DetachesTheUploadsItHadAttached()
+    {
+        var harness = Create(configureFiles: files => files
+            .Setup(f => f.AttachToSessionAsync("missing", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((AgentFileReference?)null));
+
+        var result = await harness.Controller.Create(Request(
+            harness.Native, "hello", null, new FileContent("notes.txt", FileId: "upload-a"), new FileContent("gone.txt", FileId: "missing")));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        harness.Files.Verify(f => f.DetachFromSessionAsync("upload-a", Tenant, User, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        harness.Files.Verify(f => f.DetachFromSessionAsync("missing", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnAcceptedRequest_DetachesNothing()
+    {
+        var harness = Create();
+
+        Assert.IsType<OkObjectResult>(await harness.Controller.Create(Request(harness.Native, "hello", null, new FileContent("notes.txt", FileId: "upload-a"))));
+
+        harness.Files.Verify(f => f.DetachFromSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ARunStoreThatFailsAfterACliCopyWasStaged_RemovesTheCopy_AndDetachesTheUpload()
+    {
+        var failing = new Mock<IRunStore>();
+        failing.Setup(store => store.CreateAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>())).Throws(new InvalidOperationException("run store down"));
+        var harness = Create(runStore: failing.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Controller.Create(Request(
+            harness.Cli, Long(), null, new FileContent("notes.txt", FileId: "upload-a"))));
+
+        harness.Files.Verify(f => f.DetachFromSessionAsync("upload-a", Tenant, User, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        harness.Files.Verify(f => f.DeleteAsync("upload-1", Tenant, User, It.IsAny<CancellationToken>(), It.IsNotNull<string>()), Times.Once);
+    }
+
+    [Fact]
     public async Task AnUnknownAttachmentAfterALongInlineAttachment_RemovesTheFileTheInlineOneSaved()
     {
         var harness = Create(configureFiles: files => files
@@ -204,6 +243,8 @@ public sealed class RunsControllerLargeInputTests
         var runStore = new Mock<IRunStore>();
         runStore.Setup(store => store.CreateAsync(It.IsAny<AgentRun>(), It.IsAny<CancellationToken>()))
             .Returns(() => fail ? throw new InvalidOperationException("run store down") : ValueTask.CompletedTask);
+        runStore.Setup(store => store.ListByStateAsync(It.IsAny<string>(), It.IsAny<AgentRunState>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         var harness = Create(runStore: runStore.Object);
         var first = Body(await harness.Controller.Create(Request(harness.Native, Long('a'))));
         var sessionId = first.GetProperty("sessionId").GetGuid();
@@ -249,6 +290,9 @@ public sealed class RunsControllerLargeInputTests
         });
         var first = Body(await harness.Controller.Create(Request(harness.Native, Long('a'))));
         var sessionId = first.GetProperty("sessionId").GetGuid();
+        // The first run is over: a conversation that is still busy refuses the second message for that reason instead.
+        await harness.Runs.UpdateStateAsync(
+            new AgentRunId(first.GetProperty("runId").GetGuid()), AgentRunState.Cancelled, TestContext.Current.CancellationToken);
         var before = harness.SavedFiles.OrderBy(file => file).ToArray();
 
         var second = await harness.Controller.Create(Request(harness.Native, Long('b'), sessionId));

@@ -1,6 +1,7 @@
 import React from 'react';
 import { FileText, X } from 'lucide-react';
 import { FileContent } from '../../types';
+import { t } from '../../i18n';
 
 export const FilePreview = ({
   file,
@@ -19,7 +20,7 @@ export const FilePreview = ({
         type="button"
         onClick={onRemove}
         className="icon-button icon-button--tiny"
-        aria-label={`Remove ${file.fileName}`}
+        aria-label={t('Remove {name}', { name: file.fileName })}
       >
         <X size={13} />
       </button>

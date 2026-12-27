@@ -14,16 +14,21 @@ public sealed class FusedMemoryRanker : IMemoryResultRanker
 {
     private readonly IFusionStrategy _fusion;
 
-    /// <inheritdoc />
-    public MemoryRankingStrategyKind Strategy => MemoryRankingStrategyKind.WeightedFusion;
+    /// <summary>The strategy this ranker answers to: the one it was created for, <see cref="MemoryRankingStrategyKind.WeightedFusion"/> by default.</summary>
+    public MemoryRankingStrategyKind Strategy { get; }
 
     /// <summary>Name of the ranker.</summary>
     public string Name => "FusedMemoryRanker";
 
-    /// <summary>Creates the ranker over the fusion strategy.</summary>
-    public FusedMemoryRanker(IFusionStrategy fusion)
+    /// <summary>
+    /// Creates the ranker over the fusion strategy. <paramref name="strategy"/> is the ranking strategy the ranker is registered
+    /// for, so a ranker built over reciprocal rank fusion answers to <see cref="MemoryRankingStrategyKind.ReciprocalRankFusion"/>
+    /// and is chosen for that request instead of being skipped.
+    /// </summary>
+    public FusedMemoryRanker(IFusionStrategy fusion, MemoryRankingStrategyKind strategy = MemoryRankingStrategyKind.WeightedFusion)
     {
         _fusion = fusion;
+        Strategy = strategy;
     }
 
     /// <inheritdoc />
@@ -46,6 +51,16 @@ public sealed class FusedMemoryRanker : IMemoryResultRanker
                     }))
                 .ToArray());
 
+        var chunks = resultsByBackend.Values
+            .SelectMany(results => results)
+            .Where(result => result.ReferencedChunks is { Count: > 0 })
+            .GroupBy(result => result.Id)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ReferencedChunk>)group.SelectMany(result => result.ReferencedChunks!)
+                    .DistinctBy(chunk => chunk.ChunkId)
+                    .ToArray());
+
         // Call G8 fusion strategy
         var fused = _fusion.Fuse(rankedByBackend, policy.FinalTopK);
 
@@ -59,7 +74,8 @@ public sealed class FusedMemoryRanker : IMemoryResultRanker
                 metadata?.GetValueOrDefault("category") as string ?? "",
                 metadata?.GetValueOrDefault("importance") is int imp ? imp : 0,
                 metadata?.GetValueOrDefault("reason") as string ?? r.Strategy,
-                metadata?.GetValueOrDefault("createdAt") is string s && DateTimeOffset.TryParse(s, out var d) ? d : null
+                metadata?.GetValueOrDefault("createdAt") is string s && DateTimeOffset.TryParse(s, out var d) ? d : null,
+                chunks.GetValueOrDefault(r.Id)
             );
         }).ToArray();
     }

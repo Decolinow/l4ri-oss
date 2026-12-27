@@ -71,7 +71,8 @@ public sealed class RagRankingLogicTests
         IGraphDocumentStore? graph = null,
         IEntityExtractor? extractor = null,
         IQueryExpander? expander = null,
-        string tenantId = "tenant-a")
+        string tenantId = "tenant-a",
+        IGraphRetrievalBackend? graphBackend = null)
     {
         var catalog = new InMemoryRagCatalogStore();
         var vectors = new TestVectorStore { SearchResults = hits };
@@ -99,7 +100,9 @@ public sealed class RagRankingLogicTests
             maxTokensPerChunk: 100,
             graphDocumentStore: graph ?? new FakeGraphDocumentStore(),
             entityExtractor: extractor,
-            queryExpander: expander);
+            queryExpander: expander,
+            graphBackend: graphBackend,
+            hybridComponentFactory: graphBackend is null ? null : new HybridRetrievalComponentFactory());
         return (service, collection);
     }
 
@@ -141,6 +144,57 @@ public sealed class RagRankingLogicTests
 
         Assert.Equal(["generic text", "refund text"], results.Select(result => result.Content));
         Assert.All(results, result => Assert.DoesNotContain("graphScore", result.Metadata.Keys));
+    }
+
+    private sealed class NoCandidatesGraphBackend : IGraphRetrievalBackend
+    {
+        public Task<IReadOnlyList<RankedResult>> SearchAsync(string tenantId, string query, int limit, Guid? collectionId = null, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<RankedResult>>([]);
+    }
+
+    [Fact]
+    public async Task GraphRescoring_IsNotAppliedWhenTheGraphSourceIsFused_SoTheGraphIsCountedOnce()
+    {
+        var graph = new EntityGraphStore(new Dictionary<string, IReadOnlyList<GraphEntity>>
+        {
+            ["docB-0"] = [new GraphEntity("e-refund", "Refund", "topic", "refund")]
+        });
+        var (service, collection) = await CreateAsync(
+            new HybridSearchConfig { VectorEnabled = true, GraphEnabled = true, MaxResults = 10 },
+            [Hit("docA", 0, 0.60, "generic text"), Hit("docB", 0, 0.55, "refund text")],
+            graph,
+            new FixedEntityExtractor("Refund"),
+            graphBackend: new NoCandidatesGraphBackend());
+
+        var results = await service.SearchAsync(collection.Id, "tenant-a", "refund", 5, Ct);
+
+        Assert.Equal(["generic text", "refund text"], results.Select(result => result.Content));
+        Assert.All(results, result => Assert.DoesNotContain("graphScore", result.Metadata.Keys));
+    }
+
+    [Fact]
+    public async Task GraphRescoring_TheGraphWeightIsConfigurable()
+    {
+        var graph = new EntityGraphStore(new Dictionary<string, IReadOnlyList<GraphEntity>>
+        {
+            ["docB-0"] = [new GraphEntity("e-refund", "Refund", "topic", "refund")]
+        });
+        var hits = new[] { Hit("docA", 0, 0.60, "generic text"), Hit("docB", 0, 0.55, "refund text") };
+
+        // A graph weight of 0 leaves the vector order and ignores the graph term.
+        var (offService, offCollection) = await CreateAsync(
+            new HybridSearchConfig { VectorEnabled = true, GraphEnabled = true, MaxResults = 10, GraphRescoreWeight = 0 },
+            hits, graph, new FixedEntityExtractor("Refund"));
+        var off = await offService.SearchAsync(offCollection.Id, "tenant-a", "refund", 5, Ct);
+        Assert.Equal(["generic text", "refund text"], off.Select(result => result.Content));
+
+        // The default weight (0.25) still lifts the chunk with the query entity.
+        var (onService, onCollection) = await CreateAsync(
+            new HybridSearchConfig { VectorEnabled = true, GraphEnabled = true, MaxResults = 10 },
+            hits, graph, new FixedEntityExtractor("Refund"));
+        var on = await onService.SearchAsync(onCollection.Id, "tenant-a", "refund", 5, Ct);
+        Assert.Equal(["refund text", "generic text"], on.Select(result => result.Content));
+        Assert.Equal(0.55 * 0.50 + 0.5 * 0.15 + 0.25, on[0].Score, 6);
     }
 
     [Fact]

@@ -285,6 +285,8 @@ export const scenarios = [
       await page.getByRole('button', { name: 'New agent' }).first().click();
       const editor = visibleDialog(page);
       await editor.waitFor({ state: 'visible' });
+      // The New agent dialog is three steps; the governance settings are on the last one.
+      await editor.getByRole('button', { name: '3. Advanced' }).click();
       const picker = editor.getByRole('combobox', { name: 'Access profiles' });
       await picker.scrollIntoViewIfNeeded().catch(() => {});
       t.check('the agent editor has Access profiles (optional) under Governance and security', /Access profiles \(optional\)/.test(await editor.innerText()) && await picker.count() === 1, 'no Access profiles field');

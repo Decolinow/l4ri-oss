@@ -3,11 +3,24 @@
  * `fixture` tag; they are bookkeeping for the data set, never product content, so the screens leave them out of what they show.
  */
 
+import { t } from '../../i18n';
+
 const FIXTURE_MARKER = /\s*\[fixture:[^\]]*\]/gi;
 
 /** The text without its `[fixture:...]` markers (display only; the stored value is never rewritten). */
 export function stripFixtureMarkers(text: string | null | undefined): string {
   return (text ?? '').replace(FIXTURE_MARKER, '').trim();
+}
+
+/** A generated record id such as `ch_01a2…` (32 hex digits). */
+const RECORD_ID = /[a-z]+_[0-9a-f]{32}/i;
+
+/** A collection a module keeps for itself is named after a record id: its description, without that id, names it instead. */
+export function collectionTexts(name: string, description: string | null | undefined): { title: string; summary: string } {
+  const summary = stripFixtureMarkers(description);
+  if (!RECORD_ID.test(name)) return { title: stripFixtureMarkers(name), summary };
+  const named = summary.replace(/\s+(of\s+)?[a-z]+_[0-9a-f]{32}/gi, '').trim();
+  return { title: named ? t(named) : t('Automatic collection'), summary: t('Automatic collection') };
 }
 
 /** True for the bookkeeping tags of seed data (`fixture`, `fixture:abc`). */
@@ -36,7 +49,7 @@ export function ragScoreBarWidth(score: number, bestScore: number): number {
 }
 
 /** The file types the single-document upload accepts (the file dialog filters by them as well). */
-export const RAG_DOCUMENT_EXTENSIONS = ['.txt', '.md', '.csv', '.json', '.pdf', '.docx', '.xlsx', '.xls'] as const;
+export const RAG_DOCUMENT_EXTENSIONS = ['.txt', '.md', '.csv', '.json', '.html', '.pdf', '.docx', '.xlsx', '.xls', '.pptx', '.png', '.jpg', '.jpeg'] as const;
 
 /** True when the file name ends with one of the extensions (case-insensitive); an empty list allows every file. */
 export function hasAllowedExtension(fileName: string, extensions: readonly string[] | undefined): boolean {

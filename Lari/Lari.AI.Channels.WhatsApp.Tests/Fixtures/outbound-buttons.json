@@ -1,0 +1,31 @@
+{
+  "messaging_product": "whatsapp",
+  "recipient_type": "individual",
+  "to": "15550001111",
+  "context": null,
+  "type": "interactive",
+  "interactive": {
+    "type": "button",
+    "body": {
+      "text": "Criar lembrete?"
+    },
+    "action": {
+      "buttons": [
+        {
+          "type": "reply",
+          "reply": {
+            "id": "approve:1",
+            "title": "Aprovar"
+          }
+        },
+        {
+          "type": "reply",
+          "reply": {
+            "id": "reject:1",
+            "title": "Recusar"
+          }
+        }
+      ]
+    }
+  }
+}

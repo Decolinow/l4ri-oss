@@ -40,12 +40,8 @@ public sealed class PersistedEmbeddingPricingService : IEmbeddingPricingService
         CancellationToken cancellationToken = default)
     {
         var overrides = await _overrides.ListAsync(cancellationToken).ConfigureAwait(false);
-        var match = overrides
-            .Where(pricingOverride => PricingProviderMatch.Same(_catalog, pricingOverride.Provider, provider)
-                && PricingOverrideMapping.KindOf(pricingOverride) is Lari.AI.Core.Billing.Catalog.PricingKinds.Embedding
-                    or Lari.AI.Core.Billing.Catalog.PricingKinds.Chat)
-            .OrderByDescending(pricingOverride => PricingModelKeys.Rank(pricingOverride.ModelName, modelId))
-            .FirstOrDefault(pricingOverride => PricingModelKeys.Matches(pricingOverride.ModelName, modelId));
+        var match = Match(overrides, provider, modelId)
+            ?? (PricingProviderMatch.AliasTarget(_catalog, provider, modelId) is { } entryId ? Match(overrides, provider, entryId) : null);
         if (match is not null)
         {
             return new EmbeddingPricing(match.Provider, match.ModelName, match.PricePer1M, match.Currency);
@@ -53,4 +49,12 @@ public sealed class PersistedEmbeddingPricingService : IEmbeddingPricingService
 
         return await _inner.GetPricingAsync(provider, modelId, cancellationToken).ConfigureAwait(false);
     }
+
+    private EmbeddingPricingOverride? Match(IReadOnlyList<EmbeddingPricingOverride> overrides, string provider, string modelId)
+        => overrides
+            .Where(pricingOverride => PricingProviderMatch.Same(_catalog, pricingOverride.Provider, provider)
+                && PricingOverrideMapping.KindOf(pricingOverride) is Lari.AI.Core.Billing.Catalog.PricingKinds.Embedding
+                    or Lari.AI.Core.Billing.Catalog.PricingKinds.Chat)
+            .OrderByDescending(pricingOverride => PricingModelKeys.Rank(pricingOverride.ModelName, modelId))
+            .FirstOrDefault(pricingOverride => PricingModelKeys.Matches(pricingOverride.ModelName, modelId));
 }

@@ -4,9 +4,11 @@ using Lari.AI.Core.Identity.Configuration;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Placeholders.Domain;
 using Lari.AI.Core.Placeholders.Ports;
+using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
+using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Runtime.Agents.Files;
 
 namespace Lari.AI.Runtime.Placeholders.Application;
@@ -23,8 +25,11 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
     IToolRegistry? tools = null,
     IToolExposurePolicy? toolExposurePolicy = null,
     ISystemSettingsStore? settingsStore = null,
-    IAgentWorkspaceDirectory? workspaceDirectory = null) : IRuntimePlaceholderProvider
+    IAgentWorkspaceDirectory? workspaceDirectory = null,
+    IAgentKnowledgeBaseResolver? knowledgeBases = null) : IRuntimePlaceholderProvider
 {
+    private readonly IAgentKnowledgeBaseResolver _knowledgeBases =
+        knowledgeBases ?? new DefaultAgentKnowledgeBaseResolver(catalog);
     private const string CachePrefix = "__defaultAgent.routing.";
     private readonly DefaultAgentRoutingContextFormatter _formatter =
         new(options ?? new AgentRoutingContextOptions());
@@ -32,11 +37,11 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
     /// <summary>The placeholders the provider resolves.</summary>
     public IReadOnlyList<PlaceholderDescriptor> Descriptors { get; } =
     [
-        new() { Name = "defaultAgent.routingContext", Description = "Complete first-level agent routing catalog for the current tenant and user.", OwnerModule = "Default agent" },
+        new() { Name = "defaultAgent.routingContext", Description = "Complete first-level agent routing catalog for the current organization and user.", OwnerModule = "Default agent" },
         new() { Name = "defaultAgent.firstLevelAgents", Description = "Compact list of first-level agents available to the default agent.", OwnerModule = "Default agent" },
         new() { Name = "defaultAgent.knowledgeBases", Description = "Agent-to-knowledge-base availability for the current context.", OwnerModule = "Default agent" },
         new() { Name = "defaultAgent.catalogVersion", Description = "Short catalog version used to diagnose routing context changes.", OwnerModule = "Default agent" },
-        new() { Name = "defaultAgent.ragCollections", Description = "Knowledge collections available to the current user.", OwnerModule = "Default agent" },
+        new() { Name = "defaultAgent.ragCollections", Description = "Knowledge collections configured on the default agent.", OwnerModule = "Default agent" },
         new() { Name = "defaultAgent.workspaceContext", Description = "Bounded inventory and usage guidance for the current session workspace.", OwnerModule = "Default agent" },
         new() { Name = "defaultAgent.contextGuidance", Description = "Retrieval guidance derived from the tools available to the current user.", OwnerModule = "Default agent" }
     ];
@@ -115,6 +120,7 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
             context.UserId,
             context.AgentId,
             cancellationToken);
+        snapshot = await WithinScopeAsync(snapshot, context, cancellationToken);
         context.Cache[CachePrefix + "defaultAgent.routingContext"] =
             _formatter.FormatRoutingContext(snapshot);
         context.Cache[CachePrefix + "defaultAgent.firstLevelAgents"] =
@@ -124,7 +130,7 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
         context.Cache[CachePrefix + "defaultAgent.catalogVersion"] =
             _formatter.FormatCatalogVersion(snapshot);
         context.Cache[CachePrefix + "defaultAgent.ragCollections"] =
-            await ResolveRagCollectionsAsync(context, cancellationToken);
+            await ResolveRagCollectionsAsync(agent, context, cancellationToken);
         context.Cache[CachePrefix + "defaultAgent.workspaceContext"] =
             ResolveWorkspaceContext(context);
         context.Cache[CachePrefix + "defaultAgent.contextGuidance"] =
@@ -134,6 +140,7 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
     }
 
     private async ValueTask<string> ResolveRagCollectionsAsync(
+        AgentDefinition agent,
         PlaceholderResolutionContext context,
         CancellationToken cancellationToken)
     {
@@ -148,7 +155,50 @@ public sealed class DefaultAgentRoutingPlaceholderProvider(
         var collections = await catalog.ListCollectionsAsync(
             context.TenantId,
             cancellationToken);
-        return _formatter.FormatRagCollections(collections);
+        var configured = await _knowledgeBases.ResolveSummariesAsync(agent, context.TenantId, cancellationToken);
+        return _formatter.FormatRagCollections(
+            collections.Where(collection => KnowledgeScope.IsVisible(collection.ScopeLabel, context.KnowledgeScope)
+                && configured.Contains(new KnowledgeBaseSummary(collection.Name, collection.Description))).ToList());
+    }
+
+    // Drops the agents and knowledge bases of another scope than the one the run is pinned to.
+    private async ValueTask<AgentTopologySnapshot> WithinScopeAsync(
+        AgentTopologySnapshot snapshot,
+        PlaceholderResolutionContext context,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(context.KnowledgeScope))
+        {
+            return snapshot;
+        }
+
+        var hiddenAgents = (await registry.ListAsync(context.TenantId, cancellationToken))
+            .Where(candidate => !KnowledgeScope.IsVisible(candidate, context.KnowledgeScope))
+            .Select(candidate => candidate.Id)
+            .ToHashSet();
+        var hiddenBases = catalog is null
+            ? []
+            : (await catalog.ListCollectionsAsync(context.TenantId, cancellationToken))
+                .Where(collection => !KnowledgeScope.IsVisible(collection.ScopeLabel, context.KnowledgeScope))
+                .Select(collection => collection.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var agents = snapshot.FirstLevelAgents
+            .Where(summary => !hiddenAgents.Contains(summary.Id))
+            .Select(summary =>
+            {
+                var bases = summary.KnowledgeBases.Where(knowledge => !hiddenBases.Contains(knowledge.Name)).ToList();
+                return summary with
+                {
+                    KnowledgeBases = bases,
+                    TotalKnowledgeBases = summary.TotalKnowledgeBases - (summary.KnowledgeBases.Count - bases.Count)
+                };
+            })
+            .ToList();
+        return snapshot with
+        {
+            FirstLevelAgents = agents,
+            TotalFirstLevelAgents = snapshot.TotalFirstLevelAgents - (snapshot.FirstLevelAgents.Count - agents.Count)
+        };
     }
 
     private string ResolveWorkspaceContext(PlaceholderResolutionContext context)

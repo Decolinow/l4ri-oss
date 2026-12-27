@@ -36,7 +36,7 @@ public sealed class VertexAIEmbeddingGenerator : IEmbeddingGenerator<string, Emb
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Sends every input in one <c>Predict</c> request and reads <c>embeddings.values</c> from each prediction. Throws <see cref="InvalidOperationException"/> when the number of
+    /// Sends the inputs in <c>Predict</c> requests of at most 100 instances (one request for a smaller list), in order, and reads <c>embeddings.values</c> from each prediction. Throws <see cref="InvalidOperationException"/> when the number of
     /// predictions differs from the number of inputs or a prediction has no vector. Usage sums the <c>token_count</c> statistics when the service reports them. gRPC failures are not mapped and surface as <see cref="Grpc.Core.RpcException"/>.
     /// </remarks>
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
@@ -47,35 +47,39 @@ public sealed class VertexAIEmbeddingGenerator : IEmbeddingGenerator<string, Emb
         var inputs = values.ToList();
         var model = options?.ModelId ?? _options.EmbedModel;
 
-        var request = new PredictRequest
-        {
-            Endpoint = $"projects/{_options.ProjectId}/locations/{_options.Location}/publishers/google/models/{model}"
-        };
-        foreach (var input in inputs)
-        {
-            var instance = new Struct();
-            instance.Fields["content"] = Value.ForString(input);
-            request.Instances.Add(Value.ForStruct(instance));
-        }
-
-        var response = await _client.PredictAsync(
-            request,
-            CallSettings.FromCancellationToken(cancellationToken));
-
-        if (response.Predictions.Count != inputs.Count)
-        {
-            throw new InvalidOperationException(
-                $"Vertex AI returned {response.Predictions.Count} predictions for {inputs.Count} inputs.");
-        }
-
+        var endpoint = $"projects/{_options.ProjectId}/locations/{_options.Location}/publishers/google/models/{model}";
         var embeddings = new List<Embedding<float>>(inputs.Count);
         var totalTokens = 0L;
-        foreach (var prediction in response.Predictions)
+
+        // A request holds at most MaxInstancesPerRequest inputs, so a larger list is sent in several requests, in order.
+        for (var offset = 0; offset < inputs.Count; offset += MaxInstancesPerRequest)
         {
-            var vector = ReadEmbeddingValues(prediction)
-                ?? throw new InvalidOperationException("Vertex AI returned a prediction without an embeddings.values array.");
-            embeddings.Add(new Embedding<float>(vector) { ModelId = model });
-            totalTokens += ReadTokenCount(prediction);
+            var count = Math.Min(MaxInstancesPerRequest, inputs.Count - offset);
+            var request = new PredictRequest { Endpoint = endpoint };
+            for (var index = offset; index < offset + count; index++)
+            {
+                var instance = new Struct();
+                instance.Fields["content"] = Value.ForString(inputs[index]);
+                request.Instances.Add(Value.ForStruct(instance));
+            }
+
+            var response = await _client.PredictAsync(
+                request,
+                CallSettings.FromCancellationToken(cancellationToken));
+
+            if (response.Predictions.Count != count)
+            {
+                throw new InvalidOperationException(
+                    $"Vertex AI returned {response.Predictions.Count} predictions for {count} inputs.");
+            }
+
+            foreach (var prediction in response.Predictions)
+            {
+                var vector = ReadEmbeddingValues(prediction)
+                    ?? throw new InvalidOperationException("Vertex AI returned a prediction without an embeddings.values array.");
+                embeddings.Add(new Embedding<float>(vector) { ModelId = model });
+                totalTokens += ReadTokenCount(prediction);
+            }
         }
 
         return new GeneratedEmbeddings<Embedding<float>>(embeddings)
@@ -85,6 +89,9 @@ public sealed class VertexAIEmbeddingGenerator : IEmbeddingGenerator<string, Emb
                 : null
         };
     }
+
+    /// <summary>The most inputs sent in one <c>Predict</c> request.</summary>
+    private const int MaxInstancesPerRequest = 100;
 
     private static float[]? ReadEmbeddingValues(Value prediction)
     {

@@ -34,9 +34,11 @@ public sealed class DefaultAgentRegistrationService(IMutableAgentRegistry regist
             return existing;
         }
 
+        // Which collections the agent may search is configuration, not part of the built-in definition: a migration keeps it.
         var migrated = desired with
         {
             Id = existing.Id,
+            KnowledgeBases = existing.KnowledgeBases,
             CreatedAt = DateTimeOffset.UtcNow
         };
         await registry.RegisterAsync(migrated, cancellationToken);
@@ -49,7 +51,6 @@ public sealed class DefaultAgentRegistrationService(IMutableAgentRegistry regist
         && current.IsEnabled == desired.IsEnabled
         && current.OwnerModule == desired.OwnerModule
         && current.AutoDelegateToAllAgents == desired.AutoDelegateToAllAgents
-        && current.KnowledgeBases.SequenceEqual(desired.KnowledgeBases, StringComparer.OrdinalIgnoreCase)
         && current.SystemPrompt == desired.SystemPrompt
         && current.ChatClientName == desired.ChatClientName
         && current.ModelId == desired.ModelId
@@ -59,6 +60,7 @@ public sealed class DefaultAgentRegistrationService(IMutableAgentRegistry regist
             desired.SkillBindings.FirstOrDefault(candidate =>
                 candidate.SkillKey.Equals(binding.SkillKey, StringComparison.OrdinalIgnoreCase)) is { } desiredBinding
             && binding.IsEnabled == desiredBinding.IsEnabled
+            && binding.PreActivated == desiredBinding.PreActivated
             && (binding.ToolOverride ?? Array.Empty<string>())
                 .SequenceEqual(desiredBinding.ToolOverride ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase))
         && current.Tools.Select(tool => tool.Name)

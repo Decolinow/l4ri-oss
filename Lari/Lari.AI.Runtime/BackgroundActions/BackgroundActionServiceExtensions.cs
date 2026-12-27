@@ -37,13 +37,17 @@ public static class BackgroundActionServiceExtensions
             provider.GetService<ISecurityAuditStore>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<ILogger<BackgroundActionNotifier>>(),
-            sequenceAllocator: provider.GetService<IRunEventSequenceAllocator>()));
+            sequenceAllocator: provider.GetService<IRunEventSequenceAllocator>(),
+            approvalObservers: provider.GetServices<IBackgroundApprovalObserver>()));
         services.TryAddSingleton<IBackgroundActionService>(provider => new BackgroundActionService(
             provider.GetRequiredService<IBackgroundActionStore>(),
             provider.GetRequiredService<BackgroundActionNotifier>(),
             provider.GetRequiredService<BackgroundActionOptions>(),
             provider.GetService<ISecretEncryptionService>(),
-            provider.GetService<TimeProvider>()));
+            provider.GetService<TimeProvider>(),
+            provider.GetService<Lari.AI.Core.Runs.Domain.ToolApprovalOptions>(),
+            provider.GetService<IRunStore>(),
+            provider.GetServices<Lari.AI.Core.Tools.Ports.IApprovalAccessCheck>()));
         services.TryAddSingleton(provider => new BackgroundActionExecutor(
             provider.GetRequiredService<IBackgroundActionStore>(),
             provider.GetRequiredService<BackgroundActionNotifier>(),

@@ -4,7 +4,20 @@ import { counterStartsAt, parseChatLimits } from '../../../../dist/features/chat
 describe('parseChatLimits', () => {
   test('reads the limits of the host', () => {
     expect(parseChatLimits({ inlineInputCharacters: 12_000, maxInputCharacters: 5_000_000, previewCharacters: 1_500 }))
-      .toEqual({ inlineInputCharacters: 12_000, maxInputCharacters: 5_000_000 });
+      .toEqual({
+        inlineInputCharacters: 12_000,
+        maxInputCharacters: 5_000_000,
+        imageUpload: { enabled: false, maxBytes: 0, contentTypes: [] },
+      });
+  });
+
+  test('reads the picture upload of the host, and treats anything else as off', () => {
+    const base = { inlineInputCharacters: 12_000, maxInputCharacters: 5_000_000 };
+    expect(parseChatLimits({ ...base, imageUpload: { enabled: true, maxBytes: 10_485_760, contentTypes: ['image/png', 'image/webp', 'text/html'] } })?.imageUpload)
+      .toEqual({ enabled: true, maxBytes: 10_485_760, contentTypes: ['image/png', 'image/webp'] });
+    for (const imageUpload of [{ enabled: false, maxBytes: null, contentTypes: null }, { enabled: true }, { enabled: true, maxBytes: 5, contentTypes: ['text/html'] }, 'yes']) {
+      expect(parseChatLimits({ ...base, imageUpload })?.imageUpload.enabled).toBe(false);
+    }
   });
 
   test.each([

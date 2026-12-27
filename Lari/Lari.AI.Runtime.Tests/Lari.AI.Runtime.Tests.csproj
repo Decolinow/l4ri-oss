@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Lari.AI.Observability.OpenTelemetry\Lari.AI.Observability.OpenTelemetry.csproj" />
     <ProjectReference Include="..\Lari.AI.Graph.Neo4j\Lari.AI.Graph.Neo4j.csproj" />
     <ProjectReference Include="..\Lari.AI.Persistence.PostgreSql\Lari.AI.Persistence.PostgreSql.csproj" />
+    <None Update="Guardrails\Datasets\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Agents\Execution\Domain\Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

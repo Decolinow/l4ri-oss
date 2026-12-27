@@ -1,5 +1,6 @@
 // HTTP client of the harness: login with a cached token, one re-login on 401, pacing of the rate-limited routes
 // (login 10/min per IP, POST /api/lari/runs 30/min per user) and back-off on 429. Built-ins only.
+import { freshCode } from './totp.mjs';
 import { redactor, sleep } from './util.mjs';
 
 export class ApiError extends Error {
@@ -41,6 +42,13 @@ export class ApiClient {
       response = await this.#fetch('POST', '/api/auth/login', { body: { tenantId, identifier: user, password } }, null);
       if (response.status !== 429) break;
       await sleep(Math.min((Number(response.headers.get('retry-after')) || 12) * 1000 + 250, 65_000));
+    }
+    // A test administrator with a second factor: answer the challenge with its own enrolled secret, harness user only.
+    const secret = process.env.LARI_TEST_TOTP_SECRET;
+    if (response.json?.mfaRequired === true && secret && user === this.user) {
+      redactor.add(secret);
+      const code = await freshCode(secret);
+      response = await this.#fetch('POST', '/api/auth/mfa/verify', { body: { mfaChallengeCode: response.json.mfaChallengeCode, code } }, null);
     }
     if (response.status !== 200 || !response.json?.accessToken) {
       throw new ApiError(`Login as '${user}' in tenant '${tenantId}' failed with HTTP ${response.status}: ${summarize(response)}`, response);

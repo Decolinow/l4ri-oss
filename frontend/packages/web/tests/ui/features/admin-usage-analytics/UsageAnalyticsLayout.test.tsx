@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import UsageAnalyticsAdminPanel from '../../../../dist/features/admin-usage-analytics/UsageAnalyticsAdminPanel.js';
@@ -49,13 +50,14 @@ function mockReport() {
 }
 
 describe('usage cost format', () => {
-  it('has two decimals from one cent up and four significant digits below it, never eight decimals', () => {
-    expect(formatUsageCost(4.5, 'USD')).toBe('$4.50');
-    expect(formatUsageCost(0.01, 'USD')).toBe('$0.01');
-    expect(formatUsageCost(0, 'USD')).toBe('$0.00');
-    expect(formatUsageCost(0.00001725, 'USD')).toBe('$0.00001725');
-    expect(formatUsageCost(0.123456789e-3, 'USD')).toBe('$0.0001235');
-    expect(formatUsageCost(1234.5, 'USD')).toBe('$1,234.50');
+  it('has two decimals, and "< US$ 0.01" under a cent, with the exact value left to the tooltip', () => {
+    expect(formatUsageCost(4.5, 'USD')).toBe('US$\u00a04.50');
+    expect(formatUsageCost(0.01, 'USD')).toBe('US$\u00a00.01');
+    expect(formatUsageCost(0, 'USD')).toBe('US$\u00a00.00');
+    expect(formatUsageCost(0.00001725, 'USD')).toBe('< US$\u00a00.01');
+    expect(formatUsageCost(0.123456789e-3, 'USD')).toBe('< US$\u00a00.01');
+    expect(formatUsageCost(0.004, 'JPY')).toBe('< ¥\u00a01');
+    expect(formatUsageCost(1234.5, 'USD')).toBe('US$\u00a01,234.50');
     expect(formatUsageCost(2.5, null)).toBe('2.50');
     expect(formatUsageCost(1500, 'tokens')).toBe('1,500 tokens');
     expect(formatUsageCost(0.5, 'NOT-A-CODE')).toBe('NOT-A-CODE 0.50');
@@ -93,20 +95,20 @@ describe('usage analytics layout', () => {
     }
   });
 
-  it('prints costs with two decimals, or four significant digits when tiny, in the tiles and the by-agent table', async () => {
+  it('prints costs with two decimals, or "< US$ 0.01" when tiny, with the exact value in the tooltip', async () => {
     mockReport();
     render(<AuthProvider><UsageAnalyticsAdminPanel onError={() => undefined} /></AuthProvider>);
     await screen.findByText('By agent');
 
-    const tile = screen.getByText('Estimated cost').closest('.usage-metrics__tile') as HTMLElement;
-    expect(tile).toHaveTextContent('$0.00001725');
-    expect(document.body.textContent).not.toMatch(/\d\.\d{6,}0{3,}/);
+    const tile = screen.getByText('Spend').closest('.usage-kpis__tile') as HTMLElement;
+    expect(tile).toHaveTextContent('< US$ 0.01');
+    expect(tile.textContent).not.toMatch(/\d\.\d{4,}/);
 
     const byAgent = screen.getByText('By agent').closest('.ant-card') as HTMLElement;
-    expect(within(byAgent).getAllByText('$1.50').length).toBeGreaterThan(0);
-    expect(within(byAgent).getByText('$0.00001')).toBeInTheDocument();
-    // 1.5 over 1 session and 0.00001 over 3 sessions.
-    expect(within(byAgent).getByText('$0.000003333')).toBeInTheDocument();
+    expect(within(byAgent).getAllByText('US$ 1.50').length).toBeGreaterThan(0);
+    expect(within(byAgent).getAllByText('< US$ 0.01').length).toBeGreaterThan(0);
+    await userEvent.hover(within(byAgent).getAllByText('< US$ 0.01')[0]);
+    expect(await screen.findByText(/US\$ 0\.0000\d+ \(USD\)/)).toBeInTheDocument();
   });
 
   it('sorts the by-agent table by a column header and flips the direction on a second click', async () => {
@@ -132,15 +134,13 @@ describe('usage analytics layout', () => {
     mockReport();
     render(<AuthProvider><UsageAnalyticsAdminPanel onError={() => undefined} /></AuthProvider>);
     await screen.findByText('By agent');
-    await act(async () => { fireEvent.click(screen.getByRole('tab', { name: /Costs/i })); });
-
     const chart = screen.getByRole('figure', { name: 'Estimated cost per day' });
     const ticks = Array.from(chart.querySelectorAll('.usage-chart__tick')).map((tick) => tick.textContent);
-    expect(ticks).toEqual(expect.arrayContaining(['$0', '$0.000005', '$0.000010', 'Jun 1', 'Jun 2']));
+    expect(ticks).toEqual(expect.arrayContaining(['US$\u00a00', 'US$\u00a00.000005', 'US$\u00a00.000010', 'Jun 1', 'Jun 2']));
     expect(chart.querySelectorAll('.usage-chart__bar')).toHaveLength(2);
     expect(chart.querySelector('.usage-chart__average')).not.toBeNull();
     expect(chart).toHaveTextContent('Cost per day');
-    expect(chart).toHaveTextContent('$0.00001725 in 2 days');
+    expect(chart).toHaveTextContent('< US$ 0.01 in 2 days');
     // The plot box has a fixed height from the stylesheet and nothing in the tree can scroll vertically.
     expect(chart.querySelector('.usage-chart__plot')).not.toBeNull();
 
@@ -148,7 +148,7 @@ describe('usage analytics layout', () => {
     fireEvent.keyDown(plot, { key: 'ArrowRight' });
     const tooltip = within(chart).getByTestId('usage-chart-tooltip');
     expect(tooltip).toHaveTextContent('Jun 1, 2026');
-    expect(tooltip).toHaveTextContent('$0.00001');
+    expect(tooltip).toHaveTextContent('US$ 0.00001');
     expect(tooltip).toHaveTextContent('1,000');
     fireEvent.keyDown(plot, { key: 'ArrowRight' });
     expect(within(chart).getByTestId('usage-chart-tooltip')).toHaveTextContent('Jun 2, 2026');

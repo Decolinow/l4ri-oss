@@ -83,11 +83,17 @@ public static class ZipBombGuard
     /// Validates the stream with the default limits when its content is a ZIP
     /// archive. Other content is left untouched.
     /// </summary>
-    public static void ValidateIfZipArchive(Stream stream)
+    public static void ValidateIfZipArchive(Stream stream) => ValidateIfZipArchive(stream, CancellationToken.None);
+
+    /// <summary>
+    /// Validates the stream with the default limits when its content is a ZIP archive, and stops with
+    /// <see cref="OperationCanceledException"/> when the token is cancelled. Other content is left untouched.
+    /// </summary>
+    public static void ValidateIfZipArchive(Stream stream, CancellationToken cancellationToken)
     {
         if (IsZipArchive(stream))
         {
-            Validate(stream, ZipBombLimits.Default);
+            Validate(stream, ZipBombLimits.Default, cancellationToken);
         }
     }
 
@@ -95,14 +101,22 @@ public static class ZipBombGuard
     /// <param name="stream">Seekable stream that holds the ZIP archive; its position is restored.</param>
     /// <exception cref="InvalidDataException">The content is not a valid archive or exceeds a default limit.</exception>
     /// <exception cref="NotSupportedException">The stream is not seekable.</exception>
-    public static void Validate(Stream stream) => Validate(stream, ZipBombLimits.Default);
+    public static void Validate(Stream stream) => Validate(stream, ZipBombLimits.Default, CancellationToken.None);
 
     /// <summary>
     /// Inflates every entry of the archive and refuses it when the archive
     /// exceeds <paramref name="limits"/>. The stream is rewound to its
     /// original position afterwards.
     /// </summary>
-    public static void Validate(Stream stream, ZipBombLimits limits)
+    public static void Validate(Stream stream, ZipBombLimits limits) => Validate(stream, limits, CancellationToken.None);
+
+    /// <summary>
+    /// Inflates every entry of the archive and refuses it when the archive exceeds <paramref name="limits"/>, checking
+    /// <paramref name="cancellationToken"/> between reads so a large archive does not keep working after the caller gave up.
+    /// The stream is rewound to its original position afterwards.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static void Validate(Stream stream, ZipBombLimits limits, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(limits);
@@ -158,11 +172,13 @@ public static class ZipBombGuard
             var inflatedTotal = 0L;
             foreach (var entry in archive.Entries)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var inflatedEntry = 0L;
                 using var entryStream = entry.Open();
                 int read;
                 while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     inflatedEntry += read;
                     inflatedTotal += read;
 

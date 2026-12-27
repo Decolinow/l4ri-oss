@@ -209,13 +209,13 @@ public sealed class MemoryEraseOrderTests
         Assert.False(fulltext.Holds(second.Id));
         Assert.True(await IsLiveAsync(audit, first.Id));
         Assert.True(await IsLiveAsync(audit, second.Id));
-        Assert.Contains(await audit.ListAsync("t", "u", 50, Ct), e => e.Action == MemoryAuditAction.Search && e.Detail.Contains("passport"));
+        Assert.Contains(await audit.ListAsync("t", "u", 50, Ct), e => e.Action == MemoryAuditAction.Search && e.Detail == MemoryAuditEntry.DescribeSearchQuery("where is my passport"));
 
         vector.FailDeletes = false;
         Assert.Equal(2, await service.DeleteAllForUserAsync("t", "u", Ct));
 
         Assert.Empty(await service.ListByUserAsync("t", "u", cancellationToken: Ct));
-        Assert.DoesNotContain(await audit.ListAsync("t", "u", 50, Ct), e => e.Detail.Contains("passport"));
+        Assert.DoesNotContain(await audit.ListAsync("t", "u", 50, Ct), e => e.Action == MemoryAuditAction.Search && e.Detail != MemoryAuditEntry.RedactedSearchDetail);
     }
 
     [Fact]

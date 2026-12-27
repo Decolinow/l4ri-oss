@@ -79,7 +79,7 @@ const agent = {
   tenantId: 'default',
   createdAt: '2026-01-01T00:00:00Z',
   isShared: false,
-  risk: 0,
+  risk: 'ReadOnly',
   requiresApproval: false,
   requiredRoles: [],
   requiredProfiles: [],
@@ -94,7 +94,7 @@ const moduleAgent = {
   ...agent,
   name: 'Marketing Director',
   description: 'Customized marketing orchestrator.',
-  systemPrompt: 'Tenant-specific prompt.',
+  systemPrompt: 'Organization-specific prompt.',
   kind: 'Module',
   ownerModule: 'marketing',
   hasModuleDefault: true,
@@ -245,7 +245,7 @@ describe('AdminPage', () => {
     );
 
     expect(await screen.findByRole('heading', { level: 1, name: 'System' })).toBeInTheDocument();
-    expect(screen.getByText('Registration and identity')).toBeInTheDocument();
+    expect(await screen.findByText('Registration and identity')).toBeInTheDocument();
     expect(document.querySelector('.setting-row')).toBeNull();
     // antd Menu sets aria-current on an inner <span>, not the menuitem <li> itself.
     expect(
@@ -339,7 +339,7 @@ describe('AdminPage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Users' })).toBeInTheDocument();
     expect(document.title).toBe('Users · Lari.AI');
-    expect(screen.getByText(/People who can sign in to this tenant/)).toBeInTheDocument();
+    expect(screen.getByText(/People who can sign in to this organization/)).toBeInTheDocument();
     expect(await screen.findByText('1 active user')).toBeInTheDocument();
   });
 
@@ -392,7 +392,7 @@ describe('AdminPage', () => {
     fireEvent.click(screen.getByText('Allow new registrations'));
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Save registration settings/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     });
 
     await waitFor(() => expect(calls).toHaveLength(1));
@@ -526,7 +526,7 @@ describe('AdminPage', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Model A (openrouter/model-a)' }));
     fireEvent.mouseDown(screen.getByLabelText('Risk level'));
     fireEvent.click(await screen.findByRole('option', { name: 'Writes data (has side effects)' }));
-    fireEvent.click(screen.getByLabelText('Requires manual approval (HITL)'));
+    fireEvent.click(screen.getByLabelText('A person must approve its actions'));
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Save agent$/i }));
@@ -537,7 +537,7 @@ describe('AdminPage', () => {
       name: 'Support Bot',
       description: 'Handles support tickets.',
       modelId: 'openrouter/model-a',
-      risk: 1,
+      risk: 'Write',
       requiresApproval: true,
     });
   });
@@ -672,9 +672,9 @@ describe('AdminPage', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'OpenRouter' }));
     fireEvent.mouseDown(screen.getByLabelText('Model'));
     fireEvent.click(await screen.findByRole('option', { name: 'Model A (openrouter/model-a)' }));
-    fireEvent.mouseDown(screen.getByLabelText('RAG policy template'));
+    fireEvent.mouseDown(screen.getByLabelText('Knowledge search rules'));
     fireEvent.click(await screen.findByRole('option', { name: 'Fast retrieval' }));
-    fireEvent.mouseDown(screen.getByLabelText('Memory policy template'));
+    fireEvent.mouseDown(screen.getByLabelText('Memory rules'));
     fireEvent.click(await screen.findByRole('option', { name: 'Recurring assistant' }));
 
     await act(async () => {
@@ -708,7 +708,7 @@ describe('AdminPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reset to module default/i }));
 
     const resetDialog = await findConfirmDialog();
-    expect(within(resetDialog).getByText(/This removes the tenant customizations of Marketing Director/)).toBeInTheDocument();
+    expect(within(resetDialog).getByText(/This removes the organization customizations of Marketing Director/)).toBeInTheDocument();
     fireEvent.click(within(resetDialog).getByRole('button', { name: 'Reset' }));
 
     await waitFor(() => expect(calls).toEqual([
@@ -739,7 +739,7 @@ describe('AdminPage', () => {
         ownerModule: 'marketing',
         source: 'Local',
         description: 'Looks up leads.',
-        risk: 0,
+        risk: 'ReadOnly',
         requiresApproval: false,
         requiredRoles: [],
         requiredPermissions: ['lari.marketing.read'],
@@ -749,7 +749,7 @@ describe('AdminPage', () => {
         displayName: 'Search',
         source: 'Local',
         description: 'Searches records.',
-        risk: 0,
+        risk: 'ReadOnly',
         requiresApproval: false,
         requiredRoles: [],
         requiredPermissions: ['lari.tools.execute'],
@@ -777,9 +777,9 @@ describe('AdminPage', () => {
     expect(screen.getAllByText('Marketing').length).toBeGreaterThan(0);
     expect(screen.getByText('Core platform')).toBeInTheDocument();
     // The permission id is shown as a readable tag; the id itself is the tag's tooltip.
-    expect(screen.getByText('Marketing · Read')).toBeInTheDocument();
+    expect(screen.getByText('Marketing read')).toBeInTheDocument();
     expect(screen.queryByText('lari.marketing.read')).toBeNull();
-    expect(screen.getByText('Tools · Execute')).toBeInTheDocument();
+    expect(screen.getByText('Use tools')).toBeInTheDocument();
   });
 
   it('does not delete an agent when the confirmation is declined', async () => {    const calls: Array<{ method: string; url: string }> = [];
@@ -800,7 +800,7 @@ describe('AdminPage', () => {
     fireEvent.click(screen.getByTitle('Delete agent'));
 
     const confirmDialog = await findConfirmDialog();
-    expect(within(confirmDialog).getByText('Delete the agent Support Bot?')).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/^Delete the agent Support Bot\?/)).toBeInTheDocument();
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
     expect(calls).toHaveLength(0);
   });
@@ -824,7 +824,7 @@ describe('AdminPage', () => {
     fireEvent.click(screen.getByTitle('Delete agent'));
 
     const confirmDialog = await findConfirmDialog();
-    expect(within(confirmDialog).getByText('Delete the agent Support Bot?')).toBeInTheDocument();
+    expect(within(confirmDialog).getByText(/^Delete the agent Support Bot\?/)).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete' }));
@@ -838,18 +838,15 @@ describe('AdminPage', () => {
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];
     global.fetch = mockFetch({ record: (method, url, body) => calls.push({ method, url, body }) }) as unknown as typeof fetch;
 
+    // Limits are a tab of the Spend page, which keeps its own address.
+    window.history.pushState(null, '', '/admin/budgets');
     render(
       <AuthProvider>
         <AdminPage onBack={() => undefined} />
       </AuthProvider>
     );
 
-    await screen.findByRole('heading', { level: 1, name: 'System' });
-    // "Budgets" lives in the collapsed "Governance" nav section - expand it first. The submenu
-    // opens through antd's expand motion, which never settles under jsdom, so the revealed item
-    // stays out of the accessibility tree and has to be matched with `hidden`.
-    fireEvent.click(screen.getByText('Governance'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Budgets/i, hidden: true }));
+    await screen.findByRole('heading', { level: 1, name: 'Spend' });
 
     fireEvent.click(await screen.findByRole('button', { name: /New budget/i }));
 
@@ -886,24 +883,21 @@ describe('AdminPage', () => {
       record: (method, url) => calls.push({ method, url }),
     }) as unknown as typeof fetch;
 
+    // Limits are a tab of the Spend page, which keeps its own address.
+    window.history.pushState(null, '', '/admin/budgets');
     render(
       <AuthProvider>
         <AdminPage onBack={() => undefined} />
       </AuthProvider>
     );
 
-    await screen.findByRole('heading', { level: 1, name: 'System' });
-    // "Budgets" lives in the collapsed "Governance" nav section - expand it first. The submenu
-    // opens through antd's expand motion, which never settles under jsdom, so the revealed item
-    // stays out of the accessibility tree and has to be matched with `hidden`.
-    fireEvent.click(screen.getByText('Governance'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Budgets/i, hidden: true }));
-    fireEvent.click(await screen.findByText('$100.00'));
+    await screen.findByRole('heading', { level: 1, name: 'Spend' });
+    fireEvent.click(await screen.findByText('US$ 100.00'));
     fireEvent.click(screen.getByTitle('Delete budget'));
 
     const confirmDialog = await findConfirmDialog();
     expect(
-      within(confirmDialog).getByText('Delete the $100.00 monthly budget for the whole tenant? This cannot be undone.')
+      within(confirmDialog).getByText('Delete the US$ 100.00 monthly budget for the whole organization? This cannot be undone.')
     ).toBeInTheDocument();
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
     expect(calls).toHaveLength(0);
@@ -983,9 +977,9 @@ describe('AdminPage', () => {
     );
 
     expect(await screen.findByRole('heading', { level: 1, name: 'System' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /Tenants/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Organizations/i })).toBeNull();
     expect(screen.queryByRole('heading', { level: 1, name: 'Tenants' })).toBeNull();
-    expect(screen.getByText(/tenant-management permission \(lari\.tenants\.manage\)/)).toBeInTheDocument();
+    expect(screen.getByText(/organization-management permission \(lari\.tenants\.manage\)/)).toBeInTheDocument();
   });
 
   it('opens the single Pricing screen from its route, and the old Model pricing address lands on it', async () => {
@@ -1110,10 +1104,10 @@ describe('AdminPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'System' });
     fireEvent.click(screen.getByRole('menuitem', { name: /RAG/i }));
     await screen.findByRole('heading', { level: 1, name: 'RAG' });
-    fireEvent.click(screen.getByRole('tab', { name: /Policies/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Search rules/i }, { timeout: 5000 }));
 
     expect(await screen.findByText(
-      'Create your first RAG policy to reuse retrieval settings.'
+      'Create a search rule to reuse the same settings in several assistants.'
     )).toBeInTheDocument();
   });
 
@@ -1129,7 +1123,8 @@ describe('AdminPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'System' });
     fireEvent.click(screen.getByRole('menuitem', { name: /^\s*Memory$/i }));
     await screen.findByRole('heading', { level: 1, name: 'Memory' });
-    fireEvent.click(screen.getByRole('tab', { name: /Templates/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole('tab', { name: /^Templates/i }));
 
     expect(await screen.findByText(
       'Create your first memory policy to reuse tier and ranking settings.'

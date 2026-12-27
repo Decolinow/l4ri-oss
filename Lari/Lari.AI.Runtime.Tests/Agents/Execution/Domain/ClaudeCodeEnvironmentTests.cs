@@ -141,17 +141,17 @@ public sealed class ClaudeCodeEnvironmentTests : IDisposable
     [Fact]
     public async Task Anthropic_StaysAsItWas_AndABearerSchemeUsesTheAuthToken()
     {
-        var api = new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "sk-ant-secret-key-1", Models = ["claude-sonnet-5-5"] };
-        var plan = await PlanAsync(Options(api), "claude-sonnet-5-5");
+        var api = new CliConnectionOptions { Id = "c", Provider = "anthropic", ApiKey = "sk-ant-secret-key-1", Models = ["claude-sonnet-5-6"] };
+        var plan = await PlanAsync(Options(api), "claude-sonnet-5-6");
         Assert.Equal("sk-ant-secret-key-1", plan.Environment["ANTHROPIC_API_KEY"]);
         Assert.DoesNotContain("ANTHROPIC_AUTH_TOKEN", plan.Environment.Keys);
 
         var gateway = new CliConnectionOptions
         {
-            Id = "c", Provider = "anthropic", ApiKey = "gateway-token-value", BaseUrl = "https://llm.example.com", Models = ["claude-sonnet-5-5"],
+            Id = "c", Provider = "anthropic", ApiKey = "gateway-token-value", BaseUrl = "https://llm.example.com", Models = ["claude-sonnet-5-6"],
             ClaudeCode = new CliClaudeCodeSettings { CredentialScheme = CliCredentialScheme.BearerToken }
         };
-        var gatewayPlan = await PlanAsync(Options(gateway), "claude-sonnet-5-5");
+        var gatewayPlan = await PlanAsync(Options(gateway), "claude-sonnet-5-6");
         Assert.Equal("gateway-token-value", gatewayPlan.Environment["ANTHROPIC_AUTH_TOKEN"]);
         Assert.Equal("https://llm.example.com", gatewayPlan.Environment["ANTHROPIC_BASE_URL"]);
         Assert.DoesNotContain("ANTHROPIC_API_KEY", gatewayPlan.Environment.Keys);
@@ -162,7 +162,7 @@ public sealed class ClaudeCodeEnvironmentTests : IDisposable
     {
         var settings = new CliClaudeCodeSettings
         {
-            OpusModel = "claude-opus-5-5", SonnetModel = "claude-sonnet-5-5", HaikuModel = "claude-haiku-5-5", SubagentModel = "claude-haiku-5-5",
+            OpusModel = "claude-opus-5-5", SonnetModel = "claude-sonnet-5-6", HaikuModel = "claude-haiku-5-5", SubagentModel = "claude-haiku-5-5",
             DisablePromptCaching = false, DisablePromptCachingHaiku = true, PromptCacheTtl = "1h", MaxThinkingTokens = 8000,
             EffortLevel = "xhigh", DisableAdaptiveThinking = false, MaxOutputTokens = 32000, SecretCustomHeaders = "X-Amzn-Bedrock-GuardrailIdentifier: gr-1234"
         };
@@ -170,7 +170,7 @@ public sealed class ClaudeCodeEnvironmentTests : IDisposable
         var variables = ClaudeCodeEnvironment.Build(ClaudeCodeEnvironment.Anthropic, settings, null, "key-key-key-key").Variables;
 
         Assert.Equal("claude-opus-5-5", variables["ANTHROPIC_DEFAULT_OPUS_MODEL"]);
-        Assert.Equal("claude-sonnet-5-5", variables["ANTHROPIC_DEFAULT_SONNET_MODEL"]);
+        Assert.Equal("claude-sonnet-5-6", variables["ANTHROPIC_DEFAULT_SONNET_MODEL"]);
         Assert.Equal("claude-haiku-5-5", variables["ANTHROPIC_DEFAULT_HAIKU_MODEL"]);
         Assert.Equal("claude-haiku-5-5", variables["CLAUDE_CODE_SUBAGENT_MODEL"]);
         Assert.Equal("1", variables["DISABLE_PROMPT_CACHING_HAIKU"]);
@@ -377,7 +377,7 @@ public sealed class ClaudeCodeEnvironmentTests : IDisposable
     public void Validation_AModelThatDoesNotLookLikeTheProvidersFormatIsOnlyAWarning()
     {
         var connection = Bedrock();
-        connection.Models = ["claude-sonnet-5-5"];
+        connection.Models = ["claude-sonnet-5-6"];
 
         var report = ClaudeCodeEnvironment.Validate(connection.Provider, connection, CliBudgetContainment.None);
 
@@ -444,7 +444,7 @@ public sealed class ClaudeCodeEnvironmentTests : IDisposable
             ["Runtime:CliAgents:Profiles:0:Connections:0:Provider"] = "anthropic",
             ["Runtime:CliAgents:Profiles:0:Connections:0:ApiKey"] = "sk-ant-secret-key-1",
             ["Runtime:CliAgents:Profiles:0:Connections:0:BaseUrl"] = "",
-            ["Runtime:CliAgents:Profiles:0:Connections:0:Models:0"] = "claude-sonnet-5-5",
+            ["Runtime:CliAgents:Profiles:0:Connections:0:Models:0"] = "claude-sonnet-5-6",
             ["Runtime:CliAgents:Profiles:0:Connections:0:ClaudeCode:AwsRegion"] = "",
             ["Runtime:CliAgents:Profiles:0:Connections:0:ClaudeCode:VertexProjectId"] = "",
             ["Runtime:CliAgents:Profiles:0:Connections:0:ClaudeCode:EffortLevel"] = "",

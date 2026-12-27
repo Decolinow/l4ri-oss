@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ConfigProvider } from 'antd';
-import { LARI_ANTD_LOCALE } from './antdLocale';
+import { antdLocaleFor } from './antdLocale';
+import { useUserPreferences } from '../../app/preferences/userPreferences';
 import {
   DEFAULT_LARI_LOCALE,
   DEFAULT_LARI_TIME_ZONE,
@@ -48,8 +49,8 @@ function normalizeCurrency(value: string | null | undefined): string | undefined
 }
 
 /**
- * Supplies the tenant locale, default currency and time zone. The antd `ConfigProvider` locale stays
- * English whatever the tenant locale, so built-in texts (date picker, empty, pagination) never switch language.
+ * Supplies the tenant locale, default currency and time zone. The antd `ConfigProvider` locale follows
+ * the interface language of the user (never the tenant locale), like every other text of the product.
  * Without a provider, `useLariLocale()` returns `en-US`, no currency and `UTC`.
  */
 export function LariLocaleProvider({ locale, currency, timeZone, children }: LariLocaleProviderProps) {
@@ -57,6 +58,7 @@ export function LariLocaleProvider({ locale, currency, timeZone, children }: Lar
   const resolvedTimeZone = normalizeTimeZone(timeZone);
   const resolvedCurrency = normalizeCurrency(currency);
 
+  const [{ language }] = useUserPreferences();
   const value = useMemo<LariLocaleSettings>(
     () => ({ locale: resolvedLocale, currency: resolvedCurrency, timeZone: resolvedTimeZone }),
     [resolvedLocale, resolvedCurrency, resolvedTimeZone],
@@ -64,7 +66,7 @@ export function LariLocaleProvider({ locale, currency, timeZone, children }: Lar
 
   return (
     <LariLocaleContext.Provider value={value}>
-      <ConfigProvider locale={LARI_ANTD_LOCALE}>{children}</ConfigProvider>
+      <ConfigProvider locale={antdLocaleFor(language)}>{children}</ConfigProvider>
     </LariLocaleContext.Provider>
   );
 }

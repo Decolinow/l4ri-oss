@@ -1,5 +1,8 @@
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Vector;
+using Lari.AI.Runtime.Identity.Infrastructure.InMemory;
+using Lari.AI.Runtime.Memory.Infrastructure.InMemory;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Runtime.Memory.Application;
@@ -51,14 +54,18 @@ public sealed class MemoryVectorJobWorkerTests
 
         public InMemoryFullTextMemoryBackend FullText { get; } = new();
 
+        public InMemoryMemoryAuditStore Audit { get; } = new();
+
         public MemoryVectorJobOptions Options { get; } = new() { MaxAttempts = 3, BudgetMaxAttempts = 5 };
+
+        public InMemoryTenantStore Tenants { get; } = new();
 
         public MemoryVectorJobWorker Worker { get; }
 
         public Rig(bool withWriter = true)
         {
             Worker = new MemoryVectorJobWorker(
-                Harness.Jobs, Harness.Resolver, withWriter ? Writer : null, [FullText], Options, clock: Harness.Clock);
+                Harness.Jobs, Harness.Resolver, withWriter ? Writer : null, [FullText], Options, clock: Harness.Clock, audit: Audit, tenants: Tenants);
         }
 
         public async Task<UserMemory> SeedMemoryAsync(string id = "memory-1")
@@ -83,6 +90,31 @@ public sealed class MemoryVectorJobWorkerTests
     }
 
     [Fact]
+    public async Task AJobOfASuspendedTenantWaitsWithoutSpendingAttempts_AndRunsWhenTheTenantIsActiveAgain()
+    {
+        var rig = new Rig();
+        var now = rig.Harness.Clock.GetUtcNow();
+        var tenant = await rig.Tenants.CreateAsync(new Tenant(Tenant, Tenant, TenantStatus.Active, false, now, now), Ct);
+        await rig.Tenants.UpdateAsync(tenant with { Status = TenantStatus.Suspended }, Ct);
+        await rig.SeedMemoryAsync();
+        await rig.EnqueueAsync();
+
+        await rig.Worker.RunOnceAsync(Ct);
+
+        Assert.Empty(rig.Writer.Saved);
+        var held = await rig.JobAsync();
+        Assert.Equal((MemoryVectorJobState.Pending, 0), (held.State, held.Attempts));
+        Assert.True(held.NextAttemptAt > now);
+
+        await rig.Tenants.UpdateAsync(tenant, Ct);
+        rig.Harness.Clock.Advance(held.NextAttemptAt - now);
+        await rig.Worker.RunOnceAsync(Ct);
+
+        Assert.Single(rig.Writer.Saved);
+        Assert.Equal(MemoryVectorJobState.Done, (await rig.JobAsync()).State);
+    }
+
+    [Fact]
     public async Task ASuccessfulJobIsDoneAndWritesWithTheActiveProfile()
     {
         var rig = new Rig();
@@ -101,6 +133,27 @@ public sealed class MemoryVectorJobWorkerTests
         Assert.Equal(0, saved.Profile.Generation);
         // The first vector write of a tenant records its profile.
         Assert.NotNull((await rig.Harness.States.GetAsync(Tenant, Ct))?.Active);
+    }
+
+    [Fact]
+    public async Task AWriteThatArrivesLateIsRecordedOnTheMemory()
+    {
+        var rig = new Rig();
+        var memory = await rig.SeedMemoryAsync();
+        // Saved while no embedding could be made: the audit entry lists the full-text tier only.
+        await rig.Audit.RecordAsync(
+            new MemoryAuditEntry(Guid.CreateVersion7(), Tenant, "user-1", MemoryAuditAction.Write, memory.Content, memory.CreatedAt)
+            {
+                MemoryId = memory.Id,
+                Tiers = [MemoryTierKind.FullText]
+            },
+            Ct);
+        await rig.EnqueueAsync();
+
+        await rig.Worker.RunOnceAsync(Ct);
+
+        var entry = await rig.Audit.GetWriteEntryAsync(Tenant, memory.Id, Ct);
+        Assert.Equal([MemoryTierKind.FullText, MemoryTierKind.Vector], entry!.Tiers);
     }
 
     [Fact]

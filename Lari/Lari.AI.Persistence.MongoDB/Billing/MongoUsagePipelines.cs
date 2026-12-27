@@ -127,7 +127,9 @@ internal static class MongoUsagePipelines
                 }
             },
             { "Tokens", new BsonDocument("$sum", "$Tokens") },
-            { "Cost", new BsonDocument("$sum", "$Cost") }
+            { "Cost", new BsonDocument("$sum", "$Cost") },
+            { "CacheReadTokens", new BsonDocument("$sum", "$CacheReadTokens") },
+            { "CacheWriteTokens", new BsonDocument("$sum", "$CacheWriteTokens") }
         });
 
     /// <summary>The two stages that count rows per UTC day: keep only the day source, then group.</summary>

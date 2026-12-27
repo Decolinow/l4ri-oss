@@ -113,6 +113,8 @@ public sealed class AgentOverrideMergerTests
             SystemPrompt = "Be brief.",
             ModelId = "claude-b",
             IsEnabled = false,
+            ReplyLanguage = "en-US",
+            DisabledChannels = ["alexa"],
             Tags = ["a", "b"],
             RequiredRoles = [],
             KnowledgeBases = ["kb-1"],
@@ -122,7 +124,7 @@ public sealed class AgentOverrideMergerTests
         var patch = AgentOverrideMerger.Diff(host, edited);
 
         Assert.Equal(
-            ["isEnabled", "knowledgeBases", "modelId", "requiredRoles", "systemPrompt", "tags", "temperature"],
+            ["disabledChannels", "isEnabled", "knowledgeBases", "modelId", "replyLanguage", "requiredRoles", "systemPrompt", "tags", "temperature"],
             patch.Keys);
         var rebuilt = AgentOverrideMerger.Apply(host, Override(host, 1, patch.Select(pair => (pair.Key, pair.Value)).ToArray()));
         Assert.Equal(edited.SystemPrompt, rebuilt.SystemPrompt);
@@ -131,6 +133,8 @@ public sealed class AgentOverrideMergerTests
         Assert.Equal(edited.Tags, rebuilt.Tags);
         Assert.Empty(rebuilt.RequiredRoles);
         Assert.Equal(edited.KnowledgeBases, rebuilt.KnowledgeBases);
+        Assert.Equal(edited.ReplyLanguage, rebuilt.ReplyLanguage);
+        Assert.Equal(edited.DisabledChannels, rebuilt.DisabledChannels);
         Assert.Equal(0.5f, rebuilt.Temperature);
     }
 
@@ -168,6 +172,18 @@ public sealed class AgentOverrideMergerTests
     }
 
     [Fact]
+    public void Diff_SeesAPreActivatedSkillBinding()
+    {
+        var host = Host();
+        var edited = host with { SkillBindings = [new AgentSkillBinding("core.user-memory") { PreActivated = true }] };
+
+        var patch = AgentOverrideMerger.Diff(host, edited);
+        var effective = AgentOverrideMerger.Apply(host, Override(host, 1, patch.Select(pair => (pair.Key, pair.Value)).ToArray()));
+
+        Assert.True(Assert.Single(effective.SkillBindings).PreActivated);
+    }
+
+    [Fact]
     public void Diff_NeverReportsIdentityNameKindOrDelegation()
     {
         var host = DefaultAgentDefinitionFactory.Create();
@@ -199,14 +215,34 @@ public sealed class AgentOverrideMergerTests
             ProviderConnectionId = "connection-1",
             ChatClientName = "openrouter",
             ModelId = "vendor/model",
+            FallbackModels = [new AgentFallbackModel("vendor/reserve", "anthropic"), new AgentFallbackModel("vendor/other")],
             Temperature = 0.4f,
             TopP = 0.9f,
             TopK = 40,
             MaxOutputTokens = 2048,
+            MaxIterations = 12,
+            MaxToolCalls = 9,
+            MaxRunSeconds = 600,
+            MaxRunCostUsd = 1.5m,
+            MaxDelegationDepth = 2,
+            MaxToolSeconds = 30,
+            ToolLimits = [new AgentToolLimit { ToolName = "get_current_datetime", MaxCalls = 3, TimeoutSeconds = 10 }],
             ResponseSchema = new AgentResponseSchema("answer", "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}", Strict: false),
             IsEnabled = false,
+            ReplyLanguage = "en-US",
+            DisabledChannels = ["alexa"],
             ReasoningEffort = Microsoft.Extensions.AI.ReasoningEffort.High,
             ReasoningOutput = Microsoft.Extensions.AI.ReasoningOutput.Summary,
+            TimeContext = AgentTimeContext.DateTime,
+            AllowCodeExecution = true,
+            TaskBudgetTokens = 50_000,
+            Outcome = new AgentOutcome([new OutcomeCriterion("Facts")]),
+            AllowSelfDelegation = true,
+            AllowPlans = true,
+            AllowDelegationContinuation = true,
+            AllowProblemReports = true,
+            SelfDelegationModels = ["model-b"],
+            ToolExposureMode = ToolExposureMode.Deferred,
             ProviderOptions = new Dictionary<string, string> { ["PromptCaching"] = "true", ["CacheTtl"] = "1h" },
             Hooks =
             [
@@ -237,13 +273,20 @@ public sealed class AgentOverrideMergerTests
         var rebuilt = AgentOverrideMerger.Apply(host, Override(host, 1, patch.Select(pair => (pair.Key, pair.Value)).ToArray()));
         Assert.Equal(edited.Description, rebuilt.Description);
         Assert.Equal(edited.SystemPrompt, rebuilt.SystemPrompt);
+        Assert.Equal(edited.MaxDelegationDepth, rebuilt.MaxDelegationDepth);
+        Assert.Equal(edited.MaxToolSeconds, rebuilt.MaxToolSeconds);
+        Assert.Equal(edited.ToolLimits, rebuilt.ToolLimits);
         Assert.Equal(edited.ExecutionKind, rebuilt.ExecutionKind);
         Assert.Equal(edited.ExecutionProfileId, rebuilt.ExecutionProfileId);
         Assert.Equal(edited.ProviderConnectionId, rebuilt.ProviderConnectionId);
         Assert.Equal(edited.ChatClientName, rebuilt.ChatClientName);
         Assert.Equal(edited.ModelId, rebuilt.ModelId);
+        Assert.Equal(edited.FallbackModels, rebuilt.FallbackModels);
+        Assert.Equal(edited.TimeContext, rebuilt.TimeContext);
+        Assert.True(rebuilt.AllowCodeExecution);
         Assert.Equal(edited.Temperature, rebuilt.Temperature);
         Assert.Equal(edited.TopP, rebuilt.TopP);
+        Assert.Equal(edited.MaxIterations, rebuilt.MaxIterations);
         Assert.Equal(edited.TopK, rebuilt.TopK);
         Assert.Equal(edited.MaxOutputTokens, rebuilt.MaxOutputTokens);
         Assert.Equal(edited.ResponseSchema, rebuilt.ResponseSchema);
@@ -261,13 +304,16 @@ public sealed class AgentOverrideMergerTests
         Assert.Equal(2, hook.Action.Arguments!.Count);
         Assert.Equal("all", hook.Action.Arguments["scope"].ToString());
         Assert.Equal("5", hook.Action.Arguments["limit"].ToString());
-        Assert.Equal(["get_current_datetime"], rebuilt.Tools.Select(tool => tool.Name));
+        Assert.True(rebuilt.AllowPlans);
+        Assert.Equal(["get_current_datetime", AgentDefinition.PlanStartToolName], rebuilt.Tools.Select(tool => tool.Name));
         var binding = Assert.Single(rebuilt.SkillBindings);
         Assert.Equal("core.web-research", binding.SkillKey);
         Assert.False(binding.IsEnabled);
         Assert.Equal(["fetch_url_content"], binding.ToolOverride);
         Assert.Equal([target], rebuilt.DelegationTargets);
         Assert.Equal(edited.KnowledgeBases, rebuilt.KnowledgeBases);
+        Assert.Equal(edited.ReplyLanguage, rebuilt.ReplyLanguage);
+        Assert.Equal(edited.DisabledChannels, rebuilt.DisabledChannels);
         Assert.Equal(edited.Tags, rebuilt.Tags);
         Assert.Equal(policy, rebuilt.RagPolicyId);
         Assert.Equal(policy, rebuilt.MemoryPolicyId);

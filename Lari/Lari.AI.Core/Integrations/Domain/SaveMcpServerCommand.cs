@@ -29,6 +29,9 @@ public sealed record SaveMcpServerCommand(
     /// </summary>
     public McpOAuthSettings? OAuth { get; init; }
 
+    /// <summary>Whether calls carry the caller identity in <c>_meta</c>. <c>null</c> keeps the stored value on update (off on create).</summary>
+    public bool? SendCallerIdentity { get; init; }
+
     /// <summary>Environment variables passed to a <c>stdio</c> server, name to value.</summary>
     public IReadOnlyDictionary<string, string>? EnvironmentVariables { get; init; }
 

@@ -1,8 +1,11 @@
 import React, { useMemo } from 'react';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useAdminFormatters } from '../../hooks/useFormatters';
 import { lariChartPalette } from '../../design-system/tokens/tokens';
 import { topWithOther, type RankedItem } from './usageBreakdown';
 import { formatUsageCost } from './usageCost';
+import { t } from '../../i18n';
+import { formatDisplayCostExact } from '../../utils/formatting';
+import { showsInReais, useUsdToBrlRate } from '../../utils/reais';
 
 /** The longest list of bars: the largest entries and one "Other" row, so the card keeps a fixed, readable height. */
 export const USAGE_RANKED_LIMIT = 6;
@@ -26,13 +29,15 @@ export function UsageRankedBars({
   label: string;
   limit?: number;
 }) {
-  const { locale } = useFormatters();
+  const { locale } = useAdminFormatters();
+  const usdToBrl = useUsdToBrlRate();
+  const reais = showsInReais(currency, usdToBrl) ? usdToBrl : null;
   const rows = useMemo(() => topWithOther(items, limit), [items, limit]);
   const sum = total && total > 0 ? total : items.reduce((acc, item) => acc + Math.max(0, item.value), 0);
   const max = Math.max(0, ...rows.map((row) => row.value));
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
 
-  if (rows.length === 0) return <p className="empty-state">No cost recorded in this range.</p>;
+  if (rows.length === 0) return <p className="empty-state">{t('No cost recorded in this range.')}</p>;
 
   return (
     <ul className="usage-ranked" aria-label={label}>
@@ -45,8 +50,8 @@ export function UsageRankedBars({
               <rect className="usage-ranked__track" x="0" y="0" width="100" height="10" rx="3" />
               <rect className={row.other ? 'usage-ranked__fill usage-ranked__fill--other' : 'usage-ranked__fill'} fill={row.other ? undefined : lariChartPalette[0]} x="0" y="0" width={width} height="10" rx="3" />
             </svg>
-            <span className="usage-ranked__value">
-              {formatUsageCost(row.value, currency, locale)}
+            <span className="usage-ranked__value" title={reais === null ? undefined : formatDisplayCostExact(row.value, 'USD')}>
+              {reais === null ? formatUsageCost(row.value, currency, locale) : formatUsageCost(row.value * reais, 'BRL', locale)}
               <span className="usage-ranked__share">{sum > 0 ? percent.format(Math.min(1, row.value / sum)) : ''}</span>
             </span>
           </li>

@@ -6,34 +6,35 @@ import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
 import type { ModuleParameterDefinition, ModuleStatus } from '../../types';
 import { humanize } from '../../utils/labels';
-import { ModelOptionsState, ModuleParameterField, validateModuleParameter } from './ModuleParameterField';
+import { ModelOptionsByKind, ModelOptionsState, ModuleParameterField, validateModuleParameter } from './ModuleParameterField';
+import { msg, t, tn } from '../../i18n';
 
 /** Parameters shown without opening anything when none is required, so the dialog never opens as a bare "Advanced" line. */
 const MINIMUM_VISIBLE_PARAMETERS = 3;
 
 /** Words for the module setting names an operator meets most; any other name is split into words by `humanize`. */
 const PARAMETER_LABELS: Readonly<Record<string, string>> = {
-  ApiKey: 'API key',
-  BaseUrl: 'Base URL',
-  Endpoint: 'Endpoint',
-  ConnectionString: 'Connection string',
-  Model: 'Model',
-  SecretAccessKey: 'Secret access key',
-  AccessKeyId: 'Access key ID',
+  ApiKey: msg('API key'),
+  BaseUrl: msg('Base URL'),
+  Endpoint: msg('Endpoint'),
+  ConnectionString: msg('Connection string'),
+  Model: msg('Model'),
+  SecretAccessKey: msg('Secret access key'),
+  AccessKeyId: msg('Access key ID'),
 };
 
 /** A module setting named in words ("API key"), never as the raw field name (`ApiKey`). */
 export function moduleParameterLabel(name: string): string {
-  return PARAMETER_LABELS[name] ?? humanize(name);
+  return PARAMETER_LABELS[name] ? t(PARAMETER_LABELS[name]) : humanize(name);
 }
 
 /** "API key missing", "API key and Base URL missing", "3 settings missing": the amber line of the module list. */
 export function describeMissingParameters(names: readonly string[]): string {
   const labels = names.map(moduleParameterLabel);
   if (labels.length === 0) return '';
-  if (labels.length === 1) return `${labels[0]} missing`;
-  if (labels.length === 2) return `${labels[0]} and ${labels[1]} missing`;
-  return `${labels.length} settings missing`;
+  if (labels.length === 1) return t('{name} missing', { name: labels[0] });
+  if (labels.length === 2) return t('{first} and {second} missing', { first: labels[0], second: labels[1] });
+  return tn(labels.length, '{count} setting missing', '{count} settings missing', { count: labels.length });
 }
 
 /**
@@ -58,9 +59,9 @@ function needsFullRow(parameter: ModuleParameterDefinition): boolean {
 
 /** The one tag a field carries: who owns it, else whether it is required, else whether it is a secret. */
 function fieldTag(parameter: ModuleParameterDefinition) {
-  if (parameter.isHostPinned) return <LariStatusTag status="Host-managed" labels={{ "Host-managed": "Host-managed" }} tone="neutral" />;
-  if (parameter.isRequired) return <LariStatusTag status="Required" tone="warning" />;
-  if (parameter.isSecret) return <LariStatusTag status="Secret" tone="neutral" />;
+  if (parameter.isHostPinned) return <LariStatusTag status={t('Server-managed')} labels={{ [t('Server-managed')]: t('Server-managed') }} tone="neutral" />;
+  if (parameter.isRequired) return <LariStatusTag status={t('Required')} tone="warning" />;
+  if (parameter.isSecret) return <LariStatusTag status={t('Secret')} tone="neutral" />;
   return null;
 }
 
@@ -75,6 +76,7 @@ export function ModuleConfigureForm({
   onValueChange,
   disabled,
   modelOptions,
+  modelOptionsByKind,
 }: {
   module: ModuleStatus | null;
   parameters: ModuleParameterDefinition[];
@@ -82,6 +84,7 @@ export function ModuleConfigureForm({
   onValueChange: (name: string, value: string) => void;
   disabled?: boolean;
   modelOptions?: ModelOptionsState;
+  modelOptionsByKind?: ModelOptionsByKind;
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const allLocked = parameters.length > 0 && parameters.every((parameter) => parameter.isHostPinned);
@@ -95,7 +98,7 @@ export function ModuleConfigureForm({
     return (
       <div key={parameter.name} className={['lari-module-param', needsFullRow(parameter) ? 'lari-module-param--wide' : ''].filter(Boolean).join(' ')}>
         <div className="lari-module-param__head">
-          <label htmlFor={inputId} className="lari-module-param__label">{parameter.displayName}</label>
+          <label htmlFor={inputId} className="lari-module-param__label">{t(parameter.displayName)}</label>
           {tag}
         </div>
         <ModuleParameterField
@@ -106,10 +109,11 @@ export function ModuleConfigureForm({
           disabled={disabled}
           autoFocus={parameter === parameters[0]}
           modelOptions={modelOptions}
+          modelOptionsByKind={modelOptionsByKind}
         />
         {parameter.description && (
           <Typography.Text type="secondary" className="lari-module-param__hint">
-            <LariClampedText text={parameter.description} lines={1} maxWidth={420} />
+            <LariClampedText text={t(parameter.description)} lines={1} maxWidth={420} />
           </Typography.Text>
         )}
       </div>
@@ -120,12 +124,12 @@ export function ModuleConfigureForm({
     <div className="lari-module-configure">
       <Typography.Paragraph type="secondary">
         {allLocked
-          ? 'These settings are managed by the host operator in server configuration and cannot be changed here.'
-          : 'Set tenant-specific parameter values. Secret values are encrypted and never shown again.'}
-        {!allLocked && anyLocked ? ' Settings marked Host-managed are set in server configuration and cannot be changed here.' : ''}
+          ? t('These settings are managed by the server operator in server configuration and cannot be changed here.')
+          : t('Set organization-specific parameter values. Secret values are encrypted and never shown again.')}
+        {!allLocked && anyLocked ? ` ${t('Settings marked Server-managed are set in server configuration and cannot be changed here.')}` : ''}
       </Typography.Paragraph>
 
-      <LariFormSection title={allLocked ? 'Host-managed settings' : 'Settings'}>
+      <LariFormSection title={allLocked ? t('Server-managed settings') : t('Settings')}>
         <LariFormGrid columns={2} className="lari-module-grid">{primary.map(renderParameter)}</LariFormGrid>
       </LariFormSection>
 
@@ -135,14 +139,14 @@ export function ModuleConfigureForm({
           open={advancedOpen || advancedInvalid}
           onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
         >
-          <summary>{`Advanced settings (${advanced.length})`}</summary>
+          <summary>{t('Advanced settings ({count})', { count: advanced.length })}</summary>
           <LariFormGrid columns={2} className="lari-module-grid">{advanced.map(renderParameter)}</LariFormGrid>
         </details>
       )}
 
       {module?.hostConfigurationKey && (
         <LariTechnicalDetails>
-          Host configuration key: <code>{module.hostConfigurationKey}</code>
+          {t('Server configuration key:')} <code>{module.hostConfigurationKey}</code>
         </LariTechnicalDetails>
       )}
     </div>

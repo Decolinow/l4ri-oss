@@ -844,7 +844,8 @@ public sealed class BudgetTests
 
         Assert.Equal(4, statuses.Count);
         Assert.All(statuses, status => Assert.Equal(10, status.CurrentUsage));
-        Assert.True(counting.SumCalls == 1);
+        // One sum of the settled part of the period and one of the recent rows, however many budgets share the period.
+        Assert.Equal(2, counting.SumCalls);
     }
 
     private static async Task<int> CountReadsOfWarmCheckAsync(int rows, CancellationToken cancellationToken)

@@ -4,6 +4,7 @@ using Lari.AI.Core.Memory.Vector;
 using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Runtime.Memory.Application;
 using Lari.AI.Runtime.Memory.Infrastructure.InMemory;
+using Lari.AI.Runtime.Memory.Vector;
 using Lari.AI.Runtime.Modules.Infrastructure.InMemory;
 using Moq;
 using Xunit;
@@ -68,6 +69,40 @@ public sealed class MemoryVectorOutboxTests
 
     private static async Task<IReadOnlyList<MemoryVectorJob>> JobsAsync(Rig rig)
         => await rig.Harness.Jobs.ListAsync(VectorTierHarness.Tenant, null, null, null, 50, 0, Ct);
+
+    [Fact]
+    public async Task AMemoryWrittenWithoutAGeneratorIsFoundByVectorSearchAfterAReembedding()
+    {
+        var harness = new VectorTierHarness();
+        harness.Generator.Failure = new InvalidOperationException("no embedding generator");
+        var rig = await CreateAsync(harness);
+        var saved = await SaveAsync(rig);
+        harness.Generator.Failure = null;
+        var admin = new MemoryEmbeddingReindexAdmin(
+            harness.States, harness.Jobs, harness.Policies, harness.Resolver,
+            new MemoryEmbeddingChangeGuard(harness.Policies, harness.States, harness.Resolver), harness.Clock);
+        var options = new MemoryEmbeddingReindexOptions();
+        var reindex = new MemoryEmbeddingReindexService(
+            harness.States, harness.Jobs, rig.Audit, harness.Resolver, harness.Backend, options, clock: harness.Clock);
+        var worker = new MemoryVectorJobWorker(
+            harness.Jobs, harness.Resolver, harness.Backend, [rig.FullText], new MemoryVectorJobOptions(), clock: harness.Clock, audit: rig.Audit);
+
+        var started = await admin.StartAsync(
+            VectorTierHarness.Tenant, MemoryReindexMode.Reindex, new MemoryEmbeddingPolicy(Model: "new-model"), true, "admin", true, Ct);
+        Assert.True(started.Started, started.Message);
+        for (var pass = 0; pass < 6; pass++)
+        {
+            await reindex.RunOnceAsync(Ct);
+            await worker.RunOnceAsync(Ct);
+            harness.Clock.Advance(options.LeaseDuration + options.CatchUpDelay);
+        }
+
+        Assert.Equal(MemoryReindexState.Completed, (await harness.States.GetAsync(VectorTierHarness.Tenant, Ct))!.Run!.State);
+        var found = await harness.Backend.SearchAsync(VectorTierHarness.Tenant, "user-1", "concise", null, 5, Ct);
+        Assert.Equal(saved.Id, Assert.Single(found).Id);
+        var entry = await rig.Audit.GetWriteEntryAsync(VectorTierHarness.Tenant, saved.Id, Ct);
+        Assert.Contains(MemoryTierKind.Vector, entry!.Tiers!);
+    }
 
     [Fact]
     public async Task AProviderFailureKeepsTheMemoryQueuesTheWriteAndTheAuditListsTheTiersWritten()

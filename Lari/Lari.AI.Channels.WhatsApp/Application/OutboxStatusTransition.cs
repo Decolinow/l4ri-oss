@@ -77,7 +77,7 @@ public static class OutboxStatusTransition
         {
             ChannelMessageStatus.Sent => OutboxEntryStatus.Sent,
             ChannelMessageStatus.Delivered => OutboxEntryStatus.Delivered,
-            ChannelMessageStatus.Read => OutboxEntryStatus.Read,
+            ChannelMessageStatus.Read or ChannelMessageStatus.Played => OutboxEntryStatus.Read,
             _ => OutboxEntryStatus.Pending,
         };
 

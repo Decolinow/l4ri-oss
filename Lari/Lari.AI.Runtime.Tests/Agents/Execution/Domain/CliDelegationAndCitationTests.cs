@@ -48,6 +48,19 @@ public sealed class CliDelegationAndCitationTests
             "{\"documentId\":\"6f1c0d2e-0000-0000-0000-000000000001\",\"Title\":\"Handbook\",\"matches\":[{\"chunkIndex\":2,\"sectionPath\":null,\"content\":\"Twenty days.\"}]}";
     }
 
+    private sealed class ConversationTool
+    {
+        public List<(string SessionId, string? WorkspaceSessionId)> Calls { get; } = [];
+
+        [Description("Starts work that is delivered to the conversation.")]
+        [LariTool("start_delivery")]
+        public string Start(ToolInvocationContext context)
+        {
+            Calls.Add((context.SessionId, context.WorkspaceSessionId));
+            return "queued";
+        }
+    }
+
     private sealed class CountingRegistry(IAgentRegistry inner) : IAgentRegistry
     {
         public int Reads;
@@ -67,7 +80,8 @@ public sealed class CliDelegationAndCitationTests
 
     private sealed record Captured(string UserId, string TenantId, int Depth, AgentRunId? Parent);
 
-    private sealed class Backend(Func<AgentExecutionContext, Task> parent, List<Captured> children, TaskCompletionSource? gate = null) : IAgentExecutionBackend
+    private sealed class Backend(Func<AgentExecutionContext, Task> parent, List<Captured> children, TaskCompletionSource? gate = null,
+        Func<AgentExecutionContext, Task>? childScript = null) : IAgentExecutionBackend
     {
         public string ExecutionKind => AgentExecutionKinds.Codex;
         public async IAsyncEnumerable<string> ExecuteAsync(AgentExecutionContext context,
@@ -76,6 +90,7 @@ public sealed class CliDelegationAndCitationTests
             if (context.Agent.Name == "child")
             {
                 children.Add(new Captured(context.Request.UserId, context.Request.TenantId, context.Request.DelegationDepth, context.Request.ParentRunId));
+                if (childScript is not null) await childScript(context);
                 if (gate is null)
                 {
                     yield return "child answer";
@@ -104,12 +119,16 @@ public sealed class CliDelegationAndCitationTests
         Action<AgentRunEvent>? observe = null,
         Func<IAgentRegistry, IAgentRegistry>? decorateRegistry = null,
         CancellationToken? runToken = null,
-        bool withSession = false)
+        bool withSession = false,
+        string[]? permissions = null,
+        Func<AgentExecutionContext, Task>? childScript = null,
+        ConversationTool? childTool = null)
     {
         var token = TestContext.Current.CancellationToken;
         var child = AgentDefinitions.CreateDefault("child", "A specialist.") with
         {
-            TenantId = TenantId, ExecutionKind = AgentExecutionKinds.Codex
+            TenantId = TenantId, ExecutionKind = AgentExecutionKinds.Codex,
+            Tools = [new ToolDescriptor("start_delivery", "declared", [])]
         };
         if (childNeedsApproval)
         {
@@ -133,8 +152,10 @@ public sealed class CliDelegationAndCitationTests
         var documents = new DocumentTool();
         await registry.RegisterAsync(documents.GetType(), documents, cancellationToken: token);
 
+        if (childTool is not null) await registry.RegisterAsync(childTool.GetType(), childTool, cancellationToken: token);
+
         var access = new Lari.AI.Runtime.Tests.Shared.AccessFixture();
-        await access.SeedAsync(TenantId, UserId, permissions: [LariPermissions.ToolsExecute], cancellationToken: token);
+        await access.SeedAsync(TenantId, UserId, permissions: permissions ?? [LariPermissions.ToolsExecute], cancellationToken: token);
 
         var children = new List<Captured>();
         var runStore = new InMemoryRunStore();
@@ -154,7 +175,7 @@ public sealed class CliDelegationAndCitationTests
             {
                 context.Usage!.SetDelegationLimit(limit);
                 await script(context);
-            }, children, gate)]);
+            }, children, gate, childScript)]);
 
         var events = new List<AgentRunEvent>();
         var runId = AgentRunId.Create();
@@ -244,6 +265,27 @@ public sealed class CliDelegationAndCitationTests
         var root = outcome.Events[0].RunId;
         var own = outcome.Events.Where(e => e.RunId == root).ToList();
         Assert.Equal(own.Count, own.Select(e => e.Sequence).Distinct().Count()); // the bridge never reuses a sequence number
+    }
+
+    [Fact]
+    public async Task AToolOfADelegatedCliChildSeesTheRootConversation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var tool = new ConversationTool();
+        AgentToolCallOutcome? call = null;
+
+        var outcome = await RunAsync(
+            async context => await context.ToolGateway!.CallAsync("delegate_to_agent", "{\"agent\":\"child\",\"task\":\"go\"}", token),
+            limit: 1,
+            withSession: true,
+            childTool: tool,
+            childScript: async context => call = await context.ToolGateway!.CallAsync("start_delivery", "{}", token));
+
+        Assert.False(call!.IsError, call.Text);
+        var root = await outcome.RunStore.GetAsync(outcome.RunId, TenantId, token);
+        var seen = Assert.Single(tool.Calls);
+        Assert.Equal(string.Empty, seen.SessionId);
+        Assert.Equal(root!.SessionId, seen.WorkspaceSessionId);
     }
 
     [Fact]
@@ -451,6 +493,37 @@ public sealed class CliDelegationAndCitationTests
         Assert.Equal(2, attempts);
         Assert.Contains("The delegated agent has finished", prompts[1]);
         Assert.Contains("Cancelled", prompts[1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADelegatedRunGetsTheCommandToolOnlyWithTheFileWritePermission(bool canWrite)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var workspace = new CliWorkspaceOptions
+        {
+            Enabled = true,
+            ApprovalRequired = [],
+            Commands = [new CliAllowedCommand { Name = "say", Executable = OperatingSystem.IsWindows() ? @"C:\Windows\System32\whoami.exe" : "/bin/true" }]
+        };
+        List<string> names = [];
+        AgentToolCallOutcome? called = null;
+
+        await RunAsync(async context =>
+                await context.ToolGateway!.CallAsync("delegate_to_agent", "{\"agent\":\"child\",\"task\":\"go\"}", token),
+            limit: 1,
+            permissions: canWrite ? [LariPermissions.ToolsExecute, LariPermissions.ToolsFilesWrite] : [LariPermissions.ToolsExecute],
+            childScript: async context =>
+            {
+                var gateway = new CliWorkspaceToolGateway(context.ToolGateway, Path.GetTempPath(), workspace, null, TenantId, UserId, "s", "p\n1");
+                names = await Names(gateway);
+                called = await gateway.CallAsync("workspace_run_command", "{\"name\":\"say\"}", token);
+            });
+
+        Assert.Contains("workspace_read_file", names);
+        Assert.Equal(canWrite, names.Contains("workspace_run_command"));
+        Assert.Equal(!canWrite, called!.IsError);
     }
 
     [Fact]

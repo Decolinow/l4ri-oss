@@ -5,9 +5,10 @@ import { CheckOutlined, CloseOutlined, CopyOutlined } from '@ant-design/icons';
 import { lariIcons } from '../../design-system/icons/lariIcons';
 import { LariCopyChip } from '../../design-system/components/LariCopyChip';
 import { toolRiskLabel } from '../../utils/labels';
-import { useFormatters } from '../../hooks/useFormatters';
+import { useShortDateTime } from '../../design-system/components/LariDateTimeCell';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
-import { toolDisplay, toolLabel } from './toolDisplay';
+import { plainToolLabel, toolDisplay } from './toolDisplay';
+import { approveBlockedText } from './approvalsApi';
 import { LariDrawer } from '../../design-system/components/LariDrawer';
 import { LariCodeBlock } from '../../design-system/components/LariCodeBlock';
 import {
@@ -17,14 +18,19 @@ import {
   type BackgroundActionDetail,
   type BackgroundActionStatus,
 } from './backgroundActionsApi';
+import { LariSectionTitle } from '../../design-system/components/LariSectionTitle';
+import { ApprovalSummary } from './ApprovalSummary';
+import { t, msg } from '../../i18n';
+import { agentDisplayName } from '../../utils/agentName';
+import { useFrontendHost } from '../../app/frontend/frontendHostContext';
 
 /** The kind badge that tells a background action from an inline approval. */
 export function BackgroundKindBadge() {
-  return <LariStatusTag status="Background" tone="info" className="approvals-kind-badge" />;
+  return <LariStatusTag status="Background" labels={{ Background: t('Background') }} tone="info" className="approvals-kind-badge" />;
 }
 
 export function BackgroundStatusTag({ status }: { status: BackgroundActionStatus }) {
-  return <LariStatusTag status={status} labels={BACKGROUND_STATUS_LABELS} toneMap={BACKGROUND_STATUS_TONES} />;
+  return <LariStatusTag status={status} labels={{ [status]: t(BACKGROUND_STATUS_LABELS[status]) }} toneMap={BACKGROUND_STATUS_TONES} />;
 }
 
 /**
@@ -52,11 +58,11 @@ export function CopyActionId({ id }: { id: string }) {
       <Button
         type="text"
         size="small"
-        icon={<CopyOutlined />}
-        aria-label={`Copy action id ${id}`}
+        icon={<CopyOutlined aria-hidden />}
+        aria-label={t('Copy action id {id}', { id })}
         onClick={() => void copy()}
       />
-      <span role="status" aria-live="polite" className="sr-only">{copied ? 'Action id copied' : ''}</span>
+      <span role="status" aria-live="polite" className="sr-only">{copied ? t('Action id copied') : ''}</span>
     </span>
   );
 }
@@ -64,19 +70,19 @@ export function CopyActionId({ id }: { id: string }) {
 const InspectIcon = lariIcons.inspect;
 
 const TIMELINE_LABELS: Readonly<Record<string, string>> = {
-  requested: 'Requested',
-  approved: 'Approved',
-  cleared: 'Queued without approval',
-  denied: 'Denied',
-  cancelled: 'Cancelled',
-  started: 'Started',
-  succeeded: 'Succeeded',
-  failed: 'Failed',
-  expired: 'Expired',
+  requested: msg('Requested'),
+  approved: msg('Approved'),
+  cleared: msg('Queued without approval'),
+  denied: msg('Denied'),
+  cancelled: msg('Cancelled'),
+  started: msg('Started'),
+  succeeded: msg('Succeeded'),
+  failed: msg('Failed'),
+  expired: msg('Expired'),
 };
 
 export function timelineLabel(event: string): string {
-  return TIMELINE_LABELS[event] ?? event;
+  return t(TIMELINE_LABELS[event] ?? event);
 }
 
 /**
@@ -107,12 +113,13 @@ export function BackgroundActionDrawer({
   onCancel: (action: BackgroundAction) => void;
   onOpenRun: (runId: string) => void;
 }) {
-  const { formatDate } = useFormatters();
+  const shortDate = useShortDateTime();
+  const nameArgument = useFrontendHost().chat?.nameApprovalArgument;
   const current = detail?.action ?? action;
   const pending = current.status === 'PendingApproval';
   return (
     <LariDrawer
-      title={`Background action: ${toolLabel(current.toolName)}`}
+      title={t('Background action: {tool}', { tool: plainToolLabel(current.toolName) })}
       onClose={onClose}
       width={560}
       footer={current.canCancel || pending ? (
@@ -120,59 +127,65 @@ export function BackgroundActionDrawer({
         <Flex justify="space-between" gap="small" wrap className="approvals-drawer-footer">
           <Flex gap="small" wrap>
             {pending && (
-              <Button danger icon={<CloseOutlined />} disabled={busy} onClick={() => onDeny(current)}>Deny</Button>
+              <Button danger icon={<CloseOutlined aria-hidden />} disabled={busy} onClick={() => onDeny(current)}>{t('Deny')}</Button>
             )}
             {current.canCancel && (
-              <Button danger disabled={busy} onClick={() => onCancel(current)}>Cancel action</Button>
+              <Button danger disabled={busy} onClick={() => onCancel(current)}>{t('Cancel action')}</Button>
             )}
           </Flex>
           {pending && (
             <Button
               type="primary"
-              icon={<CheckOutlined />}
-              disabled={!current.canApprove || busy}
-              title={current.canApprove ? undefined : 'Approving this privileged tool needs the privileged-approval permission.'}
+              icon={<CheckOutlined aria-hidden />}
+              disabled={!(current.canApprove || current.canSelfApproveWithCode) || busy}
+              title={current.canApprove || current.canSelfApproveWithCode ? undefined : approveBlockedText(current)}
               onClick={() => onApprove(current)}
             >
-              Approve
+              {t('Approve')}
             </Button>
           )}
         </Flex>
       ) : undefined}
     >
-      <Flex vertical gap="middle" aria-label="Background action detail" role="region">
+      <Flex vertical gap="middle" aria-label={t('Background action detail')} role="region">
         <Flex gap="small" wrap align="center">
           <BackgroundKindBadge />
           <BackgroundStatusTag status={current.status} />
-          {current.requiresPrivilege && <LariStatusTag status="Privileged" tone="warning" />}
-          <Button type="link" size="small" icon={<InspectIcon />} onClick={() => onOpenRun(current.runId)}>View trace</Button>
+          {current.requiresPrivilege && <LariStatusTag status="Privileged" labels={{ Privileged: t('Privileged') }} tone="warning" />}
+          <Button type="link" size="small" icon={<InspectIcon aria-hidden />} onClick={() => onOpenRun(current.runId)}>{t('View trace')}</Button>
         </Flex>
         <CopyActionId id={current.id} />
         {loadError && <Alert type="warning" showIcon title={loadError} />}
         <Descriptions column={1} size="small" bordered>
-          <Descriptions.Item label="Tool">
+          <Descriptions.Item label={t('Tool')}>
             <Flex vertical gap={4} align="flex-start">
-              <span>{toolDisplay(current.toolName).label}</span>
-              {toolDisplay(current.toolName).isFriendly && <LariCopyChip value={current.toolName} label="tool id" />}
+              <span>{plainToolLabel(current.toolName)}</span>
+              {toolDisplay(current.toolName).isFriendly && <LariCopyChip value={current.toolName} label={t('tool id')} />}
             </Flex>
           </Descriptions.Item>
-          <Descriptions.Item label="Risk">{current.risk ? toolRiskLabel(current.risk) : '—'}</Descriptions.Item>
-          <Descriptions.Item label="Arguments">
-            <span className="lari-u-white-space-pre-wrap lari-u-overflow-wrap-anywhere">{current.argumentsSummary || '—'}</span>
+          <Descriptions.Item label={t('Risk')}>{current.risk ? t(toolRiskLabel(current.risk)) : '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('Arguments')}>
+            <ApprovalSummary
+              arguments={current.arguments}
+              summary={current.argumentsSummary}
+              truncated={current.argumentsTruncated}
+              truncatedFields={current.argumentsTruncatedFields}
+              nameValue={nameArgument ? (key, value) => nameArgument({ toolName: current.toolName, key, value }) : undefined}
+            />
           </Descriptions.Item>
-          <Descriptions.Item label="Agent">{current.agentName || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Requested by">{userName(current.requestedBy)}</Descriptions.Item>
-          <Descriptions.Item label="Requested">{formatDate(current.requestedAt)}</Descriptions.Item>
+          <Descriptions.Item label={t('Agent')}>{agentDisplayName(current.agentName) || '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('Requested by')}>{current.requestedByName || userName(current.requestedBy)}</Descriptions.Item>
+          <Descriptions.Item label={t('Requested')}>{shortDate(current.requestedAt)}</Descriptions.Item>
           {pending && current.expiresAt && (
-            <Descriptions.Item label="Expires">{formatDate(current.expiresAt)}</Descriptions.Item>
+            <Descriptions.Item label={t('Expires')}>{shortDate(current.expiresAt)}</Descriptions.Item>
           )}
-          <Descriptions.Item label="Decided by">{current.decidedBy ? userName(current.decidedBy) : '—'}</Descriptions.Item>
-          <Descriptions.Item label="Decision reason">{current.decisionReason || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Attempts">{current.attempts}</Descriptions.Item>
+          <Descriptions.Item label={t('Decided by')}>{current.decidedBy ? current.decidedByName || userName(current.decidedBy) : '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('Decision reason')}>{current.decisionReason || '—'}</Descriptions.Item>
+          <Descriptions.Item label={t('Attempts')}>{current.attempts}</Descriptions.Item>
         </Descriptions>
 
         <div>
-          <Typography.Title level={5}>Timeline</Typography.Title>
+          <LariSectionTitle>{t('Timeline')}</LariSectionTitle>
           {detail ? (
             <Timeline
               items={detail.timeline.map((entry) => ({
@@ -180,23 +193,23 @@ export function BackgroundActionDrawer({
                   <Flex vertical>
                     <Typography.Text strong>{timelineLabel(entry.event)}</Typography.Text>
                     <Typography.Text type="secondary">
-                      {formatDate(entry.at)}{entry.by ? ` · ${userName(entry.by)}` : ''}
+                      {shortDate(entry.at)}{entry.by ? ` · ${userName(entry.by)}` : ''}
                     </Typography.Text>
                     {entry.detail && <Typography.Text className="lari-u-overflow-wrap-anywhere">{entry.detail}</Typography.Text>}
                   </Flex>
                 ),
               }))}
             />
-          ) : loadError ? null : <LariLoader variant="inline" hiddenLabel="Loading timeline" />}
+          ) : loadError ? null : <LariLoader variant="inline" hiddenLabel={t('Loading timeline')} />}
         </div>
 
         {current.result && (
           <div>
-            <LariCodeBlock label="Result" code={current.result} className="lari-u-white-space-pre-wrap lari-u-overflow-wrap-anywhere" />
+            <LariCodeBlock label={t('Result')} code={current.result} className="lari-u-white-space-pre-wrap lari-u-overflow-wrap-anywhere" />
             {(current.resultTruncated || current.resultReference) && (
               <Typography.Text type="secondary">
-                The result is shortened and masked for display.
-                {current.resultReference ? ` The full output is kept at ${current.resultReference}.` : ''}
+                {t('The result is shortened and masked for display.')}
+                {current.resultReference ? ` ${t('The full output is kept at {reference}.', { reference: current.resultReference })}` : ''}
               </Typography.Text>
             )}
           </div>
@@ -205,7 +218,7 @@ export function BackgroundActionDrawer({
           <Alert
             type="error"
             showIcon
-            title={current.errorCode ? `Error (${current.errorCode})` : 'Error'}
+            title={current.errorCode ? t('Error ({code})', { code: current.errorCode }) : t('Error')}
             description={<span className="lari-u-white-space-pre-wrap lari-u-overflow-wrap-anywhere">{current.error}</span>}
           />
         )}

@@ -133,7 +133,7 @@ export function GraphToolbar({ labels, search, onSearch, filterCount, filterPane
       />
       <Popover trigger="click" placement="bottomLeft" title={labels.filtersTitle} content={filterPanel} destroyOnHidden={false}>
         <Badge count={filterCount} size="small" offset={[-4, 4]}>
-          <Button icon={<FilterOutlined />} aria-label={filterCount > 0 ? `${labels.filters} (${filterCount})` : labels.filters}>{labels.filters}</Button>
+          <Button icon={<FilterOutlined aria-hidden />} aria-label={filterCount > 0 ? `${labels.filters} (${filterCount})` : labels.filters}>{labels.filters}</Button>
         </Badge>
       </Popover>
       <Segmented<GraphViewMode>
@@ -152,9 +152,9 @@ export function GraphToolbar({ labels, search, onSearch, filterCount, filterPane
             options={[{ value: 'force', label: labels.layoutForce }, { value: 'clusters', label: labels.layoutClusters }]}
           />
           <span className="lari-graph-toolbar__zoom" role="group" aria-label={labels.fit}>
-            <Tooltip title={labels.zoomOut}><Button icon={<ZoomOutOutlined />} aria-label={labels.zoomOut} onClick={onZoomOut} /></Tooltip>
-            <Tooltip title={labels.zoomIn}><Button icon={<ZoomInOutlined />} aria-label={labels.zoomIn} onClick={onZoomIn} /></Tooltip>
-            <Tooltip title={labels.fit}><Button icon={<FullscreenOutlined />} aria-label={labels.fit} onClick={onFit} /></Tooltip>
+            <Tooltip title={labels.zoomOut}><Button icon={<ZoomOutOutlined aria-hidden />} aria-label={labels.zoomOut} onClick={onZoomOut} /></Tooltip>
+            <Tooltip title={labels.zoomIn}><Button icon={<ZoomInOutlined aria-hidden />} aria-label={labels.zoomIn} onClick={onZoomIn} /></Tooltip>
+            <Tooltip title={labels.fit}><Button icon={<FullscreenOutlined aria-hidden />} aria-label={labels.fit} onClick={onFit} /></Tooltip>
           </span>
         </>
       ) : null}

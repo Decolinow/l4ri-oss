@@ -19,7 +19,10 @@ public sealed class ZAIPricingProviderTests
         var all = (await provider.GetAllPricingAsync(TestContext.Current.CancellationToken))
             .ToDictionary(item => item.ModelName, StringComparer.OrdinalIgnoreCase);
 
-        Assert.Equal(22, all.Count);
+        Assert.Equal(23, all.Count);
+        Assert.Equal((1.4m, 4.4m, 0.26m, 0m),
+            (all["glm-5.4"].PricePer1MInput, all["glm-5.4"].PricePer1MOutput,
+                all["glm-5.4"].PricePer1MCacheRead, all["glm-5.4"].PricePer1MCacheWrite));
         Assert.Equal((1.4m, 4.4m, 0.26m, 0m),
             (all["glm-5.3"].PricePer1MInput, all["glm-5.3"].PricePer1MOutput,
                 all["glm-5.3"].PricePer1MCacheRead, all["glm-5.3"].PricePer1MCacheWrite));

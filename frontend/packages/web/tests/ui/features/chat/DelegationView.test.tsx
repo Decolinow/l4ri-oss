@@ -101,6 +101,6 @@ describe('DelegationView', () => {
     render(<DelegationView item={item} isStreaming={false} toolCalls={[call]} onApproveTool={onApproveTool} />);
     fireEvent.click(screen.getByRole('button', { name: /approve/i }));
 
-    expect(onApproveTool).toHaveBeenCalledWith(call, true);
+    expect(onApproveTool).toHaveBeenCalledWith(call, true, undefined);
   });
 });

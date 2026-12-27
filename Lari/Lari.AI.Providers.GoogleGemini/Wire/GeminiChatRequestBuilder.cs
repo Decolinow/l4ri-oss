@@ -422,7 +422,7 @@ internal static class GeminiChatRequestBuilder
             var declaration = new Dictionary<string, object?> { ["name"] = function.Name, ["description"] = function.Description };
             if (function.JsonSchema.ValueKind == JsonValueKind.Object && HasProperties(function.JsonSchema))
             {
-                declaration["parametersJsonSchema"] = function.JsonSchema;
+                declaration["parametersJsonSchema"] = ProviderSafeSchema.Sanitize(function.JsonSchema, ProviderSchemaDialect.Gemini);
             }
 
             declarations.Add(declaration);

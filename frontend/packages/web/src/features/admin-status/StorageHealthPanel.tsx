@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Flex, Segmented, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useApiRequest } from '../../hooks/useApiRequest';
-import { useFormatters } from '../../hooks/useFormatters';
-import { LariLoading } from '../../design-system/components/LariLoading';
+import { useAdminFormatters } from '../../hooks/useFormatters';
+import { LariLoader } from '../../design-system/components/LariLoader';
 import { LariTechnicalDetails } from '../../design-system/components/LariTechnicalDetails';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { AdminLoadFailure, useLoadFailure } from '../admin/loadFailure';
 import type { StorageSourceCard as StorageSourceCardData, StorageStatusReport, SystemStatusHealthItem, SystemStatusReport } from '../../types';
 import { StorageSourceCard } from './StorageSourceCard';
+import { t } from '../../i18n';
 
 const STORAGE_PATH = '/api/admin/system/storage';
 
@@ -42,7 +43,7 @@ function mergeServices(report: StorageStatusReport): StorageService[] {
  */
 export default function StorageHealthPanel() {
   const requestJson = useApiRequest();
-  const { formatDate } = useFormatters();
+  const { formatDate } = useAdminFormatters();
   const loadFailure = useLoadFailure();
   const [report, setReport] = useState<StorageStatusReport | null>(null);
   const [health, setHealth] = useState<SystemStatusHealthItem[]>([]);
@@ -80,18 +81,18 @@ export default function StorageHealthPanel() {
     try {
       setReport(await requestJson(`${STORAGE_PATH}/refresh`, { method: 'POST' }) as StorageStatusReport);
     } catch (error) {
-      setRefreshError(error instanceof Error && error.message ? error.message : 'The storage figures could not be refreshed.');
+      setRefreshError(error instanceof Error && error.message ? error.message : t('The storage figures could not be refreshed.'));
     } finally {
       setRefreshing(false);
     }
   };
 
   if (loadFailure.failure) {
-    return <AdminLoadFailure error={loadFailure.failure.error} subject="Storage and health" onRetry={loadFailure.retry} />;
+    return <AdminLoadFailure error={loadFailure.failure.error} subject={t('Storage and health')} onRetry={loadFailure.retry} />;
   }
 
   if (!report) {
-    return <LariLoading label="Loading storage and health..." />;
+    return <LariLoader variant="page" delayMs={0} label={t('Loading storage and health...')} />;
   }
 
   const when = (iso: string) => formatDate(iso, 'datetime', undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -104,28 +105,28 @@ export default function StorageHealthPanel() {
     <Flex vertical gap="large" data-testid="storage-health">
       <Flex justify="space-between" align="center" gap="small" wrap>
         <Typography.Text type="secondary" data-testid="storage-as-of">
-          {`As of ${when(report.asOf)}. The figures are kept for ${Math.round(report.cacheSeconds / 60)} minutes.`}
+          {t('As of {date}. The figures are kept for {minutes} minutes.', { date: when(report.asOf), minutes: Math.round(report.cacheSeconds / 60) })}
         </Typography.Text>
         <Button
-          icon={<ReloadOutlined />}
+          icon={<ReloadOutlined aria-hidden />}
           onClick={() => void refresh()}
           loading={refreshing}
           disabled={!refreshAllowed}
-          title={refreshAllowed ? undefined : `Available again at ${when(report.refreshAllowedAt)}`}
+          title={refreshAllowed ? undefined : t('Available again at {date}', { date: when(report.refreshAllowedAt) })}
         >
-          Refresh
+          {t('Refresh')}
         </Button>
       </Flex>
       {refreshError && <LariAlert tone="warning" onDismiss={() => setRefreshError(null)}>{refreshError}</LariAlert>}
 
       {services.length === 0 ? (
-        <Typography.Text type="secondary">No storage figures to show.</Typography.Text>
+        <Typography.Text type="secondary">{t('No storage figures to show.')}</Typography.Text>
       ) : (
         <Flex vertical gap="middle">
           <Segmented
             block
             className="lari-storage-services"
-            aria-label="Storage service"
+            aria-label={t('Storage service')}
             value={activeService}
             onChange={(value) => setSelectedService(String(value))}
             options={services.map((service) => ({ value: service.key, label: service.name }))}
@@ -142,9 +143,9 @@ export default function StorageHealthPanel() {
       {!report.host && (
         <div data-testid="storage-restricted">
           <Typography.Text type="secondary">
-            Database sizes, Redis memory, disk and object storage are install-wide figures: they are shown only to administrators with the platform permission.
+            {t('Database sizes, Redis memory, disk and object storage are install-wide figures: they are shown only to administrators with the platform permission.')}
           </Typography.Text>
-          <LariTechnicalDetails>Permission: <code>lari.platform.view</code></LariTechnicalDetails>
+          <LariTechnicalDetails>{t('Permission:')} <code>lari.platform.view</code></LariTechnicalDetails>
         </div>
       )}
     </Flex>

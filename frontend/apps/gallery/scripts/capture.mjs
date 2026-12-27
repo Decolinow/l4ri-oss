@@ -8,7 +8,7 @@
  *
  * The browser comes from --chrome, LARI_CHROME_PATH or CHROME_PATH, otherwise a system Chrome in a standard location.
  * With --strict the exit code is 1 when any section logs a console error or overflows horizontally at mobile width.
- * Nothing is written outside <outDir>; the images are meant to be CI artifacts, not committed baselines.
+ * Nothing is written outside <outDir>. compare.mjs checks these images against the approved ones in baselines/.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -95,7 +95,8 @@ const base = `http://127.0.0.1:${options.port}/`;
 const browser = await chromium.launch({ executablePath: findChrome(options.chrome), args: ['--no-sandbox'] });
 
 async function newContext(variant) {
-  const context = await browser.newContext({ viewport: variant.viewport, colorScheme: variant.theme, deviceScaleFactor: 1, isMobile: variant.mobile, hasTouch: variant.mobile });
+  const context = await browser.newContext({ viewport: variant.viewport, colorScheme: variant.theme, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', isMobile: variant.mobile, hasTouch: variant.mobile });
+  await context.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
   await context.addInitScript((theme) => { try { localStorage.setItem('lari.theme-mode', theme); } catch { /* storage unavailable */ } }, variant.theme);
   return context;
 }
@@ -129,7 +130,7 @@ for (const variant of variants) {
     const entry = { variant: variant.name, section: id, file: `${variant.name}/${id}.png`, consoleErrors: [], horizontalOverflow: null, error: null };
     try {
       const page = await openSection(context, id, errors);
-      await page.screenshot({ path: path.join(directory, `${id}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(directory, `${id}.png`), fullPage: true, animations: 'disabled', caret: 'hide' });
       const dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
       if (dimensions.scroll > dimensions.client + 1) entry.horizontalOverflow = `scrollWidth ${dimensions.scroll} > clientWidth ${dimensions.client}`;
       await page.close();

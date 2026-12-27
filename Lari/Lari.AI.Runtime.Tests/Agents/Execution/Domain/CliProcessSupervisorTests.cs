@@ -183,6 +183,45 @@ public sealed class CliProcessSupervisorTests
     }
 
     [Fact]
+    public async Task AChildThatOutlivesItsParentIsKilledWhenTheRunEnds_OnWindows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses a Windows job object; POSIX is covered by the process-tree test.");
+        var folder = Directory.CreateTempSubdirectory("lari-cli-orphan-");
+        try
+        {
+            // The grandchild says it started, waits about seven seconds and then says it is still alive. It is told apart by these
+            // files and not by a process name, which other tests (and other programs) share.
+            var ping = Path.Combine(Environment.SystemDirectory, "ping.exe");
+            File.WriteAllLines(Path.Combine(folder.FullName, "child.cmd"),
+            [
+                "@echo off",
+                "echo x> started.txt",
+                $"\"{ping}\" -n 8 127.0.0.1 > nul",
+                "echo x> survived.txt",
+            ]);
+            var supervisor = new CliProcessSupervisor();
+            var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
+            // cmd exits at once; the script it starts inherits the output pipe, so the run waits for it until the timeout.
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => supervisor.RunAsync(
+                cmd, ["/c", "start", "/b", "cmd", "/c", ".\\child.cmd"], folder.FullName,
+                FakeCli.Environment(), string.Empty,
+                (_, _) => ValueTask.CompletedTask,
+                TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken));
+
+            Assert.True(File.Exists(Path.Combine(folder.FullName, "started.txt")), "The grandchild never started.");
+            // Past the moment a grandchild that was left running would have written its second file.
+            await Task.Delay(TimeSpan.FromSeconds(7), TestContext.Current.CancellationToken);
+            Assert.False(File.Exists(Path.Combine(folder.FullName, "survived.txt")), "The grandchild outlived the run.");
+        }
+        finally
+        {
+            try { folder.Delete(recursive: true); }
+            catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task RunnerSkipsAMalformedLineAndStillCompletes()
     {
         var runner = new CliExecutionRunner(new CliProcessSupervisor());
@@ -327,13 +366,92 @@ public sealed class CliProcessSupervisorTests
         var runner = new CliExecutionRunner(new CliProcessSupervisor());
         var (executable, arguments) = FakeCli.Lines(
             "{\"type\":\"text\",\"timestamp\":1,\"sessionID\":\"ses_1\",\"part\":{\"id\":\"prt_2\",\"sessionID\":\"ses_1\",\"messageID\":\"msg_1\",\"type\":\"text\",\"text\":\"PON\",\"time\":{\"start\":1,\"end\":2}}}",
-            "{\"type\":\"step_finish\",\"timestamp\":3,\"sessionID\":\"ses_1\",\"part\":{\"id\":\"prt_3\",\"type\":\"step-finish\",\"reason\":\"length\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":9,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}}");
+            "{\"type\":\"step_finish\",\"timestamp\":3,\"sessionID\":\"ses_1\",\"part\":{\"id\":\"prt_3\",\"type\":\"step-finish\",\"reason\":\"content-filter\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":9,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}}");
 
         var error = await Assert.ThrowsAsync<LariException>(() => runner.RunAsync(
             AgentExecutionKinds.OpenCode, executable, arguments, Path.GetTempPath(), FakeCli.Environment(), "prompt",
             (_, _) => ValueTask.CompletedTask, TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
 
-        Assert.Contains("finish_length", error.Message);
+        Assert.Contains("finish_content-filter", error.Message);
+    }
+
+    private static async Task<CliExecutionResult> RunLinesAsync(string kind, params string[] lines)
+    {
+        var (executable, arguments) = FakeCli.Lines(lines);
+        return await new CliExecutionRunner(new CliProcessSupervisor()).RunAsync(
+            kind, executable, arguments, Path.GetTempPath(), FakeCli.Environment(), "prompt",
+            (_, _) => ValueTask.CompletedTask, TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+    }
+
+    private static string ClaudeStop(string reason, string? parent = null) =>
+        "{\"type\":\"stream_event\",\"parent_tool_use_id\":" + (parent is null ? "null" : "\"" + parent + "\"")
+        + ",\"event\":{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"" + reason + "\"},\"usage\":{\"output_tokens\":9}}}";
+
+    private static string ClaudeResult(string? stopReason) =>
+        "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"half\""
+        + (stopReason is null ? string.Empty : ",\"stop_reason\":\"" + stopReason + "\"") + "}";
+
+    [Fact]
+    public async Task ClaudeCodeAnswerStoppedAtTheOutputLimitIsReportedAsCutOff()
+    {
+        Assert.Equal("length", (await RunLinesAsync(AgentExecutionKinds.ClaudeCode, ClaudeStop("max_tokens"), ClaudeResult(null))).FinishReason);
+        Assert.Equal("length", (await RunLinesAsync(AgentExecutionKinds.ClaudeCode, ClaudeResult("max_tokens"))).FinishReason);
+        // A later message that finished replaces the earlier cut, and a subagent's stop is not the answer's.
+        Assert.Null((await RunLinesAsync(AgentExecutionKinds.ClaudeCode,
+            ClaudeStop("max_tokens"), ClaudeStop("end_turn"), ClaudeResult(null))).FinishReason);
+        Assert.Null((await RunLinesAsync(AgentExecutionKinds.ClaudeCode,
+            ClaudeStop("max_tokens", "toolu_1"), ClaudeResult("end_turn"))).FinishReason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenCodeStepStoppedAtTheOutputLimitCompletesAsCutOff(bool withText)
+    {
+        string[] text = withText
+            ? ["{\"type\":\"text\",\"sessionID\":\"ses_1\",\"part\":{\"id\":\"prt_2\",\"type\":\"text\",\"text\":\"PON\"}}"]
+            : [];
+
+        var result = await RunLinesAsync(AgentExecutionKinds.OpenCode,
+            [.. text, "{\"type\":\"step_finish\",\"sessionID\":\"ses_1\",\"part\":{\"id\":\"prt_3\",\"type\":\"step-finish\",\"reason\":\"length\"}}"]);
+
+        Assert.Equal("length", result.FinishReason);
+        Assert.Equal(withText ? "PON" : string.Empty, result.Output);
+    }
+
+    [Theory]
+    [InlineData("half an ans", "max_tokens")]
+    [InlineData("", "max_tokens")]
+    [InlineData("the whole answer", "end_turn")]
+    public async Task RuntimeReportsHowACliAnswerStopped(string answer, string stopReason)
+    {
+        var (executable, arguments) = FakeCli.Lines(
+            "{\"type\":\"result\",\"is_error\":false,\"result\":\"" + answer + "\",\"stop_reason\":\"" + stopReason + "\"}");
+        var plan = new CliExecutionPlan(executable, arguments,
+            Path.GetTempPath(), FakeCli.Environment(), "prompt", TimeSpan.FromSeconds(15));
+        var backend = new CliAgentExecutionBackend(AgentExecutionKinds.ClaudeCode,
+            new CliExecutionRunner(new CliProcessSupervisor()), new TestPlanResolver(plan));
+        var agent = AgentDefinitions.CreateDefault("Agent", "test") with { ExecutionKind = AgentExecutionKinds.ClaudeCode };
+        var registry = new InMemoryAgentRegistry();
+        registry.Register(agent);
+        var runtime = new InMemoryAgentRuntime(agentRegistry: registry, runStore: new InMemoryRunStore(), executionBackends: [backend]);
+
+        var events = await runtime.RunAsync(new AgentRunRequest(agent.Id, "prompt") { TenantId = "tenant-1" },
+            TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
+
+        var cut = stopReason == "max_tokens";
+        var last = events[^1];
+        Assert.Equal(cut ? "length" : null, last.FinishReason);
+        if (cut && answer.Length == 0)
+        {
+            Assert.Equal(AgentRunEventType.RunFailed, last.Type);
+            Assert.Equal(new AgentRunError("output_limit_reached", Retryable: false), last.Error);
+        }
+        else
+        {
+            Assert.Equal(AgentRunEventType.RunCompleted, last.Type);
+            Assert.Equal(cut, System.Text.Json.JsonSerializer.SerializeToElement(last.Data).GetProperty("outputTruncated").GetBoolean());
+        }
     }
 
     // Observed on Windows 11: the shim printed [--tools][][{\"a\":\"b] for these arguments, so the quotes of the JSON argument

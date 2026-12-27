@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../../i18n';
 import { Input, Select } from 'antd';
 import type { ChatClientOption } from '../admin/ChatClientSelect';
 
@@ -40,9 +41,9 @@ export function RagEmbeddingModuleSelect({
       classNames={{ popup: { root: 'rag-embedding-select-popup' } }}
       popupMatchSelectWidth={false}
       placement="bottomLeft"
-      placeholder="Host default"
+      placeholder={t('Server default')}
       value={value || undefined}
-      options={value && !known ? [{ value, label: `${value} (not enabled)` }, ...options] : options}
+      options={value && !known ? [{ value, label: t('{name} (not enabled)', { name: value }) }, ...options] : options}
       onChange={(next) => onChange(next ?? null)}
     />
   );

@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Lari.AI.Providers.VoiceStudio.Configuration;
@@ -116,7 +117,7 @@ internal sealed class VoiceStudioHttpTransport(VoiceStudioOptions options, HttpC
         }
 
         var errorBytes = await ReadBoundedAsync(response.Content, MaxErrorBytes, cancellationToken).ConfigureAwait(false);
-        var detail = ExtractError(errorBytes);
+        var detail = ExtractError(errorBytes) is { } text ? OutboundHttp.Redact(text, options.ApiKey) : null;
         throw new VoiceStudioException(
             string.IsNullOrWhiteSpace(detail)
                 ? $"VoiceStudio returned HTTP {(int)response.StatusCode}."

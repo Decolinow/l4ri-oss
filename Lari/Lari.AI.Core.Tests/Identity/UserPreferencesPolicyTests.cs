@@ -11,13 +11,28 @@ public sealed class UserPreferencesPolicyTests
         var document = new Dictionary<string, string?>
         {
             ["theme"] = "system",
+            ["language"] = "pt-BR",
             ["density"] = "default",
             ["chatDisplayMode"] = "default",
             ["messageTextSize"] = "default",
             ["motion"] = "system",
             ["sendMode"] = "enter",
             ["locale"] = "tenant",
-            ["timeZone"] = "tenant"
+            ["timeZone"] = "tenant",
+            ["whatsappNoticeApprovals"] = "on",
+            ["whatsappNoticeReviews"] = "on",
+            ["whatsappNoticeSpend"] = "on",
+            ["whatsappNoticeVideos"] = "on",
+            ["whatsappNoticeVideoReady"] = "off",
+            ["whatsappNoticeDigest"] = "on",
+            ["whatsappNoticeFailures"] = "on",
+            ["whatsappQuietHours"] = "on",
+            ["whatsappQuietStart"] = "22",
+            ["whatsappQuietEnd"] = "7",
+            ["consoleNoticeApprovals"] = "on",
+            ["consoleNoticeFailures"] = "on",
+            ["consoleNoticeVideoReady"] = "on",
+            ["memoryPaused"] = "off"
         };
 
         Assert.Null(UserPreferencesPolicy.Validate(document));
@@ -32,6 +47,7 @@ public sealed class UserPreferencesPolicyTests
     [InlineData("locale", "ja-JP")]
     [InlineData("locale", "pt-PT")]
     [InlineData("theme", "dark")]
+    [InlineData("language", "en-US")]
     [InlineData("sendMode", "modifier")]
     [InlineData("timeZone", "browser")]
     public void Validate_AcceptsTheDocumentedValues(string key, string value)
@@ -39,6 +55,7 @@ public sealed class UserPreferencesPolicyTests
 
     [Theory]
     [InlineData("theme", "purple")]
+    [InlineData("language", "fr-FR")]
     [InlineData("theme", "Dark")]
     [InlineData("density", "")]
     [InlineData("locale", "xx-XX")]

@@ -19,7 +19,7 @@ test('the committed rule files are exactly what the generator writes', () => {
 test('the alert definitions pass the lint and every expression passes the metric and label check', () => {
   assert.deepEqual(lintAlerts(alertDefinitions), []);
   assert.deepEqual(checkRuleExpressions({ inventory }), []);
-  assert.equal(alertDefinitions.length, 37, "the spec lists 22 rules in section 6 plus the four access cache rules, the memory graph rules and the memory retrieval rules");
+  assert.equal(alertDefinitions.length, 39, "the spec lists 22 rules in section 6 plus the four access cache rules, the memory graph rules and the memory retrieval rules");
 });
 
 test('the lint rejects a rule without a duration, severity, summary or runbook, a duplicate and a name without the prefix', () => {
@@ -36,10 +36,10 @@ test('the lint rejects a rule without a duration, severity, summary or runbook, 
 });
 
 test('gating: an alert is generated only when its metrics exist, and flipping the inventory or enabling a source brings it back', () => {
-  // The rule file is built with the dashboard sources, which include the opt-in kubelet and kube-state-metrics: all 37 rules are generated.
+  // The rule file is built with the dashboard sources, which include the opt-in kubelet and kube-state-metrics: all 39 rules are generated.
   // A build without those two sources drops exactly the two infrastructure rules that read them.
   const { generated, skipped } = alertsFor({ inventory });
-  assert.equal(generated.length, 37);
+  assert.equal(generated.length, 39);
   assert.deepEqual(skipped, []);
   assert.deepEqual(alertsFor({ inventory, sources: inventory.doc.defaultSources.filter((source) => source !== 'kubelet' && source !== 'kube-state-metrics') }).skipped.map((rule) => rule.alert).sort(), ['LariContainerRestarting', 'LariVolumeNearlyFull']);
   assert.ok(generated.some((rule) => rule.alert === 'LariApprovalOrActionStuck'), 'the approval and background action gauge exists');
@@ -56,7 +56,7 @@ test('gating: an alert is generated only when its metrics exist, and flipping th
   const withSources = alertsFor({ inventory, sources: [...inventory.doc.defaultSources, 'kubelet', 'kube-state-metrics'] });
   assert.ok(withSources.generated.some((rule) => rule.alert === 'LariContainerRestarting') && withSources.generated.some((rule) => rule.alert === 'LariVolumeNearlyFull'));
   const text = renderAlerts({ inventory });
-  assert.equal((text.match(/- alert: /g) ?? []).length, 37);
+  assert.equal((text.match(/- alert: /g) ?? []).length, 39);
   assert.ok(text.includes('LariDependencyDown'));
 });
 
@@ -64,7 +64,7 @@ test('the rendered alerts keep the Prometheus label templates, one severity each
   const text = read('helm', 'l4ri-app', 'files', 'observability', 'alerts', 'lari-alerts.yaml');
   assert.ok(text.includes('{{ $labels.service }}'));
   const blocks = text.split('      - alert: ').slice(1);
-  assert.equal(blocks.length, 37);
+  assert.equal(blocks.length, 39);
   for (const block of blocks) {
     const name = block.split('\n')[0];
     assert.match(block, /severity: (info|warning|critical)\n/, name);
@@ -73,7 +73,7 @@ test('the rendered alerts keep the Prometheus label templates, one severity each
     const immediate = alertDefinitions.find((rule) => rule.alert === name).immediate;
     assert.equal(/\n {8}for: \d+[mh]\n/.test(block), !immediate, `${name}: for`);
   }
-  assert.deepEqual(alertDefinitions.filter((rule) => rule.immediate).map((rule) => rule.alert).sort(), ['LariAccessCacheInvalidationFailing', 'LariAccessCacheTamper', 'LariBudgetExceededBurst', 'LariContainerOomKilled', 'LariContainerRestarting', 'LariLedgerRowLost', 'LariRagIngestFailing', 'LariRedactionFailing']);
+  assert.deepEqual(alertDefinitions.filter((rule) => rule.immediate).map((rule) => rule.alert).sort(), ['LariAccessCacheInvalidationFailing', 'LariAccessCacheTamper', 'LariBudgetExceededBurst', 'LariBudgetHoldFallbackDurable', 'LariBudgetHoldFallbackLocal', 'LariContainerOomKilled', 'LariContainerRestarting', 'LariLedgerRowLost', 'LariRagIngestFailing', 'LariRedactionFailing']);
 });
 
 test('the recording rules are the series the Rightsizing dashboard reads, with the spec names', () => {

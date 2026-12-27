@@ -1,3 +1,4 @@
+using Lari.AI.Core.Identity.Ports;
 using System.Text.RegularExpressions;
 using Lari.AI.Core.BackgroundActions.Domain;
 using Lari.AI.Core.BackgroundActions.Ports;
@@ -17,7 +18,8 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
     private const string CollectionName = "background_actions";
     private const string GateCollectionName = "background_action_gates";
     private static readonly TimeSpan GateLease = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan GateWait = TimeSpan.FromSeconds(2);
+    // Longer than the lease, so a crashed holder delays the callers behind it instead of failing them, and parallel creations queue.
+    private static readonly TimeSpan GateWait = TimeSpan.FromSeconds(15);
     private readonly IMongoCollection<BackgroundAction> _actions;
     private readonly IMongoCollection<BsonDocument> _gates;
 
@@ -27,6 +29,27 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
     {
         _actions = database.GetCollection<BackgroundAction>(CollectionName);
         _gates = database.GetCollection<BsonDocument>(GateCollectionName);
+    }
+
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Binds a store that also keeps the display names the people have in <paramref name="users"/>.</summary>
+    /// <param name="database">The Mongo database that owns the collections.</param>
+    /// <param name="users">Where the display names are read from.</param>
+    public MongoBackgroundActionStore(IMongoDatabase database, IUserAccessStore users) : this(database) => _users = users;
+
+    /// <inheritdoc/>
+    public async ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<BackgroundAction>.Filter;
+        var update = Builders<BackgroundAction>.Update;
+        var requested = await _actions.UpdateManyAsync(
+            filter.Eq(a => a.TenantId, tenantId) & filter.Eq(a => a.UserId, userId) & filter.Ne(a => a.UserName, null),
+            update.Set(a => a.UserName, null), cancellationToken: cancellationToken).ConfigureAwait(false);
+        var decided = await _actions.UpdateManyAsync(
+            filter.Eq(a => a.TenantId, tenantId) & filter.Eq(a => a.DecidedBy, userId) & filter.Ne(a => a.DecidedByName, null),
+            update.Set(a => a.DecidedByName, null), cancellationToken: cancellationToken).ConfigureAwait(false);
+        return requested.ModifiedCount + decided.ModifiedCount;
     }
 
     /// <inheritdoc/>
@@ -77,7 +100,7 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
     /// <summary>
     /// Counts and inserts inside a per-tenant gate: the bundled MongoDB is a single node without a replica set, so there are no
     /// multi-document transactions. The gate is a document <c>{ _id: tenant, token, expiresAt }</c> taken by a conditional upsert (free or
-    /// lapsed), retried with jitter for up to two seconds and leased for five, so a crashed holder blocks the tenant for at most the lease.
+    /// lapsed), retried with jitter for up to fifteen seconds and leased for five, so a crashed holder blocks the tenant for at most the lease.
     /// </summary>
     public async ValueTask<BackgroundActionAdmission> CreateWithinLimitsAsync(
         BackgroundAction action, BackgroundActionLimits limits, CancellationToken cancellationToken = default)
@@ -118,7 +141,8 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
                 return new BackgroundActionAdmission(action, false, BackgroundActionLimit.PendingPerUser);
             }
 
-            var stored = Canonical(action) with { Version = 1 };
+            action = await action.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
+        var stored = Canonical(action) with { Version = 1 };
             await _actions.InsertOneAsync(stored, null, cancellationToken).ConfigureAwait(false);
             return new BackgroundActionAdmission(stored, true, BackgroundActionLimit.None);
         }
@@ -176,6 +200,7 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
         BackgroundAction action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
+        action = await action.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
         var stored = Canonical(action) with { Version = 1 };
         try
         {
@@ -306,6 +331,7 @@ public sealed class MongoBackgroundActionStore : IBackgroundActionStore, IMongoC
     public async ValueTask<BackgroundAction?> TryUpdateAsync(BackgroundAction next, long expectedVersion, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(next);
+        next = await next.WithActorNamesAsync(_users, cancellationToken).ConfigureAwait(false);
         var stored = Canonical(next) with { Version = expectedVersion + 1 };
         var result = await _actions.ReplaceOneAsync(
             a => a.Id == next.Id && a.TenantId == next.TenantId && a.Version == expectedVersion,

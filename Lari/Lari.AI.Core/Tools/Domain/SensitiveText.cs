@@ -17,15 +17,30 @@ public static partial class SensitiveText
     public const int DefaultMaxSummaryLength = 400;
     private const int MaxValueLength = 80;
 
-    [GeneratedRegex("pass(word|wd)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|cookie|bearer|signature", RegexOptions.IgnoreCase)]
-    private static partial Regex SensitiveName();
+    // A name is split into words ("apiKey", "X-Api-Key", "DB_PASSWORD" and "sasToken" each become their words) and a word is matched
+    // whole, so that "passage", "bypass", "keyword", "spinner" and "author" are not taken for secrets.
+    [GeneratedRegex(@"[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")]
+    private static partial Regex NameWordBoundary();
+
+    private static readonly HashSet<string> SensitiveWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pass", "password", "passwords", "passwd", "pwd", "passphrase", "secret", "secrets", "token", "tokens", "apikey", "accesskey",
+        "accountkey", "privatekey", "secretkey", "sharedaccesskey", "authorization", "auth", "credential", "credentials", "cookie",
+        "cookies", "bearer", "signature", "connectionstring", "dsn", "sas", "otp", "pin", "ssn", "cvv", "cvc",
+    };
+
+    // "key" alone is an ordinary word (a cache key, a map key, a header name), so it counts only after a word that makes it a secret.
+    private static readonly HashSet<string> KeyQualifiers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "api", "access", "account", "private", "secret", "signing", "encryption", "auth", "license", "licence", "master", "ssh", "shared",
+    };
 
     // "name": "value" with a sensitive name, in JSON text.
-    [GeneratedRegex("""("(?:[^"\\]*(?:pass(?:word|wd)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|cookie|signature)[^"\\]*)"\s*:\s*)("(?:[^"\\]|\\.)*"|[^,}\]\s]+)""", RegexOptions.IgnoreCase)]
-    private static partial Regex JsonSensitivePair();
+    [GeneratedRegex("""("([^"\\]{1,128})"\s*:\s*)("(?:[^"\\]|\\.)*"|[^,}\]\s]+)""")]
+    private static partial Regex JsonPair();
 
     // name=value or name: value with a sensitive name, in plain text.
-    [GeneratedRegex(@"\b((?:pass(?:word|wd)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|signature)\s*[=:]\s*)(""[^""]*""|'[^']*'|[^\s,;&]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b((?:pass(?:word|wd)?|pwd|secret|token|api[-_]?key|account[-_]?key|shared[-_]?access[-_]?key|authorization|auth|credential|private[-_]?key|signature|dsn|otp|ssn)\s*[=:]\s*)(""[^""]*""|'[^']*'|[^\s,;&]+)", RegexOptions.IgnoreCase)]
     private static partial Regex PlainSensitivePair();
 
     [GeneratedRegex(@"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")]
@@ -36,6 +51,38 @@ public static partial class SensitiveText
 
     [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")]
     private static partial Regex JwtPattern();
+
+    /// <summary>Whether a field name looks like it holds a secret (a password, a token, a key, a connection string, a cookie).</summary>
+    public static bool IsSensitiveName(string? name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
+
+        var words = NameWordBoundary().Split(name).Where(word => word.Length > 0).ToArray();
+        for (var index = 0; index < words.Length; index++)
+        {
+            var word = words[index];
+            if (SensitiveWords.Contains(word))
+            {
+                return true;
+            }
+
+            if (index > 0 && word.Equals("key", StringComparison.OrdinalIgnoreCase) && KeyQualifiers.Contains(words[index - 1]))
+            {
+                return true;
+            }
+
+            if (index > 0 && word.Equals("string", StringComparison.OrdinalIgnoreCase)
+                && words[index - 1].Equals("connection", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// A one-line <c>name=value</c> summary of a call's JSON arguments. Values of fields whose name looks sensitive are masked, long
@@ -74,7 +121,7 @@ public static partial class SensitiveText
                 }
 
                 text.Append(property.Name).Append('=');
-                text.Append(SensitiveName().IsMatch(property.Name) ? Mask : ValueText(property.Value));
+                text.Append(IsSensitiveName(property.Name) ? Mask : ValueText(property.Value));
                 if (text.Length >= maxLength)
                 {
                     return RedactSecrets(text.ToString(0, maxLength)) + "…";
@@ -103,7 +150,9 @@ public static partial class SensitiveText
         text = BearerToken().Replace(text, "Bearer " + Mask);
         text = KeyPattern().Replace(text, Mask);
         text = JwtPattern().Replace(text, Mask);
-        text = JsonSensitivePair().Replace(text, match => match.Groups[1].Value + "\"" + Mask + "\"");
+        text = JsonPair().Replace(text, match => IsSensitiveName(match.Groups[2].Value)
+            ? match.Groups[1].Value + "\"" + Mask + "\""
+            : match.Value);
         text = PlainSensitivePair().Replace(text, match => match.Groups[1].Value + Mask);
         return text;
     }

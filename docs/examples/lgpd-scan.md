@@ -78,15 +78,15 @@ Privacy: masked (placeholders replace every detected value before the model sees
 File                           Format  Chunks  Candidates  Note
 -----------------------------  ------  ------  ----------  --------------
 customer-record.txt            TXT     1       7
-incident-report.pdf            PDF     3       5
+incident-report.pdf            PDF     2       5
 integration-notes.md           MD      2       5
 occupational-health-note.docx  DOCX    1       4
 payroll-export.xlsx            XLSX    2       7
 scan-attachment.docx           DOCX    1       2           OCR text added
 
 == Step 2: Review each chunk with the agent
-Reviewed 10 chunks; 0 had no candidates and were skipped (report_finding needs a candidate id).
-Estimated cost: 0.003453 USD (illustrative prices).
+Reviewed 9 chunks; 0 had no candidates and were skipped (report_finding needs a candidate id).
+Estimated cost: 0.002735 USD (illustrative prices).
 
 == Step 3: Report
 Findings: 26 (critical 2, high 2, medium 10, low 12).
@@ -98,11 +98,11 @@ f003  customer-record.txt            0      -     email     pattern      0.85   
 f004  customer-record.txt            0      -     phone     pattern      0.85        low       Art. 5, I
 f005  customer-record.txt            0      -     address   contextual   0.60        medium    Art. 5, I
 f006  customer-record.txt            0      -     address   contextual   0.60        medium    Art. 5, I
-f007  incident-report.pdf            0      1     email     pattern      0.85        low       Art. 5, I
-f008  incident-report.pdf            0      1     rg        pattern      0.85        medium    Art. 5, I
-f009  incident-report.pdf            1      1-2   phone     pattern      0.85        low       Art. 5, I
-f010  incident-report.pdf            1      1-2   address   contextual   0.60        medium    Art. 5, I
-f011  incident-report.pdf            1      1-2   address   contextual   0.60        medium    Art. 5, I
+f007  incident-report.pdf            0      1     rg        pattern      0.85        medium    Art. 5, I
+f008  incident-report.pdf            0      1     email     pattern      0.85        low       Art. 5, I
+f009  incident-report.pdf            1      2     address   contextual   0.60        medium    Art. 5, I
+f010  incident-report.pdf            1      2     address   contextual   0.60        medium    Art. 5, I
+f011  incident-report.pdf            1      2     phone     pattern      0.85        low       Art. 5, I
 f012  integration-notes.md           0      -     cnpj      format_only  0.70        low       Art. 5, I
 f013  integration-notes.md           0      -     email     pattern      0.85        low       Art. 5, I
 f014  integration-notes.md           1      -     secret    pattern      0.85        critical  Art. 46
@@ -195,7 +195,7 @@ In real mode the evaluator measures the model against the fixture, which is what
 - A screening aid, not legal advice and not a compliance determination. The LGPD references are indicative.
 - Pattern detection misses personal data written in free text (names, descriptions, health narratives that use no known term) and flags look-alikes. It cannot prove that a document is free of personal data.
 - A model can miss or invent findings and its answers vary. The offline 1.00 says nothing about a model.
-- OCR quality varies. OCR runs only on images the parsers extract: an image embedded in a Word document or a PDF. A standalone image file has no parser (`.png` and `.jpg` are not supported extensions), so the example embeds its image in a `.docx`. PDF pages are not rendered, so a scanned PDF without an extractable image yields no text.
+- OCR quality varies. OCR runs on images the parsers extract: an image embedded in a Word document, a PDF or a presentation, or a standalone `.png` or `.jpg` file. The example embeds its image in a `.docx`. PDF pages are not rendered, so a scanned PDF without an extractable image yields no text.
 - The PDF parser reads a page top to bottom (it sorts by the PDF's upward y axis, largest first), so the text of a page of `incident-report.pdf` reads in order.
 - Line breaks: the parsers render text with LF on every platform and the chunker splits paragraphs on a blank line made of LF or CRLF, so Windows and Linux print the same output without a normalisation step in the scan. Earlier builds rendered the platform line break and split on two LF only; that is fixed.
 - The sample derives the section of a finding from the nearest heading in the chunk text. The Markdown-aware chunker also records `sectionPath` in the chunk metadata, which the sample does not use.

@@ -57,8 +57,8 @@ describe('StorageHealthPanel', () => {
     expect(within(mongo).getAllByText('Usage ledger rows').length).toBeGreaterThan(0);
     expect(within(mongo).getByText('18,234')).toBeInTheDocument();
     expect(within(mongo).getByText('1.5 MiB')).toBeInTheDocument();
-    expect(within(mongo).getByText('Your tenant', { selector: 'h5' })).toBeInTheDocument();
-    expect(within(mongo).getByText('Install-wide', { selector: 'h5' })).toBeInTheDocument();
+    expect(within(mongo).getByText('Your organization', { selector: 'h2' })).toBeInTheDocument();
+    expect(within(mongo).getByText('Install-wide', { selector: 'h2' })).toBeInTheDocument();
 
     const redis = screen.getByTestId('storage-card-redis');
     expect(redis).toHaveAttribute('data-severity', 'amber');

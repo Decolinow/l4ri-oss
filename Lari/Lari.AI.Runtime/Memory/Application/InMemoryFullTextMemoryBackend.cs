@@ -30,6 +30,9 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
     public ModuleCategory? RequiredCategory => null;
 
     /// <inheritdoc />
+    public bool SupportsAgentScope => true;
+
+    /// <inheritdoc />
     public Task SaveAsync(UserMemory memory, CancellationToken cancellationToken = default)
     {
         // Only the owning tenant and user may replace a memory; a foreign id is refused.
@@ -51,6 +54,17 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
         string? sessionId,
         int limit,
         CancellationToken cancellationToken = default)
+        => SearchVisibleAsync(tenantId, userId, query, sessionId, limit, agentScope: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<MemorySearchResult>> SearchVisibleAsync(
+        string tenantId,
+        string userId,
+        string query,
+        string? sessionId,
+        int limit,
+        string? agentScope,
+        CancellationToken cancellationToken = default)
     {
         var terms = _analyzer.Terms(query);
 
@@ -60,6 +74,7 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
                 // collection key: "Alice" and "alice" are different users.
                 memory.TenantId.Equals(tenantId, StringComparison.Ordinal)
                 && memory.UserId.Equals(userId, StringComparison.Ordinal)
+                && MemoryVisibility.IsVisible(memory.AgentScope, agentScope)
                 && (string.IsNullOrWhiteSpace(sessionId) || memory.SessionId == sessionId))
             .Select(memory => (Memory: memory, Score: ScoreMatch(memory.Content, terms)))
             .Where(candidate => candidate.Score > 0)
@@ -75,7 +90,10 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
                 candidate.Memory.Importance,
                 candidate.Memory.Reason,
                 candidate.Memory.CreatedAt,
-                null))
+                null)
+            {
+                AgentScope = candidate.Memory.AgentScope
+            })
             .ToArray();
 
         return Task.FromResult(matches);
@@ -100,6 +118,26 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
     }
 
     /// <inheritdoc />
+    public Task<int> DeleteAllForUserAsync(
+        string tenantId,
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        var removed = 0;
+        foreach (var memory in _memories.Values)
+        {
+            if (memory.TenantId.Equals(tenantId, StringComparison.Ordinal)
+                && memory.UserId.Equals(userId, StringComparison.Ordinal)
+                && _memories.TryRemove(new KeyValuePair<string, UserMemory>(memory.Id, memory)))
+            {
+                removed++;
+            }
+        }
+
+        return Task.FromResult(removed);
+    }
+
+    /// <inheritdoc />
     public Task<UserMemory?> GetAsync(
         string tenantId,
         string userId,
@@ -111,6 +149,34 @@ public sealed class InMemoryFullTextMemoryBackend : IMemoryBackend
             && memory.UserId.Equals(userId, StringComparison.Ordinal)
                 ? memory
                 : null);
+
+    /// <inheritdoc />
+    public Task<UserMemory?> FindByContentAsync(
+        string tenantId,
+        string userId,
+        string content,
+        CancellationToken cancellationToken = default)
+        => FindVisibleByContentAsync(tenantId, userId, content, agentScope: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UserMemory?> FindVisibleByContentAsync(
+        string tenantId,
+        string userId,
+        string content,
+        string? agentScope,
+        CancellationToken cancellationToken = default)
+    {
+        var wanted = Words(content);
+        return Task.FromResult(_memories.Values
+            .Where(memory => memory.TenantId.Equals(tenantId, StringComparison.Ordinal)
+                && memory.UserId.Equals(userId, StringComparison.Ordinal)
+                && MemoryVisibility.IsVisible(memory.AgentScope, agentScope)
+                && Words(memory.Content).SequenceEqual(wanted, StringComparer.OrdinalIgnoreCase))
+            .OrderByDescending(memory => memory.CreatedAt)
+            .FirstOrDefault());
+
+        static string[] Words(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+    }
 
     /// <inheritdoc />
     public Task<bool?> ExistsAsync(

@@ -43,6 +43,49 @@ public sealed class MemoryConfigResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_WithTwoTiersAndNoSavedStrategy_MergesByPosition()
+    {
+        var vectorModule = new ModuleDescriptor("qdrant", ModuleCategory.VectorStorage, "Qdrant");
+        var withStore = Resolver(rankingPolicyStore: new InMemoryMemoryRankingPolicyStore(), modules: [vectorModule]);
+        var withoutStore = Resolver(modules: [vectorModule]);
+
+        var fromStore = await withStore.ResolveAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken);
+        var fromModules = await withoutStore.ResolveAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(MemoryRankingStrategyKind.ReciprocalRankFusion, fromStore.Strategy);
+        Assert.Equal(MemoryRankingStrategyKind.ReciprocalRankFusion, fromModules.Strategy);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WithTwoTiers_AnExplicitScoreMergeIsRespected()
+    {
+        var rankingStore = new InMemoryMemoryRankingPolicyStore();
+        await rankingStore.UpsertAsync(
+            MemoryRankingPolicy.CreateDefault("tenant-a") with
+            {
+                Strategy = MemoryRankingStrategyKind.ScoreMerge,
+                UpdatedBy = "admin@example.test"
+            },
+            TestContext.Current.CancellationToken);
+        var vectorModule = new ModuleDescriptor("qdrant", ModuleCategory.VectorStorage, "Qdrant");
+        var resolver = Resolver(rankingPolicyStore: rankingStore, modules: [vectorModule]);
+
+        var config = await resolver.ResolveAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(MemoryRankingStrategyKind.ScoreMerge, config.Strategy);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WithOneTier_KeepsScoreMerge()
+    {
+        var resolver = Resolver(rankingPolicyStore: new InMemoryMemoryRankingPolicyStore(), modules: []);
+
+        var config = await resolver.ResolveAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(MemoryRankingStrategyKind.ScoreMerge, config.Strategy);
+    }
+
+    [Fact]
     public async Task ResolveAsync_WithVectorModuleDisabled_ExcludesVectorTier()
     {
         var vectorModule = new ModuleDescriptor("qdrant", ModuleCategory.VectorStorage, "Qdrant");

@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Button, Result, Spin } from 'antd';
+import { Button, Result } from 'antd';
+import { LariLoader } from '../../design-system/components/LariLoader';
 import { useApiRequest } from '../../hooks/useApiRequest';
 import type { McpOAuthStatus } from '../../types';
-import { storeMcpOAuthResult } from './mcpOAuthResult';
+import { isPersonalSignIn, storeMcpOAuthResult } from './mcpOAuthResult';
+import { t } from '../../i18n';
 
 export const MCP_OAUTH_CALLBACK_PATH = '/oauth/mcp/callback';
 const PANEL_PATH = '/admin/integrations';
+const PERSONAL_PATH = '/preferences';
 
 /** What the authorization server put in the address. Read once; the page never renders any of it except the error code. */
 interface CallbackParameters {
@@ -38,6 +41,9 @@ type Outcome = { kind: 'working' } | { kind: 'failed'; message: string };
 export default function McpOAuthCallbackPage({ navigate }: { navigate: (path: string) => void }) {
   const requestJson = useApiRequest();
   const [parameters] = useState(readParameters);
+  const [personal] = useState(isPersonalSignIn);
+  const returnPath = personal ? PERSONAL_PATH : PANEL_PATH;
+  const callbackRoute = personal ? '/api/me/mcp-connections/callback' : '/api/admin/integrations/mcp-servers/oauth/callback';
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'working' });
   const started = useRef(false);
 
@@ -50,43 +56,43 @@ export default function McpOAuthCallbackPage({ navigate }: { navigate: (path: st
       ? { error: parameters.error, errorDescription: parameters.errorDescription ?? undefined, state: parameters.state ?? '' }
       : { code: parameters.code ?? '', state: parameters.state ?? '', iss: parameters.iss ?? undefined };
     if (!parameters.error && (!parameters.code || !parameters.state)) {
-      setOutcome({ kind: 'failed', message: 'The authorization server did not return a sign-in code.' });
+      setOutcome({ kind: 'failed', message: t('The authorization server did not return a sign-in code.') });
       return;
     }
 
-    requestJson('/api/admin/integrations/mcp-servers/oauth/callback', {
+    requestJson(callbackRoute, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
       .then((value) => {
         const status = value as McpOAuthStatus;
-        const name = status.serverName || 'The MCP server';
+        const name = status.serverName || t('The MCP server');
         if (status.status === 'Connected') {
-          storeMcpOAuthResult({ message: `${name} is connected.` });
-          navigate(PANEL_PATH);
+          storeMcpOAuthResult({ message: t('{name} is connected.', { name }) });
+          navigate(returnPath);
           return;
         }
-        setOutcome({ kind: 'failed', message: status.lastError || `${name} was not connected.` });
+        setOutcome({ kind: 'failed', message: status.lastError || t('{name} was not connected.', { name }) });
       })
       .catch((error: unknown) => {
         const fallback = parameters.error
-          ? `The authorization server refused the sign-in (${parameters.error}).`
-          : 'The connection could not be completed.';
+          ? t('The authorization server refused the sign-in ({error}).', { error: parameters.error })
+          : t('The connection could not be completed.');
         setOutcome({ kind: 'failed', message: error instanceof Error && error.message ? error.message : fallback });
       });
-  }, [navigate, parameters, requestJson]);
+  }, [callbackRoute, navigate, parameters, requestJson, returnPath]);
 
   if (outcome.kind === 'failed') {
     return (
       <div className="mcp-oauth-callback" role="alert">
         <Result
           status="warning"
-          title="The connection was not completed"
+          title={t('The connection was not completed')}
           subTitle={outcome.message}
           extra={(
-            <Button type="primary" href={PANEL_PATH} onClick={(event) => { event.preventDefault(); navigate(PANEL_PATH); }}>
-              Retry
+            <Button type="primary" href={returnPath} onClick={(event) => { event.preventDefault(); navigate(returnPath); }}>
+              {personal ? t('Back to preferences') : t('Back to MCP servers')}
             </Button>
           )}
         />
@@ -95,9 +101,8 @@ export default function McpOAuthCallbackPage({ navigate }: { navigate: (path: st
   }
 
   return (
-    <div className="mcp-oauth-callback" role="status" aria-live="polite">
-      <Spin size="large" />
-      <p>Finishing the connection</p>
+    <div className="mcp-oauth-callback">
+      <LariLoader label={t('Finishing the connection')} delayMs={0} />
     </div>
   );
 }

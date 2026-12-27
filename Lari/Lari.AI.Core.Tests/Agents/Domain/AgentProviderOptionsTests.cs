@@ -26,6 +26,50 @@ public sealed class AgentProviderOptionsTests
         => pairs.ToDictionary(pair => pair.Key, pair => pair.Value);
 
     [Fact]
+    public void Evaluate_ChecksAModelScopedKeyLikeItsParameterAndKeepsTheScope()
+    {
+        var result = AgentProviderOptions.Evaluate(
+            Descriptor(),
+            Options(("promptcaching|claude-opus-4", "TRUE"), ("CacheTtl", "1h"), ("PromptCaching|m2", "maybe"), ("Gone|m1", "1"), ("Budget|", "2048")));
+
+        Assert.Equal("true", result.Applied["PromptCaching|claude-opus-4"]);
+        Assert.Equal("1h", result.Applied["CacheTtl"]);
+        Assert.Equal(2, result.Applied.Count);
+        Assert.Contains(result.Issues, issue => issue.Kind == AgentProviderOptionIssueKind.Invalid);
+        Assert.Contains(result.Issues, issue => issue.Kind == AgentProviderOptionIssueKind.Unknown);
+        Assert.Contains(result.Issues, issue => issue.Kind == AgentProviderOptionIssueKind.TooLarge);
+    }
+
+    [Fact]
+    public void Evaluate_AppliesTheCeilingToAModelScopedValue()
+    {
+        var result = AgentProviderOptions.Evaluate(
+            Descriptor(),
+            Options(("MaxOutputTokens|m1", "9000")),
+            effective: new Dictionary<string, string> { ["MaxOutputTokens"] = "4096" },
+            ceiling: AgentProviderCeilingBehavior.Clamp);
+
+        Assert.Equal("4096", result.Applied["MaxOutputTokens|m1"]);
+        Assert.Equal(AgentProviderOptionIssueKind.AboveLimit, Assert.Single(result.Issues).Kind);
+    }
+
+    [Fact]
+    public void ForModel_KeepsUnscopedKeysAndLetsTheMatchingScopeWin()
+    {
+        var options = Options(("CacheTtl", "5m"), ("PromptCaching|M1", "true"), ("PromptCaching|m2", "false"), ("CacheTtl|m2", "1h"));
+
+        var forM1 = AgentProviderOptions.ForModel(options, "m1")!;
+        var forM2 = AgentProviderOptions.ForModel(options, " m2 ")!;
+        var forNone = AgentProviderOptions.ForModel(options, null)!;
+
+        Assert.Equal(("true", "5m"), (forM1["PromptCaching"], forM1["CacheTtl"]));
+        Assert.Equal(("false", "1h"), (forM2["PromptCaching"], forM2["CacheTtl"]));
+        Assert.Equal(["CacheTtl"], forNone.Keys.ToArray());
+        Assert.Null(AgentProviderOptions.ForModel(Options(("PromptCaching|m2", "true")), "m1"));
+        Assert.Null(AgentProviderOptions.ForModel(null, "m1"));
+    }
+
+    [Fact]
     public void Overridable_ListsOnlyFlaggedTypedWritableNonSecretNonUrlParameters()
     {
         var names = AgentProviderOptions.Overridable(Descriptor()).Select(parameter => parameter.Name).ToArray();

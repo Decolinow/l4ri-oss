@@ -54,6 +54,15 @@ Module `email` (`Modules:email:*`, fallback `EMAIL_*`, for example `EMAIL_API_KE
 
 Keep `ApiKey` in a secret manager. All keys are operator-owned.
 
+## Password links by e-mail
+
+Set `Modules:email:ConsolePublicUrl` (fallback `EMAIL_CONSOLE_PUBLIC_URL`) to the public `http` or `https` address of the console, with `ApiKey` and `FromAddress` configured. This one setting turns on two things:
+
+- **Invite by e-mail.** After creating a set-password link for a user, an administrator with `lari.profiles.manage` can send it to the account's own address instead of copying it (`POST api/admin/users/{userId}/password-reset/email`; `409 mail_not_configured`, `502 mail_failed`).
+- **Self-service password recovery.** The same notifier lets a person ask for their own link from the sign-in page.
+
+Without it, the administrator copies the link and no recovery e-mail is sent. The link is `<console>/reset-password#tenant=…&token=…`, works once and, when issued by an administrator, expires after 24 hours. The token is in the fragment, which no server receives.
+
 ## Security, limits and failures
 
 - The adapter does not choose the sender or provider from request data; the endpoint comes from configuration only.

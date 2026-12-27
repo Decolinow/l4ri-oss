@@ -34,3 +34,37 @@ public sealed class PromptValidationTests
             new PromptDefinition { Key = "agent.empty", Content = " " }));
     }
 }
+
+public sealed class PromptValidationLimitsTests
+{
+    private static PromptDefinition Valid() => new() { Key = "agent.summary", Content = "Use evidence." };
+
+    [Fact]
+    public void APromptAtEveryLimit_IsAccepted()
+    {
+        var prompt = Valid() with
+        {
+            Key = new string('a', PromptValidation.MaxKeyCharacters),
+            DisplayName = new string('d', PromptValidation.MaxDisplayNameCharacters),
+            Description = new string('x', PromptValidation.MaxDescriptionCharacters),
+            Tags = Enumerable.Range(0, PromptValidation.MaxTags).Select(i => "t" + i).ToArray(),
+        };
+
+        Assert.Null(Record.Exception(() => PromptValidation.EnsureValid(prompt)));
+    }
+
+    public static TheoryData<PromptDefinition> TooMuch() => new()
+    {
+        Valid() with { Key = new string('a', PromptValidation.MaxKeyCharacters + 1) },
+        Valid() with { DisplayName = new string('d', PromptValidation.MaxDisplayNameCharacters + 1) },
+        Valid() with { Description = new string('x', PromptValidation.MaxDescriptionCharacters + 1) },
+        Valid() with { Tags = Enumerable.Range(0, PromptValidation.MaxTags + 1).Select(i => "t" + i).ToArray() },
+        Valid() with { Tags = [new string('t', PromptValidation.MaxTagCharacters + 1)] },
+        Valid() with { Tags = [""] },
+    };
+
+    [Theory]
+    [MemberData(nameof(TooMuch))]
+    public void APromptOverALimit_IsRefused(PromptDefinition prompt)
+        => Assert.Throws<ArgumentException>(() => PromptValidation.EnsureValid(prompt));
+}

@@ -1,0 +1,1089 @@
+/*
+ * Modals, drawers, dropdowns, popovers, tooltips, date pickers, messages and notifications render in
+ * a portal outside .ant-app. The legacy tokens below resolve their antd variables where they are
+ * declared, so they must be declared again on every portal root; otherwise a dark theme shows the
+ * light fallbacks inside them. tests/ui/design-system/theme/legacyTokenScope.test.ts keeps the list
+ * and the dark overrides in step.
+ */
+:root,
+.ant-app,
+.ant-modal-root,
+.ant-drawer-root,
+.ant-drawer,
+.ant-dropdown,
+.ant-select-dropdown,
+.ant-picker-dropdown,
+.ant-cascader-dropdown,
+.ant-tree-select-dropdown,
+.ant-mentions-dropdown,
+.ant-popover,
+.ant-tooltip,
+.ant-message,
+.ant-notification,
+.ant-image-preview-root,
+.ant-color-picker-inner-content {
+  --ink-950: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  --ink-900: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  --ink-800: var(--ant-color-text, rgba(0, 0, 0, 0.75));
+  --ink-700: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.65));
+  --ink-600: var(--ant-color-text-secondary, rgba(0, 0, 0, 0.55));
+  --ink-500: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  --ink-400: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
+  --ink-300: var(--ant-color-border, #d9d9d9);
+  --ink-200: var(--ant-color-border-secondary, #f0f0f0);
+  --ink-100: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+  --ink-50: var(--ant-color-bg-layout, #f5f5f5);
+  --white: var(--ant-color-bg-container, #ffffff);
+  --brand-700: var(--ant-color-primary-text, #5846db);
+  --brand-600: var(--ant-color-primary, #1677ff);
+  --brand-500: var(--ant-color-primary-hover, #4096ff);
+  --brand-100: var(--ant-color-primary-bg, #e6f4ff);
+  --brand-50: var(--ant-color-primary-bg, #e6f4ff);
+  --brand-300: var(--ant-color-primary-border, #91caff);
+  --line: var(--ant-color-border, #d9d9d9);
+  --cyan-500: var(--ant-cyan-6, #13c2c2);
+  --success: var(--ant-color-success, #52c41a);
+  --danger: var(--ant-color-error, #ff4d4f);
+  --warning: var(--ant-color-warning, #faad14);
+  --sidebar-width: 292px;
+  /* Label colour on a brand or dark-bubble fill, white in both themes (--white is the card surface). */
+  --on-brand: #ffffff;
+  /* Strong text in the chat sidebar (it follows the theme, like the admin sidebar). */
+  --sidebar-ink-strong: var(--ant-color-text, #171c33);
+  /*
+   * Surface hierarchy of the chat and of every card-in-card layout, token aliases only:
+   *   page  = --ink-50 (the layout colour)   card = --surface-card (messages, tool cards, the composer)
+   *   inset = --surface-inset (details panels, code, quotes, table heads) sits INSIDE a card, recessed toward the page.
+   * A card placed inside an inset goes back to --surface-card with a border, so surfaces alternate instead of stacking.
+   * Status notices (approval, failure) tint the card with their own antd status tokens in both themes.
+   */
+  --surface-card: var(--ant-color-bg-container, #ffffff);
+  --surface-inset: color-mix(in srgb, var(--ant-color-bg-layout, #f5f5f5) 55%, var(--ant-color-bg-container, #ffffff));
+  --surface-line: var(--ant-color-border-secondary, #f0f0f0);
+  --lari-content-max: 1280px;
+  --lari-page-padding: 24px;
+  --lari-page-gap: 16px;
+  --lari-page-header-gap: 8px;
+  --shadow-sm: 0 1px 2px rgba(25, 30, 55, 0.04), 0 8px 24px rgba(25, 30, 55, 0.05);
+  --shadow-md: var(--ant-box-shadow-secondary, 0 20px 50px rgba(31, 35, 62, 0.1));
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius: var(--ant-border-radius, 6px);
+  --radius-lg: var(--ant-border-radius-lg, 8px);
+  --radius-sm: var(--ant-border-radius-sm, 4px);
+
+  /*
+   * Type scale. Running text is never smaller than --font-size-caption (12px); the guard in
+   * scripts/font-size-guard.mjs fails the tests on any smaller font-size declaration.
+   *   --font-size-caption  12px  hints, timestamps, badges, counters, secondary lines
+   *   --font-size-label    13px  form labels, card titles, buttons, code and compact controls
+   *   --font-size-body     14px  default reading size (antd fontSize)
+   *   --font-size-title    16px  section headings inside cards and panels (antd fontSizeLG)
+   * Each step follows the antd tokens when the theme provider exposes them.
+   */
+  --lari-font-1: 12px;
+  --lari-font-2: 13px;
+  --lari-font-3: 14px;
+  --lari-font-4: 16px;
+  --lari-font-5: 18px;
+  --lari-font-6: 22px;
+  --lari-font-7: 28px;
+  --lari-radius-sm: 6px;
+  --lari-radius-md: 10px;
+  --lari-radius-lg: 14px;
+  --lari-radius-pill: 999px;
+  --font-size-caption: var(--ant-font-size-sm, 12px);
+  --font-size-label: calc(var(--ant-font-size, 14px) - 1px);
+  --font-size-body: var(--ant-font-size, 14px);
+  --font-size-title: var(--ant-font-size-lg, 16px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button, 
+textarea, 
+input {
+  font: inherit;
+}
+
+button {
+  border: 0;
+}
+
+button:focus-visible, 
+textarea:focus-visible {
+  outline: 3px solid var(--ant-color-primary-text, #5846db);
+  outline-offset: 2px;
+}
+
+.sidebar {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  flex: 0 0 var(--sidebar-width);
+  flex-direction: column;
+  width: var(--sidebar-width);
+  min-width: 0;
+  color: var(--ant-color-text-secondary);
+  background: var(--lari-sidebar-bg, var(--ant-color-bg-container));
+  border-right: var(--lari-sidebar-line, 1px solid var(--ant-color-border-secondary));
+}
+
+/* !important: these are antd text buttons, whose state selectors outrank one class. The same holds for every colour rule of the row buttons below. */
+.session-item__rename,
+.session-item__delete {
+  min-width: 32px;
+  min-height: 32px;
+  margin-right: 0;
+  color: var(--ant-color-text-tertiary) !important;
+  opacity: 0;
+}
+
+.session-item__delete {
+  margin-right: 6px;
+  color: var(--ant-color-text-tertiary) !important;
+  opacity: 0;
+}
+
+.session-item:hover .session-item__rename,
+.session-item__rename:focus-visible,
+.session-item:hover .session-item__delete, 
+.session-item__delete:focus-visible {
+  opacity: 1;
+}
+
+.session-item__rename:hover {
+  color: var(--ant-color-primary-text, var(--ant-color-primary)) !important;
+  background: var(--ant-color-primary-bg) !important;
+}
+
+.session-item__delete:hover {
+  color: var(--ant-color-error-text, var(--danger)) !important;
+  background: var(--ant-color-error-bg, rgba(219, 83, 103, 0.12)) !important;
+}
+
+.chat {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--lari-chat-bg, radial-gradient(circle at 78% 4%, rgba(123, 106, 245, 0.08), transparent 26%),
+    var(--ink-50));
+}
+.lari-theme-scope {
+  display: contents;
+}
+
+/* The way back to where the conversation was opened from (the approvals inbox): a quiet link above the title. */
+.chat-header__heading .chat-header__return.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  padding-inline: 0;
+  font-size: var(--font-size-caption);
+}
+
+.header-action-button {
+  color: var(--lari-header-button-color, var(--ink-600));
+  background: var(--lari-header-button-bg, var(--white));
+  border: var(--lari-header-button-line, 1px solid var(--ink-100));
+  box-shadow: var(--lari-header-button-shadow, 0 4px 12px rgba(25, 30, 55, 0.035));
+}
+
+.header-action-button:hover {
+  color: var(--lari-header-button-color, var(--brand-700));
+  background: var(--lari-header-button-bg, var(--brand-50));
+  border-color: var(--lari-header-button-border, var(--brand-100));
+}
+
+@keyframes connection-pulse {
+  50% { opacity: 0.35; }
+}
+
+/* The account menu: the signed-in user at the top right of every header. */
+.user-menu__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  min-height: 36px;
+  padding: 3px 10px 3px 4px;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  font-weight: 650;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--lari-radius-pill);
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.user-menu__trigger:hover,
+.user-menu__trigger[aria-expanded='true'] {
+  background: var(--ant-color-bg-text-hover, var(--ink-100));
+  border-color: var(--surface-line);
+}
+
+.user-menu__avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  color: var(--on-brand);
+  font-size: var(--font-size-caption);
+  font-weight: 800;
+  background: linear-gradient(145deg, var(--brand-600), var(--cyan-500));
+  border-radius: 50%;
+  place-items: center;
+}
+
+.user-menu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu__identity {
+  display: flex;
+  max-width: 260px;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+}
+
+.user-menu__identity strong {
+  color: var(--ink-900);
+}
+
+.user-menu__identity small {
+  overflow: hidden;
+  color: var(--ink-600);
+  font-size: var(--font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu__dropdown .ant-dropdown-menu-item-disabled.user-menu__identity-item {
+  cursor: default;
+  opacity: 1;
+}
+
+.admin-section-divider {
+  margin: 32px 0 16px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--lari-font-1);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  letter-spacing: 0.05em;
+}
+
+/* !important: a shared label class that has to stay a row inside any host form layout. */
+.checkbox-label {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.messages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.messages::before {
+  position: fixed;
+  inset: 75px 0 auto var(--sidebar-width);
+  height: 260px;
+  pointer-events: none;
+  content: '';
+  background-image: var(--lari-messages-dots, radial-gradient(rgba(105, 87, 239, 0.12) 0.7px, transparent 0.7px));
+  background-size: 17px 17px;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+
+.eyebrow {
+  color: var(--lari-eyebrow-color, var(--brand-700));
+  font-size: var(--font-size-caption);
+  font-weight: 850;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+
+.message {
+  display: flex;
+  gap: 13px;
+  margin-bottom: 32px;
+  animation: message-in 300ms var(--ease) both;
+}
+
+.message--user {
+  flex-direction: row-reverse;
+}
+
+.approvals-batch-summary {
+  width: 100%;
+  margin: 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+
+.message__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--lari-radius-sm);
+  background: none;
+  color: var(--ink-500);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.message__action:hover,
+.message__action--active {
+  color: var(--ink-800);
+  background: var(--ink-100);
+}
+
+.message__action:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+}
+
+.message__section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--brand-700);
+  font-size: var(--font-size-caption);
+  font-weight: 850;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.message__section-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--brand-500);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--brand-50);
+}
+
+/* Message text size (Preferences): the root attribute sets the variable; the default is 13.5px. */
+html[data-lari-message-size='small'] { --lari-message-font-size: 12.5px; }
+html[data-lari-message-size='large'] { --lari-message-font-size: 15.5px; }
+
+.sources {
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid var(--ink-100);
+}
+
+/*
+ * The parameters and result blocks live inside a details panel (an inset), so they are cards again: the card surface with a
+ * border, and the theme's own ink for the header, the copy button and the code. No fixed dark surface, so dark mode shows no
+ * navy box on neutral slate and light mode no black box on white.
+ */
+.code-block {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--lari-radius-md);
+}
+
+.code-block .ant-card-head {
+  color: var(--ink-800);
+  border-bottom-color: var(--surface-line);
+}
+
+.code-block .ant-card-head .ant-btn {
+  color: var(--ink-600);
+}
+
+.code-block .ant-card-head .ant-btn:hover {
+  color: var(--ink-900);
+  background: var(--ink-100);
+}
+
+.code-block pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 11px;
+  overflow: auto;
+  color: var(--ink-800);
+  font-size: var(--font-size-label);
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px;
+  background: var(--ant-color-warning-bg, #fffbe6);
+  border: 1px solid var(--ant-color-warning-border, #ffe58f);
+  border-radius: var(--lari-radius-md);
+}
+
+.approval {
+  min-width: 0;
+}
+
+.approval__hint {
+  color: var(--ant-color-text-secondary, var(--ink-600));
+  font-size: var(--font-size-caption);
+}
+
+/* The statements a person makes before approving. */
+.approval-attestation {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.approval-attestation legend {
+  font-weight: 600;
+}
+
+.approval-attestation__notice {
+  margin: 0;
+}
+
+.approval-attestation__choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.approval__error {
+  flex: 1 1 100%;
+  color: var(--ant-color-error-text, #cf1322);
+  font-size: var(--font-size-caption);
+  line-height: 1.4;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 10px;
+  background: var(--surface-card);
+  border: 1px solid var(--ant-color-border, var(--ink-200));
+  border-radius: 18px;
+  box-shadow: var(--lari-composer-shadow, 0 16px 42px rgba(28, 33, 61, 0.11), 0 2px 6px rgba(28, 33, 61, 0.04));
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+/* The ring sits on the whole composer, so the box and its text area read as one control. */
+.composer:focus-within {
+  border-color: var(--lari-composer-focus-line, rgba(105, 87, 239, 0.55));
+  box-shadow: var(--lari-composer-focus-shadow, 0 16px 42px rgba(28, 33, 61, 0.11), 0 0 0 4px rgba(105, 87, 239, 0.14));
+}
+
+@media (forced-colors: active) {
+  .composer:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* !important: beats the antd cell hover and sort backgrounds. */
+.lari-data-table__row--active > td {
+  background: color-mix(in srgb, var(--brand-600) 10%, transparent) !important;
+}
+
+.lari-expandable-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lari-expandable-card .ant-collapse-title {
+  min-width: 0;
+}
+
+.lari-expandable-card__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+/* The icon keeps its size when the title beside it is long. */
+.lari-expandable-card__icon svg {
+  flex: 0 0 auto;
+}
+
+.lari-expandable-card__identity {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lari-expandable-card__identity > strong,
+.lari-expandable-card__identity > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lari-expandable-card__identity > small {
+  color: var(--ant-color-text-secondary, rgba(128, 128, 128, 0.8));
+  font-size: var(--lari-font-1);
+  font-weight: 400;
+}
+
+.lari-expandable-card__extra {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+}
+
+.lari-expandable-card__chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  color: var(--ink-400);
+  transition: color 160ms ease, transform 160ms ease;
+}
+
+.lari-expandable-card__chevron--open {
+  color: var(--ink-600);
+  transform: rotate(180deg);
+}
+
+.action-group .lari-status-tag {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding-inline: 6px;
+  font-size: var(--lari-font-1);
+  line-height: 18px;
+}
+
+.action-group .ant-tag:not(.lari-status-tag) {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+  padding-inline: 6px;
+  color: var(--ink-600);
+  font-size: var(--lari-font-1);
+  line-height: 18px;
+  background: var(--ink-50);
+  border-color: var(--ink-100);
+}
+
+@media (max-width: 576px) {
+  .lari-expandable-card__header {
+    flex-wrap: wrap;
+  }
+
+  .lari-expandable-card__identity {
+    flex-basis: calc(100% - 32px);
+  }
+}
+
+.lari-data-table {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-data-table .ant-table-wrapper {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-data-table__cell--money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lari-data-table__cell--date {
+  white-space: nowrap;
+}
+
+.lari-data-table__cell--status {
+  white-space: nowrap;
+}
+
+/* A badge is one line on every screen: the column around it gives way, the badge never breaks into letters. */
+.lari-status-tag.ant-tag {
+  white-space: nowrap;
+}
+
+.lari-list {
+  container: lari-list / inline-size;
+}
+
+.lari-list__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius-lg);
+}
+
+.lari-list-row {
+  display: grid;
+  grid-template-columns: minmax(16rem, 2fr) minmax(18rem, 1.5fr) max-content;
+  align-items: start;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+
+.lari-list-row + .lari-list-row {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.lari-list-row--selectable {
+  cursor: pointer;
+}
+
+.lari-list-row--active {
+  background: var(--ant-color-primary-bg);
+}
+
+.lari-list-row__main,
+.lari-list-row__field {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.lari-list-row__description {
+  margin-top: 4px;
+}
+
+.lari-list-row__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.lari-list-row__field dt {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--lari-font-1);
+}
+
+.lari-list-row__field dd {
+  margin: 0;
+}
+
+.lari-list-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.lari-list-row .ant-tag {
+  white-space: nowrap;
+}
+
+@container lari-list (max-width: 899px) {
+  .lari-list-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lari-list-row__actions {
+    justify-content: flex-start;
+  }
+}
+
+.lari-data-table__row--selectable {
+  cursor: pointer;
+}
+
+/* The small heading above a card title: sentence case, 12 px semibold, secondary. No capitals and no tracking, so every card header reads the same. */
+.ant-typography.lari-admin-card__eyebrow {
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The card title keeps one size whatever its heading level, so the level follows the page outline alone. */
+.ant-typography.lari-admin-card__title {
+  font-size: var(--ant-font-size-heading-5);
+  line-height: var(--ant-line-height-heading-5);
+}
+
+/* On a phone the title of a card wraps beside its actions instead of being cut. */
+.ant-card-head-title:has(.lari-admin-card__title) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A section title of a drawer, tab or dialog keeps one compact size whatever its heading level. */
+.ant-typography.lari-section-title {
+  font-size: var(--ant-font-size-heading-5);
+  line-height: var(--ant-line-height-heading-5);
+}
+
+.ant-typography.lari-admin-card__description {
+  margin-bottom: 0;
+}
+
+.ant-typography.lari-admin-card__description--with-children {
+  margin-bottom: 12px;
+}
+
+.ant-result.lari-error-state__result--panel {
+  padding: 24px 16px;
+}
+
+.trace-delegation-section .trace-delegation-section {
+  margin-left: 20px;
+}
+
+.trace-delegation-section .trace-node__steps {
+  margin-left: 20px;
+}
+
+.lari-data-table__cell--actions {
+  white-space: nowrap;
+}
+
+.lari-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.lari-row-actions__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lari-row-actions__separator {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--ant-color-border-secondary, rgba(128, 128, 128, 0.3));
+}
+
+.lari-row-actions__reason {
+  display: block;
+  max-width: 240px;
+  font-size: var(--ant-font-size-sm);
+  white-space: normal;
+}
+
+.lari-row-actions__button--disabled,
+.lari-row-actions__button--disabled:hover,
+.lari-dt .lari-dt-sort-control .ant-btn.lari-dt-sort-control__direction--disabled,
+.lari-dt .lari-dt-sort-control .ant-btn.lari-dt-sort-control__direction--disabled:hover {
+  color: var(--ant-color-text-disabled, rgba(128, 128, 128, 0.6));
+  cursor: not-allowed;
+  background: transparent;
+}
+
+.lari-data-table__text {
+  display: block;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A line of secondary text (a note, an id) that is cut with an ellipsis; the full text is the tooltip. */
+.lari-cell-clamp {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The document list of a RAG collection sits in a narrow pane: titles wrap inside it instead of widening the table. */
+.rag-workspace .entity-table__title {
+  max-width: 190px;
+}
+
+.rag-workspace .entity-table__title strong,
+.rag-workspace .entity-table__title small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1400px) {
+  .rag-workspace .entity-table__title {
+    max-width: 140px;
+  }
+}
+
+.lari-clamped {
+  display: -webkit-box;
+  max-width: 340px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.lari-clamped--lines-1 { -webkit-line-clamp: 1; line-clamp: 1; }
+.lari-clamped--lines-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+.lari-clamped--lines-3 { -webkit-line-clamp: 3; line-clamp: 3; }
+.lari-clamped--w180 { max-width: 180px; }
+.lari-clamped--w220 { max-width: 220px; }
+.lari-clamped--w340 { max-width: 340px; }
+.lari-clamped--w360 { max-width: 360px; }
+.lari-clamped--w420 { max-width: 420px; }
+
+.lari-cell-clamp--narrow {
+  max-width: 150px;
+}
+
+.lari-cell-clamp--wide {
+  max-width: 420px;
+}
+
+/* What is asked, whole: it wraps between words and never one letter a line. */
+.approvals-request {
+  display: block;
+  min-width: 12rem;
+  max-width: 420px;
+  overflow-wrap: break-word;
+}
+
+/* The sentence of an approval request takes two lines; the whole sentence is the tooltip. */
+.lari-cell-clamp--request {
+  display: -webkit-box;
+  max-width: 420px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+}
+
+/* An excerpt wraps inside its cell and stops at three lines (the full text is in the tooltip), so the table fits its card. */
+.lari-cell-excerpt {
+  display: -webkit-box;
+  min-width: 160px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.lari-datetime-cell {
+  display: inline-flex;
+  flex-direction: column;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.lari-datetime-cell__time {
+  font-size: var(--lari-font-1);
+}
+
+.lari-data-table__expanded {
+  padding: 4px 0;
+}
+
+/* The table scrolls inside its card only when it is wider than the card: a visible scrollbar track keeps that discoverable. */
+.lari-data-table .ant-table-content {
+  scrollbar-width: thin;
+}
+
+.lari-approval-workflow .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lari-approval-workflow .ant-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lari-table-title {
+  min-width: 0;
+}
+
+.lari-table-title__text {
+  min-width: 0;
+  gap: 2px;
+}
+
+/* A long title in a list wraps in its cell: held on one line it widens the table and the page scrolls sideways. */
+.lari-dt .lari-table-title .ant-typography-ellipsis-single-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lari-code-block {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.lari-code-block pre {
+  max-width: 100%;
+  margin: 0;
+  overflow-x: auto;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ant-table-thead > tr > th.ant-table-column-has-sorters:focus-visible {
+  outline: 2px solid var(--ant-color-primary, var(--brand-500));
+  outline-offset: -2px;
+}
+
+.ant-table-tbody > tr[tabindex='0']:focus-visible > td {
+  outline: 2px solid var(--brand-500);
+  outline-offset: -2px;
+}
+
+.history-state {
+  display: flex;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--ink-600);
+  font-size: var(--lari-font-2);
+  font-weight: 650;
+}
+.ant-app.lari-theme--dark,
+html[data-lari-theme='dark'] :is(
+  .ant-modal-root,
+  .ant-drawer-root,
+  .ant-drawer,
+  .ant-dropdown,
+  .ant-select-dropdown,
+  .ant-picker-dropdown,
+  .ant-cascader-dropdown,
+  .ant-tree-select-dropdown,
+  .ant-mentions-dropdown,
+  .ant-popover,
+  .ant-tooltip,
+  .ant-message,
+  .ant-notification,
+  .ant-image-preview-root
+) {
+  color-scheme: dark;
+  /*
+   * Ink, white, line, brand and status variables resolve to the antd dark tokens through the
+   * :root / .ant-app block above, so the app and antd components share one palette (the
+   * primary is the same violet as the light theme). Only roles without an antd token are set here.
+   */
+  --ink-800: color-mix(in srgb, var(--ant-color-text) 55%, var(--ant-color-text-secondary));
+  --ink-600: color-mix(in srgb, var(--ant-color-text-secondary) 50%, var(--ant-color-text-tertiary));
+  --ink-100: var(--ant-color-border-secondary);
+  --cyan-500: var(--ant-color-info, #5eb1ef);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 24px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 22px 52px rgba(0, 0, 0, 0.36);
+}
+
+/* What differs in the dark theme: each rule reads one of these, with its light value as the fallback. */
+.lari-theme--dark {
+  --lari-sidebar-bg: radial-gradient(circle at 12% 3%, color-mix(in srgb, var(--brand-500) 19%, transparent), transparent 28%),
+    linear-gradient(165deg, var(--white) 0%, var(--ink-50) 74%);
+  --lari-sidebar-line: 1px solid rgba(237, 238, 240, 0.08);
+  --lari-chat-bg: radial-gradient(circle at 78% 4%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 26%),
+    var(--ink-50);
+  --lari-chat-header-bg: color-mix(in srgb, var(--white) 90%, transparent);
+  --lari-chat-header-line: 1px solid var(--ink-200);
+  --lari-header-button-color: var(--ink-800);
+  --lari-header-button-bg: color-mix(in srgb, var(--ant-color-bg-elevated) 92%, transparent);
+  --lari-header-button-line: 1px solid var(--ink-200);
+  --lari-header-button-shadow: none;
+  --lari-header-button-border: var(--ink-200);
+  --lari-messages-dots: radial-gradient(color-mix(in srgb, var(--brand-500) 18%, transparent) 0.7px, transparent 0.7px);
+  --lari-welcome-mark-line: 5px solid var(--ink-100);
+  --lari-welcome-mark-shadow: 0 15px 35px color-mix(in srgb, var(--brand-600) 22%, transparent);
+  --lari-suggestion-hover-line: var(--brand-300);
+  --lari-user-bubble-bg: linear-gradient(145deg, var(--ant-color-primary-bg-hover), var(--ant-color-primary-bg));
+  --lari-user-bubble-line: rgba(158, 177, 255, 0.14);
+  --lari-user-bubble-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+  --lari-attachments-line: var(--ink-200);
+  --lari-scroll-latest-line: var(--brand-300);
+  --lari-composer-shadow: 0 16px 42px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2);
+  --lari-composer-caret: var(--brand-700);
+  --lari-composer-focus-line: rgba(158, 177, 255, 0.5);
+  --lari-composer-focus-shadow: 0 16px 42px rgba(0, 0, 0, 0.3), 0 0 0 3px color-mix(in srgb, var(--brand-500) 22%, transparent);
+  --lari-stop-color: var(--ant-color-text);
+  --lari-stop-bg: var(--ant-color-border);
+  --lari-stop-border: 1px solid var(--ant-color-border);
+  --lari-stop-shadow: 0 8px 18px rgba(0, 0, 0, 0.32);
+  --lari-rag-hero-bg: radial-gradient(circle at 92% 0%, rgba(62, 99, 221, 0.18), transparent 34%),
+    var(--ant-color-bg-container);
+  --lari-eyebrow-color: #8da4ef;
+}
+
+/*
+ * Theme contrast layer. antd paints some text with the primary fill colour or with a preset palette
+ * step that is below 4.5:1 on its own surface, and neither can be reached through tokens:
+ * the CSS variables antd emits for the preset palettes ignore token overrides, and the primary
+ * fill (violet, #6957ef) is only 3.2:1 to 3.8:1 as text on the dark surfaces. Each rule sets the antd
+ * variable on the element itself, so class names and antd's own selectors are untouched.
+ * The preset values come from `lariPresetTagText` in tokens.ts; tokenContrast.test.ts keeps them in step.
+ */
+html[data-lari-theme='light'] .ant-tag-cyan { --ant-cyan-7: #06797d; }
+html[data-lari-theme='light'] .ant-tag-green { --ant-green-7: #2d7e0a; }
+html[data-lari-theme='light'] .ant-tag-orange { --ant-orange-7: #aa5606; }
+html[data-lari-theme='light'] .ant-tag-yellow { --ant-yellow-7: #887104; }
+html[data-lari-theme='light'] .ant-tag-volcano { --ant-volcano-7: #cc360c; }
+html[data-lari-theme='light'] .ant-tag-gold { --ant-gold-7: #996204; }
+html[data-lari-theme='light'] .ant-tag-lime { --ant-lime-7: #547a03; }
+html[data-lari-theme='dark'] .ant-tag-purple { --ant-purple-7: #9d71d5; }
+html[data-lari-theme='dark'] .ant-tag-red { --ant-red-7: #e94e50; }
+html[data-lari-theme='dark'] .ant-tag-geekblue { --ant-geekblue-7: #607ee2; }
+
+/* Primary-coloured text: outlined, dashed, text and filled primary buttons, the current page and a checked outline radio button. */
+.ant-btn.ant-btn-color-primary:not(.ant-btn-variant-solid) {
+  --ant-btn-color-base: var(--ant-color-primary-text, #5846db);
+  --ant-btn-color-hover: var(--ant-color-primary-text-hover, #6957ef);
+  --ant-btn-color-active: var(--ant-color-primary-text-active, #4a3ec9);
+}
+
+.ant-pagination .ant-pagination-item-active a {
+  color: var(--ant-color-primary-text, #5846db);
+}
+
+.ant-radio-group:not(.ant-radio-group-solid) .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+  color: var(--ant-color-primary-text, #5846db);
+}
+.frontend-app-shell {
+  min-height: 100dvh;
+}
+
+.frontend-app-shell[data-layout='workspace'] {
+  height: 100dvh;
+}
+

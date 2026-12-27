@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "provider": "pollinations",
   "aliases": [],
-  "asOf": "2026-11-24",
+  "asOf": "2026-12-23",
   "currency": "USD",
   "sources": [
     "https://gen.pollinations.ai/text/models",
@@ -24,7 +24,7 @@
         "per_second": 0.104234
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: happyhorse, happy-horse-1.1, happyhorse-1.1; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -37,7 +37,7 @@
         "per_second": 0.01
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: wan2.2, wan-2.2, wan-fast; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -50,7 +50,7 @@
         "per_second": 0.1
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: wan2.6, wan-i2v, wan; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -77,7 +77,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: wan2.7, wan-2.7, wan-pro-1080p, wan2.7-1080p, wan-pro-1080, wan-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -90,7 +90,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: wan2.7-image, wan-img, wan-image; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -103,7 +103,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: wan2.7-image-pro, wan-img-pro, wan-image-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -130,7 +130,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): input-video 0.068/s; aliases: wan-3.0; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -145,7 +145,7 @@
         "per_1m_output_tokens": 2.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nova-2-lite, amazon-nova-2-lite, nova-2, nova; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -160,7 +160,7 @@
         "per_1m_output_tokens": 0.14
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: amazon-nova-micro, nova-micro, nova-fast; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -176,7 +176,7 @@
         "per_1m_output_tokens": 50
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-fable-5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -192,7 +192,7 @@
         "per_1m_output_tokens": 50
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -208,7 +208,7 @@
         "per_1m_output_tokens": 40
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -224,7 +224,7 @@
         "per_1m_output_tokens": 5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-haiku-4.5, claude-haiku, claude-fast; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -251,7 +251,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -267,7 +267,7 @@
         "per_1m_output_tokens": 25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-opus-4.5, claude-opus-4.6; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -283,7 +283,7 @@
         "per_1m_output_tokens": 25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-opus-4.7; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -299,7 +299,7 @@
         "per_1m_output_tokens": 25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-opus-5, claude-opus-4.8, claude-opus, claude-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -315,7 +315,7 @@
         "per_1m_output_tokens": 20
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -331,7 +331,7 @@
         "per_1m_output_tokens": 40
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -347,7 +347,7 @@
         "per_1m_output_tokens": 15
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: claude-sonnet-4.6, claude-sonnet, claude; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -363,7 +363,7 @@
         "per_1m_output_tokens": 10
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: sonnet-5, claude-sonnet-5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -379,7 +379,7 @@
         "per_1m_output_tokens": 7.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -389,18 +389,18 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000041666667
+        "per_second": 4.1666667e-05
       },
       "variants": [
         {
           "name": "Speaker diarization",
           "prices": {
-            "per_second": 0.000047222222
+            "per_second": 4.7222222e-05
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: assemblyai-universal-2, assemblyai-u2, universal-2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -410,30 +410,30 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000058333333
+        "per_second": 5.8333333e-05
       },
       "variants": [
         {
           "name": "Prompting",
           "prices": {
-            "per_second": 0.000072222222
+            "per_second": 7.2222222e-05
           }
         },
         {
           "name": "Speaker diarization",
           "prices": {
-            "per_second": 0.000063888889
+            "per_second": 6.3888889e-05
           }
         },
         {
           "name": "Prompting and speaker diarization",
           "prices": {
-            "per_second": 0.000077777778
+            "per_second": 7.7777778e-05
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: universal-3-pro, universal-3-5-pro, assemblyai-universal-3.5-pro, assemblyai-universal-3-5-pro, assemblyai-u3.5-pro, assemblyai-universal-3-pro, assemblyai-u3-pro, assemblyai-pro, universal-3.5-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -454,7 +454,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -464,10 +464,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_image": 9e-9
+        "per_image": 9e-09
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -477,18 +477,18 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.0425
+        "per_second": 0.17
       },
       "variants": [
         {
           "name": "1080p",
           "prices": {
-            "per_second": 0.0725
+            "per_second": 0.29
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -501,7 +501,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: kontext; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -514,7 +514,7 @@
         "per_image": 0.002
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: flux; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -527,7 +527,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -541,7 +541,7 @@
         "per_image": 0.0375
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: flux-2-flex; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -554,7 +554,7 @@
         "per_image": 0.005
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: flux-klein, klein; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -568,7 +568,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Execution fee: 0.04 pollen per generation; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -582,7 +582,7 @@
         "per_image": 0.01125
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Initial output megapixel premium: 0.01125 pollen per generation; aliases: flux-2-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -605,7 +605,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedream-5.5, bytedance/seedream-5.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -632,7 +632,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedance-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -653,7 +653,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedance-2, seedance-2.0; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -666,7 +666,7 @@
         "per_second": 0.07
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedance-2.0-fast; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -687,7 +687,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedance-2.0-mini; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -720,7 +720,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedance-2.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -728,11 +728,11 @@
       "displayName": "Seedance 2.5 Flash",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-11-26: video is billed per completionVideoTokens (a token count that depends on resolution and duration), and the catalog has no per-video-token unit; a per-second price is not published for this model.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-12-23: video is billed per completionVideoTokens (a token count that depends on resolution and duration), and the catalog has no per-video-token unit; a per-second price is not published for this model.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-output tokens 7/1M; aliases: seedance-2.5-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -745,7 +745,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedream; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -758,7 +758,7 @@
         "per_image": 0.0422
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedream-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -779,7 +779,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -792,7 +792,7 @@
         "per_image": 0.035
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedream5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -805,7 +805,7 @@
         "per_image": 0.035
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: seedream-5-pro, seedream-pro-5, seedream5-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -820,7 +820,7 @@
         "per_1m_output_tokens": 1.5825
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: cohere-command-a-plus, command-a-plus-05-2026, cohere-command-a-plus-05-2026, command-a-plus; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -834,7 +834,7 @@
         "per_1m_image_input_tokens": 0.3525
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: embed-v-4-0, cohere-embed-v-4-0, cohere-embed-v4, embed-v4.0; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -844,12 +844,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.33,
-        "per_1m_cache_read_tokens": 0.0105,
-        "per_1m_output_tokens": 0.99
+        "per_1m_input_tokens": 0.15,
+        "per_1m_cache_read_tokens": 0.003,
+        "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: deepseek-v4, deepseek-v4-flash, deepseek-v4-lite, deepseek-lite, deepseek-flash, deepseek; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -865,7 +865,7 @@
         "per_1m_output_tokens": 0.6468
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -880,7 +880,7 @@
         "per_1m_output_tokens": 3.55113
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: deepseek-v4-pro, deepseek-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -896,7 +896,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -912,7 +912,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -922,9 +922,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "alias of elevenlabs/eleven-v3, same price; aliases: text-to-speech, eleven, elevenlabs; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=80.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-flash-v2.5",
@@ -933,9 +933,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: tts-flash, eleven-flash, flash, elevenflash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=40.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-multilingual-sts-v2",
@@ -947,7 +947,7 @@
         "per_second": 0.002
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: voice-changer, speech-to-speech, eleven-voice-changer; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -957,9 +957,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: multilingual-v2, eleven-v2, tts-multilingual, eleven-multilingual-v2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=80.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-text-to-sound-v2",
@@ -971,7 +971,7 @@
         "per_second": 0.002
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: sfx, sound-effects, eleven-sound-effects, eleven-sfx; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -984,7 +984,7 @@
         "per_second": 0.002
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -994,9 +994,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: text-to-speech, eleven, elevenlabs; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=80.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-v3:dialogue",
@@ -1005,9 +1005,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: eleven-dialogue, dialogue, text-to-dialogue; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=80.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-v4",
@@ -1016,9 +1016,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=80.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/eleven-v4-turbo",
@@ -1027,9 +1027,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=40.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "elevenlabs/music-v2",
@@ -1041,7 +1041,7 @@
         "per_second": 0.0025
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: music, elevenmusic; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1054,7 +1054,7 @@
         "per_second": 0.0025
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1064,10 +1064,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000055555556
+        "per_second": 5.5555556e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: scribe_v2, scribe-v2, scribe; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1077,10 +1077,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000055555556
+        "per_second": 5.5555556e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1101,7 +1101,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1114,7 +1114,7 @@
         "per_second": 0.002
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: voice-isolator, audio-cleanup, eleven-voice-isolator; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1124,9 +1124,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: fish-audio-s2.1-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=15.825.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models on 2026-11-26: pricing_units declares the audio rate per byte of audio, a unit the catalog does not have."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models on 2026-12-23: pricing_units declares the audio rate per byte of audio, a unit the catalog does not have."
     },
     {
       "id": "google/gemini-2.5-flash-image",
@@ -1141,7 +1141,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nanobanana; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1159,7 +1159,7 @@
         "per_1m_output_tokens": 0.4
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.1/1M; aliases: gemini-2.5-flash-lite, gemini-fast; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1177,7 +1177,7 @@
         "per_1m_output_tokens": 0.422
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 7.385 pollen per 1000 search requests; Cache storage: 0.087916666667 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 0.1055/1M; aliases: gemini-2.5-flash-search, gemini-2.5-flash-lite-search, gemini-search-fast, gemini-3.1-flash-lite-search, gemini-3.5-flash-lite-search, gemini-search-large, gemini-3.6-flash-search, gemini-3.5-flash-search, gemini-search; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1195,7 +1195,7 @@
         "per_1m_output_tokens": 3
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; Cache storage: 1 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 0.5/1M; aliases: gemini-3-flash-preview, gemini-3-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1212,7 +1212,7 @@
         "per_1m_image_output_tokens": 120
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nanobanana-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1229,7 +1229,7 @@
         "per_1m_image_output_tokens": 60
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nanobanana2, nanobanana-2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1246,7 +1246,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nanobanana2lite, nanobanana-lite, nanobanana-2-lite; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1277,7 +1277,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; Cache storage: 4.5 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 2/1M; aliases: gemini-3.1-pro, gemini-2.5-pro, gemini-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1295,7 +1295,7 @@
         "per_1m_output_tokens": 2.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; Cache storage: 1 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 0.3/1M; aliases: gemini-flash-lite-3.1, gemini-3.1-flash-lite, gemini-3.1-flash-lite-preview, gemini-flash-lite, gemini-3.5-flash-lite, gemini-flash-lite-3.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1309,7 +1309,7 @@
         "per_1m_output_tokens": 12
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1327,7 +1327,7 @@
         "per_1m_output_tokens": 3.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; Cache storage: 0.5 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 0.75/1M; aliases: gemini-3.6-flash, gemini-3.5-flash, gemini; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1345,7 +1345,7 @@
         "per_1m_output_tokens": 3.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; Cache storage: 0.5 pollen per 1000000 tokens written; additional rates (pollen=USD): video-input tokens 0.75/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1359,7 +1359,7 @@
         "per_1m_audio_output_tokens": 6
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); audio output rate is per audio token (pricing_units declares unit token); text prompt rate per text token"
     },
     {
@@ -1373,7 +1373,7 @@
         "per_1m_audio_output_tokens": 9
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); audio output rate is per audio token (pricing_units declares unit token); text prompt rate per text token"
     },
     {
@@ -1391,7 +1391,7 @@
         "per_1m_output_tokens": 20
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; additional rates (pollen=USD): video-input tokens 4/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1409,7 +1409,7 @@
         "per_1m_output_tokens": 20
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; additional rates (pollen=USD): video-input tokens 4/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1427,7 +1427,7 @@
         "per_1m_output_tokens": 7.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; additional rates (pollen=USD): video-input tokens 1.5/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1445,7 +1445,7 @@
         "per_1m_output_tokens": 15
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 14 pollen per 1000 search queries; additional rates (pollen=USD): video-input tokens 3/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1460,7 +1460,7 @@
         "per_1m_input_tokens": 0.1
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.1/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1475,7 +1475,7 @@
         "per_1m_audio_input_tokens": 6.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 12/1M; aliases: embedding, gemini-2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1492,7 +1492,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1500,11 +1500,11 @@
       "displayName": "Gemini Omni 1.1 Flash",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-11-26: video is billed per completionVideoTokens (a token count that depends on resolution and duration), and the catalog has no per-video-token unit; a per-second price is not published for this model.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/video/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-output tokens 17.5/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1512,11 +1512,11 @@
       "displayName": "Gemini Omni 1.2 Flash",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-11-26: video is billed per completionVideoTokens (a token count that depends on resolution and duration), and the catalog has no per-video-token unit; a per-second price is not published for this model.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-12-23: video is billed per completionVideoTokens (a token count that depends on resolution and duration), and the catalog has no per-video-token unit; a per-second price is not published for this model.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-output tokens 12/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1526,12 +1526,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.07385,
-        "per_1m_image_input_tokens": 0.07385,
-        "per_1m_output_tokens": 0.3587
+        "per_1m_input_tokens": 0.03376,
+        "per_1m_image_input_tokens": 0.03376,
+        "per_1m_output_tokens": 0.123435
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gemma-4, gemma-4-26b, gemma-4-26b-a4b, gemma-4-26b-a4b-it, gemma; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1547,7 +1547,7 @@
         "per_1m_output_tokens": 0.422
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gemma-large, gemma-4-31b-it, gemma-4-31b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1560,7 +1560,7 @@
         "per_1m_audio_output_tokens": 40000
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: lyria, lyria-3, lyria-3-clip; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1573,7 +1573,7 @@
         "per_1m_audio_output_tokens": 80000
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1594,7 +1594,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): audio add-on 0.02/s; aliases: veo-3.1-fast, veo-720p, video, veo-1080p, veo-3.1-fast-1080p, veo-1080, veo; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1604,9 +1604,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: kokoro-82m, kokoro-tts, hexgrad-kokoro-82m, kokoro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=0.99.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "heygen/heygen-avatar-6",
@@ -1626,7 +1626,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1647,7 +1647,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1660,7 +1660,7 @@
         "per_1m_input_tokens": 0.1477
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1670,18 +1670,18 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.01
+        "per_second": 0.02
       },
       "variants": [
         {
           "name": "768p",
           "prices": {
-            "per_second": 0.01
+            "per_second": 0.035
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1689,11 +1689,11 @@
       "displayName": "Hotshot-XL",
       "kind": "image",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/image/models on 2026-11-26: the model is billed per GPU second of processing time (a pricing adjustment of 0.000975 per GPU second), not per image, and the catalog has no GPU-second unit.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/image/models on 2026-12-23: the model is billed per GPU second of processing time (a pricing adjustment of 0.000975 per GPU second), not per image, and the catalog has no GPU-second unit.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "GPU processing time: 0.000975 pollen per GPU second; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1706,7 +1706,7 @@
         "per_image": 0.06
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: ideogram-v4-balanced; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1719,7 +1719,7 @@
         "per_image": 0.1
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: ideogram-v4-quality; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1732,7 +1732,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: ideogram-v4-turbo; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1745,7 +1745,7 @@
         "per_image": 0.01
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1760,7 +1760,7 @@
         "per_1m_output_tokens": 0.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: mercury-2, inception, inception-mercury, mercury; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1775,7 +1775,7 @@
         "per_1m_output_tokens": 0.35
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1785,13 +1785,13 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.0633,
-        "per_1m_cache_read_tokens": 0.01266,
-        "per_1m_image_input_tokens": 0.0633,
-        "per_1m_output_tokens": 0.1899
+        "per_1m_input_tokens": 0.06,
+        "per_1m_cache_read_tokens": 0.012,
+        "per_1m_image_input_tokens": 0.06,
+        "per_1m_output_tokens": 0.18
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.0633/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1806,7 +1806,7 @@
         "per_1m_output_tokens": 0.9
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1819,7 +1819,7 @@
         "per_image": 0.02
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1833,7 +1833,7 @@
         "per_1m_output_tokens": 0.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1847,7 +1847,7 @@
         "per_1m_output_tokens": 0.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1860,29 +1860,19 @@
         "per_1m_input_tokens": 0.04431
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "kandinskylab/kandinsky-6.0-lite",
       "displayName": "Kandinsky 6.0 Lite",
       "kind": "video",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_second": 0.032
-      },
-      "variants": [
-        {
-          "name": "From a start image",
-          "prices": {
-            "per_second": 0.034
-          }
-        }
-      ],
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
-      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_second=0.032.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/video/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "krea/krea-2-medium",
@@ -1894,7 +1884,7 @@
         "per_image": 0.03
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: krea-2, krea; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1907,7 +1897,7 @@
         "per_second": 0.112
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): audio add-on 0.056/s; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1920,7 +1910,7 @@
         "per_second": 0.084
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): audio add-on 0.042/s; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1933,7 +1923,7 @@
         "per_second": 0.094
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1954,7 +1944,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1968,7 +1958,7 @@
         "per_1m_cache_read_tokens": 0.02
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -1981,23 +1971,19 @@
         "per_1m_input_tokens": 0.02
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: d1.2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "meituan/longcat-2.0",
       "displayName": "LongCat 2.0",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.3165,
-        "per_1m_cache_read_tokens": 0.00633,
-        "per_1m_output_tokens": 1.266
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "aliases: longcat-2.0, longcat-2, longcat; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "aliases: longcat-2.0, longcat-2, longcat; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.3165, per_1m_cache_read_tokens=0.00633, per_1m_output_tokens=1.266.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "meta/llama-3.3-70b-instruct",
@@ -2010,7 +1996,7 @@
         "per_1m_output_tokens": 0.5325
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: llama-3.3, llama-3.3-70b, llama-v3p3-70b-instruct, llama; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2024,7 +2010,7 @@
         "per_1m_output_tokens": 0.75
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: llama-4, llama-4-maverick, llama-maverick-17b, llama-4-maverick-17b-128e-instruct-fp8, llama-maverick; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2039,7 +2025,7 @@
         "per_1m_output_tokens": 0.3
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: llama-4-scout, llama-scout-17b, llama-4-scout-17b-16e-instruct, llama-scout; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2054,7 +2040,7 @@
         "per_1m_output_tokens": 0.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2070,7 +2056,7 @@
         "per_1m_output_tokens": 1.2
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: muse-glimmer; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2085,7 +2071,7 @@
         "per_1m_output_tokens": 4.25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: muse-spark-1.1, muse-spark, spark, spark-1.1, muse-spark-1.2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2100,7 +2086,7 @@
         "per_1m_output_tokens": 4.25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2115,7 +2101,7 @@
         "per_1m_output_tokens": 4.25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2131,7 +2117,7 @@
         "per_1m_output_tokens": 21.1
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2146,7 +2132,7 @@
         "per_1m_image_output_tokens": 28.5
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2161,7 +2147,7 @@
         "per_1m_image_output_tokens": 14.25
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: microsoft/mai-image-2.5-flash; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2176,7 +2162,7 @@
         "per_1m_image_output_tokens": 25.5
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2191,7 +2177,7 @@
         "per_1m_image_output_tokens": 7.5
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2201,10 +2187,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000020833333
+        "per_second": 2.0833333e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2214,9 +2200,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=16.5.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "microsoft/mai-voice-2.1-flash",
@@ -2225,9 +2211,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=11.25.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "microsoft/microsoft-decision-1",
@@ -2239,7 +2225,7 @@
         "per_1m_input_tokens": 0.0315
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2252,7 +2238,7 @@
         "per_1m_input_tokens": 0.0315
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2279,7 +2265,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: minimax-h3; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2312,7 +2298,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: minimax-h3-image; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2345,7 +2331,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: minimax-h3-image-highspeed; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2353,11 +2339,11 @@
       "displayName": "MiniMax H3 Max",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-11-26: the model lists no rate, only a pass-through \"provider cost\" adjustment of 1 pollen per USD of the upstream provider's cost; the upstream amount is not published.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-12-23: the model lists no rate, only a pass-through \"provider cost\" adjustment of 1 pollen per USD of the upstream provider's cost; the upstream amount is not published.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Provider cost: 1 pollen per USD; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2365,11 +2351,11 @@
       "displayName": "MiniMax H3 Max Turbo",
       "kind": "video",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-11-26: the model lists no rate, only a pass-through \"provider cost\" adjustment of 1 pollen per USD of the upstream provider's cost; the upstream amount is not published.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/video/models on 2026-12-23: the model lists no rate, only a pass-through \"provider cost\" adjustment of 1 pollen per USD of the upstream provider's cost; the upstream amount is not published.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "Provider cost: 1 pollen per USD; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2379,12 +2365,11 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.28485,
-        "per_1m_cache_read_tokens": 0.05697,
-        "per_1m_output_tokens": 1.1394
+        "per_1m_input_tokens": 0.633,
+        "per_1m_output_tokens": 1.899
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: minimax-m2p7, minimax-m2.5, minimax-m2p5, minimax-m2.7; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2399,7 +2384,7 @@
         "per_1m_output_tokens": 1.2
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: minimax-m3, minimax3, minimax-3, minimax; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2414,7 +2399,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2424,10 +2409,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.01
+        "per_second": 0.015
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2442,7 +2427,7 @@
         "per_1m_output_tokens": 1.125
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: mistral-large-3, mistral-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2452,12 +2437,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.7,
-        "per_1m_cache_read_tokens": 0.07,
-        "per_1m_output_tokens": 2.1
+        "per_1m_input_tokens": 0.525,
+        "per_1m_cache_read_tokens": 0.0525,
+        "per_1m_output_tokens": 1.575
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2471,7 +2456,7 @@
         "per_1m_output_tokens": 0.211
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: mistral-small-3.1, mistral-small-2503, mistral-small-3.2-24b-instruct-2506, mistral-small-3.2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2487,7 +2472,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: mistral-4, mistral-small, mistral-small-4, mistral-small-2603, mistral; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2503,7 +2488,7 @@
         "per_1m_output_tokens": 4
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: kimi-k2.6, kimi-k2p6, kimi-reasoning, kimi-large, kimi-thinking, kimi; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2513,14 +2498,14 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.633,
-        "per_1m_cache_read_tokens": 0.1688,
-        "per_1m_cache_write_tokens": 0.633,
-        "per_1m_image_input_tokens": 0.633,
+        "per_1m_input_tokens": 0.66465,
+        "per_1m_cache_read_tokens": 0.15825,
+        "per_1m_cache_write_tokens": 0.66465,
+        "per_1m_image_input_tokens": 0.66465,
         "per_1m_output_tokens": 3.6925
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: kimi-k2.7-code, kimi-k2.7, kimi-k2p7, kimi-code; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2530,13 +2515,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 3,
-        "per_1m_cache_read_tokens": 0.3,
-        "per_1m_cache_write_tokens": 3.75,
-        "per_1m_output_tokens": 15
+        "per_1m_input_tokens": 2.25,
+        "per_1m_cache_read_tokens": 0.225,
+        "per_1m_output_tokens": 11.25
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: kimi-k3; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2553,7 +2537,7 @@
         "per_1m_output_tokens": 8.625
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2563,44 +2547,36 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 4,
-        "per_1m_cache_read_tokens": 0.2,
-        "per_1m_cache_write_tokens": 4,
-        "per_1m_output_tokens": 20
+        "per_1m_input_tokens": 2.5,
+        "per_1m_cache_read_tokens": 0.25,
+        "per_1m_cache_write_tokens": 2.5,
+        "per_1m_output_tokens": 12.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "nex-agi/nex-n2.5-mini",
       "displayName": "Nex N2.5 Mini",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.026375,
-        "per_1m_cache_read_tokens": 0.002638,
-        "per_1m_output_tokens": 0.1055
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.026375, per_1m_cache_read_tokens=0.002638, per_1m_output_tokens=0.1055.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "nex-agi/nex-n2.5-pro",
       "displayName": "Nex N2.5 Pro",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.079125,
-        "per_1m_cache_read_tokens": 0.015825,
-        "per_1m_output_tokens": 0.26375
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.079125, per_1m_cache_read_tokens=0.015825, per_1m_output_tokens=0.26375.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "nvidia/nemotron-3-ultra",
@@ -2614,7 +2590,7 @@
         "per_1m_output_tokens": 1.98
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nemotron-3-ultra, nvidia-nemotron-3-ultra, nemotron-3-ultra-550b-a55b, nemotron; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2629,7 +2605,7 @@
         "per_1m_output_tokens": 0.165
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: nemotron-3.5-lightning; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2644,7 +2620,7 @@
         "per_1m_output_tokens": 0.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2659,7 +2635,7 @@
         "per_1m_output_tokens": 0.9375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "alias of openai/gpt-5.4-nano, same price; aliases: gpt-5.4-nano, openai; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2672,7 +2648,7 @@
         "per_1m_input_tokens": 0.015
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "alias of openai/text-embedding-3-small, same price; aliases: embedding-small, openai-3-small; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2687,7 +2663,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2697,12 +2673,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.0375,
-        "per_1m_cache_read_tokens": 0.00375,
-        "per_1m_output_tokens": 0.3
+        "per_1m_input_tokens": 0.05,
+        "per_1m_cache_read_tokens": 0.005,
+        "per_1m_output_tokens": 0.4
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-5-nano, gpt-5-nano-2025-08-07, openai-fast; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2718,7 +2694,7 @@
         "per_1m_output_tokens": 10.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2743,7 +2719,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-5.4-reasoning, gpt-5.2, gpt-5.2-reasoning, gpt-5.4; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2758,7 +2734,7 @@
         "per_1m_output_tokens": 3.375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-5-mini, openai-mini, gpt-5.4-mini; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2773,7 +2749,7 @@
         "per_1m_output_tokens": 0.9375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-5.4-nano, openai; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2798,7 +2774,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-5.5, gpt-5.5-reasoning, openai-reasoning, openai-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2825,7 +2801,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: chatgpt-luna, chatgpt-5.6-luna, gpt-5.6-luna; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2852,7 +2828,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: chatgpt-sol, chatgpt-5.6-sol, gpt-5.6-sol; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2879,7 +2855,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: chatgpt-terra, chatgpt-5.6-terra, gpt-5.6-terra; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2906,7 +2882,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2935,7 +2911,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2945,22 +2921,22 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.1,
-        "per_1m_cache_read_tokens": 0.01,
-        "per_1m_cache_write_tokens": 0.125
+        "per_1m_input_tokens": 0.075,
+        "per_1m_cache_read_tokens": 0.0075,
+        "per_1m_cache_write_tokens": 0.09375
       },
       "variants": [
         {
           "name": "Long context (>272K)",
           "prices": {
-            "per_1m_input_tokens": 0.2,
-            "per_1m_cache_read_tokens": 0.02,
-            "per_1m_cache_write_tokens": 0.25
+            "per_1m_input_tokens": 0.15,
+            "per_1m_cache_read_tokens": 0.015,
+            "per_1m_cache_write_tokens": 0.1875
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -2989,7 +2965,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3018,7 +2994,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3045,7 +3021,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3072,7 +3048,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3101,7 +3077,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3117,7 +3093,7 @@
         "per_1m_audio_output_tokens": 48
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-audio, gpt-audio-1.5, gpt-audio-2025-12-15, openai-audio-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3133,7 +3109,7 @@
         "per_1m_audio_output_tokens": 15
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-audio-mini, gpt-audio-mini-2025-12-15, gpt-4o-mini-audio-preview, gpt-4o-mini-audio-preview-2024-12-17, openai-audio; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3149,7 +3125,7 @@
         "per_1m_image_output_tokens": 8
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-image, gpt-image-1-mini, gptimage; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3166,7 +3142,7 @@
         "per_1m_image_output_tokens": 32
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-image-1.5, gpt-image-large, gptimage-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3182,7 +3158,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-image-2; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3198,7 +3174,7 @@
         "per_1m_image_output_tokens": 22.5
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3214,7 +3190,7 @@
         "per_1m_image_output_tokens": 22.5
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3230,7 +3206,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Fallback provider cost: 1 pollen per USD; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3246,7 +3222,7 @@
         "per_1m_image_output_tokens": 30
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Fallback provider cost: 1 pollen per USD; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3256,11 +3232,11 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.05,
-        "per_1m_output_tokens": 0.18
+        "per_1m_input_tokens": 0.03,
+        "per_1m_output_tokens": 0.14
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-oss-20b, ovh-reasoning, gpt-oss; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3270,10 +3246,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.00005625
+        "per_second": 5.625e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: gpt-transcribe, gpt-4o-transcribe; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3286,7 +3262,7 @@
         "per_1m_input_tokens": 0.0975
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: embedding-large, openai-3-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3299,7 +3275,7 @@
         "per_1m_input_tokens": 0.015
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: embedding-small, openai-3-small; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3309,9 +3285,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: tts-1, tts; priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=15.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "openai/tts-1-hd",
@@ -3320,9 +3296,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: tts-1-hd; priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=36.3.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "openai/whisper-large-v3",
@@ -3331,10 +3307,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000045277778
+        "per_second": 4.5277778e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: whisper-1, whisper-large-v3, whisper; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3347,7 +3323,7 @@
         "per_1m_input_tokens": 0.02
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: perplexity/pplx-decider-v1.1-27b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3363,7 +3339,7 @@
         "per_1m_output_tokens": 2.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "Search: 2.5 pollen per 1000 searches; aliases: sonar, perplexity-high, perplexity-deep, sonar-deep, perplexity-fast, perplexity/sonar-pro, sonar-pro, perplexity-pro, perplexity, perplexity/sonar-reasoning-pro, sonar-reasoning, sonar-reasoning-pro, perplexity-reasoning; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3378,7 +3354,7 @@
         "per_1m_output_tokens": 3.375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: midijourney; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3403,23 +3379,19 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: midijourney-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "poolside/laguna-s-2.1",
       "displayName": "Laguna S 2.1",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.09495,
-        "per_1m_cache_read_tokens": 0.009495,
-        "per_1m_output_tokens": 0.1899
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "aliases: laguna-s-2.1, laguna-s2.1, poolside-laguna-s-2.1, laguna; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "aliases: laguna-s-2.1, laguna-s2.1, poolside-laguna-s-2.1, laguna; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.09495, per_1m_cache_read_tokens=0.009495, per_1m_output_tokens=0.1899.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "prunaai/p-image",
@@ -3431,7 +3403,7 @@
         "per_image": 0.005
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: pruna-image, pruna, p-image; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3444,7 +3416,7 @@
         "per_image": 0.01
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: pruna-edit, pruna-image-edit, p-image-edit; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3465,7 +3437,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: pruna-video, p-video-720p, p-video-1080p, pruna-video-1080p, p-video; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3479,7 +3451,7 @@
         "per_1m_output_tokens": 20
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3489,9 +3461,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen/qwen3-tts-instruct-flash, qwen3-tts-instruct, qwen3-tts-instruct-flash, qwen-tts-instruct; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=15.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "qwen/qwen-image",
@@ -3511,7 +3483,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen-image-plus, qwen-image-2512, qwen-image-edit, qwen-image-edit-plus, qwen-image; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3521,18 +3493,18 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_image": 2e-8
+        "per_image": 2e-08
       },
       "variants": [
         {
           "name": "Image editing",
           "prices": {
-            "per_image": 3.6667e-8
+            "per_image": 3.6667e-08
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3545,7 +3517,7 @@
         "per_image": 0.04
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3558,7 +3530,7 @@
         "per_image": 0.016
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3581,7 +3553,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen-image-3; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3596,7 +3568,7 @@
         "per_1m_output_tokens": 0.2954
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3-coder, qwen3-coder-30b-a3b-instruct, qwen-coder; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3611,7 +3583,7 @@
         "per_1m_output_tokens": 0.844
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3-coder-next, qwen-coder-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3624,7 +3596,7 @@
         "per_1m_input_tokens": 0.01
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3-embedding, qwen3-embedding-8b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3634,24 +3606,20 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3-tts, qwen3-tts-flash, qwen-tts; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=10.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "qwen/qwen3-vl-235b-a22b-thinking",
       "displayName": "Qwen3 VL 235B A22B Thinking",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.4,
-        "per_1m_image_input_tokens": 0.4,
-        "per_1m_output_tokens": 4
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "additional rates (pollen=USD): reasoning tokens 4/1M; aliases: qwen3-vl-pro, qwen3-vl-235b, qwen3-vl-235b-a22b-thinking, qwen-vl-pro, qwen-vision-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "additional rates (pollen=USD): reasoning tokens 4/1M; aliases: qwen3-vl-pro, qwen3-vl-235b, qwen3-vl-235b-a22b-thinking, qwen-vl-pro, qwen-vision-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.4, per_1m_image_input_tokens=0.4, per_1m_output_tokens=4.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "qwen/qwen3-vl-30b-a3b-instruct",
@@ -3664,7 +3632,7 @@
         "per_1m_output_tokens": 0.6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3-vl, qwen3-vl-30b-a3b-instruct, qwen3-vl-instruct, qwen3-vl-plus, qwen-vl, qwen-vision; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3733,7 +3701,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.03/1M; aliases: qwen3.7-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3749,7 +3717,7 @@
         "per_1m_output_tokens": 4.668375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen-max, qwen3p7-max, qwen3.7-max; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3759,26 +3727,26 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.3376,
-        "per_1m_cache_read_tokens": 0.06752,
-        "per_1m_cache_write_tokens": 0.422,
-        "per_1m_image_input_tokens": 0.3376,
-        "per_1m_output_tokens": 1.3504
+        "per_1m_input_tokens": 0.232944,
+        "per_1m_cache_read_tokens": 0.047264,
+        "per_1m_cache_write_tokens": 0.290336,
+        "per_1m_image_input_tokens": 0.232944,
+        "per_1m_output_tokens": 0.929244
       },
       "tiers": [
         {
           "minimumPromptTokens": 256001,
           "prices": {
-            "per_1m_input_tokens": 1.0128,
-            "per_1m_cache_read_tokens": 0.20256,
-            "per_1m_cache_write_tokens": 1.266,
-            "per_1m_image_input_tokens": 1.0128,
-            "per_1m_output_tokens": 4.0512
+            "per_1m_input_tokens": 0.697144,
+            "per_1m_cache_read_tokens": 0.140104,
+            "per_1m_cache_write_tokens": 0.871008,
+            "per_1m_image_input_tokens": 0.697144,
+            "per_1m_output_tokens": 2.786044
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3.7, qwen3.7-plus, qwen3p7-plus, qwen3.6, qwen3.6-plus, qwen3p6-plus, qwen-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3793,7 +3761,7 @@
         "per_1m_output_tokens": 6
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3.8-2.4t-a95b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3803,13 +3771,13 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.041145,
-        "per_1m_cache_read_tokens": 0.004115,
-        "per_1m_image_input_tokens": 0.041145,
+        "per_1m_input_tokens": 0.0633,
+        "per_1m_cache_read_tokens": 0.017218,
+        "per_1m_image_input_tokens": 0.0633,
         "per_1m_output_tokens": 1.31875
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.041145/1M; aliases: qwen3.8-27b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3826,7 +3794,7 @@
         "per_1m_output_tokens": 0.47
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 0.15/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3855,7 +3823,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 2/1M; aliases: qwen3.8-max; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3884,7 +3852,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "additional rates (pollen=USD): video-input tokens 2/1M; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3892,11 +3860,11 @@
       "displayName": "Qwen3Guard 8B",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-11-26: the listing carries only the currency for this model (no rate and no price adjustment), and it is not marked free.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-12-23: the listing now carries a prompt rate only (no completion rate), and a chat entry needs both.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: qwen3guard-gen-8b, qwen-safety; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3913,7 +3881,7 @@
         "per_1m_output_tokens": 4.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3926,7 +3894,7 @@
         "per_image": 0.007
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3939,7 +3907,7 @@
         "per_image": 0.0844
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: recraft-vector, recraft-svg, recraft-v4.1-svg, recraft-v4.1-vector; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3947,11 +3915,11 @@
       "displayName": "Span-01 Lite",
       "kind": "other",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-11-26: the listing carries only the currency for this model (no rate and no price adjustment), and it is not marked free.",
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-12-23: the listing carries only the currency for this model (no rate and no price adjustment), and it is not marked free.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3961,9 +3929,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: csm, sesame-csm, sesame-csm-1b, csm-1b; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=7.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "sonilo/sonilo-1.1-sfx",
@@ -3975,7 +3943,7 @@
         "per_second": 0.009
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -3988,7 +3956,7 @@
         "per_1m_audio_output_tokens": 260000
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: stable-audio-large, stable-audio-3-large, stable-audio-3; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4002,7 +3970,7 @@
         "per_1m_audio_output_tokens": 37600
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: stable-audio, stability-audio, stable-audio-2.5, stable-audio-3-medium, fal-ai/stable-audio-3/medium; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4015,7 +3983,7 @@
         "per_image": 0.08
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: sd3.5-large; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4028,7 +3996,7 @@
         "per_image": 0.04
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: stable-image-core; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4036,26 +4004,23 @@
       "displayName": "Glyph Cluster (Stealth)",
       "kind": "chat",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-11-26: the listing carries only the currency for this model (no rate and no price adjustment), and it is not marked free.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "stepfun/step-3.5-flash",
       "displayName": "Step 3.5 Flash",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.1055,
-        "per_1m_output_tokens": 0.3165
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "aliases: stepfun-3.5-flash, step-flash-3.5, step-3.5-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "aliases: stepfun-3.5-flash, step-flash-3.5, step-3.5-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.1055, per_1m_output_tokens=0.3165.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "stepfun/step-3.7-flash",
@@ -4069,7 +4034,7 @@
         "per_1m_output_tokens": 1.15
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: stepfun-flash, step-3.7-flash, step-flash-3.7, step-flash; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4079,12 +4044,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 1.055,
-        "per_1m_cache_read_tokens": 0.1055,
-        "per_1m_output_tokens": 2.8485
+        "per_1m_input_tokens": 1,
+        "per_1m_cache_read_tokens": 0.1,
+        "per_1m_output_tokens": 2.7
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4094,12 +4059,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.1477,
-        "per_1m_cache_read_tokens": 0.036925,
-        "per_1m_output_tokens": 0.6119
+        "per_1m_input_tokens": 0.13926,
+        "per_1m_cache_read_tokens": 0.034815,
+        "per_1m_output_tokens": 0.55704
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4109,12 +4074,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.035,
-        "per_1m_cache_read_tokens": 0.0015,
-        "per_1m_output_tokens": 0.1405
+        "per_1m_input_tokens": 0.07,
+        "per_1m_cache_read_tokens": 0.003,
+        "per_1m_output_tokens": 0.281
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4124,30 +4089,24 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.87987,
-        "per_1m_cache_read_tokens": 0.04431,
-        "per_1m_output_tokens": 2.638555
+        "per_1m_input_tokens": 0.439935,
+        "per_1m_cache_read_tokens": 0.022155,
+        "per_1m_output_tokens": 1.319277
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
       "id": "thinkingmachines/inkling",
       "displayName": "Inkling",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 1,
-        "per_1m_cache_read_tokens": 0.17,
-        "per_1m_audio_input_tokens": 1,
-        "per_1m_image_input_tokens": 1,
-        "per_1m_output_tokens": 4.05
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=1, per_1m_cache_read_tokens=0.17, per_1m_audio_input_tokens=1, per_1m_image_input_tokens=1, per_1m_output_tokens=4.05.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "thinkingmachines/inkling-2-mini",
@@ -4156,12 +4115,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.079125,
-        "per_1m_cache_read_tokens": 0.015825,
-        "per_1m_output_tokens": 0.3165
+        "per_1m_input_tokens": 0.0633,
+        "per_1m_cache_read_tokens": 0.01266,
+        "per_1m_output_tokens": 0.2532
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4176,7 +4135,7 @@
         "per_1m_output_tokens": 1.266
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: inkling-small, inkling-small-20260730, inkling; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4189,7 +4148,7 @@
         "per_image": 0.004
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: z-image, z-image-turbo, zimage; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4202,7 +4161,7 @@
         "per_1m_input_tokens": 0.042
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: jev, typesafe/jev, typesafe/jev-1.13; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4223,7 +4182,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "alias of google/veo-3.1-fast, same price; additional rates (pollen=USD): audio add-on 0.02/s; aliases: veo-3.1-fast, veo-720p, video, veo-1080p, veo-3.1-fast-1080p, veo-1080, veo; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4231,11 +4190,11 @@
       "displayName": "D3",
       "kind": "other",
       "status": "unverified",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/text/models on 2026-11-26: the listing carries only the currency for this model (no rate and no price adjustment), and it is not marked free.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price.",
       "free": false,
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4251,7 +4210,7 @@
         "per_1m_output_tokens": 1.875
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-fast, grok-4-1-fast, grok-4-1-fast-non-reasoning, grok-legacy, grok-4, grok-4-fast, grok-4-20-non-reasoning, grok-non-reasoning, grok-4-20-reasoning, grok-4-20, grok-4-1-fast-reasoning, grok; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4267,7 +4226,7 @@
         "per_1m_output_tokens": 1.875
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-4.3, grok-4-3, grok-reasoning, grok-large; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4283,7 +4242,7 @@
         "per_1m_output_tokens": 4.5
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-4.5, grok-4-5, grok-4.6; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4293,24 +4252,24 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 2,
-        "per_1m_cache_read_tokens": 0.5,
-        "per_1m_image_input_tokens": 2,
-        "per_1m_output_tokens": 6
+        "per_1m_input_tokens": 1.5,
+        "per_1m_cache_read_tokens": 0.375,
+        "per_1m_image_input_tokens": 1.5,
+        "per_1m_output_tokens": 4.5
       },
       "tiers": [
         {
           "minimumPromptTokens": 200001,
           "prices": {
-            "per_1m_input_tokens": 4,
-            "per_1m_cache_read_tokens": 1,
-            "per_1m_image_input_tokens": 4,
-            "per_1m_output_tokens": 12
+            "per_1m_input_tokens": 3,
+            "per_1m_cache_read_tokens": 0.75,
+            "per_1m_image_input_tokens": 3,
+            "per_1m_output_tokens": 9
           }
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4324,7 +4283,7 @@
         "per_image": 0.02
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-imagine-image, grok-imagine; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4361,7 +4320,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-imagine-image-2.0; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4374,7 +4333,7 @@
         "per_second": 0.07
       },
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-imagine-video, grok-video-pro; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4404,7 +4363,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-imagine-video-1.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4434,7 +4393,7 @@
         }
       ],
       "sourceUrl": "https://gen.pollinations.ai/video/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4444,10 +4403,10 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_second": 0.000027777778
+        "per_second": 2.7777778e-05
       },
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-transcribe; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4457,24 +4416,20 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "aliases: grok-tts; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=15.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-11-26: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models and the OpenAPI schema on 2026-12-23: the rate is reported per completionAudioTokens with no pricing_units entry, and neither the listing nor the schema defines an \"audio token\" (characters, seconds or tokens), so it is not converted to a catalog unit."
     },
     {
       "id": "xiaomi/mimo-v2.5",
       "displayName": "MiMo V2.5",
       "kind": "chat",
-      "status": "verified",
-      "free": false,
-      "prices": {
-        "per_1m_input_tokens": 0.1477,
-        "per_1m_cache_read_tokens": 0.002954,
-        "per_1m_output_tokens": 0.2954
-      },
+      "status": "unverified",
+      "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
-      "notes": "aliases: mimo, mimo-2.5, mimo-v2.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
+      "asOf": "2026-12-23",
+      "notes": "aliases: mimo, mimo-2.5, mimo-v2.5; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD); Last listed price, not current: per_1m_input_tokens=0.1477, per_1m_cache_read_tokens=0.002954, per_1m_output_tokens=0.2954.",
+      "unverifiedReason": "Checked https://gen.pollinations.ai/text/models on 2026-12-23: the model is not in the public listing under this id or any listed alias, so there is no current price."
     },
     {
       "id": "xiaomi/mimo-v2.6-flash",
@@ -4489,7 +4444,7 @@
         "per_1m_output_tokens": 0.28
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4505,7 +4460,7 @@
         "per_1m_output_tokens": 0.87
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4520,7 +4475,7 @@
         "per_1m_output_tokens": 4.642
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: glm-5.2, glm-5p2, glm; paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4530,12 +4485,12 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 1.4,
-        "per_1m_cache_read_tokens": 0.26,
-        "per_1m_output_tokens": 4.4
+        "per_1m_input_tokens": 1.05,
+        "per_1m_cache_read_tokens": 0.105,
+        "per_1m_output_tokens": 3.3
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "aliases: glm-5.3; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4545,13 +4500,13 @@
       "status": "verified",
       "free": false,
       "prices": {
-        "per_1m_input_tokens": 0.15,
-        "per_1m_cache_read_tokens": 0.03,
-        "per_1m_image_input_tokens": 0.15,
-        "per_1m_output_tokens": 0.5
+        "per_1m_input_tokens": 0.1125,
+        "per_1m_cache_read_tokens": 0.0225,
+        "per_1m_image_input_tokens": 0.1125,
+        "per_1m_output_tokens": 0.375
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4566,7 +4521,7 @@
         "per_1m_output_tokens": 1.31875
       },
       "sourceUrl": "https://gen.pollinations.ai/text/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4579,7 +4534,7 @@
         "per_image": 0.004
       },
       "sourceUrl": "https://gen.pollinations.ai/image/models",
-      "asOf": "2026-11-24",
+      "asOf": "2026-12-23",
       "notes": "alias of tongyi-mai/z-image-turbo, same price; aliases: z-image, z-image-turbo, zimage; priced in pollen (1 pollen = 1 USD)"
     },
     {
@@ -4589,9 +4544,9 @@
       "status": "unverified",
       "prices": {},
       "sourceUrl": "https://gen.pollinations.ai/audio/models",
-      "asOf": "2026-11-26",
+      "asOf": "2026-12-23",
       "notes": "paid-only (not usable on free tier); priced in pollen (1 pollen = 1 USD) Candidate list price not recorded as verified: per_1m_audio_output_tokens=5.",
-      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models on 2026-11-26: pricing_units declares the audio rate per byte of audio, a unit the catalog does not have."
+      "unverifiedReason": "Re-checked https://gen.pollinations.ai/audio/models on 2026-12-23: pricing_units declares the audio rate per byte of audio, a unit the catalog does not have."
     }
   ],
   "notes": "Rates come from the public model listing endpoints. The official OpenAPI schema describes model prices as US dollars; usage is charged against a pollen balance and the pollen-to-dollar parity is not stated separately, so entries are treated as USD (1 pollen = 1 USD) on that basis. Token rates are listed per token and converted to per 1M tokens. Community-submitted models are excluded."

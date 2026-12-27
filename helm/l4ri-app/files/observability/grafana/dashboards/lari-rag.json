@@ -2871,6 +2871,188 @@
                   "type": "prometheus",
                   "uid": "${DS_PROMETHEUS}"
                },
+               "description": "The 95th percentile in seconds of each stage of a collection search. The sources run at the same time, so the stages do not add up to the search time. The slowest stage is the one to tune.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 3,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 0,
+                  "y": 24
+               },
+               "id": 436,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(lari_rag_stage_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "{{stage}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Collection search time by stage, p95",
+               "type": "timeseries"
+            },
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
+               "description": "The 95th percentile in seconds of each stage of a memory search: configuration, tiers, ranking, graph recall and rerank. Stages that did not run draw nothing.",
+               "fieldConfig": {
+                  "defaults": {
+                     "color": {
+                        "mode": "palette-classic"
+                     },
+                     "custom": {
+                        "axisPlacement": "auto",
+                        "drawStyle": "line",
+                        "fillOpacity": 0,
+                        "lineInterpolation": "linear",
+                        "lineWidth": 1,
+                        "showPoints": "auto",
+                        "spanNulls": false,
+                        "stacking": {
+                           "group": "A",
+                           "mode": "none"
+                        },
+                        "thresholdsStyle": {
+                           "mode": "off"
+                        }
+                     },
+                     "decimals": 3,
+                     "mappings": [ ],
+                     "min": 0,
+                     "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                           {
+                              "color": "#0072B2",
+                              "value": null
+                           }
+                        ]
+                     },
+                     "unit": "s"
+                  },
+                  "overrides": [ ]
+               },
+               "gridPos": {
+                  "h": 8,
+                  "w": 12,
+                  "x": 12,
+                  "y": 24
+               },
+               "id": 437,
+               "links": [ ],
+               "options": {
+                  "legend": {
+                     "calcs": [
+                        "mean",
+                        "max",
+                        "lastNotNull"
+                     ],
+                     "displayMode": "table",
+                     "placement": "bottom",
+                     "showLegend": true
+                  },
+                  "tooltip": {
+                     "mode": "multi",
+                     "sort": "desc"
+                  }
+               },
+               "targets": [
+                  {
+                     "datasource": {
+                        "type": "prometheus",
+                        "uid": "${DS_PROMETHEUS}"
+                     },
+                     "editorMode": "code",
+                     "expr": "histogram_quantile(0.95, sum by (le, stage) (rate(lari_memory_recall_duration_seconds_bucket{environment=~\"$environment\"}[$__rate_interval])))",
+                     "instant": false,
+                     "legendFormat": "{{stage}}",
+                     "range": true,
+                     "refId": "A"
+                  }
+               ],
+               "title": "Memory search time by stage, p95",
+               "type": "timeseries"
+            }
+         ],
+         "title": "Retrieval and memory stages",
+         "type": "row"
+      },
+      {
+         "collapsed": true,
+         "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 24
+         },
+         "id": 905,
+         "panels": [
+            {
+               "datasource": {
+                  "type": "prometheus",
+                  "uid": "${DS_PROMETHEUS}"
+               },
                "description": "Cost per hour of the supporting calls (embedding, entity extraction, query expansion, reranking, compaction) by purpose, one series per currency; currencies are never added.",
                "fieldConfig": {
                   "defaults": {
@@ -2913,7 +3095,7 @@
                   "h": 8,
                   "w": 12,
                   "x": 0,
-                  "y": 24
+                  "y": 25
                },
                "id": 420,
                "links": [ ],
@@ -2993,7 +3175,7 @@
                   "h": 8,
                   "w": 12,
                   "x": 12,
-                  "y": 24
+                  "y": 25
                },
                "id": 421,
                "links": [ ],

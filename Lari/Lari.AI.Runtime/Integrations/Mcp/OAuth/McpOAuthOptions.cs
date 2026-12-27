@@ -35,6 +35,18 @@ public sealed class McpOAuthOptions
     /// <summary>Whether a client may be registered dynamically (RFC 7591). Default <c>false</c>.</summary>
     public bool AllowDynamicRegistration { get; set; }
 
+    /// <summary>Whether the host serves its client ID metadata document and offers it as the client id. Needs a public <c>https</c> address. Default <c>false</c>.</summary>
+    public bool AllowClientMetadataDocument { get; set; }
+
+    /// <summary>Path of the client ID metadata document.</summary>
+    public const string ClientMetadataPath = "/.well-known/lari-mcp-client.json";
+
+    /// <summary>The address of the metadata document, which is the client id; <c>null</c> when it is off or there is no <c>https</c> <see cref="PublicBaseUrl"/>.</summary>
+    public Uri? ClientMetadataUri
+        => AllowClientMetadataDocument && CallbackUri is { } callback && callback.Scheme == Uri.UriSchemeHttps
+            ? new Uri(callback.AbsoluteUri[..^"/oauth/mcp/callback".Length] + ClientMetadataPath)
+            : null;
+
     /// <summary>Validity of an authorization attempt in minutes (1 to 30).</summary>
     public int AttemptLifetimeMinutes { get; set; } = DefaultAttemptLifetimeMinutes;
 
@@ -85,6 +97,11 @@ public sealed class McpOAuthOptions
         if (bool.TryParse(section["AllowDynamicRegistration"], out var dynamic))
         {
             options.AllowDynamicRegistration = dynamic;
+        }
+
+        if (bool.TryParse(section["AllowClientMetadataDocument"], out var document))
+        {
+            options.AllowClientMetadataDocument = document;
         }
 
         if (int.TryParse(section["AttemptLifetimeMinutes"], out var minutes) && minutes is >= 1 and <= 30)

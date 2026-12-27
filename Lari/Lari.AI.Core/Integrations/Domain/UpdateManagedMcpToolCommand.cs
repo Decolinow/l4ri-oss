@@ -8,8 +8,8 @@ namespace Lari.AI.Core.Integrations.Domain;
 /// <param name="IsEnabled">Whether agents can call the tool.</param>
 /// <param name="Risk">Risk class of the tool.</param>
 /// <param name="RequiresApproval">Whether a call needs an approval.</param>
-/// <param name="RequiredRoles">Roles of which the caller needs at least one; <c>null</c> for none.</param>
-/// <param name="RequiredPermissions">Permissions the caller needs; <c>null</c> for none.</param>
+/// <param name="RequiredRoles">Roles of which the caller needs at least one. <c>null</c> (omitted) keeps the stored roles; an empty list removes them.</param>
+/// <param name="RequiredPermissions">Permissions the caller needs. <c>null</c> (omitted) keeps the stored choice; an empty list opens the tool to every caller.</param>
 public sealed record UpdateManagedMcpToolCommand(
     bool IsEnabled,
     ToolRisk Risk,

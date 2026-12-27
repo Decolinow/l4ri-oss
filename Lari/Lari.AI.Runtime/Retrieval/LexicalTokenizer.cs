@@ -22,6 +22,10 @@ internal static partial class LexicalTokenizer
     [GeneratedRegex(@"[\p{L}\p{N}\p{M}]+", RegexOptions.Compiled)]
     private static partial Regex WordPattern();
 
+    /// <summary>The words of <paramref name="text"/> in the order they appear, repeats included.</summary>
+    public static IEnumerable<string> Words(string text)
+        => WordPattern().Matches(text.Normalize(System.Text.NormalizationForm.FormC)).Select(m => m.Value);
+
     public static HashSet<string> Tokenize(string? text)
         => string.IsNullOrEmpty(text)
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)

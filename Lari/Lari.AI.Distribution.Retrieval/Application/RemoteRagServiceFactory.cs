@@ -1,3 +1,5 @@
+using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Distribution.Ports;
 
@@ -17,21 +19,45 @@ public sealed class RemoteRagServiceFactory(
     IDistributionTenantBindingStore tenantBindingStore,
     IDistributionTargetCatalog targetCatalog,
     ITenantClaimSigner claimSigner,
-    IModuleInvocationClient invocationClient) : IRagServiceFactory
+    IModuleInvocationClient invocationClient,
+    IEmbeddingUsageTracker? usageTracker = null) : IRagServiceFactory
 {
     /// <inheritdoc/>
-    /// <remarks>Not supported: always throws <see cref="NotSupportedException"/>, because a remote service needs a tenant id; use <see cref="CreateAsync"/>.</remarks>
+    /// <remarks>Not supported: always throws <see cref="NotSupportedException"/>, because a remote service needs a tenant id; use <see cref="CreateAsync(IVectorStore, string?, string?, CancellationToken)"/>.</remarks>
     public IRagService Create(IVectorStore vectorStore)
         => throw new NotSupportedException(
             "Remote retrieval requires a tenant context to resolve a distribution binding — use CreateAsync.");
 
     /// <inheritdoc/>
-    /// <remarks>Returns a <see cref="RemoteRagService"/> bound to <paramref name="tenantId"/>; the vector store and embedding module name are not used. Throws <see cref="NotSupportedException"/> when <paramref name="tenantId"/> is null or blank.</remarks>
+    /// <remarks>Returns a <see cref="RemoteRagService"/> bound to <paramref name="tenantId"/> that sends <paramref name="embeddingModuleName"/> with every call; the vector store is not used. Throws <see cref="NotSupportedException"/> when <paramref name="tenantId"/> is null or blank.</remarks>
     public ValueTask<IRagService> CreateAsync(
         IVectorStore vectorStore,
         string? tenantId,
         string? embeddingModuleName = null,
         CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(CreateService(tenantId, embeddingModuleName, null, null));
+
+    /// <inheritdoc/>
+    public ValueTask<IRagService> CreateAsync(
+        IVectorStore vectorStore,
+        string? tenantId,
+        string? embeddingModuleName,
+        EmbeddingUsagePurposes purposes,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(CreateService(tenantId, embeddingModuleName, null, purposes));
+
+    /// <inheritdoc/>
+    public ValueTask<IRagService> CreateAsync(
+        IVectorStore vectorStore,
+        string? tenantId,
+        string? embeddingModuleName,
+        EmbeddingUsagePurposes purposes,
+        string? embeddingModelId,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(CreateService(tenantId, embeddingModuleName, embeddingModelId, purposes));
+
+    private IRagService CreateService(
+        string? tenantId, string? embeddingModuleName, string? embeddingModel, EmbeddingUsagePurposes? purposes)
     {
         if (string.IsNullOrWhiteSpace(tenantId))
         {
@@ -39,8 +65,8 @@ public sealed class RemoteRagServiceFactory(
                 "Remote retrieval requires a non-empty tenant id to resolve a distribution binding.");
         }
 
-        IRagService service = new RemoteRagService(
-            tenantId, tenantBindingStore, targetCatalog, claimSigner, invocationClient);
-        return ValueTask.FromResult(service);
+        return new RemoteRagService(
+            tenantId, tenantBindingStore, targetCatalog, claimSigner, invocationClient,
+            usageTracker, embeddingModuleName, embeddingModel, purposes);
     }
 }

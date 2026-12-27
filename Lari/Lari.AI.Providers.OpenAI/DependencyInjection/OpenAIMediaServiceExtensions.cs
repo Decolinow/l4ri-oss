@@ -3,6 +3,7 @@ using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Providers.OpenAI.Configuration;
 using Lari.AI.Providers.OpenAI.Image;
 using Lari.AI.Providers.OpenAI.Speech;
+using Lari.AI.Providers.OpenAI.Transcription;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -13,6 +14,8 @@ public static class OpenAIMediaServiceExtensions
 {
     /// <summary>Name of the named HTTP client used by the speech module: <c>lari-openai-speech</c>.</summary>
     public const string SpeechHttpClientName = "lari-openai-speech";
+    /// <summary>Name of the named HTTP client used by the transcription module: <c>lari-openai-transcription</c>.</summary>
+    public const string TranscriptionHttpClientName = "lari-openai-transcription";
     /// <summary>Name of the named HTTP client used by the image module: <c>lari-openai-media</c>.</summary>
     public const string ImageHttpClientName = "lari-openai-media";
 
@@ -28,12 +31,13 @@ public static class OpenAIMediaServiceExtensions
     {
         services.AddSingleton(new ModuleDescriptor(OpenAISpeechOptions.ModuleName, ModuleCategory.ModelProvider, "OpenAI-compatible Text to Speech")
         {
+            IsMediaOnly = true,
             Parameters =
             [
                 new ModuleParameterDefinition("ApiKey", "API key", "API key of the speech endpoint", IsRequired: true, IsSecret: true),
                 SpeechParameter("BaseUrl", "Base URL", "API base URL, https only", OpenAIOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
                 SpeechParameter("AllowedBaseHosts", "Allowed base hosts", "Comma-separated hosts the base URL may use; can only narrow the host operator list", "api.openai.com") with { Type = ModuleParameterType.List },
-                SpeechParameter("Model", "Speech model", "Text-to-speech model", OpenAISpeechOptions.DefaultModel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("gpt-4o-mini-tts")], AllowCustomValue = true },
+                SpeechParameter("Model", "Speech model", "Text-to-speech model", OpenAISpeechOptions.DefaultModel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("gpt-4o-mini-tts")], AllowCustomValue = true, OptionsSource = ModuleParameterOptionsSources.ModelCatalog, ModelKind = "speech" },
                 SpeechParameter("DefaultVoiceId", "Default voice", "Voice used when a request names none", OpenAISpeechOptions.DefaultVoice) with { Type = ModuleParameterType.Enum, AllowedValues = [new("alloy")], AllowCustomValue = true },
                 SpeechParameter("ResponseFormat", "Response format", "mp3, opus, aac, flac, wav or pcm", OpenAISpeechOptions.DefaultResponseFormat) with { Type = ModuleParameterType.Enum, AllowedValues = [new("mp3"), new("opus"), new("aac"), new("flac"), new("wav"), new("pcm")] },
                 SpeechParameter("Speed", "Speed", "Playback speed, 0.25 to 4; empty leaves the server default", null) with { Type = ModuleParameterType.Decimal, Min = 0.25m, Max = 4 },
@@ -76,6 +80,57 @@ public static class OpenAIMediaServiceExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers the <c>openai-transcription</c> module: an OpenAI-compatible speech-to-text client (<c>/audio/transcriptions</c>) that
+    /// returns the text, the timed segments and the audio duration. The host list and the limits are host policy
+    /// (<c>Lari:Providers:OpenAITranscription</c>: <c>AllowedBaseHosts</c>, <c>MaxResponseBytes</c>, <c>MaxAudioBytes</c>, <c>MaxTimeoutSeconds</c>);
+    /// the tenant parameters can only narrow the host list or lower a limit. The call is paid for, so it is never retried.
+    /// </summary>
+    public static IServiceCollection AddOpenAITranscription(this IServiceCollection services)
+    {
+        services.AddSingleton(new ModuleDescriptor(OpenAITranscriptionOptions.ModuleName, ModuleCategory.ModelProvider, "OpenAI-compatible Speech to Text")
+        {
+            IsMediaOnly = true,
+            Parameters =
+            [
+                new ModuleParameterDefinition("ApiKey", "API key", "API key of the transcription endpoint", IsRequired: true, IsSecret: true),
+                SpeechParameter("BaseUrl", "Base URL", "API base URL, https only", OpenAIOptions.DefaultBaseUrl) with { Type = ModuleParameterType.Url },
+                SpeechParameter("AllowedBaseHosts", "Allowed base hosts", "Comma-separated hosts the base URL may use; can only narrow the host operator list", "api.openai.com") with { Type = ModuleParameterType.List },
+                SpeechParameter("Model", "Transcription model", "Speech-to-text model; whisper-1 is the one that returns timed segments", OpenAITranscriptionOptions.DefaultModel) with { Type = ModuleParameterType.Enum, AllowedValues = [new("whisper-1"), new("gpt-4o-mini-transcribe")], AllowCustomValue = true, OptionsSource = ModuleParameterOptionsSources.ModelCatalog, ModelKind = "transcription" },
+                SpeechParameter("TimeoutSeconds", "Timeout", "Timeout of one call, in seconds", "300") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
+                SpeechParameter("MaxAudioBytes", "Max audio bytes", "Largest audio file sent, in bytes", "26214400") with { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" },
+                SpeechParameter("MaxResponseBytes", "Max response bytes", "Largest answer read, in bytes", "8388608") with { Type = ModuleParameterType.Int, Min = 1, Unit = "bytes" }
+            ]
+        });
+        services.AddOptions<OpenAITranscriptionHostPolicy>().Configure<IServiceProvider>((policy, serviceProvider) =>
+        {
+            if (serviceProvider.GetService<IConfiguration>() is not { } configuration)
+            {
+                return;
+            }
+
+            var section = configuration.GetSection(OpenAITranscriptionHostPolicy.ConfigurationSection);
+            var hosts = Lari.AI.Core.Generation.Download.SafeMediaHostPolicy.Parse(
+                section["AllowedBaseHosts"], section.GetSection("AllowedBaseHosts").GetChildren().Select(child => child.Value));
+            if (hosts.Count > 0)
+            {
+                policy.AllowedBaseHosts = hosts;
+            }
+
+            policy.MaxResponseBytes = ReadLong(section["MaxResponseBytes"], policy.MaxResponseBytes);
+            policy.MaxAudioBytes = ReadLong(section["MaxAudioBytes"], policy.MaxAudioBytes);
+            policy.MaxTimeoutSeconds = (int)ReadLong(section["MaxTimeoutSeconds"], policy.MaxTimeoutSeconds);
+        });
+
+        // The client applies its own deadline. A redirect is never followed, so the API key cannot be sent to another host.
+        services.AddHttpClient(TranscriptionHttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler())
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        services.AddSingleton<ITranscriptionClientFactory, OpenAITranscriptionClientFactory>();
+        services.AddSingleton<Lari.AI.Core.Providers.Ports.IMediaModelCatalog, Lari.AI.Providers.OpenAI.Models.OpenAITranscriptionModelCatalog>();
+        return services;
+    }
+
     private static long ReadLong(string? value, long fallback, bool allowZero = false)
         => long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
             && (parsed > 0 || (allowZero && parsed == 0))
@@ -95,12 +150,13 @@ public static class OpenAIMediaServiceExtensions
     {
         services.AddSingleton(new ModuleDescriptor("openai-media", ModuleCategory.ModelProvider, "OpenAI Media Generation")
         {
+            IsMediaOnly = true,
             Parameters =
             [
                 new ModuleParameterDefinition("ApiKey", "API key", "OpenAI API key", IsRequired: true, IsSecret: true),
                 new ModuleParameterDefinition("BaseUrl", "Base URL", "OpenAI API base URL, https only", IsRequired: false, IsSecret: false, DefaultValue: OpenAIOptions.DefaultBaseUrl) { Type = ModuleParameterType.Url },
                 new ModuleParameterDefinition("AllowedBaseHosts", "Allowed base hosts", "Comma-separated hosts the base URL may use; can only narrow the host operator list (Lari:Providers:OpenAIImage:AllowedBaseHosts)", IsRequired: false, IsSecret: false, DefaultValue: "api.openai.com") { Type = ModuleParameterType.List },
-                new ModuleParameterDefinition("ImageModel", "Image model", "OpenAI image model", IsRequired: false, IsSecret: false, DefaultValue: OpenAIOptions.DefaultImageModel) { Type = ModuleParameterType.Enum, AllowedValues = [new(OpenAIOptions.DefaultImageModel), new("gpt-image-2")], AllowCustomValue = true },
+                new ModuleParameterDefinition("ImageModel", "Image model", "OpenAI image model", IsRequired: false, IsSecret: false, DefaultValue: OpenAIOptions.DefaultImageModel) { Type = ModuleParameterType.Enum, AllowedValues = [new(OpenAIOptions.DefaultImageModel), new("gpt-image-2")], AllowCustomValue = true, OptionsSource = ModuleParameterOptionsSources.ModelCatalog, ModelKind = "image" },
                 new ModuleParameterDefinition("TimeoutSeconds", "Timeout", "Timeout of one call, in seconds; capped by the host ceiling (Lari:Providers:OpenAIImage:MaxTimeoutSeconds)", IsRequired: false, IsSecret: false, DefaultValue: "180") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" }
             ]
         });
@@ -133,6 +189,7 @@ public static class OpenAIMediaServiceExtensions
         // The client applies its own deadline (TimeoutSeconds, tenant-configurable under a host ceiling). A redirect is
         // never followed, so the API key cannot be sent to another host.
         services.AddHttpClient(ImageHttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler())
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddSingleton<IImageGenerationClientFactory, OpenAIImageGenerationClientFactory>();
         services.AddSingleton<Lari.AI.Core.Providers.Ports.IMediaModelCatalog, Lari.AI.Providers.OpenAI.Models.OpenAIMediaModelCatalog>();

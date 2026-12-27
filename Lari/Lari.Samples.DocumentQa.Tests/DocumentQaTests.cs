@@ -31,7 +31,7 @@ public sealed class DocumentQaTests
 
         Assert.Equal(0, first.Exit);
         Assert.Contains("Mode: offline", first.Output);
-        Assert.Contains("Indexed 4 documents, 30 chunks.", first.Output);
+        Assert.Contains("Indexed 4 documents, 31 chunks.", first.Output);
         Assert.Contains("tesseract disabled", first.Output);
         Assert.Contains("ocr = skipped_module_disabled", first.Output);
         Assert.Contains("Done.", first.Output);
@@ -206,7 +206,7 @@ public sealed class DocumentQaTests
             ],
             cancellationToken: ct);
 
-        Assert.Equal(["document_malformed", "archive_rejected", "unsupported_format"], results.Select(result => result.ErrorCode));
+        Assert.Equal(["document_malformed", "archive_rejected", "empty_document"], results.Select(result => result.ErrorCode));
         Assert.All(results, result => Assert.False(result.Succeeded));
         var output = (await RunAppAsync([], ct)).Output;
         Assert.DoesNotContain("End of Central Directory", output, StringComparison.Ordinal);
@@ -236,13 +236,12 @@ public sealed class DocumentQaTests
         var semantic = lines.Single(line => line.StartsWith("Semantic (percentile 0.50)", StringComparison.Ordinal)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEqual(markdown[1], semantic[^2]);
         Assert.Equal(markdown[1], markdown[^1]);
-        Assert.Equal("0", semantic[^1]);
+        Assert.Equal(semantic[^2], semantic[^1]);
 
-        // A collection chunked semantically records no pages, so the same question is cited by chunk instead of page.
+        // Semantic chunks record their character range too, so the same question is cited by page.
         var viaSemantic = await RunAppAsync(["--strategy", "semantic"], ct);
         Assert.Equal(0, viaSemantic.Exit);
-        Assert.Contains("[Office policy, chunk ", viaSemantic.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("[Office policy, page ", viaSemantic.Output.Split("== Step 6")[0], StringComparison.Ordinal);
+        Assert.Contains("[Office policy, page ", viaSemantic.Output.Split("== Step 6")[0], StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 120000)]
@@ -320,7 +319,8 @@ public sealed class DocumentQaTests
         var low = await SearchAsync(0.016);
         var above = await SearchAsync(0.0329);
 
-        Assert.Equal(3, none.Passages);
+        // The tool follows the configured MaxResults (5 by default) instead of a fixed three passages.
+        Assert.Equal(5, none.Passages);
         Assert.Equal(none.Passages, low.Passages);
         Assert.Equal(0, above.Passages);
         Assert.Contains("No relevant information found", above.Result, StringComparison.Ordinal);

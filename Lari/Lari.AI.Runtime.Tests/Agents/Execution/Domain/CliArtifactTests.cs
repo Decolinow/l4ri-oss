@@ -234,7 +234,7 @@ public sealed class CliArtifactTests : IDisposable
 
     private async Task<AgentToolCallOutcome> WriteThroughGateway(string workspace, string path, bool artifactsEnabled)
     {
-        var gateway = new CliWorkspaceToolGateway(null, workspace, new CliWorkspaceOptions { Enabled = true, ApprovalRequired = [] }, null,
+        var gateway = new CliWorkspaceToolGateway(new CliAllowedWorkspaceGateway(), workspace, new CliWorkspaceOptions { Enabled = true, ApprovalRequired = [] }, null,
             "t", "u1", "s1", "scope", artifactsEnabled: artifactsEnabled);
         return await gateway.CallAsync("workspace_write_file", System.Text.Json.JsonSerializer.Serialize(new { path, content = "x" }), CancellationToken.None);
     }

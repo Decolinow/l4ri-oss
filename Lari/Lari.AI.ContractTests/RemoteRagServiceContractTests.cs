@@ -1,8 +1,10 @@
+﻿using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Distribution.Application;
 using Lari.AI.Distribution.Contracts;
 using Lari.AI.Distribution.Domain;
 using Lari.AI.Distribution.Infrastructure.InMemory;
+using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Distribution.Ports;
 using Lari.AI.Distribution.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Application;
@@ -28,7 +30,8 @@ public sealed class RemoteRagServiceContractTests : RagServiceContractTests
     protected override Task<IRagService?> CreateServiceAsync()
     {
         var workerRagService = new DefaultRagService(VectorStore, EmbeddingGenerator);
-        var handler = new RetrievalInvocationHandler(workerRagService);
+        var handler = new RetrievalInvocationHandler(
+            new OneServiceFactory(workerRagService), VectorStore, new OwnsEveryCollection(), new RetrievalUsageCollector());
         var client = new LoopbackModuleInvocationClient(handler);
 
         var catalog = new InMemoryDistributionTargetCatalog();
@@ -39,6 +42,36 @@ public sealed class RemoteRagServiceContractTests : RagServiceContractTests
 
         IRagService service = new RemoteRagService(TenantId, bindingStore, catalog, new TenantClaimSigner(), client);
         return Task.FromResult<IRagService?>(service);
+    }
+
+    // The contract is about search and ingest results, so every collection the suite names belongs to its tenant.
+    private sealed class OwnsEveryCollection : IRetrievalCollectionResolver
+    {
+        public ValueTask<RagCollectionRecord?> ResolveAsync(string tenantId, string vectorStoreName, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult<RagCollectionRecord?>(new RagCollectionRecord
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                Name = vectorStoreName,
+                VectorStoreName = vectorStoreName,
+                EmbeddingDimensions = 2,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+    }
+
+    private sealed class OneServiceFactory(IRagService service) : IRagServiceFactory
+    {
+        public IRagService Create(IVectorStore vectorStore) => service;
+
+        public ValueTask<IRagService> CreateAsync(
+            IVectorStore vectorStore, string? tenantId, string? embeddingModuleName = null, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(service);
+
+        public ValueTask<IRagService> CreateAsync(
+            IVectorStore vectorStore, string? tenantId, string? embeddingModuleName, EmbeddingUsagePurposes purposes,
+            string? embeddingModelId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(service);
     }
 
     private sealed class LoopbackModuleInvocationClient(IModuleInvocationHandler handler) : IModuleInvocationClient

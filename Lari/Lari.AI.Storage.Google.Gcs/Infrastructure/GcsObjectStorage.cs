@@ -3,6 +3,7 @@ using Google;
 using Google.Apis.Auth.OAuth2;
 using Google.Cloud.Storage.V1;
 using Lari.AI.Storage.Domain;
+using Lari.AI.Storage.Infrastructure;
 using Lari.AI.Storage.Google.Gcs.Configuration;
 using Lari.AI.Storage.Ports;
 using Microsoft.Extensions.Options;
@@ -28,8 +29,10 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
     /// <summary>Object-metadata key carrying the original file name.</summary>
     private const string FileNameMetadataKey = "lari-file-name";
 
-    private readonly Lazy<StorageClient> _client;
+    private Lazy<StorageClient> _client;
     private readonly string _bucket;
+    private readonly long _maxBufferedReadBytes;
+    private readonly int _maxListedKeys;
     private readonly string? _jsonCredentialsPath;
     private readonly Lazy<UrlSigner>? _urlSigner;
 
@@ -48,11 +51,19 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
             ? throw new ArgumentException("GcsStorageOptions.Bucket is required.", nameof(options))
             : options.Bucket;
 
+        _maxBufferedReadBytes = options.MaxBufferedReadBytes;
+        _maxListedKeys = options.MaxListedKeys;
         _client = new Lazy<StorageClient>(() => CreateClient(options), LazyThreadSafetyMode.ExecutionAndPublication);
         _jsonCredentialsPath = options.JsonCredentialsPath;
         _urlSigner = string.IsNullOrWhiteSpace(_jsonCredentialsPath)
             ? null
             : new Lazy<UrlSigner>(() => UrlSigner.FromCredential(LoadSigningCredential(_jsonCredentialsPath)), LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    internal GcsObjectStorage(GcsStorageOptions options, StorageClient client)
+        : this(options)
+    {
+        _client = new Lazy<StorageClient>(() => client);
     }
 
     /// <inheritdoc />
@@ -118,7 +129,9 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
         try
         {
             var metadata = await _client.Value.GetObjectAsync(_bucket, normalized, null, cancellationToken).ConfigureAwait(false);
-            await using var buffer = new MemoryStream();
+            ObjectStorageLimits.EnsureReadable(normalized, checked((long)(metadata.Size ?? 0UL)), _maxBufferedReadBytes);
+            // The object may have been replaced since its metadata was read, so the destination is bounded too.
+            await using var buffer = ObjectStorageLimits.CreateBuffer(normalized, _maxBufferedReadBytes);
             await _client.Value.DownloadObjectAsync(_bucket, normalized, buffer, null, cancellationToken).ConfigureAwait(false);
 
             var fileName = ReadUserMetadata(metadata.Metadata, FileNameMetadataKey);
@@ -130,6 +143,25 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
                 : buffer.Length;
 
             return new StoredObject(normalized, buffer.ToArray(), contentType, sizeBytes, fileName);
+        }
+        catch (GoogleApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One metadata request: type, size and file name without the content.</summary>
+    public async Task<StoredObjectInfo?> GetInfoAsync(string key, CancellationToken cancellationToken = default)
+    {
+        var normalized = StorageKeyValidator.Validate(key);
+        try
+        {
+            var metadata = await _client.Value.GetObjectAsync(_bucket, normalized, null, cancellationToken).ConfigureAwait(false);
+            var contentType = string.IsNullOrWhiteSpace(metadata.ContentType)
+                ? "application/octet-stream"
+                : metadata.ContentType;
+            return new StoredObjectInfo(
+                normalized, contentType, checked((long)(metadata.Size ?? 0UL)), ReadUserMetadata(metadata.Metadata, FileNameMetadataKey));
         }
         catch (GoogleApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound)
         {
@@ -170,10 +202,12 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> ListAsync(string? prefix = null, CancellationToken cancellationToken = default)
     {
+        var safePrefix = ObjectStorageLimits.ValidatePrefix(prefix);
         var keys = new List<string>();
-        await foreach (var obj in _client.Value.ListObjectsAsync(_bucket, prefix).WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var obj in _client.Value.ListObjectsAsync(_bucket, safePrefix).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             keys.Add(obj.Name);
+            ObjectStorageLimits.EnsureListable(keys.Count, _maxListedKeys);
         }
 
         return keys;
@@ -183,7 +217,7 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
     public async Task<ObjectStorageStatistics> GetStatisticsAsync(string? prefix, int maxObjects, CancellationToken cancellationToken = default)
     {
         long files = 0, bytes = 0;
-        await foreach (var obj in _client.Value.ListObjectsAsync(_bucket, prefix).WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var obj in _client.Value.ListObjectsAsync(_bucket, ObjectStorageLimits.ValidatePrefix(prefix)).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (files >= maxObjects)
             {
@@ -198,8 +232,8 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
     }
 
     /// <summary>
-    /// Reads one page of two names (so that a layout marker that sorts first is followed by one more) instead of
-    /// the whole listing.
+    /// Reads pages of two names (so that a layout marker that sorts first is followed by one more) until one holds another key or
+    /// the listing ends, instead of the whole listing. The service may answer an empty page that still continues.
     /// </summary>
     public async Task<string?> FindAnyObjectKeyAsync(string? excludeKey = null, CancellationToken cancellationToken = default)
     {
@@ -207,9 +241,13 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
         await foreach (var page in _client.Value.ListObjectsAsync(_bucket, null, options).AsRawResponses()
             .WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            return (page.Items ?? [])
+            var found = (page.Items ?? [])
                 .Select(obj => obj.Name)
                 .FirstOrDefault(name => !string.Equals(name, excludeKey, StringComparison.Ordinal));
+            if (found is not null)
+            {
+                return found;
+            }
         }
 
         return null;
@@ -266,6 +304,52 @@ public sealed class GcsObjectStorage : IObjectStorage, IObjectStorageStatistics,
                     useAsync: true))
                 {
                     await _client.Value.DownloadObjectAsync(_bucket, normalized, file, null, cancellationToken).ConfigureAwait(false);
+                }
+
+                return new TempFileReadStream(tempPath);
+            }
+            catch
+            {
+                TryDelete(tempPath);
+                throw;
+            }
+        }
+        catch (GoogleApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+    {
+        ObjectStorageRanges.Validate(offset, length);
+        var normalized = StorageKeyValidator.Validate(key);
+        if (offset == 0 && length is null)
+        {
+            return await OpenReadAsync(key, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await _client.Value.GetObjectAsync(_bucket, normalized, null, cancellationToken).ConfigureAwait(false);
+
+            var tempPath = Path.Combine(Path.GetTempPath(), $"lari-gcs-{Guid.NewGuid():N}.bin");
+            try
+            {
+                var options = new DownloadObjectOptions
+                {
+                    Range = new System.Net.Http.Headers.RangeHeaderValue(offset, length is { } count ? offset + count - 1 : null),
+                };
+                await using (var file = new FileStream(
+                    tempPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 81920,
+                    useAsync: true))
+                {
+                    await _client.Value.DownloadObjectAsync(_bucket, normalized, file, options, cancellationToken).ConfigureAwait(false);
                 }
 
                 return new TempFileReadStream(tempPath);

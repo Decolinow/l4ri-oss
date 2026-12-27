@@ -20,12 +20,13 @@ public static class MuseTalkMediaServiceExtensions
     {
         services.AddSingleton(new ModuleDescriptor(ModuleName, ModuleCategory.ModelProvider, "MuseTalk Local Talking Avatar")
         {
+            IsMediaOnly = true,
             Parameters =
             [
                 Parameter("TimeoutSeconds", "Request timeout", "Maximum time spent submitting, checking or fetching one local job", "3600") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("PollIntervalSeconds", "Poll interval", "Seconds between status checks", "3") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 Parameter("MaxDurationSeconds", "Maximum duration", "Local maximum output duration; the 4 GB GPU profile defaults to 30 seconds", "30") with { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
-                Parameter("FramesPerSecond", "Image reference FPS", "FPS used when the reference is a still image", "25") with { Type = ModuleParameterType.Int, Min = 1, Unit = "fps" },
+                Parameter("FramesPerSecond", "Image reference FPS", "FPS used when the reference is a still image (15 to 30)", "25") with { Type = ModuleParameterType.Int, Min = MuseTalkOptions.MinFramesPerSecond, Max = MuseTalkOptions.MaxFramesPerSecond, Unit = "fps" },
                 ModuleParameterDefinition.HostOnly("BaseUrl", "Service URL", "Operator-owned WSL2 FastAPI endpoint of the MuseTalk service. A tenant cannot change it. Read from host configuration at start.", MuseTalkOptions.DefaultBaseUrl, ModuleParameterType.Url),
                 ModuleParameterDefinition.HostOnly("ApiKey", "Service API key", "Optional bearer token shared with the MuseTalk service. Read from host configuration at start.", null, ModuleParameterType.Secret),
                 ModuleParameterDefinition.HostOnly("MaxInputBytes", "Max input size", "Largest input (audio or reference media) sent to the service, in bytes. Read from host configuration at start.", "100000000", ModuleParameterType.Int, 1, null, "bytes"),
@@ -49,7 +50,9 @@ public static class MuseTalkMediaServiceExtensions
             options.MaxResultBytes = ReadPositiveLong(Read(configuration, "MaxResultBytes"), options.MaxResultBytes);
         });
 
-        services.AddHttpClient(HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddHttpClient(HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler());
         services.AddSingleton<ITalkingAvatarGenerationClientFactory, MuseTalkTalkingAvatarClientFactory>();
         return services;
     }

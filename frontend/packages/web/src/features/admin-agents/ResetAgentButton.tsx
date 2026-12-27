@@ -11,6 +11,7 @@ import {
   resetConfirmText,
   resetConfirmTitle,
 } from './agentOverrides';
+import { t } from '../../i18n';
 
 /**
  * "Reset to default" in the editor footer (the destructive slot, left of Cancel and Save): enabled only when the host agent is customized, asks for confirmation (naming
@@ -30,7 +31,7 @@ export function ResetAgentButton({
   const customized = isCustomizedHostAgent(agent);
 
   const reset = async () => {
-    if (!(await confirm(resetConfirmText(agent), { title: resetConfirmTitle(agent), confirmLabel: RESET_LABEL, danger: true }))) return;
+    if (!(await confirm(resetConfirmText(agent), { title: resetConfirmTitle(agent), confirmLabel: t(RESET_LABEL), danger: true }))) return;
     setIsResetting(true);
     try {
       await onReset(agent);
@@ -43,13 +44,13 @@ export function ResetAgentButton({
     <Button
       type="text"
       danger
-      icon={<ReloadOutlined />}
+      icon={<ReloadOutlined aria-hidden />}
       onClick={() => void reset()}
       disabled={!customized || disabled}
       loading={isResetting}
-      title={customized ? RESET_LABEL : NOT_CUSTOMIZED_REASON}
+      title={t(customized ? RESET_LABEL : NOT_CUSTOMIZED_REASON)}
     >
-      {RESET_LABEL}
+      {t(RESET_LABEL)}
     </Button>
   );
 }
@@ -59,15 +60,15 @@ export function resetRowAction(agent: AdminAgent, onReset: (agent: AdminAgent) =
   const customized = isCustomizedHostAgent(agent);
   return {
     key: 'reset-to-default',
-    label: RESET_LABEL,
-    icon: <ReloadOutlined />,
+    label: t(RESET_LABEL),
+    icon: <ReloadOutlined aria-hidden />,
     onClick: () => void onReset(agent),
     disabled: !customized,
-    disabledReason: NOT_CUSTOMIZED_REASON,
+    disabledReason: t(NOT_CUSTOMIZED_REASON),
     confirm: {
       title: resetConfirmTitle(agent),
       description: resetConfirmText(agent),
-      okText: RESET_LABEL,
+      okText: t(RESET_LABEL),
     },
   };
 }

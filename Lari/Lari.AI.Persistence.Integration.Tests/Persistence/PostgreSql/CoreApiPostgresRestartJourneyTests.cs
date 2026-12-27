@@ -105,7 +105,7 @@ public sealed class CoreApiPostgresRestartJourneyTests
                 }
 
                 using var createSession = await client.PostAsJsonAsync("/api/lari/sessions", new { title = "Durable chat" }, ct);
-                Assert.Equal(HttpStatusCode.OK, createSession.StatusCode);
+                Assert.Equal(HttpStatusCode.Created, createSession.StatusCode);
                 using (var session = JsonDocument.Parse(await createSession.Content.ReadAsStringAsync(ct)))
                 {
                     sessionId = session.RootElement.GetProperty("id").GetGuid();

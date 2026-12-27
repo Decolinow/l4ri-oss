@@ -517,6 +517,25 @@ describe('reduceRunEvent', () => {
     expect(JSON.parse(next.toolCalls?.[0].arguments ?? '')).toEqual({ target: 'card-1' });
   });
 
+  it('keeps the summary line and the cut markers of an ApprovalRequested event on the tool call', () => {
+    const next = reduceRunEvent(
+      baseMessage(),
+      baseEvent({
+        type: AgentRunEventType.ApprovalRequested,
+        sequence: 2,
+        data: {
+          toolCallId: 'call-1',
+          toolName: 'send_email',
+          arguments: null,
+          argumentsSummary: 'to=ada',
+          argumentsTruncated: true,
+          argumentsTruncatedFields: ['body', 3],
+        },
+      })
+    );
+    expect(next.toolCalls?.[0]).toMatchObject({ argumentsSummary: 'to=ada', argumentsTruncated: true, argumentsTruncatedFields: ['body'] });
+  });
+
   it('marks a tool call failed with the denial reason on ToolAuthorizationDenied', () => {
     const next = reduceRunEvent(
       baseMessage(),
@@ -836,6 +855,19 @@ describe('reduceRunEvent', () => {
     expect(next.content).toBe(next.failureReason);
   });
 
+  it('shows a provider failure in plain words, not the provider text', () => {
+    const next = reduceRunEvent(
+      baseMessage(),
+      baseEvent({
+        type: AgentRunEventType.RunFailed,
+        sequence: 2,
+        message: 'Anthropic API returned HTTP 400 (request req_123).',
+        error: { kind: 'ProviderError', retryable: false },
+      })
+    );
+    expect(next.failureReason).toBe('The AI provider could not answer. Try again in a moment; if it keeps happening, tell the technical team.');
+  });
+
   it('does not mark a cancelled run as failed', () => {
     const next = reduceRunEvent(
       baseMessage(),
@@ -845,7 +877,7 @@ describe('reduceRunEvent', () => {
     // The activity card of a run the person stopped is cancelled, never failed.
     const activity = next.timeline?.find((item) => item.kind === 'activity');
     expect(activity?.status).toBe('cancelled');
-    expect(activity?.content).toBe('Run cancelled.');
+    expect(activity?.content).toBe('The run was cancelled.');
   });
 
   it('does not overwrite already-streamed content on RunFailed', () => {
@@ -981,19 +1013,20 @@ describe('reduceRunEvent', () => {
     expect(next.toolCalls).toEqual([]);
   });
 
-  it('sets createdAt on BudgetAlert without altering content (run continues)', () => {
-    const message = baseMessage({ content: 'Final answer' });
-    const next = reduceRunEvent(
-      message,
-      baseEvent({
-        type: AgentRunEventType.BudgetAlert,
-        sequence: 7,
-        timestamp: '2026-01-01T00:00:07Z',
-        message: 'Budget alert: usage at 85% of limit.',
-      })
-    );
+  it('shows a budget warning as a notice without altering the answer (run continues)', () => {
+    const alert = baseEvent({
+      type: AgentRunEventType.BudgetAlert,
+      sequence: 7,
+      timestamp: '2026-01-01T00:00:07Z',
+      message: 'Budget alert: usage at 85% of limit.',
+    });
+    const next = reduceRunEvent(reduceRunEvent(baseMessage({ content: 'Final answer' }), alert), alert);
+
     expect(next.content).toBe('Final answer');
     expect(next.createdAt).toBe('2026-01-01T00:00:07Z');
+    expect(next.timeline.filter((item) => item.kind === 'notice')).toEqual([
+      expect.objectContaining({ content: 'Budget alert: usage at 85% of limit.' }),
+    ]);
   });
 
   it('surfaces the message content when BudgetExceeded arrives with no prior content', () => {
@@ -1126,5 +1159,169 @@ describe('reduceRunEvent', () => {
       expect(grandchildCard?.content).toBe('Corporate data found.');
       expect(afterOutput.content).toBe('');
     });
+  });
+});
+
+describe('background job events', () => {
+  const message = () => ({ id: 'm1', role: 'assistant', content: '', runId: 'run-1', timeline: [] });
+  const jobEvent = (type, sequence, data = {}) => ({
+    type,
+    message: type,
+    timestamp: '2026-12-09T10:00:00Z',
+    sequence,
+    runId: 'run-1',
+    tenantId: 't',
+    data: { actionId: 'bga_1', toolName: 'render_video', ...data },
+  });
+  const jobs = (m) => m.timeline.filter((item) => item.kind === 'job');
+
+  it('follows one action as a single card from request to the end, with its progress', () => {
+    let m = message();
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionRequested, 4, { status: 'Approved', requiresApproval: false }));
+    assert.equal(jobs(m)[0].job.state, 'queued');
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionStarted, 6, { attempt: 1 }));
+    assert.equal(jobs(m)[0].job.state, 'running');
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionProgress, 7, { percent: 35.4, message: 'Rendering' }));
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionStarted, 8, {}));
+    assert.deepEqual(
+      { state: jobs(m)[0].job.state, percent: jobs(m)[0].job.percent, message: jobs(m)[0].job.message },
+      { state: 'running', percent: 35, message: 'Rendering' },
+    );
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionSucceeded, 9));
+
+    assert.equal(jobs(m).length, 1);
+    assert.equal(jobs(m)[0].sequence, 4);
+    assert.equal(jobs(m)[0].job.state, 'succeeded');
+    assert.equal(jobs(m)[0].job.percent, 100);
+  });
+
+  it('waits for approval when the action was recorded pending', () => {
+    const m = reduceRunEvent(message(), jobEvent(AgentRunEventType.BackgroundActionRequested, 2, { status: 'PendingApproval', requiresApproval: true }));
+
+    assert.equal(jobs(m)[0].job.state, 'waiting_approval');
+  });
+
+  it('never moves a finished job back, whatever order the events arrive in', () => {
+    let m = reduceRunEvent(message(), jobEvent(AgentRunEventType.BackgroundActionFailed, 9, { error: 'Timed out', errorCode: 'timeout' }));
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionProgress, 8, { percent: 90, message: 'late' }));
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionStarted, 5));
+
+    assert.equal(jobs(m).length, 1);
+    assert.equal(jobs(m)[0].job.state, 'failed');
+    assert.equal(jobs(m)[0].job.reason, 'Timed out');
+    assert.equal(jobs(m)[0].sequence, 5);
+  });
+
+  it('keeps one card per action and ignores an event without an action id', () => {
+    let m = reduceRunEvent(message(), jobEvent(AgentRunEventType.BackgroundActionStarted, 3));
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionStarted, 4, { actionId: 'bga_2' }));
+    m = reduceRunEvent(m, jobEvent(AgentRunEventType.BackgroundActionProgress, 5, { actionId: '' }));
+
+    assert.deepEqual(jobs(m).map((item) => item.job.actionId), ['bga_1', 'bga_2']);
+  });
+
+  it('maps the ends where the tool never ran', () => {
+    const state = (type, data) => jobs(reduceRunEvent(message(), jobEvent(type, 3, data)))[0].job;
+
+    assert.equal(state(AgentRunEventType.BackgroundActionRejected, { reason: 'No' }).state, 'rejected');
+    assert.equal(state(AgentRunEventType.BackgroundActionRejected, { reason: 'No' }).reason, 'No');
+    assert.equal(state(AgentRunEventType.BackgroundActionCancelled, {}).state, 'cancelled');
+    assert.equal(state(AgentRunEventType.BackgroundActionExpired, {}).state, 'expired');
+  });
+});
+
+describe('an answer cut off by the model', () => {
+  const completed = (extra) => ({
+    type: AgentRunEventType.RunCompleted, message: 'Run completed', sequence: 2, runId: 'run-1', tenantId: 'default',
+    timestamp: '2026-01-01T00:00:00Z', ...extra,
+  });
+  const start = () => ({ id: 'a1', role: 'assistant', content: 'Half an ans', runId: 'run-1', toolCalls: [], timeline: [] });
+
+  it('marks the message only when the finish reason is length', () => {
+    assert.equal(reduceRunEvent(start(), completed({ finishReason: 'length' })).cutOff, true);
+    assert.equal(reduceRunEvent(start(), completed({ finishReason: 'stop' })).cutOff, undefined);
+    assert.equal(reduceRunEvent(start(), completed({})).cutOff, undefined);
+  });
+
+  it('marks the message when a delegated agent was cut off', () => {
+    const delegation = (data, extra) => ({
+      ...completed(extra), type: AgentRunEventType.DelegationCompleted,
+      data: { toolCallId: 'call-1', toolName: 'delegate_to_x', childRunId: 'run-2', status: 'Completed', ...data },
+    });
+    assert.equal(reduceRunEvent(start(), delegation({ cutOff: true })).delegateCutOff, true);
+    assert.equal(reduceRunEvent(start(), delegation({ cutOff: true }, { sourceRunId: 'run-2' })).delegateCutOff, true);
+    assert.equal(reduceRunEvent(start(), delegation({ cutOff: false })).delegateCutOff, undefined);
+  });
+});
+
+describe('history summary notice', () => {
+  const compacted = (data, sequence = 2) => ({
+    type: AgentRunEventType.ContextCompacted,
+    message: 'Older messages were handled.',
+    timestamp: '2026-12-14T10:00:00Z',
+    sequence,
+    runId: 'run-1',
+    tenantId: 't',
+    data,
+  });
+  const notices = (m) => (m.timeline ?? []).filter((item) => item.kind === 'notice');
+  const message = () => ({ id: 'm1', role: 'assistant', content: '', runId: 'run-1', timeline: [] });
+
+  it('says once that older messages were summarized', () => {
+    let m = reduceRunEvent(message(), compacted({ historySummarized: true }));
+    m = reduceRunEvent(m, compacted({ historySummarized: true }, 3));
+
+    assert.equal(notices(m).length, 1);
+    assert.match(notices(m)[0].content, /summarized/);
+    assert.equal(m.content, '');
+  });
+
+  it('shows no notice for a compaction that did not summarize the history', () => {
+    assert.equal(notices(reduceRunEvent(message(), compacted({ historySummarized: false }))).length, 0);
+  });
+});
+
+describe('cited sources', () => {
+  const cited = (citations, sequence, extra = {}) => ({
+    type: AgentRunEventType.CitationsRecorded,
+    message: 'Recorded citations.',
+    timestamp: '2026-12-14T10:00:00Z',
+    sequence,
+    runId: 'run-1',
+    tenantId: 't',
+    data: { toolName: 'search_knowledge_base', citations },
+    ...extra,
+  });
+  const message = () => ({ id: 'm1', role: 'assistant', content: '', runId: 'run-1', timeline: [] });
+
+  it('lists each cited document once, with its title', () => {
+    let m = reduceRunEvent(message(), cited([
+      { documentId: 'd1', chunkIndex: '0', title: 'Refund Policy' },
+      { documentId: 'd1', chunkIndex: '1', title: 'Refund Policy' },
+    ], 1));
+    m = reduceRunEvent(m, cited([{ documentId: 'd2', title: 'Shipping' }, { documentId: 'd1', title: 'Refund Policy' }], 2));
+
+    assert.deepEqual(m.ragSources, [{ documentId: 'd1', title: 'Refund Policy' }, { documentId: 'd2', title: 'Shipping' }]);
+  });
+
+  it('counts the sources a delegated specialist retrieved as sources of the answer', () => {
+    const m = reduceRunEvent(message(), cited([{ documentId: 'd3', title: 'Manual' }], 1, { runId: 'child-1', rootRunId: 'run-1' }));
+
+    assert.deepEqual(m.ragSources, [{ documentId: 'd3', title: 'Manual' }]);
+    assert.equal(m.runId, 'run-1');
+  });
+});
+
+describe('the activity card of the runtime lifecycle', () => {
+  it('words the start and the completion itself instead of naming the agent by its internal name', () => {
+    const activityOf = (message) => message.timeline?.find((item) => item.kind === 'activity');
+    const empty = { id: 'm1', role: 'assistant', content: '' };
+    const event = (type, sequence, message) => ({ runId: 'r1', type, sequence, message, timestamp: '2026-12-23T12:00:00Z' });
+
+    const started = reduceRunEvent(empty, event(AgentRunEventType.RunStarted, 1, "Run started for agent 'DefaultAgent'."));
+    const done = reduceRunEvent(started, event(AgentRunEventType.RunCompleted, 2, "Run completed for agent 'DefaultAgent'."));
+
+    assert.ok(!activityOf(started)?.content.includes('DefaultAgent'));
+    assert.equal(activityOf(done)?.content, 'Run completed');
   });
 });

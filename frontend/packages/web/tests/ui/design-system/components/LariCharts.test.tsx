@@ -42,7 +42,7 @@ describe.each([
     expect(props.legend.color.itemLabelFill).toBe(secondaryText);
     expect(props.scale.color.range).toEqual([...lariChartPalette]);
     expect(props.colorField).toBe('kind'); // series get distinct palette colours, not one antv blue
-    expect(props.style).toBeUndefined();
+    expect(props.style).toEqual({ lineWidth: 2.5, strokeOpacity: 1 }); // wider than a hairline, no single colour with series
   });
 
   // One chart per test: the mocked module is imported lazily per chart type.

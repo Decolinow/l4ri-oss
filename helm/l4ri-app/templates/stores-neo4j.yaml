@@ -4,7 +4,7 @@
 {{- if not .Values.neo4j.auth.existingSecret }}
 {{- $existing := (lookup "v1" "Secret" .Release.Namespace $authSecret) | default dict -}}
 {{- $existingData := (get $existing "data") | default dict -}}
-{{- $existingPassword := get $existingData "password" -}}
+{{- $existingPassword := get $existingData (.Values.neo4j.auth.passwordKey | toString) -}}
 {{- $password := "" -}}
 {{- if $existingPassword -}}
   {{- $password = $existingPassword | b64dec -}}
@@ -25,7 +25,7 @@ metadata:
     {{- end }}
 type: Opaque
 data:
-  password: {{ $password | b64enc | quote }}
+  {{ .Values.neo4j.auth.passwordKey }}: {{ $password | b64enc | quote }}
 ---
 {{- end }}
 apiVersion: v1
@@ -71,6 +71,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
         app.kubernetes.io/component: neo4j
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}

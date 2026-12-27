@@ -252,12 +252,13 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
         await WaitAsync(factory, second.RunId, ct);
 
         var all = string.Join((char)10, model.Requests[^1].Select(message => message.Text));
-        Assert.Contains("Delivery: PreviewOnly", all, StringComparison.Ordinal);
+        Assert.Contains("--- LARGE USER MESSAGE ---", all, StringComparison.Ordinal);
+        Assert.Contains("Line 00500 - ", all, StringComparison.Ordinal);
         Assert.DoesNotContain("Path for read_file", all, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task AnAgentWithoutAFileToolIsToldThatOnlyThePreviewReachedIt()
+    public async Task AnAgentWithoutAFileToolGetsTheTextThatFits_AndIsToldTheRestWasNot()
     {
         var workspace = NewWorkspace();
         var model = new ScriptedModel(_ => Answer("ok"));
@@ -271,8 +272,10 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
         await WaitAsync(factory, run.RunId, ct);
 
         var user = model.UserText(0);
-        Assert.Contains("Delivery: PreviewOnly", user, StringComparison.Ordinal);
-        Assert.Contains("NOT delivered", user, StringComparison.Ordinal);
+        // More than the preview, less than the whole: the share of the window the attachments may fill.
+        Assert.Contains("Line 00500 - ", user, StringComparison.Ordinal);
+        Assert.DoesNotContain("Line 02999 - ", user, StringComparison.Ordinal);
+        Assert.Contains("You have not seen the rest", user, StringComparison.Ordinal);
         Assert.DoesNotContain("Path for read_file", user, StringComparison.Ordinal);
         var history = await tenant.Client.GetFromJsonAsync<JsonElement>($"/api/lari/sessions/{run.SessionId}/history", ct);
         Assert.Equal("PreviewOnly", history.EnumerateArray().First(item => item.GetProperty("role").GetString() == "user")
@@ -396,6 +399,11 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
             var snapshot = messages.Select(message => message.Clone()).ToArray();
+            if (options?.AdditionalProperties?.ContainsKey(Lari.AI.Runtime.Providers.Application.ModelAvailabilityService.ProbeOption) == true)
+            {
+                return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok")));
+            }
+
             lock (_gate) _requests.Add(snapshot);
             return Task.FromResult(script(snapshot));
         }

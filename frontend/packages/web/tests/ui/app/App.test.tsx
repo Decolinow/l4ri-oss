@@ -79,3 +79,13 @@ test('offers enabled local and social registration methods', async () => {
     screen.getByRole('button', { name: /create my account/i })
   ).toBeInTheDocument();
 });
+
+test('centers the loading screen while the session is being checked', () => {
+  sessionStorage.setItem('lari.access_token', 'token-1');
+  vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => undefined));
+
+  const { container } = render(<LariApplication modules={coreFrontendModules} />);
+
+  expect(screen.getByText('Preparing your workspace').closest('.lari-loader')).toHaveClass('lari-loader--screen');
+  expect(container.querySelector('.lari-loader--pending')).toBeNull();
+});

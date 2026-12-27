@@ -116,6 +116,20 @@ public sealed class GrantRestrictedPermissionTests
         Assert.DoesNotContain(Restricted, BuiltInAccessProfiles.Administrator.Permissions);
     }
 
+    [Fact]
+    public async Task TheAdministratorProfileAsShownAndClonedListsModulePermissionsButNotRestrictedOnes()
+    {
+        var harness = Default();
+
+        var shown = (await harness.Service.GetAsync(Tenant, BuiltInAccessProfiles.AdministratorId, Ct)).Value!.Profile;
+        var clone = (await harness.Service.CloneAsync(Administrator(), BuiltInAccessProfiles.AdministratorId, "Copy", Ct)).Value!;
+
+        Assert.Contains(Plain, shown.Permissions);
+        Assert.DoesNotContain(Restricted, shown.Permissions);
+        Assert.Contains(Plain, clone.Profile.Permissions);
+        Assert.DoesNotContain(Restricted, clone.Profile.Permissions);
+    }
+
     // ------------------------------------------------------------------ the rule
 
     [Fact]

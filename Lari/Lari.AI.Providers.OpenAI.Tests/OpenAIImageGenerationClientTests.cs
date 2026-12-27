@@ -37,6 +37,22 @@ public sealed class OpenAIImageGenerationClientTests
     }
 
     [Fact]
+    public async Task GenerateAsync_types_the_image_from_its_bytes_when_the_answer_names_no_format()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"b64_json":"/9j/4AAQSkZJRgAB"}]}""", Encoding.UTF8, "application/json")
+        });
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" },
+            new HttpClient(handler));
+
+        var result = await client.GenerateAsync(new ImageGenerationRequest("red bicycle", []), TestContext.Current.CancellationToken);
+
+        Assert.Equal("image/jpeg", result.Images[0].ContentType);
+    }
+
+    [Fact]
     public async Task GenerateAsync_posts_prompt_and_maps_base64_image()
     {
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -233,6 +249,133 @@ public sealed class OpenAIImageGenerationClientTests
 
         Assert.Contains("name=size", handler.Body.Replace("\"", string.Empty));
         Assert.Contains("1536x1024", handler.Body);
+    }
+
+    [Theory]
+    [InlineData("3:2", "1536x1024")]
+    [InlineData("2:3", "1024x1536")]
+    [InlineData("1:1", "1024x1024")]
+    [InlineData("16:9", "1536x1024")]
+    [InlineData("9:16", "1024x1536")]
+    public async Task GenerateAsync_sends_the_size_of_a_supported_aspect_ratio(string ratio, string size)
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"b64_json":"aGVsbG8="}]}""", Encoding.UTF8, "application/json")
+        });
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+
+        await client.GenerateAsync(new ImageGenerationRequest("bike", [], AspectRatio: ratio), TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"size\":\"{size}\"", handler.Body);
+    }
+
+    [Theory]
+    [InlineData("16:9", "3:2")]
+    [InlineData("9:16", "2:3")]
+    [InlineData("1:1", null)]
+    public async Task GenerateAsync_names_an_approximated_aspect_ratio_in_the_warnings_of_the_result(string ratio, string? usedAs)
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"b64_json":"aGVsbG8="}]}""", Encoding.UTF8, "application/json")
+        });
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+
+        var result = await client.GenerateAsync(new ImageGenerationRequest("bike", [], AspectRatio: ratio), TestContext.Current.CancellationToken);
+
+        if (usedAs is null)
+        {
+            Assert.Empty(result.Warnings);
+        }
+        else
+        {
+            var warning = Assert.Single(result.Warnings);
+            Assert.Contains(ratio, warning);
+            Assert.Contains(usedAs, warning);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task GenerateAsync_refuses_a_count_outside_one_to_four_before_any_request(int count)
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new ImageGenerationRequest("bike", [], Count: count), TestContext.Current.CancellationToken));
+
+        Assert.Equal(string.Empty, handler.Body);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_refuses_more_than_sixteen_references_before_any_request()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+        var references = Enumerable.Range(0, 17).Select(_ => new ReferenceAsset("ref", "image/png", Content: [1, 2, 3])).ToArray();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new ImageGenerationRequest("bike", references), TestContext.Current.CancellationToken));
+
+        Assert.Contains("16", error.Message);
+        Assert.Equal(string.Empty, handler.Body);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_refuses_an_aspect_ratio_it_cannot_map_and_lists_the_accepted_ones()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new ImageGenerationRequest("bike", [], AspectRatio: "4:5"), TestContext.Current.CancellationToken));
+
+        Assert.Contains("4:5", error.Message);
+        Assert.Contains("1:1, 3:2, 2:3", error.Message);
+        Assert.Equal(string.Empty, handler.Body);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GenerateAsync_runs_the_model_of_the_request(bool withReference)
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"data":[{"b64_json":"aGVsbG8="}]}""", Encoding.UTF8, "application/json")
+        });
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1", ImageModel = "configured-model" },
+            new HttpClient(handler));
+        ReferenceAsset[] references = withReference ? [new ReferenceAsset("ref", "image/png", Content: [1, 2, 3])] : [];
+
+        var result = await client.GenerateAsync(
+            new ImageGenerationRequest("scene", references) { ModelId = "other-model" }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("other-model", handler.Body);
+        Assert.DoesNotContain("configured-model", handler.Body);
+        Assert.Equal("other-model", result.ModelId);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_refuses_an_unusable_model_id_before_any_request()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var client = new OpenAIImageGenerationClient(
+            new OpenAIOptions { ApiKey = "secret", BaseUrl = "https://api.example.test/v1" }, new HttpClient(handler));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GenerateAsync(
+            new ImageGenerationRequest("scene", []) { ModelId = "a model\n" }, TestContext.Current.CancellationToken));
+
+        Assert.Null(handler.Method);
     }
 
     private sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

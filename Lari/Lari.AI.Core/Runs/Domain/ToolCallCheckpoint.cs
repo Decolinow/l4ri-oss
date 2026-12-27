@@ -30,6 +30,11 @@ namespace Lari.AI.Core.Runs.Domain;
 /// <param name="TranscriptJson">The serialized model transcript of a run without durable history; null otherwise. Sensitive: never log it or return it from an API.</param>
 /// <param name="CliApprovalId">The pending approval record of a paused CLI attempt.</param>
 /// <param name="CliPauseCount">How many times a CLI attempt of this run has paused so far.</param>
+/// <param name="BrandId">The brand the run was pinned to by its host (<see cref="AgentRunRequest.BrandId"/>), so a continuation on another node keeps it; null when none.</param>
+/// <param name="ChannelId">The channel the run was pinned to (<see cref="AgentRunRequest.ChannelId"/>); null when none.</param>
+/// <param name="ApprovalTermsHash">The <see cref="Tools.Domain.ApprovalRequirement.TermsHash"/> shown when the run paused; null when the call needs no statements.</param>
+/// <param name="ApprovalValues">The statements accepted with the decision; null when none.</param>
+/// <param name="RootBudget">The delegation tree's shared counters when the run paused (<see cref="RootRunBudget"/>), so the tree-wide limits keep counting after the approval; null on older checkpoints.</param>
 public sealed record ToolCallCheckpoint(
     IReadOnlyList<ToolCallCheckpointEntry> Calls,
     IReadOnlyList<ToolCallCheckpointResult> CompletedCalls,
@@ -44,7 +49,74 @@ public sealed record ToolCallCheckpoint(
     ToolCallDelegationWait? WaitingForDelegation = null,
     string? TranscriptJson = null,
     Guid? CliApprovalId = null,
-    int? CliPauseCount = null);
+    int? CliPauseCount = null,
+    string? BrandId = null,
+    string? ChannelId = null,
+    RootRunBudgetSnapshot? RootBudget = null,
+    string? ApprovalTermsHash = null,
+    IReadOnlyDictionary<string, string>? ApprovalValues = null)
+{
+    /// <summary>
+    /// How long the run had been executing, over all its legs, when this checkpoint was written. The time it waits for a person
+    /// is not counted, so a resume gets what is left of the run's duration limit. Null on older checkpoints.
+    /// </summary>
+    public TimeSpan? ActiveDuration { get; init; }
+
+    /// <summary>Tool calls of the run so far by tool name, for an agent's per-tool limits. Null when none was made.</summary>
+    public IReadOnlyDictionary<string, int>? CallsByTool { get; init; }
+
+    /// <summary>Tokens the run had spent from its task budget (generated and read from tools). Null on older checkpoints.</summary>
+    public long? TaskTokensSpent { get; init; }
+
+    /// <summary>The part of <see cref="TaskTokensSpent"/> a compaction removed from the history. Null on older checkpoints.</summary>
+    public long? TaskTokensRemoved { get; init; }
+
+    /// <summary>Kept from <see cref="AgentRunRequest.RetainTranscript"/> so a resumed run still keeps its transcript.</summary>
+    public bool RetainTranscript { get; init; }
+
+    /// <summary>Kept from <see cref="AgentRunRequest.ReasoningEffortOverride"/> so a resumed run keeps the same effort.</summary>
+    public Microsoft.Extensions.AI.ReasoningEffort? ReasoningEffortOverride { get; init; }
+
+    /// <summary>Kept from <see cref="AgentRunRequest.AdvisorModel"/> so a resumed run keeps the advisor.</summary>
+    public string? AdvisorModel { get; init; }
+
+    /// <summary>Kept from <see cref="AgentRunRequest.AdvisorMaxUses"/>.</summary>
+    public int? AdvisorMaxUses { get; init; }
+
+    /// <summary>Consultations the run has made, counted against <see cref="AdvisorMaxUses"/>.</summary>
+    public int AdvisorUses { get; init; }
+
+    /// <summary>The part of <see cref="AdvisorUses"/> made before the current turn.</summary>
+    public int AdvisorUsesBeforeTurn { get; init; }
+
+    /// <summary>The question the run waits on, with its response once recorded; null when it asked none.</summary>
+    public PendingUserQuestion? UserQuestion { get; init; }
+
+    /// <summary>
+    /// The other delegated children of the same round that the run also waits on, besides <see cref="WaitingForDelegation"/>, in the
+    /// order their calls were asked. A round whose delegations ran together can leave several children paused for a decision; the
+    /// results of the siblings that already finished are in <see cref="CompletedCalls"/>, so none of them runs again. Null or empty
+    /// when the run waits on at most one child.
+    /// </summary>
+    public IReadOnlyList<ToolCallDelegationWait>? SiblingDelegations { get; init; }
+
+    /// <summary>Every delegated child the run waits on, <see cref="WaitingForDelegation"/> first, in the order the calls were asked.</summary>
+    public IReadOnlyList<ToolCallDelegationWait> AllDelegationWaits()
+        => WaitingForDelegation is null
+            ? []
+            : [WaitingForDelegation, .. SiblingDelegations ?? []];
+}
+
+/// <summary>The counters of a <see cref="RootRunBudget"/> at one moment, stored in a <see cref="ToolCallCheckpoint"/>.</summary>
+/// <param name="ToolCalls">Tool calls made by the delegation tree.</param>
+/// <param name="Iterations">Model iterations used by the tree.</param>
+/// <param name="PaidToolCalls">Calls of paid tools made by the tree.</param>
+/// <param name="CostUsd">Cost in USD recorded by the tree.</param>
+public sealed record RootRunBudgetSnapshot(int ToolCalls, int Iterations, int PaidToolCalls, decimal CostUsd)
+{
+    /// <summary>Times the delegation tree asked the user a question.</summary>
+    public int UserQuestions { get; init; }
+}
 
 /// <summary>
 /// The delegation call a paused run is waiting on: the call's id in the paused round and the

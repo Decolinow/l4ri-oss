@@ -191,12 +191,17 @@ public sealed class TeamHost : IAsyncDisposable
         var pong = Make("pong", "Part of a cycle.", $"{TeamScript.Marker("pong")} Delegate back to ping.");
         var loner = Make("loner", "Has no delegation targets.", $"{TeamScript.Marker("loner")} Try to delegate to billing.");
         // ping also targets loner so that loner has an incoming edge and stays out of the orchestrator's first-level catalog.
-        var ping = Make("ping", "Part of a cycle.", $"{TeamScript.Marker("ping")} Delegate to pong.", targets: [pong.Id, loner.Id]);
+        // researcher opted into copies of itself; it is also a target of ping only to stay out of that catalog.
+        var researcher = Make(
+            "researcher", "Reads with a copy of itself.",
+            $"{TeamScript.Marker("researcher")} Send a copy of yourself to read, then continue it.", Pick("track_parcel"))
+            with { AllowSelfDelegation = true, AllowDelegationContinuation = true };
+        var ping = Make("ping", "Part of a cycle.", $"{TeamScript.Marker("ping")} Delegate to pong.", targets: [pong.Id, loner.Id, researcher.Id]);
         pong = pong with { DelegationTargets = [ping.Id] };
         var solo = Make("solo", "Delegates to itself.", $"{TeamScript.Marker("solo")} Delegate to yourself.");
         solo = solo with { DelegationTargets = [solo.Id] };
 
-        foreach (var agent in new[] { billing, shipping, triage, ping, pong, solo, loner })
+        foreach (var agent in new[] { billing, shipping, triage, ping, pong, solo, loner, researcher })
         {
             await registry.RegisterAsync(agent, cancellationToken).ConfigureAwait(false);
             Agents[agent.Name] = agent;

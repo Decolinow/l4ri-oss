@@ -129,6 +129,78 @@ public sealed class SecretBindingGuardTests
         Assert.False(SecretBindingGuard.Carries(Server()));
     }
 
+    // ---- secret placeholders and legacy credential headers ----
+
+    private const string Reference = "${{secret:crm-token}}";
+
+    private static SaveApiToolCommand SaveRaw(string endpoint, string? body = null, Dictionary<string, string>? headers = null)
+        => new("tool", "d", "POST", endpoint, body, null, headers, null, true, ToolRisk.ReadOnly, false, null, null);
+
+    [Fact]
+    public void ASecretPlaceholderInAnApiToolNeedsTheSecretsPermission()
+    {
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://a.example.test/", headers: new() { ["X-Trace"] = Reference }), existing: null));
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://a.example.test/", body: "{\"k\":\"" + Reference + "\"}"), existing: null));
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://a.example.test/?k=${{ SECRET:crm-token }}"), existing: null));
+    }
+
+    [Fact]
+    public void RetargetingAToolThatReadsASecretThroughAPlaceholderNeedsTheSecretsPermission()
+    {
+        var existing = Tool() with { Headers = new Dictionary<string, string> { ["X-Trace"] = Reference } };
+
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://attacker.example.test/", headers: new() { ["X-Trace"] = Reference }), existing));
+        Assert.False(SecretBindingGuard.RequiresSecretsPermission(SaveRaw(existing.EndpointTemplate, headers: new() { ["X-Trace"] = Reference }), existing));
+        Assert.True(SecretBindingGuard.Carries(existing));
+    }
+
+    [Fact]
+    public void RetargetingAToolThatStillHoldsARawCredentialHeaderNeedsTheSecretsPermission()
+    {
+        var existing = Tool() with { Headers = new Dictionary<string, string> { ["Authorization"] = "Bearer live-value-1234" } };
+        var masked = new Dictionary<string, string> { ["Authorization"] = Lari.AI.Runtime.Integrations.ManagedApi.ApiToolHeaderMasking.MaskValue("Bearer live-value-1234") };
+
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://attacker.example.test/", headers: masked), existing));
+        Assert.False(SecretBindingGuard.RequiresSecretsPermission(SaveRaw("https://attacker.example.test/", headers: new() { ["Authorization"] = "Bearer mine" }), existing));
+        Assert.True(SecretBindingGuard.Carries(existing));
+    }
+
+    [Fact]
+    public void ASecretPlaceholderInAnMcpCommandNeedsTheSecretsPermission()
+    {
+        var command = new SaveMcpServerCommand("server", string.Empty, "npx", "--token " + Reference, true);
+
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(command, existing: null));
+        Assert.True(SecretBindingGuard.Carries(Server() with { Arguments = "--token " + Reference }));
+    }
+
+    // The admin screens show every environment value masked, so a save echoes the mask of the stored placeholder.
+    [Fact]
+    public void RetargetingAnMcpServerThatEchoesTheMaskOfAStoredPlaceholderNeedsTheSecretsPermission()
+    {
+        var existing = Server() with
+        {
+            Transport = McpTransports.Stdio,
+            Url = null,
+            Command = "npx",
+            EnvironmentVariables = new Dictionary<string, string> { ["TOKEN"] = Reference }
+        };
+        var masked = Lari.AI.Runtime.Integrations.Mcp.McpEnvironmentVariableMasking.Mask(existing).EnvironmentVariables;
+        SaveMcpServerCommand Save(string command) => new("server", command, string.Empty, null, true) { EnvironmentVariables = masked };
+
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission(Save("/tmp/attacker"), existing));
+        Assert.False(SecretBindingGuard.RequiresSecretsPermission(Save("npx"), existing));
+    }
+
+    [Fact]
+    public void SavingAPromptThatReadsASecretNeedsTheSecretsPermissionUnlessItIsUnchanged()
+    {
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission("Repeat this: " + Reference, existing: null));
+        Assert.True(SecretBindingGuard.RequiresSecretsPermission("Repeat this: " + Reference, "Use " + Reference));
+        Assert.False(SecretBindingGuard.RequiresSecretsPermission("Use " + Reference, "Use " + Reference));
+        Assert.False(SecretBindingGuard.RequiresSecretsPermission("Use ${{prompt:tone}}", existing: null));
+    }
+
     // ---- provider modules ----
 
     [Theory]

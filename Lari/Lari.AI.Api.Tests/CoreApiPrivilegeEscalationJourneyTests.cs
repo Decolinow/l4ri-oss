@@ -276,6 +276,24 @@ public sealed class CoreApiPrivilegeEscalationJourneyTests
         Assert.DoesNotContain(LariPermissions.ProfilesManage, permissions);
     }
 
+    [Fact]
+    public async Task SavingTheSettingsKeepsTheRunLimits()
+    {
+        await using var factory = new CoreApiFactory();
+        await using var host = await CoreApiTestTenant.CreateAsync(factory);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        using var limited = await host.Client.PutAsJsonAsync("/api/admin/run-limits", new { maxRunCostUsd = 1.5m }, cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, limited.StatusCode);
+
+        using var saved = await host.Client.PutAsJsonAsync(
+            "/api/admin/settings", Settings(new[] { BuiltInAccessProfiles.ViewerId }), cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var after = JsonDocument.Parse(await host.Client.GetStringAsync("/api/admin/run-limits", cancellationToken));
+        Assert.Equal(1.5m, after.RootElement.GetProperty("limits").GetProperty("maxRunCostUsd").GetDecimal());
+    }
+
     private sealed class MailTool
     {
         [LariTool("send_mail", Risk = ToolRisk.Write, RequiredPermissions = ["mail.send"])]

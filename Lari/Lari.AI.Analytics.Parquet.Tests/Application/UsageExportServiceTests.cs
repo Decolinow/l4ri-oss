@@ -41,9 +41,9 @@ public sealed class UsageExportServiceTests
         Assert.Equal(
         [
             "usage/v1/_manifest/date=2026-11-25.json",
-            "usage/v1/dataset=generation/date=2026-11-25/part-000001.parquet",
-            "usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet",
-            "usage/v1/dataset=rollup/date=2026-11-25/part-000001.parquet",
+            "usage/v1/dataset=generation/date=2026-11-25/part-v1-000001.parquet",
+            "usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet",
+            "usage/v1/dataset=rollup/date=2026-11-25/part-v1-000001.parquet",
         ], await world.KeysAsync());
         Assert.All(world.Resolver.Calls, call => Assert.Equal(("usage-export", "t1"), call));
 
@@ -54,7 +54,7 @@ public sealed class UsageExportServiceTests
         var ledger = manifest.Datasets["ledger"];
         Assert.Equal(3, ledger.Rows);
         var part = Assert.Single(ledger.Parts);
-        Assert.Equal(("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet", 3L), (part.Key, part.Rows));
+        Assert.Equal(("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet", 3L), (part.Key, part.Rows));
         Assert.True(part.Bytes > 0);
         Assert.Equal(DateTimeKind.Utc, part.MinTimestamp!.Value.Kind);
         Assert.True(part.MinTimestamp <= part.MaxTimestamp);
@@ -83,7 +83,7 @@ public sealed class UsageExportServiceTests
         using var world = await SeedAsync(new ExportWorld(), D25);
         await world.Service().RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
 
-        var read = await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet");
+        var read = await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet");
 
         Assert.Equal(3, read.RowCount);
         var stored = await world.Ledger.ListAsync(ExportWorld.Tenant, limit: 100, cancellationToken: Ct);
@@ -135,15 +135,17 @@ public sealed class UsageExportServiceTests
 
         Assert.Equal((1, 3), (forced.DaysExported, forced.FilesWritten));
         var forcedHashes = await world.HashesAsync();
-        Assert.Equal(firstHashes.Keys, forcedHashes.Keys); // the same names, no duplicate ledger rows
+        // The parts carry the manifest version, so the forced run writes the same names with v2 and deletes the v1 parts only after the new manifest.
+        var renamed = firstHashes.Keys.Select(key => key.Replace("part-v1-", "part-v2-", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(renamed, forcedHashes.Keys); // no duplicate ledger rows, no v1 part left
         foreach (var key in firstHashes.Keys.Where(key => key.EndsWith(".parquet", StringComparison.Ordinal)))
         {
-            Assert.Equal(firstHashes[key], forcedHashes[key]); // the same bytes (a fixed clock)
+            Assert.Equal(firstHashes[key], forcedHashes[key.Replace("part-v1-", "part-v2-", StringComparison.Ordinal)]); // the same bytes (a fixed clock)
         }
 
         var manifest = await world.ManifestAsync(D25);
         Assert.Equal((2, "forced"), (manifest.Version, manifest.Reason));
-        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet")).RowCount);
+        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v2-000001.parquet")).RowCount);
     }
 
     [Fact]
@@ -164,9 +166,35 @@ public sealed class UsageExportServiceTests
         Assert.Equal(4, manifest.Datasets["ledger"].Rows);
         Assert.Equal(["generation", "ledger", "rollup"], manifest.Datasets.Keys.ToArray());
         Assert.DoesNotContain(await world.KeysAsync(), key => key.EndsWith("part-000009.parquet", StringComparison.Ordinal));
-        Assert.Equal(4, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet")).RowCount);
+        Assert.Equal(4, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v2-000001.parquet")).RowCount);
+        Assert.DoesNotContain(await world.KeysAsync(), key => key.EndsWith("ledger/date=2026-11-25/part-v1-000001.parquet", StringComparison.Ordinal));
         var state = (await world.State.ListDaysAsync(ExportWorld.Tenant, D25, D25, Ct)).Single(s => s.Dataset == UsageExportDataset.Ledger);
         Assert.Equal((4L, 2), (state.Rows, state.ManifestVersion));
+    }
+
+    [Fact]
+    public async Task ALateRowOnADayWhoseRawRowsWereDeletedDoesNotRewriteTheDayWithOnlyThatRow()
+    {
+        using var world = await SeedAsync(new ExportWorld(), D25);
+        var service = world.Service();
+        await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+        var before = await world.HashesAsync();
+
+        // The retention deletes the raw rows of the day and moves the watermark past it; then a late row is stamped on that day.
+        await world.Ledger.DeleteBeforeAsync(ExportWorld.Tenant, new DateTimeOffset(D26.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), 1000, Ct);
+        await world.Rollups.SaveTenantStateAsync(new UsageRollupTenantState(ExportWorld.Tenant, null, null, D26, ExportWorld.RolledAt), Ct);
+        await world.AddLedgerAsync(D25, 999);
+
+        var result = await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+
+        Assert.Equal(0, result.DaysExported);
+        Assert.Equal(before, await world.HashesAsync());
+        Assert.Equal(1, (await world.ManifestAsync(D25)).Version);
+        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet")).RowCount);
+
+        // Not even a forced run replaces the full file with the one late row.
+        await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(Force: true), Ct);
+        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet")).RowCount);
     }
 
     [Fact]
@@ -182,7 +210,7 @@ public sealed class UsageExportServiceTests
         var manifest = await world.ManifestAsync(D25);
         Assert.Equal([1000L, 1000L, 300L], manifest.Datasets["ledger"].Parts.Select(part => part.Rows).ToArray());
         Assert.Equal(
-            ["usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet", "usage/v1/dataset=ledger/date=2026-11-25/part-000002.parquet", "usage/v1/dataset=ledger/date=2026-11-25/part-000003.parquet"],
+            ["usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet", "usage/v1/dataset=ledger/date=2026-11-25/part-v1-000002.parquet", "usage/v1/dataset=ledger/date=2026-11-25/part-v1-000003.parquet"],
             manifest.Datasets["ledger"].Parts.Select(part => part.Key).ToArray());
         var ids = new List<string>();
         foreach (var part in manifest.Datasets["ledger"].Parts) ids.AddRange((await world.ReadParquetAsync(part.Key)).Data["id"].Cast<string>());
@@ -206,7 +234,10 @@ public sealed class UsageExportServiceTests
         var manifest = await world.ManifestAsync(D25);
         Assert.Equal((2, "repriced"), (manifest.Version, manifest.Reason));
         var after = await world.HashesAsync();
-        Assert.Equal(before.Keys, after.Keys);
+        // The repriced day has new parts under the version of its new manifest and none of the old ones; the other day is untouched.
+        Assert.Equal(
+            before.Keys.Select(key => key.Contains("date=2026-11-25/part-v1-", StringComparison.Ordinal) ? key.Replace("part-v1-", "part-v2-", StringComparison.Ordinal) : key).Order(StringComparer.Ordinal),
+            after.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(before["usage/v1/_manifest/date=2026-11-26.json"], after["usage/v1/_manifest/date=2026-11-26.json"]);
         Assert.Equal(1, (await world.ManifestAsync(D26)).Version);
     }
@@ -227,6 +258,9 @@ public sealed class UsageExportServiceTests
         var v2 = await world.ManifestAsync(D25);
         Assert.Equal((2, "repriced"), (v2.Version, v2.Reason));
         Assert.Equal(["generation", "ledger", "rollup"], v2.Datasets.Keys.ToArray()); // the old rollup part stays listed until it is replaced
+        Assert.EndsWith("part-v2-000001.parquet", v2.Datasets["ledger"].Parts.Single().Key, StringComparison.Ordinal);
+        Assert.EndsWith("part-v1-000001.parquet", v2.Datasets["rollup"].Parts.Single().Key, StringComparison.Ordinal);
+        Assert.Contains("usage/v1/dataset=rollup/date=2026-11-25/part-v1-000001.parquet", await world.KeysAsync()); // still there for a reader of the manifest
 
         await world.RollDayAsync(D25, rolledAt: ExportWorld.RolledAt.AddHours(3)); // the job rebuilt the day from the new costs
         var second = await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
@@ -235,6 +269,8 @@ public sealed class UsageExportServiceTests
         var v3 = await world.ManifestAsync(D25);
         Assert.Equal((3, "rolled"), (v3.Version, v3.Reason));
         Assert.Equal(["generation", "ledger", "rollup"], v3.Datasets.Keys.ToArray());
+        Assert.EndsWith("part-v3-000001.parquet", v3.Datasets["rollup"].Parts.Single().Key, StringComparison.Ordinal);
+        Assert.DoesNotContain("usage/v1/dataset=rollup/date=2026-11-25/part-v1-000001.parquet", await world.KeysAsync());
         Assert.Equal(0, (await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct)).DaysExported);
     }
 
@@ -251,7 +287,7 @@ public sealed class UsageExportServiceTests
         Assert.Equal((1, 1), (result.DaysExported, result.FilesWritten));
         var manifest = await world.ManifestAsync(D25);
         Assert.Equal((2, "rolled", 3L), (manifest.Version, manifest.Reason, manifest.Datasets["rollup"].Rows));
-        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=rollup/date=2026-11-25/part-000001.parquet")).RowCount);
+        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=rollup/date=2026-11-25/part-v2-000001.parquet")).RowCount);
     }
 
     [Fact]
@@ -324,7 +360,7 @@ public sealed class UsageExportServiceTests
             Assert.All(read.Data["tenant_id"].Cast<string>(), tenant => Assert.Equal("t1", tenant));
         }
 
-        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet")).RowCount);
+        Assert.Equal(3, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet")).RowCount);
         Assert.Empty(await world.State.ListDaysAsync("t2", D25, D25, Ct));
     }
 
@@ -400,7 +436,66 @@ public sealed class UsageExportServiceTests
 
         Assert.Equal(3L, first.RowsWritten); // the state keeps what was written, not the count taken before
         Assert.Equal((1, 4L), (second.DaysExported, second.RowsWritten));
-        Assert.Equal(4, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet")).RowCount);
+        Assert.Equal(4, (await world.ReadParquetAsync("usage/v1/dataset=ledger/date=2026-11-25/part-v2-000001.parquet")).RowCount);
+    }
+
+    [Fact]
+    public async Task ARewriteLeavesTheListedPartsInPlaceUntilTheNewManifestIsStored()
+    {
+        using var world = await SeedAsync(new ExportWorld(), D25);
+        var service = world.Service();
+        await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+        var oldManifest = await world.ManifestAsync(D25);
+        var oldPart = oldManifest.Datasets["ledger"].Parts.Single().Key;
+        var oldBytes = (await world.HashesAsync())[oldPart];
+        await world.AddLedgerAsync(D25, 999, tokens: 7);
+
+        // A reader that holds the old manifest, and reads each part it lists when the new manifest is being stored.
+        string? seenAtManifest = null;
+        string? hashAtManifest = null;
+        world.Storage.BeforePut = async key =>
+        {
+            if (!key.EndsWith("date=2026-11-25.json", StringComparison.Ordinal)) return;
+            var keys = await world.KeysAsync();
+            seenAtManifest = string.Join(",", keys.Where(candidate => candidate.Contains("dataset=ledger", StringComparison.Ordinal)));
+            hashAtManifest = (await world.HashesAsync()).GetValueOrDefault(oldPart);
+        };
+
+        await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+
+        Assert.Equal($"{oldPart},{oldPart.Replace("part-v1-", "part-v2-", StringComparison.Ordinal)}", seenAtManifest); // old part untouched, new part beside it, none deleted yet
+        Assert.Equal(oldBytes, hashAtManifest);
+        Assert.DoesNotContain(oldPart, await world.KeysAsync()); // deleted only after the manifest
+    }
+
+    [Fact]
+    public async Task AFailureBeforeTheManifestLeavesTheOldDayReadable_AndTheNextRunCleansTheOrphans()
+    {
+        using var world = await SeedAsync(new ExportWorld(), D25);
+        var service = world.Service();
+        await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+        var oldManifest = await world.ManifestAsync(D25);
+        await world.AddLedgerAsync(D25, 999, tokens: 7);
+        world.Storage.FailOnPut = world.Storage.Puts + 2; // the new ledger part is stored, the manifest is not
+
+        var failed = await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+
+        Assert.Single(failed.Errors);
+        var manifestAfterFailure = await world.ManifestAsync(D25);
+        Assert.Equal(oldManifest.Version, manifestAfterFailure.Version);
+        foreach (var part in manifestAfterFailure.Datasets.Values.SelectMany(dataset => dataset.Parts))
+        {
+            Assert.Equal(part.Rows, (await world.ReadParquetAsync(part.Key)).RowCount); // every part the manifest lists is still there and complete
+        }
+
+        world.Storage.FailOnPut = 0;
+        var retried = await service.RunAsync(ExportWorld.Tenant, new UsageExportRequest(), Ct);
+
+        Assert.Empty(retried.Errors);
+        var manifest = await world.ManifestAsync(D25);
+        Assert.Equal(2, manifest.Version);
+        var listed = manifest.Datasets.Values.SelectMany(dataset => dataset.Parts).Select(part => part.Key).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(listed, (await world.KeysAsync()).Where(key => key.EndsWith(".parquet", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray());
     }
 
     [Fact]

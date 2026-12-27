@@ -87,7 +87,7 @@ public sealed class OrchestratorRunContinuationDispatcher : IRunContinuationDisp
     /// <summary>
     /// The net for a failure outside the orchestrator and the runtime, which end a run themselves when it fails
     /// inside them: the run ends <c>Failed</c> with one <c>RunFailed</c> event, unless it is already terminal or
-    /// waiting for approval (a resumable run is left as it is).
+    /// paused for an approval or an answer (a resumable run is left as it is).
     /// </summary>
     private async Task FailAsync(AgentRunId runId, string tenantId, Exception exception)
     {
@@ -103,7 +103,7 @@ public sealed class OrchestratorRunContinuationDispatcher : IRunContinuationDisp
             var run = await runStore.GetAsync(runId, tenantId, CancellationToken.None);
             if (run is null
                 || AgentRunTransitions.IsTerminal(run.State)
-                || run.State == AgentRunState.WaitingForApproval)
+                || AgentRunTransitions.IsPaused(run.State))
             {
                 return;
             }
@@ -118,7 +118,8 @@ public sealed class OrchestratorRunContinuationDispatcher : IRunContinuationDisp
                 {
                     RunId = runId,
                     TenantId = tenantId,
-                    Sequence = lastSequence + 1
+                    Sequence = lastSequence + 1,
+                    Error = AgentRunError.FromException(exception)
                 },
                 CancellationToken.None);
         }

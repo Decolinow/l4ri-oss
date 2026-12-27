@@ -92,6 +92,8 @@ export interface ModuleParameterDefinition {
   // 'model-catalog' means the choices come from the provider's model list
   // (GET /api/admin/modules/{name}/model-options).
   optionsSource?: string | null;
+  // The price-catalog kind of model the list should show (image, speech, video, embedding ...); absent means the module's default list.
+  modelKind?: string | null;
   // A value outside the offered choices is still legitimate.
   allowCustomValue?: boolean;
   // Format of a value outside the choices (an ECMAScript-compatible regular expression) and a short description of it.
@@ -138,4 +140,12 @@ export interface ActiveVectorStoreCandidate {
 export interface ActiveVectorStoreResponse {
   active: string | null;
   candidates: ActiveVectorStoreCandidate[];
+  // The store retrieval uses for the tenant and whether it can be used. Null or absent when the host or an older API
+  // does not say.
+  resolved?: {
+    name: string | null;
+    displayName: string | null;
+    state: 'host_default' | 'ready' | 'not_configured' | 'unavailable';
+    missingParameters: string[];
+  } | null;
 }

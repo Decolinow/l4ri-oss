@@ -2,7 +2,6 @@ import React from 'react';
 import { LariLoader } from '../../design-system/components/LariLoader';
 import {
   hasPermission,
-  RUNS_READ_ALL_PERMISSION,
   TENANTS_MANAGE_PERMISSION,
 } from '../../features/admin/accessControl';
 import { canOpenAdminTab } from '../../features/admin/adminPermissions';
@@ -11,6 +10,7 @@ import {
   adminRouteTitle,
   type AdminFrontendRouteId,
 } from './adminFrontendRouteManifest';
+import { msg, t } from '../../i18n';
 
 /**
  * The menu entry of an Administration screen shows when the person holds the permission that opens it (see
@@ -21,42 +21,23 @@ const opensTab = (tab: string, extra?: FrontendGate): FrontendGate => (context) 
 
 function AdminScreen({ navigate }: FrontendScreenProps) {
   return (
-    <React.Suspense fallback={<LariLoader variant="page" label="Loading admin console" />}>
+    <React.Suspense fallback={<LariLoader variant="page" label={t('Loading admin console')} />}>
       <LazyAdminPage onBack={() => navigate('/')} navigate={navigate} />
     </React.Suspense>
   );
 }
 
 const LazyAdminPage = React.lazy(() => import('../../pages/AdminPage/AdminPage'));
-const LazyRunHistoryPage = React.lazy(() => import('../../features/trace/RunHistoryPage'));
 const LazyMcpOAuthCallbackPage = React.lazy(() => import('../../features/admin-integrations/McpOAuthCallbackPage'));
 
 /** The return page of the OAuth sign-in of a remote MCP server; the authorization server redirects the administrator here. */
 function McpOAuthCallbackScreen({ navigate }: FrontendScreenProps) {
   return (
-    <React.Suspense fallback={<LariLoader variant="page" label="Finishing the connection" />}>
+    <React.Suspense fallback={<LariLoader variant="page" label={t('Finishing the connection')} />}>
       <LazyMcpOAuthCallbackPage navigate={navigate} />
     </React.Suspense>
   );
 }
-
-function AdminRunsScreen({ navigate }: FrontendScreenProps) {
-  return (
-    <React.Suspense fallback={<LariLoader variant="page" label="Loading runs" />}>
-      <LazyRunHistoryPage
-        scope="all"
-        onOpenRun={(runId) => navigate(`/runs/${encodeURIComponent(runId)}`)}
-        onOpenSession={(sessionId) => navigate(`/chat/${encodeURIComponent(sessionId)}`)}
-      />
-    </React.Suspense>
-  );
-}
-
-/**
- * The all-users run history needs the permission itself (the API refuses an Administrator without it), so, like the
- * tenant screens, the Administrator role alone is not enough.
- */
-const canReadAllRuns: FrontendGate = (context) => hasPermission([...context.permissions], RUNS_READ_ALL_PERMISSION);
 
 /**
  * Tenant management is offered to the profiles that hold the tenant-management permission itself, exactly
@@ -74,22 +55,23 @@ const adminRoute = (id: AdminFrontendRouteId, path: string, visibleWhen?: Fronte
 export const adminFrontendModule: LariFrontendModule = {
   id: 'administration',
   version: '1.0.0',
-  label: 'Administration',
+  label: msg('Administration'),
   // No module-level gate: each menu entry declares its own permission, and a direct visit to a screen the person may not
   // open shows the "You do not have access" state instead of a Not found page.
   navigationGroups: [
     {
       id: 'knowledge-ai',
-      label: 'Knowledge & AI',
+      label: msg('Knowledge & AI'),
       order: 60,
     },
     {
       id: 'administration',
-      label: 'Administration',
+      label: msg('Administration'),
       order: 80,
       sections: [
-        { id: 'system', label: 'Platform setup', order: 10 },
-        { id: 'governance', label: 'Governance', order: 20 },
+        { id: 'system', label: msg('Platform setup'), order: 10 },
+        { id: 'channels', label: msg('Channels'), order: 15 },
+        { id: 'governance', label: msg('Governance'), order: 20 },
       ],
     },
   ],
@@ -101,7 +83,8 @@ export const adminFrontendModule: LariFrontendModule = {
     // to System with a notice. A gated route would end in a Not found screen. The menu entry below is still hidden without it.
     adminRoute('admin-tenants', '/admin/tenants'),
     adminRoute('admin-agents', '/admin/agents'),
-    adminRoute('admin-budgets', '/admin/budgets'),
+    // Its menu entry is hidden for who also sees what was spent: the route names the browser tab itself.
+    { ...adminRoute('admin-budgets', '/admin/budgets'), title: adminRouteTitle('admin-budgets') },
     adminRoute('admin-pricing', '/admin/pricing'),
     adminRoute('admin-rag', '/admin/rag'),
     adminRoute('admin-integrations', '/admin/integrations'),
@@ -109,12 +92,15 @@ export const adminFrontendModule: LariFrontendModule = {
     adminRoute('admin-prompts', '/admin/prompts'),
     adminRoute('admin-placeholders', '/admin/placeholders'),
     adminRoute('admin-secrets', '/admin/secrets'),
+    adminRoute('admin-whatsapp', '/admin/whatsapp'),
+    adminRoute('admin-telegram', '/admin/telegram'),
+    adminRoute('admin-home', '/admin/home'),
+    adminRoute('admin-voice', '/admin/voice'),
     adminRoute('admin-memory', '/admin/memory'),
     adminRoute('admin-storage', '/admin/storage'),
     adminRoute('admin-analytics', '/admin/analytics'),
     adminRoute('admin-security-audit', '/admin/security-audit'),
     { id: 'admin-oauth-mcp-callback', path: '/oauth/mcp/callback', screen: McpOAuthCallbackScreen, navigationRouteId: 'admin-integrations' },
-    { id: 'admin-runs', path: '/admin/runs', screen: AdminRunsScreen, visibleWhen: canReadAllRuns },
   ],
   navigation: [
     {
@@ -165,7 +151,8 @@ export const adminFrontendModule: LariFrontendModule = {
       routeId: 'admin-budgets',
       order: 30,
       icon: 'currency',
-      visibleWhen: opensTab('budgets'),
+      // One "Spend" entry: this one is only for who may set limits and not see what was spent.
+      visibleWhen: (context) => opensTab('budgets')(context) && !opensTab('analytics')(context),
     },
     {
       id: 'admin-secrets-nav',
@@ -178,6 +165,45 @@ export const adminFrontendModule: LariFrontendModule = {
       visibleWhen: opensTab('secrets'),
     },
     {
+      id: 'admin-whatsapp-nav',
+      label: adminRouteTitle('admin-whatsapp'),
+      group: 'administration',
+      section: 'channels',
+      routeId: 'admin-whatsapp',
+      order: 38,
+      icon: 'whatsapp',
+      visibleWhen: opensTab('whatsapp'),
+    },
+    {
+      id: 'admin-telegram-nav',
+      label: adminRouteTitle('admin-telegram'),
+      group: 'administration',
+      section: 'channels',
+      routeId: 'admin-telegram',
+      order: 39,
+      icon: 'telegram',
+      visibleWhen: opensTab('telegram'),
+    },
+    {
+      id: 'admin-home-nav',
+      label: adminRouteTitle('admin-home'),
+      group: 'administration',
+      routeId: 'admin-home',
+      order: 75,
+      icon: 'home',
+      visibleWhen: opensTab('home'),
+    },
+    {
+      id: 'admin-voice-nav',
+      label: adminRouteTitle('admin-voice'),
+      group: 'administration',
+      section: 'system',
+      routeId: 'admin-voice',
+      order: 95,
+      icon: 'audio',
+      visibleWhen: opensTab('voice'),
+    },
+    {
       id: 'admin-security-audit-nav',
       label: adminRouteTitle('admin-security-audit'),
       group: 'administration',
@@ -186,16 +212,6 @@ export const adminFrontendModule: LariFrontendModule = {
       order: 40,
       icon: 'safety',
       visibleWhen: opensTab('security-audit'),
-    },
-    {
-      id: 'admin-runs-nav',
-      label: 'Runs',
-      group: 'administration',
-      section: 'governance',
-      routeId: 'admin-runs',
-      order: 45,
-      icon: 'send',
-      visibleWhen: canReadAllRuns,
     },
     {
       id: 'admin-agents-nav',
@@ -286,8 +302,8 @@ export const adminFrontendModule: LariFrontendModule = {
       label: adminRouteTitle('admin-analytics'),
       group: 'administration',
       routeId: 'admin-analytics',
-      order: 100,
-      icon: 'chart',
+      order: 30,
+      icon: 'currency',
       visibleWhen: opensTab('analytics'),
     },
   ],

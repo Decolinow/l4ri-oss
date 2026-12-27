@@ -36,7 +36,7 @@ public static class TesseractServiceExtensions
             ModuleName,
             ModuleCategory.Ocr,
             "Tesseract OCR",
-            "Extracts text from images in documents using the Tesseract OCR engine. Document extraction runs OCR on image attachments only for tenants that have enabled this module.")
+            "Extracts text from images in documents using the Tesseract OCR engine. Document extraction runs OCR on image attachments only for organizations that have enabled this module.")
         {
             Parameters =
             [

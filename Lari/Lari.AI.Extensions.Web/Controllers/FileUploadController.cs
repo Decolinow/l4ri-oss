@@ -1,5 +1,6 @@
 using Lari.AI.Api.Security;
 using Lari.AI.Extensions.Web;
+using Lari.AI.Extensions.Web.Localization;
 using Lari.AI.Core.Documents.Ports;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Tools.Domain;
@@ -13,7 +14,7 @@ namespace Lari.AI.Api.Controllers;
 
 /// <summary>
 /// Uploads a file for the chat: the file is stored for the caller, its text is extracted, and the extracted text is staged so the agent can read
-/// it. Requires an authenticated caller with a tenant claim (401 without); no extra permission. Rate limited by the
+/// it. Requires an authenticated caller with a tenant claim and a user id (401 without); no extra permission. Rate limited by the
 /// <see cref="LariRateLimitPolicyNames.FileUploadPolicy"/> policy (429).
 /// </summary>
 [ApiController]
@@ -40,6 +41,13 @@ public class FileUploadController : ControllerBase
         _logger = logger;
     }
 
+    // A warning travels in a successful answer, so the error translation filter never sees it.
+    private string NoTextWarning()
+    {
+        const string english = "No text could be extracted from this file, so the agent cannot read it. A scanned or image-only document has no text layer.";
+        return PortugueseErrorCatalog.PrefersPortuguese(HttpContext.Request) ? PortugueseErrorCatalog.Translate(english) ?? english : english;
+    }
+
     /// <summary>
     /// <c>POST api/FileUpload/parse</c> (multipart form, field <c>file</c>, at most 25 MiB): stores the file, extracts its text and stages it for the agent.
     /// If any step fails the stored file is deleted again.
@@ -47,12 +55,13 @@ public class FileUploadController : ControllerBase
     /// <param name="file">The uploaded file.</param>
     /// <param name="cancellationToken">Cancels the upload and the parsing.</param>
     /// <returns>
-    /// 200 <c>{ fileId, fileName, contentType, relativePath, readablePath, sizeBytes, lineCount, content, contentPreview, contentOmitted, attachmentCount, metadata }</c>:
+    /// 200 <c>{ fileId, fileName, contentType, relativePath, readablePath, sizeBytes, lineCount, content, contentPreview, contentOmitted, attachmentCount, warning, metadata }</c>:
     /// the text is inline in <c>content</c> up to 64,000 characters, above that only the first 64,000 are in <c>contentPreview</c> and
-    /// <c>contentOmitted</c> is true. 400 for no or an empty file, <c>document_malformed</c> for an unreadable document, or a plain message for
+    /// <c>contentOmitted</c> is true. <c>warning</c> is set when no text could be extracted (no OCR is performed by default), else null. 400 for no or an empty file, <c>document_malformed</c> for an unreadable document, or a plain message for
     /// unsupported or invalid input; 429 when rate limited; 500 for an unexpected failure.
     /// </returns>
     [RequestSizeLimit(25 * 1024 * 1024)]
+    [TypeFilter(typeof(RequestTooLargeExceptionFilter))]
     [HttpPost("parse")]
     [EnableRateLimiting(LariRateLimitPolicyNames.FileUploadPolicy)]
     public async Task<IActionResult> UploadAndParse(
@@ -63,7 +72,10 @@ public class FileUploadController : ControllerBase
             return BadRequest("No file uploaded.");
 
         var tenantId = User.FindFirstValue(LariClaimTypes.TenantId) ?? "default";
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous";
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        // Without a user there is no folder of their own to write to.
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
         AgentFileReference? storedFile = null;
         var uploadCompleted = false;
 
@@ -93,7 +105,11 @@ public class FileUploadController : ControllerBase
                 storedFile.FileName,
                 storedFile.ContentType,
                 cancellationToken);
-            var lineCount = ToolResponseLimits.CountLogicalLines(result.Text);
+            // The staged copy is wrapped like a saved chat message, so read_file returns every character of a long paragraph.
+            var readableText = Lari.AI.Runtime.Conversations.LargeInput.LargeInputText.Normalize(
+                result.Text,
+                Lari.AI.Runtime.Conversations.LargeInput.ChatInputOptions.DefaultMaxLineCharacters).Text;
+            var lineCount = ToolResponseLimits.CountLogicalLines(readableText);
             storedFile = await _fileStore.UpdateLineCountAsync(
                 storedFile.FileId,
                 tenantId,
@@ -106,7 +122,7 @@ public class FileUploadController : ControllerBase
                 storedFile.FileId,
                 tenantId,
                 userId,
-                result.Text,
+                readableText,
                 cancellationToken)
                 ?? throw new InvalidOperationException(
                     "The extracted file content could not be staged for the agent.");
@@ -131,12 +147,17 @@ public class FileUploadController : ControllerBase
                     : result.Text[..maxInlineCharacters],
                 ContentOmitted = result.Text.Length > maxInlineCharacters,
                 AttachmentCount = result.Attachments?.Count ?? 0,
+                Warning = string.IsNullOrWhiteSpace(result.Text) ? NoTextWarning() : null,
                 Metadata = result.Metadata
             });
         }
         catch (InvalidDataException exception)
         {
             return BadRequest(new { code = "document_malformed", message = exception.Message });
+        }
+        catch (Lari.AI.Core.Documents.Domain.UnsupportedDocumentTypeException exception)
+        {
+            return BadRequest(new { code = "document_type_unsupported", message = exception.Message });
         }
         catch (Exception exception)
             when (exception is ArgumentException

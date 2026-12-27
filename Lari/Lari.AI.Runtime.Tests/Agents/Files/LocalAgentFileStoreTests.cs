@@ -148,6 +148,38 @@ public sealed class LocalAgentFileStoreTests : IDisposable
             sessionId: "another-session"));
     }
 
+    [Fact]
+    public async Task DetachFromSession_ReturnsTheUploadToStaging_SoAnotherSessionCanTakeIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var content = new MemoryStream(Encoding.UTF8.GetBytes("one\ntwo"));
+        var saved = await _store.SaveAsync(content, "notes.txt", "text/plain", "tenant-a", "user-a", ct);
+        await _store.SaveReadableContentAsync(saved.FileId, "tenant-a", "user-a", "normalized", ct);
+        await _store.AttachToSessionAsync(saved.FileId, "tenant-a", "user-a", "session-a", ct);
+
+        var detached = await _store.DetachFromSessionAsync(saved.FileId, "tenant-a", "user-a", "session-a", ct);
+
+        Assert.NotNull(detached);
+        Assert.Equal(saved.RelativePath, detached!.RelativePath);
+        Assert.True(File.Exists(Path.Combine(_workingDirectory, detached.ReadablePath!.Replace('/', Path.DirectorySeparatorChar))));
+        Assert.Null(await _store.GetAsync(saved.FileId, "tenant-a", "user-a", ct, sessionId: "session-a"));
+        Assert.NotNull(await _store.GetAsync(saved.FileId, "tenant-a", "user-a", ct));
+        Assert.NotNull(await _store.AttachToSessionAsync(saved.FileId, "tenant-a", "user-a", "session-b", ct));
+    }
+
+    [Fact]
+    public async Task DetachFromSession_DoesNothingForAFileTheSessionDoesNotHold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var content = new MemoryStream(Encoding.UTF8.GetBytes("one"));
+        var saved = await _store.SaveAsync(content, "notes.txt", "text/plain", "tenant-a", "user-a", ct);
+        await _store.AttachToSessionAsync(saved.FileId, "tenant-a", "user-a", "session-a", ct);
+
+        Assert.Null(await _store.DetachFromSessionAsync(saved.FileId, "tenant-a", "user-a", "session-b", ct));
+        Assert.Null(await _store.DetachFromSessionAsync(saved.FileId, "tenant-a", "user-b", "session-a", ct));
+        Assert.NotNull(await _store.GetAsync(saved.FileId, "tenant-a", "user-a", ct, sessionId: "session-a"));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_workingDirectory))

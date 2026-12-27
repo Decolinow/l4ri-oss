@@ -14,6 +14,9 @@ namespace Lari.AI.Persistence.PostgreSql.Conversations;
 /// </summary>
 public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionStore
 {
+    /// <summary>The update of one session's document after its row was locked: by id and tenant.</summary>
+    internal const string UpdateSessionDataSql = "UPDATE lari_chat_sessions SET data = $1 WHERE id = $2 AND tenant_id = $3";
+
     private const string CreateTableSql = """
         CREATE TABLE IF NOT EXISTS lari_chat_sessions (
             id UUID PRIMARY KEY,
@@ -32,7 +35,6 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
             created_at TIMESTAMPTZ NOT NULL,
             data JSONB NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS ix_lari_chat_messages_session ON lari_chat_messages (session_id, created_at DESC);
         """;
 
     /// <summary>Creates the store over the given data source; the <c>lari_chat_sessions</c> and <c>lari_chat_messages</c> tables are created on first use.</summary>
@@ -80,7 +82,7 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
               AND ($2::text IS NULL OR user_id = $2::text)
               AND ($3::timestamptz IS NULL OR created_at >= $3::timestamptz)
               AND ($4::timestamptz IS NULL OR created_at <= $4::timestamptz)
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT $5 OFFSET $6
             """,
             connection)
@@ -104,6 +106,119 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
         }
 
         return results;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Keyset page of one user's sessions ordered by <c>(created_at, id)</c> descending.</remarks>
+    public async ValueTask<IReadOnlyList<ChatSession>> ListUserPageAsync(
+        string tenantId,
+        string userId,
+        UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var sql = new System.Text.StringBuilder("SELECT data FROM lari_chat_sessions WHERE tenant_id = @tenant AND user_id = @user");
+        await using var command = new NpgsqlCommand();
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        if (after is not null)
+        {
+            // The column keeps microseconds while the session in data keeps ticks: compare on the stored precision.
+            var utc = after.Timestamp.UtcDateTime;
+            sql.Append(" AND (created_at, id) < (@cts, @cid)");
+            command.Parameters.AddWithValue("cts", new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc));
+            command.Parameters.AddWithValue("cid", after.Id);
+        }
+
+        sql.Append(" ORDER BY created_at DESC, id DESC LIMIT @limit");
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.CommandText = sql.ToString();
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        command.Connection = connection;
+        var results = new List<ChatSession>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            results.Add(Deserialize<ChatSession>(reader.GetString(0)));
+        }
+
+        return results;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Keyset page of one user's sessions, filtered on the pinned and archived dates of the document.</remarks>
+    public async ValueTask<IReadOnlyList<ChatSession>> ListUserSectionPageAsync(
+        string tenantId,
+        string userId,
+        bool pinned,
+        bool archived,
+        UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var sql = new System.Text.StringBuilder("SELECT data FROM lari_chat_sessions WHERE tenant_id = @tenant AND user_id = @user");
+        // A document stored before the dates existed has no such property, which reads as NULL too.
+        sql.Append(pinned ? " AND data->>'PinnedAt' IS NOT NULL" : " AND data->>'PinnedAt' IS NULL");
+        sql.Append(archived ? " AND data->>'ArchivedAt' IS NOT NULL" : " AND data->>'ArchivedAt' IS NULL");
+        await using var command = new NpgsqlCommand();
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        if (after is not null)
+        {
+            // The column keeps microseconds while the session in data keeps ticks: compare on the stored precision.
+            var utc = after.Timestamp.UtcDateTime;
+            sql.Append(" AND (created_at, id) < (@cts, @cid)");
+            command.Parameters.AddWithValue("cts", new DateTime(utc.Ticks - utc.Ticks % 10, DateTimeKind.Utc));
+            command.Parameters.AddWithValue("cid", after.Id);
+        }
+
+        sql.Append(" ORDER BY created_at DESC, id DESC LIMIT @limit");
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.CommandText = sql.ToString();
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        command.Connection = connection;
+        var results = new List<ChatSession>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            results.Add(Deserialize<ChatSession>(reader.GetString(0)));
+        }
+
+        return results;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Row-locked read-modify-write of the two dates; returns <c>null</c> when the session does not exist for the tenant.</remarks>
+    public async ValueTask<ChatSession?> SetListStateAsync(
+        Guid sessionId,
+        string tenantId,
+        bool? pinned,
+        bool? archived,
+        CancellationToken cancellationToken = default)
+    {
+        ChatSession? changed = null;
+        await MutateAsync(sessionId, tenantId, session => changed = session.WithListState(pinned, archived, DateTimeOffset.UtcNow), cancellationToken);
+        return changed;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Row-locked read-modify-write; returns <c>false</c> when the session does not exist for the tenant.</remarks>
+    public async ValueTask<bool> SetAnswerFeedbackAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid runId,
+        string? rating,
+        CancellationToken cancellationToken = default)
+    {
+        var found = false;
+        await MutateAsync(sessionId, tenantId, session =>
+        {
+            found = true;
+            return session.WithAnswerFeedback(runId, rating);
+        }, cancellationToken);
+        return found;
     }
 
     /// <inheritdoc />
@@ -274,7 +389,7 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
 
         var renamed = session with { Title = title };
         await using (var updateCommand = new NpgsqlCommand(
-            "UPDATE lari_chat_sessions SET data = $1 WHERE id = $2 AND tenant_id = $3", connection, transaction)
+            UpdateSessionDataSql, connection, transaction)
         {
             Parameters = { JsonbParameter(Serialize(renamed)), new() { Value = sessionId }, new() { Value = tenantId } }
         })
@@ -373,7 +488,7 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
         }
 
         await using (var updateCommand = new NpgsqlCommand(
-            "UPDATE lari_chat_sessions SET data = $1 WHERE id = $2 AND tenant_id = $3", connection, transaction)
+            UpdateSessionDataSql, connection, transaction)
         {
             Parameters = { JsonbParameter(Serialize(updated)), new() { Value = sessionId }, new() { Value = tenantId } }
         })
@@ -442,9 +557,9 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
         };
 
         await using (var updateCommand = new NpgsqlCommand(
-            "UPDATE lari_chat_sessions SET data = $1 WHERE id = $2", connection, transaction)
+            UpdateSessionDataSql, connection, transaction)
         {
-            Parameters = { JsonbParameter(Serialize(updated)), new() { Value = sessionId } }
+            Parameters = { JsonbParameter(Serialize(updated)), new() { Value = sessionId }, new() { Value = tenantId } }
         })
         {
             await updateCommand.ExecuteNonQueryAsync(cancellationToken);
@@ -495,9 +610,9 @@ public sealed class PostgresChatSessionStore : PostgresStoreBase, IChatSessionSt
         var updated = session with { ModelUsage = modelBreakdown };
 
         await using (var updateCommand = new NpgsqlCommand(
-            "UPDATE lari_chat_sessions SET data = $1 WHERE id = $2", connection, transaction)
+            UpdateSessionDataSql, connection, transaction)
         {
-            Parameters = { JsonbParameter(Serialize(updated)), new() { Value = sessionId } }
+            Parameters = { JsonbParameter(Serialize(updated)), new() { Value = sessionId }, new() { Value = tenantId } }
         })
         {
             await updateCommand.ExecuteNonQueryAsync(cancellationToken);

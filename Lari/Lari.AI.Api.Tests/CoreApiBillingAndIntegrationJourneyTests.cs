@@ -3,11 +3,14 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Integrations.Ports;
+using Lari.AI.Runtime.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -368,7 +371,13 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
 
         using (var enable = await tenant.Client.PutAsJsonAsync("/api/admin/modules/openrouter", new { isEnabled = true }, cancellationToken)) Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         await Create("Priced agent", "openrouter", "openai/gpt-oss-20b");
-        await Create("Unpriced agent", "openrouter", "my-vendor/my-own-model");
+        // The API refuses a model outside the provider's catalog, so an unpriced one is what was stored before that rule
+        // (or left the catalog since).
+        var registry = factory.Services.GetRequiredService<IAgentRegistry>();
+        var stored = Assert.Single(await registry.ListAsync(tenant.TenantId, cancellationToken), agent => agent.Name == "Priced agent");
+        await Assert.IsAssignableFrom<IMutableAgentRegistry>(registry).RegisterAsync(
+            stored with { Id = new AgentId(Guid.NewGuid()), Name = "Unpriced agent", ModelId = "my-vendor/my-own-model" },
+            cancellationToken);
 
         using var response = await tenant.Client.GetAsync("/api/admin/pricing/overview", cancellationToken);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
@@ -553,10 +562,11 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
         var httpHandler = new RecordingHttpMessageHandler();
         await using var factory = new CoreApiFactory
         {
+            Settings = new Dictionary<string, string?> { ["Integrations:Mcp:AllowedCommands:0"] = "LARI_MCP_DISCOVERY_MUST_NOT_START" },
             TestServiceConfiguration = services =>
             {
-                services.RemoveAll<HttpClient>();
-                services.AddSingleton(new HttpClient(httpHandler));
+                services.RemoveAll<OutboundHttpClients>();
+                services.AddSingleton(OutboundHttpClients.FromUnguarded(new HttpClient(httpHandler)));
             }
         };
         await using var tenantA = await CoreApiTestTenant.CreateAsync(factory);
@@ -712,8 +722,12 @@ public sealed class CoreApiBillingAndIntegrationJourneyTests
             mcpSecret,
             (await integrationStore.GetMcpServerAsync(mcpId, tenantA.TenantId, cancellationToken))?.EnvironmentVariables["FEATURE_FLAG"]);
 
+        // The API refuses to save a command the host does not start, so a server whose command left the allowlist is written to the store.
+        const string removedCommand = "LARI_MCP_COMMAND_NO_LONGER_ALLOWED";
+        var saved = await integrationStore.GetMcpServerAsync(mcpId, tenantA.TenantId, cancellationToken);
+        await integrationStore.UpsertMcpServerAsync(saved! with { Command = removedCommand }, cancellationToken);
         var allowlist = factory.Services.GetRequiredService<Lari.AI.Runtime.Integrations.Mcp.McpCommandAllowlist>();
-        Assert.False(allowlist.IsAllowed("LARI_MCP_DISCOVERY_MUST_NOT_START"));
+        Assert.False(allowlist.IsAllowed(removedCommand));
         using var discovery = await tenantA.Client.PostAsync($"{mcpServersUrl}/{mcpId}/discover", content: null, cancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, discovery.StatusCode);
         var failedMcp = await integrationStore.GetMcpServerAsync(mcpId, tenantA.TenantId, cancellationToken);

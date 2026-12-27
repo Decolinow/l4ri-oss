@@ -2,6 +2,7 @@ using Lari.AI.Core.Modules.Domain;
 using Lari.AI.Hosting.Status;
 using Lari.AI.Persistence.MongoDB.DependencyInjection;
 using Lari.AI.Persistence.MongoDB.Integrations;
+using Lari.AI.Persistence.MongoDB.Plans;
 using Lari.AI.Persistence.MongoDB.Rag;
 using Lari.AI.Distribution.Redis.DependencyInjection;
 using Lari.AI.Distribution.Redis.Monitoring;
@@ -162,12 +163,16 @@ public static class CorePersistenceStoreExtensions
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresMemoryPolicyStores(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresRagPolicyStore(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresStoragePreferenceStore(services);
+        Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresUserMediaRecordStore(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresRagCatalogStore(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresIntegrationCatalogStore(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresMemoryGovernanceStores(services);
         Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresLoginAttemptStore(services);
+        Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresScheduledTriggerRunStore(services);
+        Lari.AI.Persistence.PostgreSql.DependencyInjection.LariPostgresExtensions.AddLariPostgresTokenAndWebhookStores(services);
         // The module gate wraps the concrete registry (the IAgentRegistry registration is replaced by the gate).
         services.AddSingleton<Lari.AI.Persistence.PostgreSql.Agents.PostgresAgentRegistry>();
+        Lari.AI.Persistence.PostgreSql.Plans.PostgresPlanServiceExtensions.AddLariPlanPostgresStores(services);
         services.AddLariPostgresReadinessHealthCheck();
         return services;
     }
@@ -189,15 +194,19 @@ public static class CorePersistenceStoreExtensions
 
         services.AddLariMongoPersistence(connectionString, databaseName, configuration["Lari:Persistence:Mongo:TlsCaFile"]);
         services.AddLariMongoLoginAttemptStore();
+        services.AddLariMongoScheduledTriggerRunStore();
         services.AddLariMongoSecurityAuditStore();
+        services.AddLariMongoTokenAndWebhookStores();
         services.AddLariMongoModuleEnablementStore();
         services.AddLariMongoEmbeddingPricingOverrideStore(EmbeddingPricingBinder.BindOverrides(configuration));
         services.AddLariMongoStoragePreferenceStore();
+        services.AddLariMongoUserMediaRecordStore();
         services.AddLariMongoIntegrationCatalogStore();
         services.AddLariMongoMemoryGovernanceStores();
         services.AddLariMongoMemoryPolicyStores();
         services.AddLariMongoRagCatalogStore();
         services.AddLariMongoRagPolicyStore();
+        services.AddLariPlanMongoStores();
         // The RAG catalog is part of the persistence this host selected: show its module as host-configured (core, not a
         // switch that looks "Disabled" while the catalog is in fact in MongoDB).
         MarkHostConfigured(services, "mongodb-rag", "ConnectionStrings:Mongo");

@@ -15,8 +15,25 @@ export type MessageTextSize = 'small' | 'default' | 'large';
 export type SendMode = 'enter' | 'modifier';
 export type MotionPreference = 'system' | 'on' | 'off';
 export type TimeZonePreference = 'tenant' | 'browser';
+export type LariLanguage = 'pt-BR' | 'en-US';
+
+/** The interface languages, each named in itself. */
+export const LANGUAGES: readonly { value: LariLanguage; label: string }[] = [
+  { value: 'pt-BR', label: 'Português (Brasil)' },
+  { value: 'en-US', label: 'English' },
+];
+
+let defaultLanguage: LariLanguage = 'pt-BR';
+
+/** The language of a user who never picked one; `pt-BR` unless the host (or a test) says otherwise. */
+export function setDefaultLanguage(language: LariLanguage) {
+  defaultLanguage = language;
+  current = null;
+}
 
 export interface UserPreferences {
+  /** The language of the interface texts. */
+  language: LariLanguage;
   density: DensityPreference;
   chatDisplayMode: ChatDisplayMode;
   messageTextSize: MessageTextSize;
@@ -26,9 +43,17 @@ export interface UserPreferences {
   /** `tenant` or a BCP 47 locale from {@link REGIONAL_LOCALES}. */
   locale: string;
   timeZone: TimeZonePreference;
+  /** Whether the console counts the approvals waiting beside its menu entry. */
+  consoleNoticeApprovals: 'on' | 'off';
+  /** Whether the console counts the failed publications beside its menu entry. */
+  consoleNoticeFailures: 'on' | 'off';
+  consoleNoticeVideoReady: 'on' | 'off';
 }
 
 export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
+  get language() {
+    return defaultLanguage;
+  },
   density: 'default',
   chatDisplayMode: 'default',
   messageTextSize: 'default',
@@ -36,6 +61,9 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   motion: 'system',
   locale: 'tenant',
   timeZone: 'tenant',
+  consoleNoticeApprovals: 'on',
+  consoleNoticeFailures: 'on',
+  consoleNoticeVideoReady: 'on',
 };
 
 export const PREFERENCES_STORAGE_KEY = 'lari.preferences-v1';
@@ -61,6 +89,7 @@ export function sanitizePreferences(input: unknown): UserPreferences {
   const source = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
   const defaults = DEFAULT_PREFERENCES;
   return {
+    language: oneOf(source.language, ['pt-BR', 'en-US'], defaults.language),
     density: oneOf(source.density, ['compact', 'default', 'comfortable'], defaults.density),
     chatDisplayMode: oneOf(source.chatDisplayMode, ['default', 'debug'], defaults.chatDisplayMode),
     messageTextSize: oneOf(source.messageTextSize, ['small', 'default', 'large'], defaults.messageTextSize),
@@ -68,6 +97,9 @@ export function sanitizePreferences(input: unknown): UserPreferences {
     motion: oneOf(source.motion, ['system', 'on', 'off'], defaults.motion),
     locale: oneOf(source.locale, ['tenant', ...REGIONAL_LOCALES.map((entry) => entry.value)], defaults.locale),
     timeZone: oneOf(source.timeZone, ['tenant', 'browser'], defaults.timeZone),
+    consoleNoticeApprovals: oneOf(source.consoleNoticeApprovals, ['on', 'off'], defaults.consoleNoticeApprovals),
+    consoleNoticeFailures: oneOf(source.consoleNoticeFailures, ['on', 'off'], defaults.consoleNoticeFailures),
+    consoleNoticeVideoReady: oneOf(source.consoleNoticeVideoReady, ['on', 'off'], defaults.consoleNoticeVideoReady),
   };
 }
 
@@ -93,6 +125,11 @@ const listeners = new Set<() => void>();
 function snapshot(): UserPreferences {
   if (current === null) current = readStorage();
   return current;
+}
+
+/** The language in effect. Outside a browser (server rendering, plain Node) the texts stay English. */
+export function getLanguage(): LariLanguage {
+  return typeof window === 'undefined' ? 'en-US' : snapshot().language;
 }
 
 function persist(next: UserPreferences) {
@@ -146,6 +183,9 @@ function subscribe(listener: () => void) {
     window.removeEventListener('storage', onStorage);
   };
 }
+
+/** The current preferences, outside a component. */
+export const getUserPreferences = (): UserPreferences => snapshot();
 
 /** The current preferences and the function that changes them. Re-renders when any preference changes. */
 export function useUserPreferences(): readonly [UserPreferences, typeof updatePreferences] {

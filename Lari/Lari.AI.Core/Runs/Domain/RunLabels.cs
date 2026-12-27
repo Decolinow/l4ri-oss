@@ -18,6 +18,7 @@ public static class RunLabels
     /// </summary>
     public static string? InputPreviewOf(string? plainInput)
     {
+        plainInput = WithoutAttachmentManifest(plainInput);
         if (string.IsNullOrWhiteSpace(plainInput)) return null;
         var limit = AgentRun.InputPreviewMaxLength;
         // Only the head is normalised: a message can be megabytes long, and 4 x the limit always holds 200 characters of text.
@@ -26,6 +27,20 @@ public static class RunLabels
         if (normalized.Length <= limit) return normalized.Length == 0 ? null : normalized;
         var cut = char.IsHighSurrogate(normalized[limit - 1]) ? limit - 1 : limit;
         return normalized[..cut];
+    }
+
+    /// <summary>
+    /// What the person typed, without the manifest of attached files that the run puts before it; null when the manifest has
+    /// no message after it.
+    /// </summary>
+    private static string? WithoutAttachmentManifest(string? input)
+    {
+        if (input is null || !input.StartsWith("--- ATTACHED FILES CONTEXT ---", StringComparison.Ordinal)) return input;
+        // The marker is taken after the last file block: a file or the message may contain the same words.
+        var files = input.LastIndexOf("--- END OF FILE ---", StringComparison.Ordinal);
+        const string marker = "User Message:";
+        var message = input.IndexOf(marker, Math.Max(files, 0), StringComparison.Ordinal);
+        return message < 0 ? null : input[(message + marker.Length)..];
     }
 
     /// <summary>True when the checkpoint waits for an approval or holds a decision: the moment a run counts as having gone through an approval (<see cref="AgentRun.HadApproval"/>).</summary>

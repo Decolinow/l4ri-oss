@@ -1,4 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
@@ -22,6 +24,53 @@ namespace Lari.AI.Runtime.Tests.Agents.Execution.Domain;
 /// </summary>
 public sealed class HumanInTheLoopResumeTests
 {
+    /// <summary>Lets the first <paramref name="open"/> questions through and refuses the rest.</summary>
+    private sealed class ClosingBrand(int open) : IRunSpendGate
+    {
+        private int _asked;
+
+        public ValueTask<string?> RefusalAsync(string tenantId, string brandId, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(++_asked > open ? "brand ceiling reached" : null);
+    }
+
+    [Fact]
+    public async Task RunAsync_StopsBeforeTheNextModelCall_WhenTheBrandCeilingIsReachedMidRun()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = ResumeFixture.Create(withSession: true, Turn(("SafeTool", "call-1")), Text("never sent"));
+        var runtime = fixture.CreateRuntimeWith(new RecordingRunEventBus(), new InMemoryAgentRunEventStore(), runSpendGate: new ClosingBrand(1));
+
+        var events = new List<AgentRunEvent>();
+        await Record.ExceptionAsync(async () =>
+        {
+            await foreach (var evt in runtime.RunAsync(fixture.Request() with { TenantId = "t1", BrandId = "b1" }, cancellationToken: token))
+            {
+                events.Add(evt);
+            }
+        });
+
+        Assert.Contains(events, e => e.Type == AgentRunEventType.BudgetExceeded);
+        Assert.Single(fixture.RequestsSeenByModel);
+    }
+
+    [Fact]
+    public async Task ResumeAsync_DoesNotCallTheModel_WhenTheBrandCeilingWasReachedWhileWaiting()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = ResumeFixture.Create(withSession: true, Turn(("SecretTool", "call-1")), Text("never sent"));
+        var runtime = fixture.CreateRuntimeWith(new RecordingRunEventBus(), new InMemoryAgentRunEventStore(), runSpendGate: new ClosingBrand(1));
+        var started = await runtime.RunAsync(fixture.Request() with { TenantId = "t1", BrandId = "b1" }, cancellationToken: token)
+            .ToListAsync(token);
+        var runId = started[0].RunId;
+        await runtime.ApproveToolAsync(runId, "t1", "call-1", decidedBy: "approver-1", cancellationToken: token);
+
+        var resumed = await runtime.ResumeAsync(runId, "t1", cancellationToken: token).ToListAsync(token);
+
+        Assert.Contains(resumed, e => e.Type == AgentRunEventType.BudgetExceeded);
+        Assert.Single(fixture.RequestsSeenByModel);
+        Assert.Equal(AgentRunState.Failed, (await fixture.RunStore.GetAsync(runId, "t1", token))!.State);
+    }
+
     [Fact]
     public async Task ResumeAsync_WhenSecondApprovalIsRequested_LeavesRunWaitingForApproval()
     {
@@ -262,14 +311,12 @@ public sealed class HumanInTheLoopResumeTests
             .ToListAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "safe-1", "secret-1" }, fixture.Invoker.Invoked);
-        Assert.Equal(AgentRunState.Failed, (await fixture.RunStore.GetAsync(runId, string.Empty, TestContext.Current.CancellationToken))!.State);
+        Assert.Equal(AgentRunState.Capped, (await fixture.RunStore.GetAsync(runId, string.Empty, TestContext.Current.CancellationToken))!.State);
     }
 
     [Fact]
-    public async Task ResumeAsync_WhenTheAgentIsGone_ThrowsAndKeepsTheRunWaiting()
+    public async Task ResumeAsync_WhenTheAgentIsGone_EndsTheRunAsFailedWithTheReason()
     {
-        // The continuation fails before it moves the run to Running, so nothing has started: the run must stay
-        // resumable instead of being failed by the supervisor.
         var fixture = ResumeFixture.Create(
             withSession: true,
             Turn(("SecretTool", "call-1")),
@@ -281,12 +328,100 @@ public sealed class HumanInTheLoopResumeTests
         await fixture.Runtime.ApproveToolAsync(runId, string.Empty, "call-1", decidedBy: "approver-1", cancellationToken: TestContext.Current.CancellationToken);
         await fixture.RemoveAgentAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => fixture.Runtime.ResumeAsync(runId, string.Empty, cancellationToken: TestContext.Current.CancellationToken)
-                .ToListAsync(TestContext.Current.CancellationToken).AsTask());
+        var resumed = await fixture.Runtime.ResumeAsync(runId, string.Empty, cancellationToken: TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(AgentRunState.WaitingForApproval, (await fixture.RunStore.GetAsync(runId, string.Empty, TestContext.Current.CancellationToken))!.State);
-        Assert.DoesNotContain(fixture.EventBus.Published, e => e.RunId == runId && e.Type == AgentRunEventType.RunFailed);
+        var failed = Assert.Single(resumed, e => e.Type == AgentRunEventType.RunFailed);
+        Assert.Contains("no longer exists", failed.Message);
+        Assert.Equal(AgentRunState.Failed, (await fixture.RunStore.GetAsync(runId, string.Empty, TestContext.Current.CancellationToken))!.State);
+    }
+
+    [Fact]
+    public async Task ExpiredToolApproval_IsRefusedAndTheSweepEndsTheRun()
+    {
+        var fixture = ResumeFixture.Create(
+            withSession: true,
+            Turn(("SecretTool", "call-1")),
+            Text("done"));
+        var started = await fixture.Runtime.RunAsync(fixture.Request(), cancellationToken: TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        var runId = started[0].RunId;
+        var ct = TestContext.Current.CancellationToken;
+        var run = (await fixture.RunStore.GetAsync(runId, string.Empty, ct))!;
+        await fixture.RunStore.SetToolCallCheckpointAsync(
+            runId, run.ToolCallCheckpoint! with { CreatedAt = DateTimeOffset.UtcNow.AddDays(-8) }, ct);
+        var options = new ToolApprovalOptions();
+        var runtime = fixture.CreateRuntimeWith(new RecordingRunEventBus(), new InMemoryAgentRunEventStore(), options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runtime.ApproveToolAsync(runId, string.Empty, "call-1", decidedBy: "approver-1", cancellationToken: ct));
+
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddSingleton<Lari.AI.Core.Agents.Ports.IAgentRuntime>(runtime)
+            .BuildServiceProvider();
+        var sweeper = new Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService(
+            fixture.RunStore, services, options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService>.Instance);
+
+        Assert.Equal(1, await sweeper.SweepAsync(ct));
+        Assert.Equal(AgentRunState.Cancelled, (await fixture.RunStore.GetAsync(runId, string.Empty, ct))!.State);
+        Assert.Equal(0, await sweeper.SweepAsync(ct));
+    }
+
+    [Fact]
+    public async Task ExpiredToolApprovalOfASuspendedTenant_WaitsUntilTheTenantIsActiveAgain()
+    {
+        var fixture = ResumeFixture.Create(
+            withSession: true,
+            Turn(("SecretTool", "call-1")),
+            Text("done"));
+        var ct = TestContext.Current.CancellationToken;
+        var started = await fixture.Runtime.RunAsync(fixture.Request(), cancellationToken: ct).ToListAsync(ct);
+        var runId = started[0].RunId;
+        var run = (await fixture.RunStore.GetAsync(runId, string.Empty, ct))!;
+        await fixture.RunStore.SetToolCallCheckpointAsync(
+            runId, run.ToolCallCheckpoint! with { CreatedAt = DateTimeOffset.UtcNow.AddDays(-8) }, ct);
+        var status = Lari.AI.Core.Identity.Domain.TenantStatus.Suspended;
+        var tenants = new Moq.Mock<Lari.AI.Core.Identity.Ports.ITenantStore>();
+        tenants.Setup(store => store.GetAsync(string.Empty, Moq.It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Lari.AI.Core.Identity.Domain.Tenant(
+                "t", "t", status, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        var options = new ToolApprovalOptions();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddSingleton<Lari.AI.Core.Agents.Ports.IAgentRuntime>(
+                fixture.CreateRuntimeWith(new RecordingRunEventBus(), new InMemoryAgentRunEventStore(), options))
+            .AddSingleton(tenants.Object)
+            .BuildServiceProvider();
+        var sweeper = new Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService(
+            fixture.RunStore, services, options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService>.Instance);
+
+        Assert.Equal(0, await sweeper.SweepAsync(ct));
+        Assert.Equal(AgentRunState.WaitingForApproval, (await fixture.RunStore.GetAsync(runId, string.Empty, ct))!.State);
+
+        status = Lari.AI.Core.Identity.Domain.TenantStatus.Active;
+        Assert.Equal(1, await sweeper.SweepAsync(ct));
+    }
+
+    [Fact]
+    public async Task FreshToolApproval_IsNotTouchedByTheSweep()
+    {
+        var fixture = ResumeFixture.Create(
+            withSession: true,
+            Turn(("SecretTool", "call-1")),
+            Text("done"));
+        var ct = TestContext.Current.CancellationToken;
+        var started = await fixture.Runtime.RunAsync(fixture.Request(), cancellationToken: ct).ToListAsync(ct);
+        var runId = started[0].RunId;
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddSingleton<Lari.AI.Core.Agents.Ports.IAgentRuntime>(fixture.Runtime)
+            .BuildServiceProvider();
+        var sweeper = new Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService(
+            fixture.RunStore, services, new ToolApprovalOptions(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Lari.AI.Runtime.Runs.Application.ToolApprovalExpiryService>.Instance);
+
+        Assert.Equal(0, await sweeper.SweepAsync(ct));
+        Assert.Equal(AgentRunState.WaitingForApproval, (await fixture.RunStore.GetAsync(runId, string.Empty, ct))!.State);
     }
 
     [Theory]
@@ -790,7 +925,8 @@ public sealed class HumanInTheLoopResumeTests
             => CreateRuntime(withPendingToolBatchStore: false);
 
         /// <summary>A new runtime instance over the same registry, stores, tools and model, with its own bus and event history.</summary>
-        public InMemoryAgentRuntime CreateRuntimeWith(IRunEventBus bus, IAgentRunEventStore store)
+        public InMemoryAgentRuntime CreateRuntimeWith(IRunEventBus bus, IAgentRunEventStore store, ToolApprovalOptions? toolApprovals = null,
+            IRunSpendGate? runSpendGate = null)
             => new(
                 agentRegistry: _registry,
                 chatClientProvider: _chatClientProvider,
@@ -800,7 +936,9 @@ public sealed class HumanInTheLoopResumeTests
                 sessionStore: _chatStore,
                 messageStore: _chatStore,
                 runtimeLimits: _limits,
-                runEventStore: store);
+                runEventStore: store,
+                toolApprovalOptions: toolApprovals,
+                runSpendGate: runSpendGate);
 
         /// <summary>The messages of each model request, in order.</summary>
         public IReadOnlyList<List<ChatMessage>> RequestsSeenByModel => _requests;

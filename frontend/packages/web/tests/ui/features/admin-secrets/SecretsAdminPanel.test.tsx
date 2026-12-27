@@ -99,7 +99,7 @@ describe('SecretsAdminPanel', () => {
       </AuthProvider>
     );
 
-    expect(await screen.findByText('No secrets registered.')).toBeInTheDocument();
+    expect(await screen.findByText('No secrets registered')).toBeInTheDocument();
   });
 
   it('creates a new secret and reloads the list', async () => {
@@ -113,7 +113,7 @@ describe('SecretsAdminPanel', () => {
       </AuthProvider>
     );
 
-    await waitFor(() => expect(screen.getByText('No secrets registered.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No secrets registered')).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: /New secret/i }));
     fireEvent.change(screen.getByPlaceholderText('E.g.: GOOGLE_API_KEY'), { target: { value: 'MY_KEY' } });
@@ -142,7 +142,7 @@ describe('SecretsAdminPanel', () => {
       </AuthProvider>
     );
 
-    await waitFor(() => expect(screen.getByText('No secrets registered.')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No secrets registered')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /New secret/i }));
 
     const saveButton = screen.getByRole('button', { name: /Save secret$/i }) as HTMLButtonElement;

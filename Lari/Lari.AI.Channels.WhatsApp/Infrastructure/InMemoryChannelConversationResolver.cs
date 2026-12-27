@@ -14,7 +14,8 @@ namespace Lari.AI.Channels.WhatsApp.Infrastructure;
 /// 24-hour service window from its own timestamp.
 /// </summary>
 public sealed class InMemoryChannelConversationResolver(
-    IOptions<WhatsAppOptions> options) : IChannelConversationResolver
+    IOptions<WhatsAppOptions> options,
+    WhatsAppTenantSettingsService? settings = null) : IChannelConversationResolver
 {
     private readonly WhatsAppOptions _options = options.Value;
     private readonly ConcurrentDictionary<string, ChannelConversation> _conversations =
@@ -28,16 +29,18 @@ public sealed class InMemoryChannelConversationResolver(
     /// A message without a tenant id uses <c>WhatsAppOptions.TenantId</c>. A message arriving after the stored service window expired rotates the agent session id.
     /// Conversations are kept for the process lifetime and are thread-safe through a <see cref="System.Collections.Concurrent.ConcurrentDictionary{TKey,TValue}"/>.
     /// </remarks>
-    public Task<ChannelConversation> ResolveAsync(
+    public async Task<ChannelConversation> ResolveAsync(
         InboundChannelMessage message,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(message);
 
-        var tenantId = string.IsNullOrWhiteSpace(message.TenantId)
-            ? _options.TenantId
-            : message.TenantId;
+        var tenantId = !string.IsNullOrWhiteSpace(message.TenantId)
+            ? message.TenantId
+            : settings is null
+                ? _options.TenantId
+                : await settings.ResolveTenantAsync(message.ChannelAccountId, cancellationToken);
 
         var key = BuildKey(tenantId, message.ChannelAccountId, message.ExternalConversationId);
         var occurredAt = message.OccurredAt;
@@ -71,7 +74,7 @@ public sealed class InMemoryChannelConversationResolver(
                     CustomerServiceWindowExpiresAt = occurredAt.AddHours(24),
                 });
 
-        return Task.FromResult(conversation);
+        return conversation;
     }
 
     private static string BuildKey(

@@ -6,8 +6,10 @@ import { describe, it, afterEach, expect, vi } from 'vitest';
 import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import { AgentsTab } from '../../../../dist/features/admin-agents/AgentsTab.js';
 import { AgentHierarchyTree } from '../../../../dist/features/admin-agents/AgentHierarchyTree.js';
-import { describeAgentModel, permissionLabel } from '../../../../dist/features/admin-agents/agentLabels.js';
+import { describeAgentModel } from '../../../../dist/features/admin-agents/agentLabels.js';
+import { permissionLabel } from '../../../../dist/features/admin/accessControl.js';
 import { resetConfirmTitle } from '../../../../dist/features/admin-agents/agentOverrides.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 // AgentsTab is a large form: mounting it exceeds the default per-test and per-wait budgets.
 vi.setConfig({ testTimeout: 90000 });
@@ -30,7 +32,7 @@ const base = {
   delegationTargetIds: [] as string[],
   requiredRoles: [],
   requiredProfiles: [],
-  risk: 0,
+  risk: 'ReadOnly',
   requiresApproval: false,
 };
 
@@ -47,7 +49,7 @@ const defaultAgent = {
   hierarchyRole: 'RootOrchestrator',
   isCustomized: true,
   customizedFields: ['systemPrompt'],
-  hostDefault: { systemPrompt: 'The host prompt.' },
+  hostDefault: { systemPrompt: 'The server prompt.' },
   childAgentIds: ['agent-writer'],
   parentAgentIds: [] as string[],
   delegationTargetIds: ['agent-writer'],
@@ -71,7 +73,7 @@ const tools = [
     displayName: 'Search documents',
     description: 'Search',
     ownerModule: 'rag',
-    risk: 0,
+    risk: 'ReadOnly',
     requiresApproval: false,
     requiredRoles: [],
     requiredPermissions: ['lari.tools.execute', 'lari.rag.search'],
@@ -80,7 +82,7 @@ const tools = [
 
 describe('agent labels', () => {
   it('joins only the parts that exist, so no agent shows a stray dot or "no model"', () => {
-    expect(describeAgentModel({ chatClientName: '', modelId: '' } as never)).toBe('Automatic (set per tenant)');
+    expect(describeAgentModel({ chatClientName: '', modelId: '' } as never)).toBe('Automatic (set per organization)');
     expect(describeAgentModel({ chatClientName: 'openrouter', modelId: '' } as never)).toBe('openrouter');
     expect(describeAgentModel({ chatClientName: '', modelId: 'gpt-4o' } as never)).toBe('gpt-4o');
     expect(describeAgentModel({ chatClientName: 'openrouter', modelId: 'gpt-4o' } as never)).toBe('openrouter · gpt-4o');
@@ -90,8 +92,8 @@ describe('agent labels', () => {
   });
 
   it('turns a permission id into words and keeps the id for the tooltip', () => {
-    expect(permissionLabel('lari.tools.execute')).toBe('Tools · Execute');
-    expect(permissionLabel('lari.rag.search')).toBe('RAG · Search');
+    expect(permissionLabel('lari.tools.execute')).toBe('Use tools');
+    expect(permissionLabel('lari.rag.search')).toBe('RAG search');
     expect(permissionLabel('custom')).toBe('Custom');
   });
 
@@ -163,8 +165,8 @@ describe('AgentsTab design consistency', () => {
     global.fetch = mockFetch() as unknown as typeof fetch;
     renderTab([defaultAgent, writer]);
 
-    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('li') as HTMLElement;
-    expect(within(row).getByText('Automatic (set per tenant)')).toBeInTheDocument();
+    const row = (await screen.findByText('Assistant', { selector: 'strong' })).closest('li') as HTMLElement;
+    expect(within(row).getByText('Automatic (set per organization)')).toBeInTheDocument();
     expect(row.textContent).not.toMatch(/no model/);
     expect(row.textContent).not.toMatch(/·\s*$/);
 
@@ -182,7 +184,7 @@ describe('AgentsTab design consistency', () => {
     global.fetch = mockFetch() as unknown as typeof fetch;
     renderTab([defaultAgent, writer]);
 
-    const row = (await screen.findByText('DefaultAgent', { selector: 'strong' })).closest('li') as HTMLElement;
+    const row = (await screen.findByText('Assistant', { selector: 'strong' })).closest('li') as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Edit DefaultAgent' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /^Delete/ })).toBeNull();
     expect(within(row).getByRole('button', { name: 'More actions for DefaultAgent' })).toBeInTheDocument();
@@ -205,7 +207,7 @@ describe('AgentsTab design consistency', () => {
     const titles = Array.from(dialog.querySelectorAll('.lari-form-section__title')).map((node) => node.textContent);
     expect(titles).toEqual(expect.arrayContaining([
       'Identity and model', 'Model parameters', 'Governance and security', 'Delegation', 'Tools', 'Skills',
-      'Knowledge collections', 'Response schema', 'Hooks', 'RAG and memory policies',
+      'Knowledge collections', 'Response schema', 'Hooks', 'Knowledge search and memory rules',
     ]));
 
     // One summary at the top, not a stack of banners.
@@ -219,7 +221,7 @@ describe('AgentsTab design consistency', () => {
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
 
     // The approval setting is a switch too: one boolean kind for on/off settings.
-    expect(within(dialog).getByRole('switch', { name: 'Requires manual approval (HITL)' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'A person must approve its actions' })).toBeInTheDocument();
 
     // Description grows with its text.
     const description = within(dialog).getByLabelText('Description') as HTMLTextAreaElement;
@@ -234,13 +236,13 @@ describe('AgentsTab design consistency', () => {
     const dialog = await screen.findByRole('dialog');
     const group = within(dialog).getByRole('group', { name: 'Rag' });
 
-    expect(within(group).getByText('Tools · Execute').closest('.ant-tag')).not.toBeNull();
-    expect(within(group).getByText('RAG · Search')).toBeInTheDocument();
+    expect(within(group).getByText('Use tools').closest('.ant-tag')).not.toBeNull();
+    expect(within(group).getByText('RAG search')).toBeInTheDocument();
     expect(group.querySelector('code')).toBeNull();
     expect(group.textContent).not.toContain('lari.tools.execute');
   });
 
-  it('keeps the model field a normal input with a hint while no provider is chosen', async () => {
+  it('makes the model field wait for a provider and says why', async () => {
     global.fetch = mockFetch() as unknown as typeof fetch;
     renderTab([]);
 
@@ -248,10 +250,10 @@ describe('AgentsTab design consistency', () => {
     const dialog = await screen.findByRole('dialog');
     const model = within(dialog).getByLabelText('Model') as HTMLInputElement;
 
-    expect(model).not.toBeDisabled();
+    expect(model).toBeDisabled();
     expect(model.placeholder).toBe('Model id');
     expect(within(dialog).queryByPlaceholderText('Select a provider first')).toBeNull();
-    expect(within(dialog).getByText(/Choose a provider to pick from its models/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Choose a provider first: a model belongs to its provider/)).toBeInTheDocument();
   });
 
   it('offers access profiles by name, built-ins marked, and no longer asks for roles', async () => {
@@ -260,6 +262,7 @@ describe('AgentsTab design consistency', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /New agent/i }));
     const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '3. Advanced' }));
     const control = await within(dialog).findByRole('combobox', { name: 'Access profiles' });
 
     await waitFor(() => expect(control.closest('.ant-select')).not.toHaveClass('ant-select-disabled'));
@@ -277,7 +280,7 @@ describe('AgentsTab design consistency', () => {
     const dialog = await screen.findByRole('dialog');
     const notes = dialog.querySelectorAll('.agent-editor__summary');
     expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toContain('Defined by the host, customized for this tenant');
+    expect(notes[0].textContent).toContain('Defined by the server, customized for this organization');
     // The count is in the line; the names open on demand.
     expect(notes[0].textContent).toContain('can delegate to 1 agent');
 
@@ -328,7 +331,7 @@ describe('agent topology', () => {
   });
 
   it('bounds the topology text and the editor notes by the shared line length', () => {
-    const all = read('src/app/App.css');
+    const all = readAppStyles('src');
     const start = all.indexOf('/* ---- round 2: agents ----');
     const end = all.indexOf('/* ---- round 2:', start + 10);
     const css = all.slice(start, end > start ? end : undefined);

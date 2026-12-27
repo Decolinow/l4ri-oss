@@ -83,7 +83,7 @@ public sealed class RagUploadPreviewIntegrationTests
                 3,
                 "refund.md",
                 "text/markdown",
-                content),
+                content.Text),
             options,
             TestContext.Current.CancellationToken);
 

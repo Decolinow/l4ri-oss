@@ -48,7 +48,7 @@ public static class SkillServiceExtensions
             ModuleName,
             ModuleCategory.Skills,
             "Skill Catalog",
-            "Tenant-scoped, agent-associable skills with progressive tool disclosure.")
+            "Agent-associable skills of the organization with progressive tool disclosure.")
         {
             Collections =
             [

@@ -1,0 +1,26 @@
+.admin-voice {
+  max-width: 720px;
+}
+
+.admin-voice,
+.admin-voice .ant-card { min-width: 0; overflow-wrap: anywhere; }
+
+/* Controls a finger has to hit: 44 px on a phone or any touch screen. */
+@media (max-width: 767px), (pointer: coarse) {
+  .admin-voice .ant-btn,
+  .admin-voice .ant-input-number,
+  .admin-voice .ant-select-single { min-height: 44px; }
+}
+
+.admin-voice__people {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-voice__people li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}

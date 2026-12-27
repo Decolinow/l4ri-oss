@@ -5,7 +5,7 @@ import { AuthProvider } from '../../../../dist/app/AuthContext.js';
 import SecurityAuditAdminPanel, { auditActionTone } from '../../../../dist/features/admin-security-audit/SecurityAuditAdminPanel.js';
 import { describeAuditActor } from '../../../../dist/features/admin-security-audit/auditActor.js';
 import { AuditActorCell } from '../../../../dist/features/admin-security-audit/AuditActorCell.js';
-import { describeAuditDetail, isMachineId } from '../../../../dist/features/admin-security-audit/auditDetail.js';
+import { describeAuditDetail, isMachineId, shortenIdsInText } from '../../../../dist/features/admin-security-audit/auditDetail.js';
 import { AuditDetailCell } from '../../../../dist/features/admin-security-audit/AuditDetailCell.js';
 
 const GUID = '01a2191d-7f0e-7b25-9c3e-5d1f0a7b8c90';
@@ -23,12 +23,12 @@ describe('describeAuditActor', () => {
   it('uses the login name of a sign-in as it is, and never prints a guid', () => {
     expect(describeAuditActor(entry({ action: 'LoginFailed', identifier: 'admin', userId: null }))).toMatchObject({ text: 'admin', readable: true });
     const unknown = describeAuditActor(entry({ action: 'MfaEnabled', identifier: GUID }));
-    expect(unknown).toMatchObject({ text: 'Unknown user', readable: false, copyValue: GUID, tooltip: 'User 01a2191d' });
+    expect(unknown).toMatchObject({ text: expect.stringContaining('No record of who it was'), readable: false, copyValue: GUID, tooltip: 'User 01a2191d' });
   });
 
   it('never takes the subject of the event (a tenant, a tool call, a price) for the actor', () => {
     expect(describeAuditActor(entry({ action: 'TenantCreated', identifier: 'acme', userId: GUID }), [{ userId: GUID, displayName: 'Ana Souza' }]).text).toBe('Ana Souza');
-    expect(describeAuditActor(entry({ action: 'ToolApprovalGranted', identifier: 'call_abc', userId: GUID })).text).toBe('Unknown user');
+    expect(describeAuditActor(entry({ action: 'ToolApprovalGranted', identifier: 'call_abc', userId: GUID })).text).toContain('No record of who it was');
     expect(describeAuditActor(entry({ action: 'PricingOverrideSet', identifier: 'openai/gpt-image-1', userId: null })).text).toBe('System');
   });
 
@@ -51,7 +51,7 @@ describe('AuditActorCell', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<AuditActorCell entry={entry({ action: 'MfaEnabled', identifier: GUID })} />);
 
-    expect(screen.getByTestId('audit-actor')).toHaveTextContent('Unknown user');
+    expect(screen.getByTestId('audit-actor')).toHaveTextContent('No record of who it was');
     expect(document.body.textContent).not.toContain(GUID);
     fireEvent.click(screen.getByRole('button', { name: 'Copy the user id' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(GUID));
@@ -76,7 +76,7 @@ describe('describeAuditDetail', () => {
     expect(view.kind).toBe('fields');
     if (view.kind !== 'fields') return;
     expect(view.fields).toEqual([
-      { label: 'Tenant ID', value: 'acme' },
+      { label: 'Organization ID', value: 'acme' },
       { label: 'Roles', value: 'admin, editor' },
       { label: 'Enabled', value: 'Yes' },
       { label: 'Limits', value: '2 fields' },
@@ -94,14 +94,17 @@ describe('machine ids in the audit detail', () => {
     expect(isMachineId('abcdef0123456789')).toBe(false);
   });
 
-  it('shows an id value as one shortened, copyable token instead of letting it break mid-string', () => {
+  it('leaves an id that names nobody to the raw payload', () => {
     const id = 'ch_01a23410d5777628a7379f3072b8ef6c';
     const { container } = render(<AuditDetailCell detail={JSON.stringify({ module: 'demo-channel', subject: id })} />);
-    const cell = container.querySelector('.lari-id-cell') as HTMLElement;
-    expect(cell).not.toBeNull();
-    expect(cell.textContent).toContain('…');
-    expect(screen.getByRole('button', { name: 'Copy subject' })).toBeInTheDocument();
+    expect(container.querySelector('.audit-detail__fields')?.textContent).not.toContain('01a23410');
+    expect(container.querySelector('.audit-detail__raw')?.textContent).toContain(id);
     expect(screen.getByText('demo-channel')).toBeInTheDocument();
+  });
+
+  it('names the person behind a user id', () => {
+    render(<AuditDetailCell detail={JSON.stringify({ grantedTo: GUID })} users={[{ userId: GUID, displayName: 'Ana Souza' }]} />);
+    expect(screen.getByText('Ana Souza')).toBeInTheDocument();
   });
 
   it('offers a break after each dot of a dotted name so a permission never splits in the middle of a word', () => {
@@ -171,17 +174,17 @@ describe('security audit table', () => {
 
     await screen.findByText('Signed in.');
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers).toEqual(['When', 'Actor', 'Event', 'Detail']);
+    expect(headers).toEqual(['When', 'Who', 'Event', 'IP address', 'Browser', 'Detail']);
     expect(screen.queryByText('Identifier')).toBeNull();
 
     // A sign-in is not green; an explicit success is; a failure is red.
     expect(screen.getByText('Login succeeded').closest('.lari-status-tag')).toHaveAttribute('data-tone', 'neutral');
-    expect(screen.getByText('MFA enabled').closest('.lari-status-tag')).toHaveAttribute('data-tone', 'success');
+    expect(screen.getByText('Two-step verification turned on').closest('.lari-status-tag')).toHaveAttribute('data-tone', 'success');
     expect(screen.getByText('Login failed').closest('.lari-status-tag')).toHaveAttribute('data-tone', 'error');
 
     // The JSON detail is rows; the raw payload sits in a closed technical-details disclosure.
     const detail = screen.getByTestId('audit-detail-fields');
-    expect(within(detail).getByText('Tenant ID')).toBeInTheDocument();
+    expect(within(detail).getByText('Organization ID')).toBeInTheDocument();
     expect(within(detail).getByText('acme')).toBeInTheDocument();
     expect(within(detail).getByText('Yes')).toBeInTheDocument();
     const raw = detail.querySelector('details.lari-technical-details') as HTMLElement;
@@ -212,5 +215,37 @@ describe('security audit table', () => {
 
     await screen.findByText('Invalid password.');
     expect(screen.getByTestId('audit-trail-cap')).toHaveTextContent('Showing all 1 event recorded.');
+  });
+});
+
+describe('opaque ids in the Detail column', () => {
+  const CALL_ID = 'toolu_01AbCdEfGhIjKlMnOpQrStUv';
+  const RUN_ID = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+
+  it('knows a provider call id (a prefix, an underscore and a long run with a digit) and leaves words alone', () => {
+    expect(isMachineId(CALL_ID)).toBe(true);
+    expect(isMachineId('toolu_abcdefghijklmnopqrstuvwxyz')).toBe(false);
+    expect(isMachineId('acme.reports.production.review')).toBe(false);
+  });
+
+  it('cuts the ids of a sentence in the middle and keeps the whole text in the tooltip source', () => {
+    const text = `Approved tool call ${CALL_ID} of run ${RUN_ID} for the weekly report.`;
+    const shortened = shortenIdsInText(text);
+    expect(shortened).not.toContain(CALL_ID);
+    expect(shortened).not.toContain(RUN_ID);
+    expect(shortened).toMatch(/^Approved tool call toolu_01AbCdEfGhI…QrStUv of run 0a1b2c3d4e5f60718…[0-9a-f]{6} for/);
+    expect(shortened.endsWith(' for the weekly report.')).toBe(true);
+    expect(shortenIdsInText('Signed in from a new browser.')).toBe('Signed in from a new browser.');
+  });
+
+  it('shows a sentence with shortened ids in the cell', () => {
+    const { container } = render(<AuditDetailCell detail={`Approved ${CALL_ID}`} />);
+    expect(container.textContent).not.toContain(CALL_ID);
+    expect(container.textContent).toContain('Approved toolu_01AbCdEfGhI…QrStUv');
+  });
+
+  it('keeps a call id of a structured payload out of the rows', () => {
+    const { container } = render(<AuditDetailCell detail={JSON.stringify({ toolCallId: CALL_ID, decision: 'approved' })} />);
+    expect(container.querySelector('.audit-detail__fields')?.textContent).not.toContain('toolu_');
   });
 });

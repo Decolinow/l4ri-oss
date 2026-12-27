@@ -48,6 +48,14 @@ public interface IMcpClient : IDisposable
     Task<IReadOnlyList<McpTool>> ListToolsAsync(CancellationToken cancellationToken = default);
     /// <summary>Calls a tool with the given JSON arguments.</summary>
     Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Calls a tool and sends <paramref name="meta"/> as the <c>_meta</c> member of the request params (see
+    /// <see cref="McpCallIdentity"/>). A client that does not support it ignores <paramref name="meta"/>.
+    /// </summary>
+    Task<McpToolCallResult> CallToolAsync(string name, JsonNode? arguments, System.Text.Json.Nodes.JsonObject? meta, CancellationToken cancellationToken)
+        => CallToolAsync(name, arguments, cancellationToken);
+
     /// <summary>Lists the resources of the server.</summary>
     Task<IReadOnlyList<McpResource>> ListResourcesAsync(CancellationToken cancellationToken = default);
     /// <summary>Reads a resource and returns its text.</summary>

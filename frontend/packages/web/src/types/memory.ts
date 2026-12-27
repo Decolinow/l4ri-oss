@@ -22,6 +22,8 @@ export interface MemoryGovernancePolicy {
   agentId?: string | null;
   isEnabled: boolean;
   retentionDays: number | null;
+  /** Who may recall the memories saved from now on: every agent of the user, or only the one that saved them. */
+  scope?: 'Shared' | 'Agent';
   updatedAt: string;
   updatedBy: string;
   /** Tenant scope only; an agent-scoped policy has none. */
@@ -92,6 +94,7 @@ export interface MemoryRankingPolicy {
   rrfK?: number | null;
   rerankCandidates?: number | null;
   autoInjectUsePreviousMessage?: boolean;
+  autoInjectMinScore?: number | null;
   effective?: MemoryRankingEffective | null;
   limits?: MemoryRankingLimits | null;
   /** Optional: whether the host memory graph recall is on (the graph-boosted strategy degrades to score merge without it). */

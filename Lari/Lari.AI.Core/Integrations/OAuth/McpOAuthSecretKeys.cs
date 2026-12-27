@@ -26,4 +26,10 @@ public static class McpOAuthSecretKeys
 
     /// <summary>The key of the client secret for a server.</summary>
     public static string Client(Guid serverId) => $"{ClientPrefix}{serverId:N}";
+
+    /// <summary>
+    /// The key of the registration access token (RFC 7592) of the dynamically registered client of a server; it is used only to
+    /// delete that client.
+    /// </summary>
+    public static string Registration(Guid serverId) => $"{ClientPrefix}{serverId:N}/registration";
 }

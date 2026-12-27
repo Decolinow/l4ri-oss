@@ -1,7 +1,19 @@
-import { AgentRunEvent, AgentRunEventType, ChatMessage, ChatTimelineItem, ToolCall } from '../../types';
+import { AgentRunEvent, AgentRunEventType, BackgroundJob, BackgroundJobState, ChatMessage, ChatTimelineItem, ToolCall } from '../../types';
+import { agentDisplayName } from '../../utils/agentName';
 import { mergeStreamingText } from '../../utils/formatting';
+import { parseQuestionOutcome, parseQuestionStatus, parseUserQuestions, settleUserQuestion, updateQuestion } from './userQuestions';
+import { t } from '../../i18n';
+import { localizeRunStop } from '../../utils/runStopMessage';
 
 type Timeline = ChatTimelineItem[];
+type DelegationStatus = 'running' | 'completed' | 'failed' | 'rejected';
+
+/** A failure of the model provider arrives in the provider's own words (English, with request ids), which help nobody in the chat. */
+function providerRefused(event: AgentRunEvent): boolean {
+  const kind = event.type === AgentRunEventType.RunFailed ? event.error?.kind : undefined;
+  return kind === 'ProviderError' || kind === 'ModelUnavailable' || kind === 'RateLimited'
+    || (kind === 'InvalidRequest' && /\bHTTP \d{3}\b/.test(event.message ?? ''));
+}
 
 const eventCorrelationIds = (event: AgentRunEvent): string[] => [
   event.runId,
@@ -24,6 +36,9 @@ const timelineContainsRunId = (items: Timeline | undefined, ids: Set<string>): b
  * message in the transcript.
  */
 export const messageContainsRunEvent = (message: ChatMessage, event: AgentRunEvent): boolean => {
+  // A reloaded prompt carries the run id too, and comes before the reply in the transcript.
+  if (message.role === 'user') return false;
+
   const ids = new Set(eventCorrelationIds(event));
   if (ids.size === 0) return false;
 
@@ -79,18 +94,32 @@ const activityEventTypes = new Set<AgentRunEventType>([
   AgentRunEventType.ContextAssemblyStarted,
   AgentRunEventType.RetrievalCompleted,
   AgentRunEventType.ModelRequestStarted,
+  AgentRunEventType.OutputCheckStarted,
+  AgentRunEventType.OutcomeEvaluated,
   AgentRunEventType.ToolCallRequested,
   AgentRunEventType.SkillActivated,
   AgentRunEventType.SkillSearchPerformed,
   AgentRunEventType.ContextCompacted,
 ]);
 
+// The runtime writes these two sentences in English and names the agent by its internal name, so the card says it itself.
+const RUNTIME_LIFECYCLE_SENTENCE = /^Run (started|completed) for (agent )?'.*'( without tool execution)?\.$/;
+
+const activityText = (message: string | null | undefined): string => {
+  const content = message?.trim() ?? '';
+  // The runtime's count of the tools the model asked for names internal tools; the tool cards say what is happening.
+  if (/^Model requested \d+ tool calls?:/.test(content)) return t('Preparing the response.');
+  const lifecycle = RUNTIME_LIFECYCLE_SENTENCE.exec(content);
+  if (!lifecycle) return content;
+  return lifecycle[1] === 'completed' ? t('Run completed') : t('Preparing the response.');
+};
+
 const updateActivity = (
   message: ChatMessage,
   event: AgentRunEvent,
-  status: 'running' | 'completed' | 'failed' | 'cancelled' = 'running'
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'rejected' = 'running'
 ): ChatMessage => {
-  const content = event.message?.trim();
+  const content = activityText(event.message);
   const timeline = [...(message.timeline || [])];
   const activityIndex = timeline.findIndex((item) => item.kind === 'activity');
   const existingActivity = activityIndex >= 0 ? timeline[activityIndex] : undefined;
@@ -100,7 +129,7 @@ const updateActivity = (
     // Activity is one persistent status card. Anchor it at its first event so
     // RunCompleted/RunFailed does not move it below the final response.
     sequence: existingActivity ? Math.min(existingActivity.sequence, event.sequence) : event.sequence,
-    content: content || existingActivity?.content || 'Preparing the response.',
+    content: content || existingActivity?.content || t('Preparing the response.'),
     status,
   };
 
@@ -175,6 +204,20 @@ const updateDelegationItem = (
     return item;
   });
   return { items: next, found };
+};
+
+/** The summary line and the cut markers an approval request carries next to the arguments; what an earlier event of the call set is kept. */
+const readApprovalArgumentFields = (data: Record<string, unknown> | undefined, existing: ToolCall | undefined) => {
+  const summary = typeof data?.argumentsSummary === 'string' && data.argumentsSummary ? data.argumentsSummary : existing?.argumentsSummary;
+  const fields = Array.isArray(data?.argumentsTruncatedFields)
+    ? data.argumentsTruncatedFields.filter((path): path is string => typeof path === 'string' && path.trim() !== '')
+    : existing?.argumentsTruncatedFields;
+  const truncated = data?.argumentsTruncated === true || (fields?.length ?? 0) > 0 || existing?.argumentsTruncated === true;
+  return {
+    ...(summary ? { argumentsSummary: summary } : {}),
+    ...(truncated ? { argumentsTruncated: true } : {}),
+    ...(fields && fields.length > 0 ? { argumentsTruncatedFields: fields } : {}),
+  };
 };
 
 const serializeToolValue = (value: unknown, fallback = '{}') => {
@@ -292,7 +335,7 @@ const upsertToolCall = (message: ChatMessage, incoming: ToolCall, sourceRunId?: 
   const keepTerminalState =
     incoming.status === 'executing'
     && existing
-    && ['completed', 'failed', 'pending_approval'].includes(existing.status);
+    && ['completed', 'failed', 'pending_approval', 'rejected', 'cancelled'].includes(existing.status);
   const merged = existing
     ? {
         ...existing,
@@ -489,7 +532,7 @@ const upsertDelegationInList = (
   childRunId: string | undefined,
   toolCallId: string | undefined,
   sequence: number,
-  status: 'running' | 'completed' | 'failed',
+  status: DelegationStatus,
   chunk: string,
   agentName: string | undefined
 ): Timeline => {
@@ -548,7 +591,7 @@ const upsertDelegationTimeline = (
   message: ChatMessage,
   event: AgentRunEvent,
   sequence: number,
-  status: 'running' | 'completed' | 'failed' = 'running',
+  status: DelegationStatus = 'running',
   content?: unknown,
   sourceRunId?: string
 ): ChatMessage => {
@@ -639,6 +682,189 @@ const appendToDelegationCard = (
  * session-id side effect — that's not a message-content change and stays in
  * the caller, which has access to the session state/fetchSessions.
  */
+/** Adds the documents of a `CitationsRecorded` event to the message, once each. */
+const addCitedSources = (message: ChatMessage, event: AgentRunEvent): ChatMessage => {
+  const citations: any[] = Array.isArray(event.data?.citations) ? event.data.citations : [];
+  const sources = [...(message.ragSources ?? [])];
+  citations.forEach((citation) => {
+    const documentId = String(citation?.documentId ?? '');
+    if (documentId && !sources.some((source) => source.documentId === documentId)) {
+      sources.push({ documentId, title: String(citation.title ?? '') });
+    }
+  });
+  return sources.length === (message.ragSources?.length ?? 0) ? message : { ...message, ragSources: sources };
+};
+
+const jobTerminalStates = new Set<BackgroundJobState>(['succeeded', 'failed', 'rejected', 'cancelled', 'expired']);
+
+/** The state a `BackgroundAction*` event moves its job to; `null` for an event that is not one. */
+const jobStateOfEvent = (event: AgentRunEvent): BackgroundJobState | null => {
+  switch (event.type) {
+    case AgentRunEventType.BackgroundActionRequested:
+      // `status` is what the action was when recorded: a tool that needs approval waits, one that does not is queued at once.
+      return String(event.data?.status ?? '').toLowerCase() === 'pendingapproval' || event.data?.requiresApproval === true
+        ? 'waiting_approval'
+        : 'queued';
+    case AgentRunEventType.BackgroundActionApproved: return 'queued';
+    case AgentRunEventType.BackgroundActionStarted:
+    case AgentRunEventType.BackgroundActionProgress: return 'running';
+    case AgentRunEventType.BackgroundActionSucceeded: return 'succeeded';
+    case AgentRunEventType.BackgroundActionFailed: return 'failed';
+    case AgentRunEventType.BackgroundActionRejected: return 'rejected';
+    case AgentRunEventType.BackgroundActionCancelled: return 'cancelled';
+    case AgentRunEventType.BackgroundActionExpired: return 'expired';
+    default: return null;
+  }
+};
+
+const textOrUndefined = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
+/**
+ * Follows one background action as a single `job` card of the timeline, keyed by its action id: the card is created by the first
+ * event of the action and updated by the next ones, whatever order they arrive in. A card that reached an end is never moved
+ * back (a late progress event of a finished job is dropped), and a figure the tool reported stays when a later event carries none.
+ */
+const applyBackgroundJobEvent = (message: ChatMessage, event: AgentRunEvent): ChatMessage => {
+  const state = jobStateOfEvent(event);
+  const data = event.data || {};
+  const actionId = textOrUndefined(data.actionId);
+  if (!state || !actionId) return message;
+
+  const timeline = [...(message.timeline || [])];
+  const index = timeline.findIndex((item) => item.kind === 'job' && item.job?.actionId === actionId);
+  const existing = index >= 0 ? timeline[index] : undefined;
+  const previous = existing?.job;
+  const keepsState = previous !== undefined && jobTerminalStates.has(previous.state) && !jobTerminalStates.has(state);
+
+  const percent = typeof data.percent === 'number' && Number.isFinite(data.percent)
+    ? Math.min(100, Math.max(0, Math.round(data.percent)))
+    : previous?.percent;
+  const job: BackgroundJob = {
+    actionId,
+    toolName: textOrUndefined(data.toolName) ?? previous?.toolName,
+    state: keepsState ? previous.state : state,
+    percent: state === 'succeeded' ? 100 : percent,
+    message: keepsState
+      ? previous.message
+      : event.type === AgentRunEventType.BackgroundActionProgress
+        ? textOrUndefined(data.message) ?? previous?.message
+        : previous?.message,
+    reason: keepsState
+      ? previous.reason
+      : textOrUndefined(data.error) ?? textOrUndefined(data.reason) ?? previous?.reason,
+  };
+  const item: ChatTimelineItem = {
+    id: existing?.id ?? `job-${actionId}`,
+    kind: 'job',
+    sequence: existing ? Math.min(existing.sequence, event.sequence) : event.sequence,
+    runId: existing?.runId ?? event.runId,
+    job,
+  };
+  if (index >= 0) timeline[index] = item;
+  else timeline.push(item);
+
+  return { ...message, timeline: sortTimelineItems(timeline), createdAt: message.createdAt ?? event.timestamp };
+};
+
+const removeToolFromTimeline = (items: Timeline, toolCallId: string): Timeline => items
+  .filter((item) => !(item.kind === 'tool' && item.toolCallId === toolCallId))
+  .map((item) => (item.children?.length ? { ...item, children: removeToolFromTimeline(item.children, toolCallId) } : item));
+
+const findQuestionItem = (message: ChatMessage, toolCallId: string): ChatTimelineItem | undefined =>
+  message.timeline?.find((item) => item.kind === 'question' && item.toolCallId === toolCallId);
+
+/** The result of the ask call is where the chosen answers are: the answered event carries only the status. */
+const applyQuestionResult = (message: ChatMessage, toolCallId: string, result: unknown, isError: boolean): ChatMessage => {
+  const outcome = parseQuestionOutcome(result);
+  const status = outcome.status ?? (isError ? 'closed' : undefined);
+  if (!status) return message;
+  return updateQuestion(message, toolCallId, (question) => ({
+    ...question,
+    status,
+    answers: outcome.answers ?? question.answers,
+  }));
+};
+
+/**
+ * Turns the ask call into its own top-level `question` card, also when a delegated agent asked, so it is never folded away
+ * with the steps around it. A repeated event never reopens a question that was already closed.
+ */
+const addQuestion = (message: ChatMessage, event: AgentRunEvent, childRunId: string | undefined): ChatMessage => {
+  const identity = getToolCallIdentity(event, event.data);
+  const questions = parseUserQuestions(event.data?.questions);
+  if (!identity.toolCallId || !questions.length || findQuestionItem(message, identity.id)) return message;
+
+  const call = message.toolCalls?.find((tool) => tool.id === identity.id);
+  const item: ChatTimelineItem = {
+    id: `question-${identity.id}`,
+    kind: 'question',
+    sequence: event.sequence,
+    toolCallId: identity.id,
+    runId: identity.runId,
+    question: {
+      toolCallId: identity.toolCallId,
+      runId: identity.runId,
+      agentName: childRunId ? event.agentName : undefined,
+      questions,
+      expiresAt: typeof event.data?.expiresAt === 'string' ? event.data.expiresAt : undefined,
+      askedSequence: event.sequence,
+      status: 'pending',
+    },
+  };
+  const next: ChatMessage = {
+    ...message,
+    toolCalls: message.toolCalls?.filter((tool) => tool.id !== identity.id),
+    timeline: sortTimelineItems([...removeToolFromTimeline(message.timeline ?? [], identity.id), item]),
+    createdAt: message.createdAt ?? event.timestamp,
+  };
+  return call && call.status !== 'executing'
+    ? applyQuestionResult(next, identity.id, call.result, call.status === 'failed')
+    : next;
+};
+
+const toolEventTypes = new Set<AgentRunEventType>([
+  AgentRunEventType.ToolCallStarted,
+  AgentRunEventType.ToolCallProgressed,
+  AgentRunEventType.ToolCallCompleted,
+]);
+
+const closeQuestions = (message: ChatMessage): ChatMessage => (message.timeline ?? [])
+  .filter((item) => item.kind === 'question')
+  .reduce((current, item) => settleUserQuestion(current, item.toolCallId!, 'closed'), message);
+
+/** The report that a delegated run paused (for an answer or an approval), which is not the end of the delegation. */
+export const isPausedDelegation = (event: AgentRunEvent): boolean =>
+  event.type === AgentRunEventType.DelegationCompleted
+  && ['WaitingForInput', 'WaitingForApproval'].includes(String(event.data?.status));
+
+const failRunningDelegations = (items: Timeline): Timeline => items.map((item) => (item.kind === 'delegation'
+  ? {
+      ...item,
+      status: item.status === 'running' ? 'failed' as const : item.status,
+      ...(item.children ? { children: failRunningDelegations(item.children) } : {}),
+    }
+  : item));
+
+/**
+ * A run that is over waits for nobody: a call of it that still reads as awaiting approval (its resolution was never received)
+ * was not run. `runId` limits this to the calls of one delegated run.
+ */
+const settlePendingApprovals = (message: ChatMessage, runId?: string): ChatMessage => {
+  const isStale = (call: ToolCall) => call.status === 'pending_approval' && (runId === undefined || call.runId === runId);
+  if (!message.toolCalls?.some(isStale)) return message;
+  return { ...message, toolCalls: message.toolCalls.map((call) => (isStale(call) ? { ...call, status: 'cancelled' as const } : call)) };
+};
+
+/** A run that ended without success takes the delegations it was still waiting on with it. */
+const closeDelegations = (message: ChatMessage): ChatMessage => ({
+  ...message,
+  timeline: failRunningDelegations(message.timeline ?? []),
+  toolCalls: message.toolCalls?.map((call) => (
+    call.status === 'executing' && call.toolName.startsWith('delegate_to_') ? { ...call, status: 'failed' as const } : call
+  )),
+});
+
 export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): ChatMessage {
   const eventRunId = normalizeRunId(event.runId) || '';
   const rootRunId = normalizeRunId(event.rootRunId);
@@ -662,6 +888,19 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
     next.createdAt ??= event.timestamp;
   }
 
+  if (!isProjectedChild && event.type === AgentRunEventType.ContextCompacted && event.data?.historySummarized
+    && !next.timeline?.some((item) => item.id === 'history-summarized')) {
+    next = {
+      ...next,
+      timeline: [...(next.timeline ?? []), {
+        id: 'history-summarized',
+        kind: 'notice',
+        sequence: event.sequence,
+        content: t('Older messages in this conversation were summarized to fit the model\'s context window.'),
+      }],
+    };
+  }
+
   const findExistingToolCall = (toolCallId: string) =>
     next.toolCalls?.find((toolCall) => toolCall.id === toolCallId);
 
@@ -674,7 +913,7 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
       toolName: data.toolName
         || `delegate_to_${data.targetAgentName || data.targetAgentId || 'agent'}`,
       annotation: data.annotation
-        || (data.targetAgentName ? `Delegating to ${data.targetAgentName}` : undefined),
+        || (data.targetAgentName ? t('Delegating to {agent}', { agent: agentDisplayName(String(data.targetAgentName)) }) : undefined),
       arguments: serializeToolValue({ task: data.task }),
       sequence: event.sequence,
       status,
@@ -684,7 +923,27 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
     };
   };
 
+  if (toolEventTypes.has(event.type)) {
+    const identity = getToolCallIdentity(event, event.data);
+    if (findQuestionItem(next, identity.id)) {
+      return event.type === AgentRunEventType.ToolCallCompleted
+        ? applyQuestionResult(next, identity.id, event.data.result, event.data.isError === true)
+        : next;
+    }
+  }
+
   switch (event.type) {
+    case AgentRunEventType.UserQuestionAsked:
+      next = addQuestion(next, event, childRunId);
+      break;
+    case AgentRunEventType.UserQuestionAnswered: {
+      const status = parseQuestionStatus(event.data?.status);
+      if (status) {
+        const { id } = getToolCallIdentity(event, event.data);
+        next = updateQuestion(next, id, (question) => (question.status === status ? question : { ...question, status }));
+      }
+      break;
+    }
     case AgentRunEventType.OutputDeltaProduced:
       next = isProjectedChild
         ? appendToDelegationCard(
@@ -764,11 +1023,13 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
           annotationText: existing?.annotationText || event.data.annotationText || undefined,
           arguments: existing?.arguments || serializeToolValue(event.data.arguments),
           sequence: event.sequence,
-          status: event.data.isError ? 'failed' : 'completed',
+          status: event.data.rejected === true ? 'rejected' : event.data.isError ? 'failed' : 'completed',
           // A background tool returns at once with an action id: say that instead of echoing the raw reply.
           result: typeof event.data.backgroundActionId === 'string' && event.data.backgroundActionId
-            ? `Requested as background action ${event.data.backgroundActionId}${event.data.backgroundStatus ? ` (${event.data.backgroundStatus})` : ''}`
-            : serializeToolValue(event.data.result, ''),
+            ? `${t('Requested as background action {id}', { id: String(event.data.backgroundActionId) })}${event.data.backgroundStatus ? ` (${event.data.backgroundStatus})` : ''}`
+            : event.data.rejected === true
+              ? textOrUndefined(event.data.reason) ?? ''
+              : serializeToolValue(event.data.result, ''),
           runId: identity.runId,
           agentName: existing?.agentName || (isProjectedChild ? event.agentName : undefined),
         }, isProjectedChild ? childRunId : undefined);
@@ -786,11 +1047,28 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
           annotation: existing?.annotation || event.data.annotation || event.data.summary,
           annotationText: existing?.annotationText || event.data.annotationText || undefined,
           arguments: existing?.arguments || serializeToolValue(event.data.arguments),
+          ...readApprovalArgumentFields(event.data, existing),
           sequence: event.sequence,
           status: 'pending_approval',
+          approvalRequirement: event.data.approvalRequirement || existing?.approvalRequirement,
+          changes: event.data.changes || existing?.changes,
+          preview: event.data.preview || existing?.preview,
+          previewUnavailable: event.data.previewUnavailable === true || existing?.previewUnavailable,
+          fromVoice: event.data.fromVoice === true || existing?.fromVoice,
+          requesterMayApprove: event.data.requesterMayApprove === false ? false : existing?.requesterMayApprove,
           runId: identity.runId,
           agentName: existing?.agentName || (isProjectedChild ? event.agentName : undefined),
         }, isProjectedChild ? childRunId : undefined);
+      }
+      break;
+    case AgentRunEventType.ApprovalDecided:
+      {
+        // The call stops waiting as soon as the person decides; its result arrives with ToolCallCompleted.
+        const { id } = getToolCallIdentity(event, event.data);
+        if (findExistingToolCall(id)?.status === 'pending_approval') {
+          const status = event.data?.decision === 'rejected' ? 'rejected' as const : 'executing' as const;
+          next = { ...next, toolCalls: next.toolCalls!.map((tool) => (tool.id === id ? { ...tool, status } : tool)) };
+        }
       }
       break;
     case AgentRunEventType.ToolAuthorizationDenied:
@@ -818,13 +1096,24 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
       break;
     case AgentRunEventType.DelegationCompleted: {
       const data = event.data || {};
-      const status = data.isError
-        || ['Failed', 'Cancelled', 'TimedOut'].includes(String(data.status))
-        ? 'failed'
-        : 'completed';
+      // A specialist that waits for the person has not finished: a later DelegationCompleted says how it ended.
+      if (isPausedDelegation(event)) break;
+      if (data.cutOff === true) next = { ...next, delegateCutOff: true };
+      const delegatedRunId = data.childRunId ? String(data.childRunId) : undefined;
+      // A specialist that stopped because the person refused one of its calls did not fail. A refusal does not always resolve
+      // the call: one still waiting for the person when its specialist ends cancelled was refused too.
+      const refused = data.status === 'Cancelled' && delegatedRunId !== undefined
+        && next.toolCalls?.some((tool) => tool.runId === delegatedRunId
+          && (tool.status === 'rejected' || tool.status === 'pending_approval')) === true;
+      if (delegatedRunId) next = settlePendingApprovals(next, delegatedRunId);
+      const status = refused
+        ? 'rejected' as const
+        : data.isError || ['Failed', 'Cancelled', 'TimedOut', 'Capped'].includes(String(data.status))
+          ? 'failed' as const
+          : 'completed' as const;
       next = upsertToolCall(
         next,
-        delegationTool(status === 'failed' ? 'failed' : 'completed', event.message),
+        delegationTool(status, event.message),
         isProjectedChild ? childRunId : undefined
       );
       next = upsertDelegationTimeline(next, event, event.sequence, status, undefined, isProjectedChild ? childRunId : undefined);
@@ -834,10 +1123,12 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
     case AgentRunEventType.RunCancelled:
     case AgentRunEventType.BudgetExceeded:
     case AgentRunEventType.ContextLimitExceeded: {
-      const reason = event.message?.trim()
+      const reason = providerRefused(event)
+        ? t('The AI provider could not answer. Try again in a moment; if it keeps happening, tell the technical team.')
+        : localizeRunStop(event.message?.trim() ?? '') || event.message?.trim()
         || (event.type === AgentRunEventType.RunCancelled
-          ? 'The run was cancelled.'
-          : 'The run failed without a reason. Try again.');
+          ? t('The run was cancelled.')
+          : t('The run failed without a reason. Try again.'));
       if (!isProjectedChild) {
         // The activity card keeps the last lifecycle text ("Run started") unless the
         // terminal event replaces it, which left a failed run looking busy.
@@ -848,9 +1139,14 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
         );
         if (event.type !== AgentRunEventType.RunCancelled) {
           next = { ...next, status: 'failed', failureReason: reason };
+          if (event.message?.trim().startsWith('brand_budget_exceeded:')) next = { ...next, spendCeilingReached: true };
+          if (event.type === AgentRunEventType.RunFailed && event.data?.canContinue === true) {
+            next = { ...next, canContinue: true };
+          }
         }
       }
       next.createdAt ??= event.timestamp;
+      if (!isProjectedChild) next = settlePendingApprovals(closeDelegations(closeQuestions(next)));
       if (!isProjectedChild && !next.content) {
         next = appendContentToTimeline(next, reason, event.sequence);
       }
@@ -858,12 +1154,43 @@ export function reduceRunEvent(message: ChatMessage, event: AgentRunEvent): Chat
     }
     case AgentRunEventType.RunCompleted:
       if (!isProjectedChild) {
-        next = updateActivity(next, event, 'completed');
+        // A run that ended because the person refused a specialist's call did not "finish": the card says who stopped it, and
+        // the refusal sentence stays in the answer only.
+        const stoppedByPerson = next.timeline?.some((item) => item.kind === 'delegation' && item.status === 'rejected') === true;
+        next = settlePendingApprovals(closeQuestions(stoppedByPerson
+          ? updateActivity(next, { ...event, message: t('Nothing was run for the refused action.') }, 'rejected')
+          : updateActivity(next, event, 'completed')));
+        if (event.finishReason === 'length') next = { ...next, cutOff: true };
       }
       next.createdAt ??= event.timestamp;
       break;
-    case AgentRunEventType.BudgetAlert:
+    case AgentRunEventType.BackgroundActionRequested:
+    case AgentRunEventType.BackgroundActionApproved:
+    case AgentRunEventType.BackgroundActionRejected:
+    case AgentRunEventType.BackgroundActionStarted:
+    case AgentRunEventType.BackgroundActionProgress:
+    case AgentRunEventType.BackgroundActionSucceeded:
+    case AgentRunEventType.BackgroundActionFailed:
+    case AgentRunEventType.BackgroundActionCancelled:
+    case AgentRunEventType.BackgroundActionExpired:
+      next = applyBackgroundJobEvent(next, event);
+      break;
+    case AgentRunEventType.BudgetAlert: {
       next.createdAt ??= event.timestamp;
+      const warning = event.message?.trim();
+      // The run goes on, so the warning sits next to the answer; a replay of the event adds it once.
+      const id = `budget-alert-${event.sequence}`;
+      if (!isProjectedChild && warning && !next.timeline?.some((item) => item.id === id)) {
+        next = {
+          ...next,
+          timeline: [...(next.timeline ?? []), { id, kind: 'notice', sequence: event.sequence, content: warning }],
+        };
+      }
+      break;
+    }
+    case AgentRunEventType.CitationsRecorded:
+      // Sources a specialist retrieved are sources of the answer too.
+      next = addCitedSources(next, event);
       break;
   }
 

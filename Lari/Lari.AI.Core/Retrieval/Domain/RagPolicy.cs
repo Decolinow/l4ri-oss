@@ -30,6 +30,11 @@ public sealed record RagPolicy
     public ChunkingOptions? Chunking { get; init; }
     /// <summary>Whether searches are written to the query log. Default <c>true</c>.</summary>
     public bool QueryLogEnabled { get; init; } = true;
+    /// <summary>
+    /// Whether this is the search rule of the tenant: it applies to a search whose agent has no rule of its own, on a collection
+    /// without its own settings. At most one policy of a tenant has it. Default <c>false</c>.
+    /// </summary>
+    public bool IsTenantDefault { get; init; }
     /// <summary>When the policy was last updated (UTC).</summary>
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
     /// <summary>Who last updated the policy. Default <c>system</c>.</summary>

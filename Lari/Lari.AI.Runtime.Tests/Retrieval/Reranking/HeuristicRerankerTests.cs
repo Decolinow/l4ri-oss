@@ -81,4 +81,31 @@ public sealed class HeuristicRerankerTests
 
         Assert.Equal(0.6, reranked[0].Score, precision: 10);
     }
+
+    [Fact]
+    public async Task RerankAsync_FunctionWordsOfTheQueryDoNotEarnABoost()
+    {
+        var reranker = new HeuristicReranker();
+        var candidates = new List<RankedResult> { new("doc-1", "what is the weather", 0.6, "test") };
+
+        var reranked = await reranker.RerankAsync("what is the pricing", candidates, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0.6, reranked[0].Score, precision: 10);
+    }
+
+    [Fact]
+    public async Task RerankAsync_AccentsDoNotBlockAMatchAndEqualScoresKeepTheInputOrder()
+    {
+        var reranker = new HeuristicReranker();
+        var candidates = new List<RankedResult>
+        {
+            new("first", "irrelevant", 0.5, "test"),
+            new("second", "politica de reembolso", 0.5 / 1.5, "test"),
+            new("third", "irrelevant too", 0.5, "test")
+        };
+
+        var reranked = await reranker.RerankAsync("política de reembolso", candidates, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { "first", "second", "third" }, reranked.Select(r => r.Id).ToArray());
+    }
 }

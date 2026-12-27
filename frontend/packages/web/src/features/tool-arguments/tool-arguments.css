@@ -1,0 +1,95 @@
+/* The arguments of a paused tool call, as label/value rows, small cards and whole text. Tokens only; no fixed colours. */
+.lari-tool-args {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-3);
+  min-width: 0;
+}
+
+.lari-tool-args__fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+}
+
+.lari-tool-args__field {
+  display: grid;
+  grid-template-columns: minmax(96px, 30%) minmax(0, 1fr);
+  gap: var(--lari-space-3);
+}
+
+.lari-tool-args__field--nested {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lari-space-1);
+}
+
+/* Inside a card the value moves under its label when there is no room beside it. */
+.lari-tool-args__card .lari-tool-args__field:not(.lari-tool-args__field--nested) {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.lari-tool-args__card .lari-tool-args__field:not(.lari-tool-args__field--nested) > dt {
+  flex: 0 0 9rem;
+}
+
+.lari-tool-args__card .lari-tool-args__field:not(.lari-tool-args__field--nested) > dd {
+  flex: 1 1 10rem;
+}
+
+.lari-tool-args__field > dt {
+  color: var(--lari-color-text-secondary, var(--ant-color-text-secondary));
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.lari-tool-args__field > dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.lari-tool-args__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lari-tool-args__list {
+  margin: 0;
+  padding-left: var(--lari-space-4);
+}
+
+.lari-tool-args__cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lari-tool-args__card {
+  padding: var(--lari-space-2) var(--lari-space-3);
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: var(--ant-border-radius);
+  min-width: 0;
+}
+
+.lari-tool-args__hidden,
+.lari-tool-args__empty,
+.lari-tool-args__cut-note {
+  color: var(--ant-color-text-secondary);
+  font-style: italic;
+}
+
+.lari-tool-args__cut-note {
+  display: block;
+}
+
+@media (max-width: 480px) {
+  .lari-tool-args__field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

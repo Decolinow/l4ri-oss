@@ -1,4 +1,5 @@
 using Lari.AI.Core.Generation.Domain;
+using Lari.AI.Core.Generation.Download;
 using Lari.AI.Core.Generation.Ports;
 using Lari.AI.Providers.VoiceStudio.Configuration;
 using Lari.AI.Providers.VoiceStudio.Http;
@@ -50,6 +51,11 @@ internal sealed class VoiceStudioSpeechSynthesisClient(
             payload["model"] = modelId;
         }
 
+        if (!string.IsNullOrWhiteSpace(request.LanguageCode))
+        {
+            payload["language"] = request.LanguageCode.Trim();
+        }
+
         if (request.Settings is not null)
         {
             if (TrySetting(request.Settings, "instructions", out var instructions)
@@ -74,7 +80,8 @@ internal sealed class VoiceStudioSpeechSynthesisClient(
             ContentType: result.ContentType,
             ProviderName: "voicestudio",
             ModelId: string.IsNullOrWhiteSpace(modelId) ? null : modelId,
-            Content: result.Content);
+            Content: result.Content,
+            DurationSeconds: AudioDuration.TryReadSeconds(result.Content, result.ContentType));
     }
 
     private static bool TrySetting(IReadOnlyDictionary<string, string> settings, string key, out string value)

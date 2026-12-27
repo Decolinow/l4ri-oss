@@ -40,6 +40,11 @@ public sealed class InstrumentedMemoryService : IMemoryService
     }
 
     /// <inheritdoc />
+    public Task<UserMemory?> UpdateAsync(
+        string tenantId, string userId, string memoryId, UpdateMemoryCommand command, AgentId? agentId = null, CancellationToken cancellationToken = default)
+        => MeasureAsync("write", () => _inner.UpdateAsync(tenantId, userId, memoryId, command, agentId, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
     public Task<bool> DeleteAsync(string tenantId, string userId, string memoryId, CancellationToken cancellationToken = default)
         => MeasureAsync("delete", () => _inner.DeleteAsync(tenantId, userId, memoryId, cancellationToken), cancellationToken);
 
@@ -57,6 +62,8 @@ public sealed class InstrumentedMemoryService : IMemoryService
 
     private static async Task<T> MeasureAsync<T>(string operation, Func<Task<T>> call, CancellationToken cancellationToken)
     {
+        // The span carries no tenant, user, query or content.
+        using var activity = LariDiagnostics.ActivitySource.StartActivity("memory." + operation);
         try
         {
             var result = await call();
@@ -68,6 +75,7 @@ public sealed class InstrumentedMemoryService : IMemoryService
         }
         catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            activity?.SetStatus(ActivityStatusCode.Error);
             LariDiagnostics.MemoryOperationsCounter.Add(
                 1,
                 new KeyValuePair<string, object?>("operation", operation),

@@ -1,0 +1,98 @@
+/* ---- Usage analytics --------------------------------------------------------------------------------------------- */
+
+.usage-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--lari-space-3);
+  margin: var(--lari-space-3) 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A long agent name is cut with an ellipsis: without a zero minimum the grid column grows to the whole name. */
+.usage-kpis__tile {
+  min-width: 0;
+}
+
+.usage-kpis__tile .ant-statistic-content {
+  display: flex;
+  align-items: baseline;
+}
+
+.usage-kpis__tile .ant-statistic-content-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.usage-kpis__detail {
+  display: block;
+  margin-top: var(--lari-space-1);
+  font-size: var(--font-size-caption);
+}
+
+.usage-kpis__name {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.usage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lari-space-3);
+  margin-bottom: var(--lari-space-3);
+}
+
+.usage-toolbar__spacer {
+  flex: 1 1 auto;
+}
+
+.usage-metrics {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cost per day: a value axis on the left, bars that never get thinner than a readable column. */
+.usage-dialog-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  margin: 0;
+  padding-left: var(--lari-space-4);
+  font-size: var(--font-size-caption);
+}
+
+.usage-export-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lari-space-1);
+  margin: 0;
+}
+
+.usage-export-facts__row {
+  display: flex;
+  gap: var(--lari-space-3);
+}
+
+.usage-export-facts__row dt {
+  flex: 0 0 10rem;
+  color: var(--ant-color-text-secondary);
+}
+
+.usage-export-facts__row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-rollup-status {
+  font-size: var(--font-size-caption);
+}
+
+
+.usage-maintenance__about {
+  display: block;
+  max-width: 260px;
+  white-space: normal;
+}

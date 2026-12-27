@@ -49,8 +49,10 @@ import {
 import { getAdminPermissionIds, permissionLabel, ROLES } from '../admin/accessControl';
 import { Button, Input } from 'antd';
 import { LariStatusTag } from '../../design-system/components/LariStatusTag';
+import { msg, t } from '../../i18n';
 import {
   ExperimentOutlined as FlaskConical, LoadingOutlined as Loader2, SaveOutlined as Save, DeleteOutlined as Trash2 } from '@ant-design/icons';
+import { useTestRows } from '../admin/useTestRows';
 
 const emptyAuthentication = {
   type: 'None' as ApiToolAuthenticationType,
@@ -88,9 +90,10 @@ const emptyApiDraft = {
 };
 
 export const ACTIVITY_LABEL_MAX_LENGTH = 200;
+export const NO_PERMISSION_HINT =
+  msg('No permission required: everyone who can use an agent with this tool can call it, including chat-only users.');
 export const ACTIVITY_LABEL_HINT =
-  'Shown in the chat while the tool runs, for example "Looking up order ${orderId}". '
-  + 'Use ${parameter} to insert an argument. Leave empty to show "Using <tool name>".';
+  msg('Shown in the chat while the tool runs, for example "Looking up order ${orderId}". Use ${parameter} to insert an argument. Leave empty to show "Using <tool name>".');
 
 export function ApiToolsPanel({
   apiTools,
@@ -190,29 +193,29 @@ export function ApiToolsPanel({
       ) as ApiTool;
       await onReload();
       beginApi(saved);
-      onNotice(`Tool ${saved.name} published as ${saved.exposedName}.`);
+      onNotice(t('Tool {name} published as {exposedName}.', { name: saved.name, exposedName: saved.exposedName }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save tool.');
+      onError(error instanceof Error ? error.message : t('Failed to save tool.'));
     } finally {
       setIsSaving(false);
     }
   };
 
   const deleteApi = async (tool: ApiTool) => {
-    if (!(await confirm(`Delete the tool ${tool.name}?`))) return;
+    if (!(await confirm(t('Delete the tool {name}?', { name: tool.name })))) return;
     setIsSaving(true);
     try {
       const response = await apiFetch(
         `/api/admin/integrations/api-tools/${tool.id}`,
         { method: 'DELETE' }
       );
-      if (!response.ok) throw new Error('Could not delete the tool.');
+      if (!response.ok) throw new Error(t('Could not delete the tool.'));
       await onReload();
       setEditingApi(null);
       closeEditor();
-      onNotice('API tool deleted.');
+      onNotice(t('API tool deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete tool.');
+      onError(error instanceof Error ? error.message : t('Failed to delete tool.'));
     } finally {
       setIsSaving(false);
     }
@@ -235,7 +238,7 @@ export function ApiToolsPanel({
       );
       setTestResult(result.response || JSON.stringify(result, null, 2));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to test tool.');
+      onError(error instanceof Error ? error.message : t('Failed to test tool.'));
     } finally {
       setIsSaving(false);
     }
@@ -253,22 +256,24 @@ export function ApiToolsPanel({
     [apiDraft.parameters]
   );
 
+  const toolRows = useTestRows(apiTools, (tool) => [tool.name]);
   return (
     <>
+      {toolRows.testSwitch}
       <EntityTable
-        newLabel="New API tool"
+        newLabel={t('New API tool')}
         onNew={() => beginApi()}
-        items={apiTools}
+        items={toolRows.visible}
         getKey={(tool) => tool.id}
         onEdit={(tool) => beginApi(tool)}
         onDelete={(tool) => deleteApi(tool)}
         getRowLabel={(tool) => tool.name}
-        searchPlaceholder="Search API tools…"
+        searchPlaceholder={t('Search API tools…')}
         getSearchText={(tool) => `${tool.name} ${tool.httpMethod} ${tool.endpointTemplate}`}
-        emptyState={<EmptyState>Register an endpoint to turn it into a tool.</EmptyState>}
+        emptyState={<EmptyState>{t('Register an endpoint to turn it into a tool.')}</EmptyState>}
         columns={[
           {
-            header: 'Tool',
+            header: t('Tool'),
             render: (tool) => (
               <div className="entity-table__title">
                 <span className={`http-method method-${tool.httpMethod.toLowerCase()}`}>
@@ -282,7 +287,7 @@ export function ApiToolsPanel({
             ),
           },
           {
-            header: 'Status',
+            header: t('Status'),
             render: (tool) => (
               <LariStatusTag status={tool.isEnabled ? 'Enabled' : 'Disabled'} />
             ),
@@ -292,33 +297,33 @@ export function ApiToolsPanel({
 
       {showEditor && (
         <Modal
-          title={editingApi ? 'Edit API tool' : 'New API tool'}
+          title={editingApi ? t('Edit API tool') : t('New API tool')}
           subtitle={(
             <>
-              Use placeholders like {'{{customerId}}'} in the URL, headers, and body.
+              {t('Use placeholders like {example} in the URL, headers, and body.', { example: '{{customerId}}' })}
               {editingApi?.exposedName
-                ? <> Tool id: <LariCopyChip value={editingApi.exposedName} label="tool id" /></>
-                : ' The tool id is generated when saving.'}
+                ? <> {t('Tool id:')} <LariCopyChip value={editingApi.exposedName} label={t('tool id')} /></>
+                : <> {t('The tool id is generated when saving.')}</>}
             </>
           )}
-          icon={<lariIcons.api className="lari-u-font-size-18px" />}
+          icon={<lariIcons.api aria-hidden className="lari-u-font-size-18px" />}
           onClose={closeEditor}
           wide
           footer={(
             <FormFooter onCancel={closeEditor}
               blockedReason={describeMissingFields([
-                !apiDraft.name.trim() && 'Friendly name',
-                !apiDraft.description.trim() && 'Description for the agent',
-                !apiDraft.endpointTemplate.trim() && 'Endpoint template',
-                authenticationIncomplete && 'Authentication secret, header name or user name',
+                !apiDraft.name.trim() && t('Friendly name'),
+                !apiDraft.description.trim() && t('Description for the agent'),
+                !apiDraft.endpointTemplate.trim() && t('Endpoint template'),
+                authenticationIncomplete && t('Authentication secret, header name or user name'),
               ])}
               danger={editingApi ? (
-                <Button type="text" danger icon={<Trash2 className="lari-u-font-size-14px" />} onClick={() => deleteApi(editingApi)} aria-label="Delete" title="Delete">Delete</Button>
+                <Button type="text" danger icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />} onClick={() => deleteApi(editingApi)} aria-label={t('Delete')} title={t('Delete')}>{t('Delete')}</Button>
               ) : undefined}
             >
               <Button
                 type="primary"
-                icon={isSaving ? <Loader2  className="spin lari-u-font-size-15px" /> : <Save className="lari-u-font-size-15px" />}
+                icon={isSaving ? <Loader2 aria-hidden  className="spin lari-u-font-size-15px" /> : <Save aria-hidden className="lari-u-font-size-15px" />}
                 onClick={saveApi}
                 disabled={isSaving
                   || !apiDraft.name.trim()
@@ -326,23 +331,23 @@ export function ApiToolsPanel({
                   || !apiDraft.endpointTemplate.trim()
                   || authenticationIncomplete}
               >
-                Save API tool
+                {t('Save API tool')}
               </Button>
             </FormFooter>
           )}
         >
 
         <FormGrid columns={2}>
-          <FormField label="Friendly name" required>
+          <FormField label={t('Friendly name')} required>
             <FormInput
               value={apiDraft.name}
               onChange={(event) => setApiDraft({ ...apiDraft, name: event.target.value })}
-              placeholder="Look up order"
+              placeholder={t('Look up order')}
             />
           </FormField>
-          <FormField label="Method">
+          <FormField label={t('Method')}>
             <FormSelect
-              aria-label="HTTP method"
+              aria-label={t('HTTP method')}
               value={apiDraft.httpMethod}
               onChange={(event) => setApiDraft({
                 ...apiDraft,
@@ -353,17 +358,17 @@ export function ApiToolsPanel({
                 <option key={method}>{method}</option>)}
             </FormSelect>
           </FormField>
-          <FormField label="Description for the agent" span={2} required>
+          <FormField label={t('Description for the agent')} span={2} required>
             <FormInput
               value={apiDraft.description}
               onChange={(event) => setApiDraft({
                 ...apiDraft,
                 description: event.target.value,
               })}
-              placeholder="When and why this tool should be used"
+              placeholder={t('When and why this tool should be used')}
             />
           </FormField>
-          <FormField label="Endpoint template" span={2} required>
+          <FormField label={t('Endpoint template')} span={2} required>
             <FormInput
               value={apiDraft.endpointTemplate}
               onChange={(event) => setApiDraft({
@@ -373,21 +378,21 @@ export function ApiToolsPanel({
               placeholder="https://api.example.com/orders/{{orderId}}"
             />
           </FormField>
-          <FormField label="Activity label" hint={ACTIVITY_LABEL_HINT}>
+          <FormField label={t('Activity label')} hint={t(ACTIVITY_LABEL_HINT)}>
             <FormInput
-              aria-label="Activity label"
+              aria-label={t('Activity label')}
               value={apiDraft.annotation}
               maxLength={ACTIVITY_LABEL_MAX_LENGTH}
               onChange={(event) => setApiDraft({
                 ...apiDraft,
                 annotation: event.target.value,
               })}
-              placeholder="Looking up order ${orderId}"
+              placeholder={t('Looking up order ${orderId}')}
             />
           </FormField>
-          <FormField label="Execution" hint={TOOL_EXECUTION_MODE_HINT}>
+          <FormField label={t('Execution')} hint={t(TOOL_EXECUTION_MODE_HINT)}>
             <FormSelect
-              aria-label="Execution mode"
+              aria-label={t('Execution mode')}
               value={apiDraft.executionMode}
               onChange={(event) => setApiDraft({
                 ...apiDraft,
@@ -395,29 +400,29 @@ export function ApiToolsPanel({
               })}
             >
               {TOOL_EXECUTION_MODE_OPTIONS.map((option) =>
-                <option key={option.value} value={option.value}>{option.label}</option>)}
+                <option key={option.value} value={option.value}>{t(option.label)}</option>)}
             </FormSelect>
           </FormField>
         </FormGrid>
 
-        <IntegrationSection icon={<lariIcons.parameters />} title="Parameters" subtitle="Contract shown to the model">
+        <IntegrationSection icon={<lariIcons.parameters aria-hidden />} title={t('Parameters')} subtitle={t('Contract shown to the model')}>
           <LariRepeatableFieldList
             className="parameter-list lari-tool-rows"
             items={apiDraft.parameters}
             onChange={(parameters) => setApiDraft({ ...apiDraft, parameters })}
             createItem={() => ({ ...emptyParameter })}
-            addLabel="Parameter"
-            removeLabel="Remove parameter"
+            addLabel={t('Parameter')}
+            removeLabel={t('Remove parameter')}
             renderItem={(parameter, index, update) => (
               <div className="parameter-row">
                 <FormInput
-                  aria-label={`Parameter ${index + 1} name`}
+                  aria-label={t('Parameter {number} name', { number: index + 1 })}
                   value={parameter.name}
                   onChange={(event) => update({ name: event.target.value })}
                   placeholder="orderId"
                 />
                 <FormSelect
-                  aria-label={`Parameter ${index + 1} type`}
+                  aria-label={t('Parameter {number} type', { number: index + 1 })}
                   value={parameter.type}
                   onChange={(event) => update({
                     type: event.target.value as ApiToolParameter['type'],
@@ -428,34 +433,34 @@ export function ApiToolsPanel({
                 </FormSelect>
                 <FormInput
                   className="parameter-description"
-                  aria-label={`Parameter ${index + 1} description`}
+                  aria-label={t('Parameter {number} description', { number: index + 1 })}
                   value={parameter.description}
                   onChange={(event) => update({ description: event.target.value })}
-                  placeholder="Description"
+                  placeholder={t('Description')}
                 />
                 <FormInput
                   className="parameter-default"
-                  aria-label={`Parameter ${index + 1} default value`}
+                  aria-label={t('Parameter {number} default value', { number: index + 1 })}
                   value={parameter.defaultValue ?? ''}
                   onChange={(event) => update({
                     defaultValue: event.target.value === '' ? null : event.target.value,
                   })}
-                  placeholder="Default (optional)"
+                  placeholder={t('Default (optional)')}
                 />
                 <FormCheckbox
                     checked={parameter.isRequired}
                     onChange={(event) => update({ isRequired: event.target.checked })}
-                >required</FormCheckbox>
+                >{t('required')}</FormCheckbox>
               </div>
             )}
           />
         </IntegrationSection>
 
-        <IntegrationSection icon={<lariIcons.authentication />} title="Authentication" subtitle="The credential is a reference to a secret">
+        <IntegrationSection icon={<lariIcons.authentication aria-hidden />} title={t('Authentication')} subtitle={t('The credential is a reference to a secret')}>
           <FormGrid columns={2}>
-            <FormField label="Authentication type">
+            <FormField label={t('Authentication type')}>
               <FormSelect
-                aria-label="Authentication type"
+                aria-label={t('Authentication type')}
                 value={apiDraft.authentication.type}
                 onChange={(event) => setApiDraft({
                   ...apiDraft,
@@ -466,14 +471,14 @@ export function ApiToolsPanel({
                 })}
               >
                 {API_TOOL_AUTHENTICATION_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
+                  <option key={option.value} value={option.value}>{t(option.label)}</option>
                 ))}
               </FormSelect>
             </FormField>
             {apiDraft.authentication.type !== 'None' && (
-              <FormField label="Secret" required hint={<SecretsHint />}>
+              <FormField label={t('Secret')} required hint={<SecretsHint />}>
                 <SecretKeySelect
-                  label="Authentication secret"
+                  label={t('Authentication secret')}
                   value={apiDraft.authentication.secretKey}
                   secretKeys={secretKeys}
                   onChange={(secretKey) => setApiDraft({
@@ -484,9 +489,9 @@ export function ApiToolsPanel({
               </FormField>
             )}
             {apiDraft.authentication.type === 'ApiKey' && (
-              <FormField label="Header name" required hint="The header that carries the key, for example X-Api-Key.">
+              <FormField label={t('Header name')} required hint={t('The header that carries the key, for example X-Api-Key.')}>
                 <FormInput
-                  aria-label="Authentication header name"
+                  aria-label={t('Authentication header name')}
                   value={apiDraft.authentication.headerName}
                   onChange={(event) => setApiDraft({
                     ...apiDraft,
@@ -497,9 +502,9 @@ export function ApiToolsPanel({
               </FormField>
             )}
             {apiDraft.authentication.type === 'Basic' && (
-              <FormField label="User name" required hint="The secret holds the password.">
+              <FormField label={t('User name')} required hint={t('The secret holds the password.')}>
                 <FormInput
-                  aria-label="Authentication user name"
+                  aria-label={t('Authentication user name')}
                   value={apiDraft.authentication.username}
                   onChange={(event) => setApiDraft({
                     ...apiDraft,
@@ -512,41 +517,41 @@ export function ApiToolsPanel({
           {hasRawCredentialHeader && (
             <LariAlert tone="warning">
               {editingApi?.credentialMigrationFailed
-                ? 'A header of this tool still holds a credential: it could not be moved to a secret automatically. '
-                : 'A header of this tool holds a credential as its value. '}
-              Create a secret, choose it above and remove the header.
+                ? t('A header of this tool still holds a credential: it could not be moved to a secret automatically.')
+                : t('A header of this tool holds a credential as its value.')}
+              {' '}{t('Create a secret, choose it above and remove the header.')}
             </LariAlert>
           )}
         </IntegrationSection>
 
-        <IntegrationSection icon={<lariIcons.headers />} title="Headers" subtitle="Fixed values or templates. Credentials belong in Authentication.">
+        <IntegrationSection icon={<lariIcons.headers aria-hidden />} title={t('Headers')} subtitle={t('Fixed values or templates. Credentials belong in Authentication.')}>
           <LariRepeatableFieldList
             className="header-list lari-tool-rows"
             items={apiDraft.headers}
             onChange={(headers) => setApiDraft({ ...apiDraft, headers })}
             createItem={() => ({ key: '', value: '' })}
-            addLabel="Header"
-            removeLabel="Remove header"
+            addLabel={t('Header')}
+            removeLabel={t('Remove header')}
             renderItem={(header, index, update) => (
               <div className="header-row">
               <FormInput
-                aria-label={`Header ${index + 1} name`}
+                aria-label={t('Header {number} name', { number: index + 1 })}
                 value={header.key}
                 onChange={(event) => update({ key: event.target.value })}
                 placeholder="X-Correlation-Id"
               />
               {isCredentialHeaderName(header.key) ? (
                 <Input.Password
-                  aria-label={`Header ${index + 1} value`}
+                  aria-label={t('Header {number} value', { number: index + 1 })}
                   className="lari-form-control lari-form-control--full-width"
                   autoComplete="new-password"
                   value={header.value}
                   onChange={(event) => update({ value: event.target.value })}
-                  placeholder="Secret value"
+                  placeholder={t('Secret value')}
                 />
               ) : (
                 <FormInput
-                  aria-label={`Header ${index + 1} value`}
+                  aria-label={t('Header {number} value', { number: index + 1 })}
                   value={header.value}
                   onChange={(event) => update({ value: event.target.value })}
                   placeholder="{{correlationId}}"
@@ -560,11 +565,11 @@ export function ApiToolsPanel({
         {apiDraft.httpMethod !== 'GET' && apiDraft.httpMethod !== 'HEAD' && (
           <IntegrationSection
             className="lari-template-editor"
-            icon={<lariIcons.code />}
-            title="Body template"
-            subtitle="JSON sent to the endpoint"
+            icon={<lariIcons.code aria-hidden />}
+            title={t('Body template')}
+            subtitle={t('JSON sent to the endpoint')}
             extra={templateParameters.length > 0 ? (
-              <div className="lari-template-editor__chips" role="group" aria-label="Insert a parameter">
+              <div className="lari-template-editor__chips" role="group" aria-label={t('Insert a parameter')}>
                 {templateParameters.map((parameter) => (
                   <Button
                     key={parameter.name}
@@ -582,7 +587,7 @@ export function ApiToolsPanel({
             ) : undefined}
           >
             <FormTextarea
-              aria-label="Body template"
+              aria-label={t('Body template')}
               className="lari-template-editor__input"
               value={apiDraft.bodyTemplate}
               onChange={(event) => setApiDraft({
@@ -595,25 +600,25 @@ export function ApiToolsPanel({
           </IntegrationSection>
         )}
 
-        <LariFormSection variant="card" title="Policy" description="Who may call the tool, and how it is run.">
+        <LariFormSection variant="card" title={t('Policy')} description={t('Who may call the tool, and how it is run.')}>
           <FormGrid columns="auto">
             <FormToggleField
-              label="Status"
-              optionLabel="Active"
+              label={t('Status')}
+              optionLabel={t('Active')}
               control="switch"
               checked={apiDraft.isEnabled}
               onChange={(isEnabled) => setApiDraft({ ...apiDraft, isEnabled })}
             />
             <FormToggleField
-              label="Approval"
-              optionLabel="Require approval"
+              label={t('Approval')}
+              optionLabel={t('Require approval')}
               control="switch"
               checked={apiDraft.requiresApproval}
               onChange={(requiresApproval) => setApiDraft({ ...apiDraft, requiresApproval })}
             />
-            <FormField label="Risk">
+            <FormField label={t('Risk')}>
               <FormSelect
-                aria-label="Tool risk"
+                aria-label={t('Tool risk')}
                 value={apiDraft.risk}
                 onChange={(event) => setApiDraft({
                   ...apiDraft,
@@ -624,7 +629,7 @@ export function ApiToolsPanel({
                   .map((risk) => <option key={risk} value={risk}>{toolRiskDescription(risk)}</option>)}
               </FormSelect>
             </FormField>
-            <FormField label="Timeout (1 to 120 seconds)">
+            <FormField label={t('Timeout (1 to 120 seconds)')}>
               <FormNumber
                 min={1}
                 max={120}
@@ -635,21 +640,21 @@ export function ApiToolsPanel({
                 })}
               />
             </FormField>
-            <FormField label="Roles">
+            <FormField label={t('Roles')}>
               <MultiSelect
-                aria-label="Allowed roles"
-                placeholder="Select allowed roles"
-                searchPlaceholder="Search roles"
+                aria-label={t('Allowed roles')}
+                placeholder={t('Select allowed roles')}
+                searchPlaceholder={t('Search roles')}
                 options={Array.from(new Set([...ROLES, ...apiDraft.requiredRoles])).map((value) => ({ value, label: value }))}
                 value={apiDraft.requiredRoles}
                 onChange={(requiredRoles) => setApiDraft({ ...apiDraft, requiredRoles })}
               />
             </FormField>
-            <FormField label="Permissions">
+            <FormField label={t('Permissions')} hint={apiDraft.requiredPermissions.length === 0 ? t(NO_PERMISSION_HINT) : undefined}>
               <MultiSelect
-                aria-label="Permissions"
-                placeholder="Select permissions"
-                searchPlaceholder="Search permissions"
+                aria-label={t('Permissions')}
+                placeholder={t('Select permissions')}
+                searchPlaceholder={t('Search permissions')}
                 options={permissionOptions.map((value) => ({ value, label: permissionLabel(value) }))}
                 value={apiDraft.requiredPermissions}
                 onChange={(requiredPermissions) => setApiDraft({ ...apiDraft, requiredPermissions })}
@@ -659,9 +664,9 @@ export function ApiToolsPanel({
         </LariFormSection>
 
         {editingApi && (
-          <IntegrationSection className="lari-tool-test" icon={<FlaskConical />} title="Controlled test" subtitle="Runs the call now">
+          <IntegrationSection className="lari-tool-test" icon={<FlaskConical aria-hidden />} title={t('Controlled test')} subtitle={t('Runs the call now')}>
             <FormTextarea
-              aria-label="Test arguments (JSON)"
+              aria-label={t('Test arguments (JSON)')}
               className="lari-tool-test__input"
               value={testArguments}
               onChange={(event) => setTestArguments(event.target.value)}
@@ -669,11 +674,11 @@ export function ApiToolsPanel({
               spellCheck={false}
             />
             <div className="lari-tool-test__actions">
-              <Button icon={<FlaskConical className="lari-u-font-size-14px" />} onClick={testApi} disabled={isSaving}>
-                Run test
+              <Button icon={<FlaskConical aria-hidden className="lari-u-font-size-14px" />} onClick={testApi} disabled={isSaving}>
+                {t('Run test')}
               </Button>
             </div>
-            {testResult && <LariCodeBlock code={testResult} label="Result" />}
+            {testResult && <LariCodeBlock code={testResult} label={t('Result')} />}
           </IntegrationSection>
         )}
         </Modal>

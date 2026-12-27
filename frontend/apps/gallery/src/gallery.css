@@ -350,6 +350,8 @@
 }
 
 .gallery-adaptive--w320 { width: 320px; }
+.gallery-adaptive--w375 { width: 375px; }
+.gallery-adaptive--w390 { width: 390px; }
 .gallery-adaptive--w604 { width: 604px; }
 .gallery-adaptive--w672 { width: 672px; }
 .gallery-adaptive--w892 { width: 892px; }

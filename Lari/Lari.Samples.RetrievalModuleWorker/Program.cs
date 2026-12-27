@@ -1,4 +1,5 @@
 using Lari.AI.Core.Retrieval.Ports;
+using Lari.AI.Distribution.Grpc.Configuration;
 using Lari.AI.Distribution.Ports;
 using Lari.AI.Distribution.Retrieval.Application;
 using Lari.AI.Runtime.Retrieval.Application;
@@ -66,14 +67,27 @@ else
 // Demo-only local stand-in for a real embedding provider (Lari.AI.Providers.*)
 // — deterministic, so tests and the smoke script get stable results.
 builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, DeterministicEmbeddingGenerator>();
-builder.Services.AddSingleton<IRagService, DefaultRagService>();
+// The worker keeps no usage ledger: the collector hands each request's embedding calls back to the control plane.
+builder.Services.AddSingleton<RetrievalUsageCollector>();
+builder.Services.AddSingleton<IRagServiceFactory>(provider => new DefaultRagServiceFactory(
+    provider.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+    usageTracker: provider.GetRequiredService<RetrievalUsageCollector>()));
 
 builder.Services.AddDistributionModuleWorker(builder.Configuration);
 
 var app = builder.Build();
 
+var worker = app.Services.GetRequiredService<ModuleWorkerOptions>();
 app.Services.GetRequiredService<IModuleInvocationHandlerRegistry>()
-    .Register(new RetrievalInvocationHandler(app.Services.GetRequiredService<IRagService>()));
+    .Register(new RetrievalInvocationHandler(
+        app.Services.GetRequiredService<IRagServiceFactory>(),
+        app.Services.GetRequiredService<IVectorStore>(),
+        new ControlPlaneRetrievalCollectionResolver(
+            app.Services.GetRequiredService<IControlPlaneQueryClient>(),
+            app.Services.GetRequiredService<ITenantClaimSigner>(),
+            worker.TargetName,
+            worker.ServiceToken),
+        app.Services.GetRequiredService<RetrievalUsageCollector>()));
 
 app.MapDistributionModuleWorker();
 

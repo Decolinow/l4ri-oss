@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ConnectionIndicator } from '../../../../dist/features/chat/ConnectionIndicator.js';
 
@@ -15,7 +15,6 @@ describe('ConnectionIndicator', () => {
   });
 
   test.each([
-    ['connecting', 'Connecting…'],
     ['reconnecting', 'Reconnecting…'],
     ['disconnected', 'Offline'],
   ] as const)('%s says so in words, not only in colour', (status, label) => {
@@ -23,6 +22,18 @@ describe('ConnectionIndicator', () => {
 
     expect(screen.getByText(label).className).toContain('connection-indicator__label');
     expect(screen.getByRole('status').className).toContain(`connection-indicator--${status}`);
+  });
+
+  test('connecting is said in words only when it takes more than three seconds', () => {
+    vi.useFakeTimers();
+    try {
+      render(<ConnectionIndicator status="connecting" />);
+      expect(screen.getByText('Connecting…').className).toContain('sr-only');
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(screen.getByText('Connecting…').className).toContain('connection-indicator__label');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a dropped connection offers Reconnect, and only then', () => {

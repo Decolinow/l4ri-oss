@@ -91,7 +91,7 @@ test('deep-links to administration and preserves browser navigation semantics', 
   expect(await screen.findByRole('button', { name: 'Back to chat' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
   expect(window.location.pathname).toBe('/');
-  expect(screen.getByRole('button', { name: 'Open admin' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Open admin' })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Open admin' }));
   expect(window.location.pathname).toBe('/admin');
@@ -226,4 +226,50 @@ test('the not-found screen offers the landing route as home when the host names 
   fireEvent.click(within(container.querySelector('.lari-page-header') as HTMLElement).getByRole('button', { name: 'Back to home' }));
   expect(window.location.pathname).toBe('/brand-home');
   expect(await screen.findByText('Brand home screen')).toBeInTheDocument();
+});
+
+function gatedModule(gate: { requiredBackendModule?: string; visibleWhen?: () => boolean }): LariFrontendModule {
+  return {
+    id: 'sales',
+    version: '1.0.0',
+    label: 'Sales',
+    ...gate,
+    navigationGroups: [{ id: 'sales-nav', label: 'Sales' }],
+    routes: [{ id: 'sales-home', path: '/sales', layout: 'page', screen: () => <div>Sales home</div> }],
+    navigation: [{ id: 'sales-entry', label: 'Sales', group: 'sales-nav', routeId: 'sales-home' }],
+  };
+}
+
+test('says a module is not turned on when its address is switched off for the workspace', async () => {
+  window.history.pushState(null, '', '/sales');
+  render(<LariApplication modules={[...coreFrontendModules, gatedModule({ requiredBackendModule: 'Sales' })]} />);
+
+  // The screen is headed by the module's own name.
+  expect(await screen.findByRole('heading', { level: 1, name: 'Sales' })).toBeInTheDocument();
+  expect(screen.getByText(/Sales is not turned on for this workspace\./)).toBeInTheDocument();
+  expect(screen.queryByText(/There is nothing at/)).not.toBeInTheDocument();
+  expect(document.title).toBe('Page not found · Lari');
+});
+
+test('does not claim a module is off when something else hides it (a gate), or when nothing is installed there', async () => {
+  window.history.pushState(null, '', '/sales');
+  const { unmount } = render(<LariApplication modules={[...coreFrontendModules, gatedModule({ visibleWhen: () => false })]} />);
+  // A gate hides the page from this person: the screen says their role does not reach it, not that a module is off.
+  expect(await screen.findByText('Your access profile does not open this page.')).toBeInTheDocument();
+  expect(screen.queryByText(/is not turned on/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Page not found')).not.toBeInTheDocument();
+  unmount();
+
+  window.history.pushState(null, '', '/nothing-here');
+  render(<LariApplication modules={coreFrontendModules} />);
+  expect(await screen.findByText('/nothing-here')).toBeInTheDocument();
+  expect(screen.queryByText(/is not turned on/)).not.toBeInTheDocument();
+});
+
+test('leaves /login once someone is signed in, instead of showing the not-found screen', async () => {
+  window.history.pushState(null, '', '/login');
+  render(<LariApplication modules={coreFrontendModules} />);
+
+  await vi.waitFor(() => expect(window.location.pathname).toBe('/'));
+  expect(screen.queryByText('Page not found')).not.toBeInTheDocument();
 });

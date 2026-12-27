@@ -11,8 +11,8 @@ namespace Lari.AI.Runtime.Tests.Retrieval.Fusion;
 /// (score * (1 - i/count)), not true normalization — a backend returning
 /// scores on a different scale (e.g. unbounded BM25-style keyword scores vs.
 /// [0, 1] cosine vector scores) could dominate the weighted sum regardless of
-/// its configured weight. These tests pin the corrected min-max-normalize-then-weight
-/// behavior.
+/// its configured weight. These tests pin the scale: each source is divided by its own best
+/// score, then weighted.
 /// </summary>
 public sealed class WeightedLinearFusionTests
 {
@@ -60,12 +60,39 @@ public sealed class WeightedLinearFusionTests
             ]
         }, topK: 5);
 
-        // Min-max normalization within the single backend: doc-min -> 0.0,
-        // doc-max -> 1.0, so doc-max's fused score (0.5) must exceed doc-min's (0.0).
+        // Each score is taken relative to the best of its source: doc-min -> 0.25, doc-max -> 1.0, times the weight.
         var min = results.Single(r => r.Id == "doc-min");
         var max = results.Single(r => r.Id == "doc-max");
-        Assert.Equal(0.0, min.Score);
+        Assert.Equal(0.125, min.Score, precision: 10);
         Assert.Equal(0.5, max.Score, precision: 10);
+    }
+
+    [Fact]
+    public void Fuse_ShortListWithCloseScores_KeepsThemClose()
+    {
+        var fusion = new WeightedLinearFusion(new Dictionary<string, double> { ["vector"] = 1.0 });
+
+        var results = fusion.Fuse(new Dictionary<string, IReadOnlyList<RankedResult>>
+        {
+            ["vector"] = [new RankedResult("a", "a", 0.81, "vector"), new RankedResult("b", "b", 0.80, "vector")]
+        }, topK: 5);
+
+        Assert.Equal(1.0, results[0].Score, precision: 10);
+        Assert.Equal(0.80 / 0.81, results[1].Score, precision: 10);
+    }
+
+    [Fact]
+    public void Fuse_ASourceWithoutAPositiveScoreStaysOrderedWithinZeroAndOne()
+    {
+        var fusion = new WeightedLinearFusion(new Dictionary<string, double> { ["vector"] = 1.0 });
+
+        var results = fusion.Fuse(new Dictionary<string, IReadOnlyList<RankedResult>>
+        {
+            ["vector"] = [new RankedResult("a", "a", -0.1, "vector"), new RankedResult("b", "b", -0.5, "vector")]
+        }, topK: 5);
+
+        Assert.Equal(["a", "b"], results.Select(r => r.Id));
+        Assert.All(results, r => Assert.InRange(r.Score, 0, 1));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using System.Security.Claims;
 using Lari.AI.Api.Controllers;
 using Lari.AI.Core.Identity.Domain;
@@ -32,7 +33,7 @@ public sealed class IntegrationsAdminTestApiToolTests
             "Lookup", "Looks up an item.", "GET", "https://api.example.com/items", null, "application/json", null,
             [], true, ToolRisk.ReadOnly, false, [], [], 30);
         var tool = await management.CreateApiToolAsync(Tenant, request.ToCommand(), Ct);
-        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, new HttpClient(new ThrowingHandler(failure))))
+        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(new ThrowingHandler(failure)))))
         {
             ControllerContext = new ControllerContext
             {

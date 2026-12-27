@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { declarations } from './cssRules';
+import { readAppStyles } from '../../../appStyles.mjs';
 
-/** The new-conversation button and the composer settings control: states and sizes the stylesheet must keep. */
+/** The new-conversation button and the composer controls: states and sizes the stylesheet must keep. */
 describe('new conversation button', () => {
   test('uses theme tokens only, with no literal brand colour or gradient', () => {
     for (const selector of ['.new-chat-button', '.new-chat-button__icon', '.new-chat-button--compact']) {
@@ -27,7 +30,6 @@ describe('new conversation button', () => {
   test('the compact button and the composer controls are touch targets on a phone', () => {
     const phone = declarations('.new-chat-button--compact', '(max-width: 576px)');
     expect(phone.width).toBe('var(--lari-touch-target)');
-    expect(declarations('.composer-settings-button', '(max-width: 576px)').height).toBe('var(--lari-touch-target)');
     expect(declarations('.attach-button', '(max-width: 576px)').width).toBe('var(--lari-touch-target)');
   });
 });
@@ -44,6 +46,23 @@ describe('conversation list', () => {
     expect(declarations('.session-item__main > svg').flex).toBe('0 0 auto');
     expect(declarations('.session-item__delete').position).toBe('absolute');
     expect(declarations('.session-item__rename').position).toBe('absolute');
+  });
+
+  test('where the row buttons are always shown the title ends before them', () => {
+    const touch = '(pointer: coarse), (max-width: 768px)';
+    expect(declarations('.session-item__rename', touch).right).toBe('calc(6px + var(--lari-touch-target))');
+    for (const selector of ['.session-item .session-item__main', '.session-item:hover .session-item__main']) {
+      expect(declarations(selector, touch)['padding-right'], selector).toBe('calc(10px + 2 * var(--lari-touch-target))');
+    }
+  });
+
+  test('the disabled Delete of a running reply stays hidden until the row is hovered or focused', () => {
+    expect(declarations('.session-item__delete:disabled').opacity).toBeUndefined();
+    // The reader merges the @media rules into the top-level ones, so the base rule is read from the text.
+    const css = readAppStyles('src');
+    expect(css).toMatch(/^\.session-item \.session-item__delete:disabled \{\s*opacity: 0;/m);
+    expect(declarations('.session-item:hover .session-item__delete:disabled').opacity).toBe('0.45');
+    expect(declarations('.session-item .session-item__delete:disabled', '(pointer: coarse), (max-width: 768px)').opacity).toBe('0.45');
   });
 
   test('the welcome cards title is a label-size step above its description', () => {

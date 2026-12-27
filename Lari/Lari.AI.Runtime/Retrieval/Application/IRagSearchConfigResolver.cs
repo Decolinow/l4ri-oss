@@ -6,7 +6,7 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// <summary>
 /// Resolves the effective RAG configuration for a collection:
 /// agent-bound <see cref="RagPolicy"/> &gt; collection-level
-/// <see cref="HybridSearchConfig"/> &gt; module-derived default. Query-log
+/// <see cref="HybridSearchConfig"/> &gt; tenant default <see cref="RagPolicy"/> &gt; module-derived default. Query-log
 /// enablement follows the same chain.
 /// </summary>
 public interface IRagSearchConfigResolver

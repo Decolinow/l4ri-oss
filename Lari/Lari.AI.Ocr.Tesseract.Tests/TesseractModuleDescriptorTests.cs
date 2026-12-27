@@ -29,6 +29,6 @@ public sealed class TesseractModuleDescriptorTests
             .Single(d => d.ServiceType == typeof(ModuleDescriptor))
             .ImplementationInstance!;
 
-        Assert.Contains("tenants that have enabled this module", descriptor.Description);
+        Assert.Contains("organizations that have enabled this module", descriptor.Description);
     }
 }

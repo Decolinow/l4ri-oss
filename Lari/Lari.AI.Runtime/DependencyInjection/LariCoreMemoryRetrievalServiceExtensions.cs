@@ -1,7 +1,10 @@
+using System.Globalization;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Runtime.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using Lari.AI.Runtime.Memory.Application;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -19,6 +22,14 @@ public static class LariCoreMemoryRetrievalServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
         var options = LariCoreMemoryRetrievalOptions.FromConfiguration(configuration);
 
+        services.TryAddSingleton(MemorySearchAuditOptions.FromConfiguration(configuration));
+        services.TryAddSingleton(new MemoryConfigCacheOptions
+        {
+            Lifetime = double.TryParse(
+                configuration["Memory:ConfigCacheSeconds"], NumberStyles.Float, CultureInfo.InvariantCulture, out var cacheSeconds)
+                ? TimeSpan.FromSeconds(Math.Clamp(cacheSeconds, 0, 3_600))
+                : MemoryConfigCacheOptions.DefaultLifetime
+        });
         services.AddLariMemoryRuntimeServices(options.EnableEntityExtraction, options.EntityExtraction);
         services.AddLariMemoryGraph(configuration);
         services.AddLariMemoryFullText(configuration);
@@ -34,7 +45,8 @@ public static class LariCoreMemoryRetrievalServiceExtensions
             enableHyDE: options.EnableHyDE,
             allowProcessLocalKeywordIndex: options.AllowProcessLocalKeywordIndex,
             ingestionOptions: options.Ingestion,
-            defaultEmbeddingModuleName: options.DefaultEmbeddingModule);
+            defaultEmbeddingModuleName: options.DefaultEmbeddingModule,
+            queryEmbeddingCacheLifetime: options.QueryEmbeddingCacheLifetime);
 
         return services;
     }

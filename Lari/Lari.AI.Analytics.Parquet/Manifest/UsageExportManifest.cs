@@ -48,7 +48,7 @@ public sealed class UsageExportManifestDataset
 /// <summary>One Parquet file of a dataset and day.</summary>
 public sealed class UsageExportManifestPart
 {
-    /// <summary>The logical storage key of the file (without the base path and tenant folder the storage layer adds), for example <c>usage/v1/dataset=ledger/date=2026-11-25/part-000001.parquet</c>.</summary>
+    /// <summary>The logical storage key of the file (without the base path and tenant folder the storage layer adds), for example <c>usage/v1/dataset=ledger/date=2026-11-25/part-v1-000001.parquet</c>.</summary>
     public string Key { get; set; } = string.Empty;
 
     /// <summary>Number of rows in the file.</summary>

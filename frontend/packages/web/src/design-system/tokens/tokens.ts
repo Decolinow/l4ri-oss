@@ -160,6 +160,15 @@ export const lariRawTokens = {
  */
 export const lariSpacing = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32 } as const;
 
+/** The seven text sizes, in pixels: `--lari-font-1` to `--lari-font-7` in the shared stylesheet. */
+export const lariFontSizes = { 1: 12, 2: 13, 3: 14, 4: 16, 5: 18, 6: 22, 7: 28 } as const;
+
+/** The corner radii, in pixels: `--lari-radius-sm`, `-md`, `-lg` and `-pill`. */
+export const lariRadii = { sm: 6, md: 10, lg: 14, pill: 999 } as const;
+
+/** The three widths a layout changes at. A media query cannot read a CSS variable, so the stylesheet writes these numbers. */
+export const lariBreakpoints = { phone: 480, tablet: 768, desktop: 1100 } as const;
+
 /**
  * Control heights. Comfortable is the default for forms and pages; compact is opted into by
  * dense screens (tables, filter bars) through `LariDensity` or the provider `density` prop.
@@ -172,6 +181,12 @@ export const lariControlTokens = {
 } as const;
 
 export type LariDensityName = keyof typeof lariControlTokens;
+
+/** A touch screen or a phone or tablet window: the same condition as the 44 px rules of `App.css`. */
+export const lariTouchMediaQuery = '(pointer: coarse), (max-width: 768px)';
+
+/** Control heights on touch, whatever the density: no control is a smaller target than 44 px. */
+export const lariTouchControlTokens = { controlHeight: 44, controlHeightLG: 44, controlHeightSM: 44 } as const;
 
 /** Tokens shared by both themes (shape, type, motion, elevation of the light theme). */
 const lariSharedTokens: Partial<AliasToken> = {
@@ -214,8 +229,9 @@ export const lariDarkColorTokens: Partial<AliasToken> = {
   colorPrimaryActive: '#5846db',
   colorPrimaryBg: '#221e4f', // the selected-item tint (text on it: 7.8:1 for the link colour, 12.9:1 for body text)
   colorPrimaryBgHover: '#2a2461',
-  colorPrimaryBorder: '#4a3fb0',
-  colorPrimaryBorderHover: '#5b4dd0',
+  // antd draws every focus ring in this colour: 4.4:1 on the card and 4.7:1 on the page (it was #4a3fb0, 2.2:1).
+  colorPrimaryBorder: '#7b6af5', // brand-500
+  colorPrimaryBorderHover: '#9a8ef9',
 
   // Primary-coloured text: 8.5:1 on the card surface (the fill itself is only 3.6:1 as text).
   colorPrimaryText: '#b9b0ff', // brand-300

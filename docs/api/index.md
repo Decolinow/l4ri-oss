@@ -25,7 +25,7 @@ reference for every controller in that assembly.
 
 | Group | Route Prefix | Auth | Description |
 | --- | --- | --- | --- |
-| Platform Status | `/api/lari/status` | Anonymous | Runtime status endpoint |
+| Platform Status | `/api/lari/status` | Mixed | "Up" answer for anyone; the runtime status report for signed-in callers |
 | Health | `/health`, `/health/ready`, `/health/live` | Anonymous | Liveness, readiness and aggregate probes |
 | Metrics scrape (reference API only) | `/metrics` (configurable) | Anonymous, opt-in | Prometheus scrape endpoint of `Lari.AI.Api`; see [Metrics scrape endpoint](#metrics-scrape-endpoint) |
 | Authentication | `/api/auth` | Mixed | Bootstrap, login, register, profile, tenant switch |
@@ -36,8 +36,16 @@ reference for every controller in that assembly.
 | Runs | `/api/lari/runs` | Mixed | List the caller's own run history with filters and keyset paging; start runs with `lari.runs.execute`; cancel and read events as owner or with `lari.runs.manage_all` |
 | Admin — Run history | `/api/admin/runs`, `/api/admin/runs/filters` | `lari.runs.read_all` | The run history of every user of the tenant and the choices that fill its filter controls |
 | Admin — Memory graph | `/api/admin/memory/graph` | `lari.knowledge.manage`; another user's data needs `lari.memories.read_all` | The memory map and the entities and relations graph of a user, extraction jobs, retry and a dry-run extraction preview |
+| Agents over MCP | `/api/lari/mcp` | Personal access token, `lari.runs.execute` | MCP server, off by default; see [Agents over MCP and A2A](../web/agent-protocols.md) |
+| Agents over A2A | `/api/lari/a2a/agents/{agentId}` | Personal access token, `lari.runs.execute` | A2A 1.0 agent card and JSON-RPC, off by default; see [Agents over MCP and A2A](../web/agent-protocols.md) |
+| Personal access tokens | `/api/me/tokens` | Session only | Create, list and revoke the caller's own tokens; see [Personal access tokens](#personal-access-tokens-apimetokens) |
+| Admin — Personal access tokens | `/api/admin/personal-tokens` | `lari.profiles.manage` | List and revoke the tokens of every user of the tenant |
+| Admin — Webhooks | `/api/admin/webhooks` | `lari.integrations.manage` | Signed outbound notices of events, with a delivery log, retries and manual resend; see [Webhooks](#admin--webhooks-apiadminwebhooks) |
+| Admin — Channel sender links | `/api/admin/channels/sender-links` | `lari.profiles.manage` | Which channel sender is which user, for approving by reply; see [Approving by reply](../channels/index.md#approving-by-reply) |
+| Admin — WhatsApp settings | `/api/admin/channels/whatsapp` | `lari.channels.manage` (changing a secret reference also needs `lari.secrets.manage`) | `GET`/`PUT settings` and `POST test-connection` of the tenant; secret values are never returned. `404` when the WhatsApp channel is not registered |
 | Sessions | `/api/lari/sessions` | Authenticated | Session CRUD, rename, history and event history |
 | Approvals | `/api/lari/runs/{runId}/approvals` | Authenticated | Approve/reject tool calls, resume |
+| User questions | `/api/lari/runs/{runId}/questions` | Run owner | Answer or skip a question a run asked |
 | CLI Agent Approvals | `/api/lari/cli-approvals` | Authenticated | List, approve, reject and revoke CLI agent operations |
 | Background actions | `/api/lari/approvals/background` | Authenticated | List, read, approve, deny and cancel the durable actions of background tools (see [Background tools](../runtime/background-tools.md)) |
 | Approvals inbox | `/api/lari/approvals` | Authenticated | Read-only list of the tool calls that wait for a decision and of the decisions taken (decisions use the run approval endpoints above) |
@@ -50,14 +58,16 @@ reference for every controller in that assembly.
 | Admin — Usage Analytics | `/api/admin/analytics/usage` | `lari.usage.read` (the rollups: `lari.billing.manage`) | Aggregated token usage and cost |
 | Admin — Usage Export | `/api/admin/analytics/usage/export` | `lari.billing.manage` | Status and manual run of the Parquet export of the usage data |
 | Admin — Security Audit | `/api/admin/security-audit` | `lari.audit.read` | Auditable security event trail |
-| Admin — RAG | `/api/admin/rag` | `lari.knowledge.manage` | Collections, documents, previews, import settings and search policies |
+| Admin — RAG | `/api/admin/rag` | `lari.knowledge.manage` | Collections, documents, previews, import settings, source download settings and search policies |
+| Knowledge sources | `/api/lari/knowledge` | `lari.knowledge.manage`, or `lari.runs.execute` with an agent that has the collection | Download of the source files of documents, when allowed |
 | Admin — Integrations | `/api/admin/integrations` | `lari.integrations.manage` | API tools and MCP servers |
 | Admin — Placeholders | `/api/admin/placeholders` | `lari.agents.manage` | Placeholder management |
 | Admin — Prompts | `/api/admin/prompts` | `lari.agents.manage` | Reusable prompt catalog and composition |
 | Admin — Skills | `/api/admin/skills` | `lari.agents.manage` | Tenant skill catalog and `SKILL.md` import/export |
 | Admin — Secrets | `/api/admin/secrets` | `lari.secrets.manage` | Encrypted secret key management |
+| Admin — Encryption | `/api/admin/encryption/recryption` | `lari.tenants.manage` (host level) | Re-encryption of every stored secret with the current key after a key rotation |
 | Admin — Modules | `/api/admin/modules` | `lari.system.configure` | Module enablement, parameters, vector store and backend bindings |
-| Admin — System status | `/api/admin/system/status`, `/api/admin/system/status/support-report`, `/api/admin/system/storage`, `/api/admin/system/storage/refresh` | `lari.status.view`; the `host` section (and the install-wide `host` part of the storage answer) also needs `lari.platform.view` (and nothing else opens it) | State of the install: providers, stores, budgets, pending approvals, needs-attention list; host persistence, dependency health, retention, limits, backup, telemetry, build; the same as a Markdown support report; the data each store holds (the Storage and health view) |
+| Admin — System status | `/api/admin/system/status`, `/api/admin/system/status/support-report`, `/api/admin/system/storage`, `/api/admin/system/storage/refresh` | `lari.status.view` (the refresh also `lari.system.configure`); the `host` section (and the install-wide `host` part of the storage answer) also needs `lari.platform.view` (and nothing else opens it) | State of the install: providers, stores, budgets, pending approvals, needs-attention list; host persistence, dependency health, retention, limits, backup, telemetry, build; the same as a Markdown support report; the data each store holds (the Storage and health view) |
 | Admin — Storage | `/api/admin/storage/preferences` | `lari.system.configure` | Per-usage storage provider overrides |
 | Admin — Pricing | `/api/admin/pricing/overview`, `/api/admin/pricing/overrides` | `lari.billing.manage` | The price in force per model and host-wide price overrides of any kind (the Pricing screen) |
 | Admin — Embedding pricing | `/api/admin/embedding-pricing/overrides` | `lari.billing.manage` | Host-global embedding price overrides (older route, same store) |
@@ -78,13 +88,15 @@ per-caller request-rate ceilings (`Microsoft.AspNetCore.RateLimiting`). Exceedin
 returns `429 Too Many Requests` with a `Retry-After` header (seconds; 60 when the limiter gives no hint).
 `AddLariCoreRateLimiting()` registers the policies below
 (`Lari/Lari.AI.Extensions.Web/DependencyInjection/LariRateLimitingExtensions.cs`); the policy names are constants in `LariRateLimitPolicyNames`.
-A host that calls `AddLariWebApi()` but not `AddLariCoreRateLimiting()` must register policies with these names itself, because the controllers reference them. `AddLariCoreRateLimiting(configuration)` reads the limits of the first two policies from `Lari:RateLimiting:Runs:PermitPerMinute` and `Lari:RateLimiting:Auth:PermitPerMinute` (defaults 30 and 10, a value outside 1 to 1000000 stops the host at start); `Lari:RateLimiting:Enabled=false` keeps the policies registered but admits every request, for every policy of the table. The partition keys do not change. The windows live in each process by default (`Lari:RateLimiting:Store=process`: with several replicas every replica admits the full limit); a host that registers an `ILariRateLimiterFactory` (`Lari.AI.Extensions.Web.RateLimiting`) decides where the window of every partition lives, and the reference host registers the Redis one with `Lari:RateLimiting:Store=redis`, so the limit holds across replicas (see [Several replicas](../persistence/index.md#several-replicas)).
+A host that calls `AddLariWebApi()` but not `AddLariCoreRateLimiting()` must register policies with these names itself, because the controllers reference them. `AddLariCoreRateLimiting(configuration)` reads the limits of the first two policies from `Lari:RateLimiting:Runs:PermitPerMinute` and `Lari:RateLimiting:Auth:PermitPerMinute` (defaults 30 and 10, a value outside 1 to 1000000 stops the host at start). `POST /api/auth/login` also counts per tenant and typed identifier, from any address: `Lari:RateLimiting:Auth:PermitPerIdentifier` sign-ins every 15 minutes (default 10, same range), then `429` with `Retry-After`; `Lari:RateLimiting:Enabled=false` keeps the policies registered but admits every request, for every policy of the table. The partition keys do not change. The windows live in each process by default (`Lari:RateLimiting:Store=process`: with several replicas every replica admits the full limit); a host that registers an `ILariRateLimiterFactory` (`Lari.AI.Extensions.Web.RateLimiting`) decides where the window of every partition lives, and the reference host registers the Redis one with `Lari:RateLimiting:Store=redis`, so the limit holds across replicas (see [Several replicas](../persistence/index.md#several-replicas)).
 
 | Policy | Endpoints | Partition key | Limit |
 | --- | --- | --- | --- |
 | `lari-auth` | `POST /api/auth/login`, `POST /api/auth/mfa/verify` | Caller IP address (no identity exists yet) | 10 requests / minute (`Lari:RateLimiting:Auth:PermitPerMinute`), fixed window |
+| (sign-in per identifier) | `POST /api/auth/login` | `tenantId` and the typed identifier | 10 requests / 15 minutes (`Lari:RateLimiting:Auth:PermitPerIdentifier`), fixed window |
 | `lari-runs` | `POST /api/lari/runs` | `tenantId:userId` | 30 requests / minute (`Lari:RateLimiting:Runs:PermitPerMinute`), sliding window (4 segments) |
 | `lari-fileupload` | `POST /api/fileupload/parse`, `POST /api/admin/rag/collections/{collectionId}/documents/preview` | `tenantId:userId` | 10 requests / minute, sliding window (4 segments) |
+| `lari-media-upload` | `POST /api/lari/media/uploads` | `tenantId:userId` | 10 requests / minute, sliding window (4 segments) |
 | `lari-rag-description` | `POST /api/admin/rag/previews/{previewId}/description` | `tenantId:userId` | 5 requests / minute, sliding window (4 segments) |
 
 Repeated failed MFA guesses against one specific challenge code are bounded separately by a
@@ -97,14 +109,16 @@ policy above bounds overall request volume, not per-challenge guesses.
 
 ### `GET /api/lari/status`
 
-Returns runtime status: the version, counts of enabled agents, tools and providers, whether RAG is available and the registered modules. Mapped by `MapLariStatus()` with `AllowAnonymous()` (`Lari/Lari.AI.Extensions.Web/DependencyInjection/LariEndpointExtensions.cs`); the response is a `LariSystemStatus` built by `DefaultLariStatusService`. The counts are host-wide (tenant id `""`), so a host that does not want them public should map the route itself.
+A signed-in caller receives the runtime status: the version, counts of enabled agents, tools and providers, whether RAG is available and the registered modules. Mapped by `MapLariStatus()` (`Lari/Lari.AI.Extensions.Web/DependencyInjection/LariEndpointExtensions.cs`); the report is a `LariSystemStatus` built by `DefaultLariStatusService`. The counts are host-wide (tenant id `""`), so a host that does not want every signed-in user to see them should map the route itself.
 
-**Auth:** Anonymous
+An anonymous caller, and one whose token is not accepted, receives `200` with `{ "status": "up" }` and nothing else, so probes and monitors need no credential. This route never answers `401`: to check a token, call an endpoint that requires one.
 
-**Response `200 OK`:**
+**Auth:** Optional (the report needs a signed-in caller)
+
+**Response `200 OK`** (signed in):
 ```json
 {
-  "version": "0.1.0-beta-02",
+  "version": "0.1.0-beta-03",
   "serverTime": "2026-11-23T10:00:00Z",
   "agentCount": 3,
   "toolCount": 14,
@@ -295,6 +309,25 @@ MFA becomes active for the account and one-time recovery codes are issued.
 **Errors:**
 - `400` — Invalid code, or no enrollment pending
 
+### `POST /api/auth/mfa/replace`
+
+Move an account that already has MFA to a new authenticator. The current factor keeps working until the new secret is
+confirmed with `/api/auth/mfa/enroll/confirm`, which also issues new recovery codes.
+
+**Auth:** Authenticated
+
+**Request body:** a current TOTP or recovery code.
+```json
+{ "code": "123456" }
+```
+
+**Response `200 OK`:** enrollment payload (TOTP secret, otpauth URI).
+
+**Errors:**
+- `400` — Invalid code
+
+---
+
 ### `POST /api/auth/mfa/disable`
 
 Disable MFA for the current user after verifying one current TOTP code.
@@ -319,7 +352,7 @@ Get the current user's access profile.
 
 **Auth:** Authenticated
 
-**Response `200 OK`:** `UserAccessProfile`. `profileIds` and `profiles` (`[{ "id", "name", "builtIn" }]`) are what the user holds; `roles` (the names of the built-in profiles held) and `permissions` (the union of the profiles plus the two host-level grants) are the effective values, read on every request.
+**Response `200 OK`:** `UserAccessProfile`. `profileIds` and `profiles` (`[{ "id", "name", "builtIn" }]`) are what the user holds; `roles` (the names of the built-in profiles held) and `permissions` (the union of the profiles plus the two host-level grants) are the effective values, read on every request. `isServiceAccount` is `true` for an account the host lists as a [service account](../administration/index.md#service-accounts).
 
 ### `PATCH /api/auth/me`
 
@@ -358,6 +391,30 @@ Change the password of the current user. The current password is verified first 
 - `409` — `code: "no_local_password"`: the account signs in through an external provider
 - `429` — Rate limit reached
 - `501` — The host's authentication service does not support changing the password
+
+### `POST /api/auth/password/forgot`
+
+Send a single-use reset token (30 minutes) to the account with the email or user name, through the host's `IPasswordResetNotifier`. The answer is `202` whether or not the account exists. `404` `password_recovery_not_configured` when the host registers no notifier; `GET /api/auth/status` reports `passwordRecoveryEnabled`. Uses the `lari-auth` rate-limit policy.
+
+**Auth:** Anonymous
+
+**Request body:**
+```json
+{ "tenantId": "default", "identifier": "user@example.com" }
+```
+
+### `POST /api/auth/password/reset`
+
+Set a new password with a reset token. The token works once and dies when the password changes another way. Every session of the user in the tenant ends and no session is returned: the user signs in again, with the second factor when enabled. Uses the `lari-auth` rate-limit policy.
+
+**Auth:** Anonymous
+
+**Request body:**
+```json
+{ "tenantId": "default", "token": "…", "newPassword": "…" }
+```
+
+**Response:** `204`. `400` `code: "password_policy"` (the token is not spent) or `code: "invalid_reset_token"`.
 
 ### `GET /api/auth/me/preferences`
 
@@ -566,6 +623,7 @@ Create and start a new agent run.
   "input": "How much is 123 + 456?",
   "sessionId": "019fb...",
   "useDefaultAgent": false,
+  "allowsUserQuestions": true,
   "fileContents": [
     {
       "fileName": "data.csv",
@@ -573,7 +631,8 @@ Create and start a new agent run.
       "sizeBytes": 123456,
       "lineCount": 842
     }
-  ]
+  ],
+  "mediaIds": ["3f9c0d6a5e1b4c27a8d1e0b9c4f27a61"]
 }
 ```
 
@@ -581,6 +640,8 @@ Create and start a new agent run.
 - The agent must be enabled, in the caller's tenant and runnable by the caller; otherwise the request is a `400` (`A valid agentId or agentName is required.`).
 - `input` has no small cap: up to `Lari:Chat:InlineInputCharacters` (12,000) characters reach the model as typed, a longer message is saved as a file and the model receives a preview, the size and the path (see [Long input as a file](../runtime/long-chat-input.md)), and a message over `Lari:Chat:MaxInputCharacters` (5,000,000) is refused with `413`. It may be empty only when `fileContents` is not.
 - `sessionId` is optional. If omitted, a new session is created. A session owned by another user is refused.
+- `allowsUserQuestions` is optional (`false` by default): set it only when the client can show a question and send the answer, so the agent may call [`ask_user_question`](../runtime/user-questions.md). A new message in a session dismisses a question still open there.
+- `mediaIds` is optional: ids returned by [`POST /api/lari/media/uploads`](#post-apilarimediauploads) (or any other media of the caller in the [user media store](../storage/user-media.md)). At most 4 distinct ids; a repeated id counts once. Every id must belong to the caller and the caller's tenant and be available and not expired; otherwise the whole request is a `400` with `{ "code": "media_not_found" | "media_not_available" | "media_limit_exceeded" | "media_not_configured", "message": ... }` (`media_not_found` is also the answer for another user's id, so ids cannot be probed) and nothing is written. The agent receives a *reference* for each id, never the bytes: `{ mediaId, kind, contentType, sizeBytes, width, height, expiresAt }`, kept on the run (so a resumed run or a delegated child still has it) and listed to a native agent as a short text block after the user's message. The block is stored as its own hidden message (metadata `lari.message_kind` = `media_context`) before the user message, like the recalled-memory block: it is resent as it was when the history is rebuilt, and `GET /api/lari/sessions/{id}/history` does not list it, so the history shows only what the person wrote. A host tool opens the bytes through `IRunMediaReferences` and `IUserMediaStore`. An external CLI agent does not take media: `mediaIds` for one is a `400` `{ "code": "media_not_supported" }`. A message may carry only `mediaIds`, with no `input` and no `fileContents`.
 - `fileContents` is optional. Use `fileId` for files returned by
   `POST /api/fileupload/parse`; the run injects a bounded manifest and the
   agent reads the file with authorized tools. Inline `content` remains
@@ -600,9 +661,11 @@ Create and start a new agent run.
 
 The run executes in the background. Subscribe via SignalR to receive events.
 
+A conversation takes one message at a time. While one of its runs is created, queued, running or waiting for an approval, a new message is refused with `409` `{ "code": "conversation_busy", "message": "...", "runId": "..." }` and nothing is written; follow `runId` or wait for it. A run that waits for an answer to a question does not count, because a new message dismisses the question. A run that has shown no sign of life (heartbeat or event) for 15 minutes does not count either. The check is made again, and the run created, while the conversation is claimed: a lock in the process and, across replicas, the distributed lock service of the host (Redis, `ConnectionStrings:Redis`), held only for that moment and expiring after 30 seconds if the replica dies. When the claim is not granted within 5 seconds, or the lock service fails, the request is refused with `503` `{ "code": "conversation_claim_unavailable", "message": "..." }` and can be repeated. A host without a distributed lock service serialises the requests of one process only.
+
 ### `GET /api/lari/chat/limits`
 
-**Auth:** any signed-in user (the same values for everyone; nothing about the caller). The limits of one chat message, so the composer can show them before the first send (the create-run answer reports only the inline limit, and only after a message was sent). **Response `200 OK`:** `{ "inlineInputCharacters": 12000, "maxInputCharacters": 5000000, "previewCharacters": 1500 }`, the host's `Lari:Chat:InlineInputCharacters` (a longer message is saved as a file and the agent gets a preview), `MaxInputCharacters` (a message or an inline attached text longer than this is refused with `413` and the code `input_too_large`) and `PreviewCharacters` (how much of a saved message the model still sees). `401` without a token. The chat screen reads it once when it mounts.
+**Auth:** any signed-in user (the same values for everyone; nothing about the caller). The limits of one chat message, so the composer can show them before the first send (the create-run answer reports only the inline limit, and only after a message was sent). **Response `200 OK`:** `{ "inlineInputCharacters": 12000, "maxInputCharacters": 5000000, "previewCharacters": 1500, "imageUpload": { "enabled": true, "maxBytes": 10485760, "contentTypes": ["image/png", "image/jpeg", "image/webp"] } }`, the host's `Lari:Chat:InlineInputCharacters` (a longer message is saved as a file and the agent gets a preview), `MaxInputCharacters` (a message or an inline attached text longer than this is refused with `413` and the code `input_too_large`) and `PreviewCharacters` (how much of a saved message the model still sees). `imageUpload` says whether the chat may offer image attachments: `enabled` is true only when the host registered both the user media store and the image sanitizer (otherwise it is `{ "enabled": false, "maxBytes": null, "contentTypes": null }` and the picker keeps the text types), `maxBytes` is `Lari:UserMedia:MaxImageBytes` and `contentTypes` the accepted types. `401` without a token. The chat screen reads it once when it mounts.
 
 **Errors:**
 - `400` — Invalid or missing agent, empty input without attachments, an unknown or foreign `fileId`, or attachments refused by the CLI attachment policy
@@ -611,6 +674,8 @@ The run executes in the background. Subscribe via SignalR to receive events.
 - `503` — The long message could not be saved: `{ "code": "large_input_unavailable", "message": "..." }`. Nothing is left behind and the request can be repeated
 - `403` — Missing permission, or a session owned by another user
 - `404` — Session not found
+- `409` — `code: "conversation_busy"`, see above
+- `503` — `code: "conversation_claim_unavailable"`, see above
 
 A request that is refused after part of it was processed (an unknown attachment, a storage failure) leaves no saved file and no new session behind.
 
@@ -633,11 +698,12 @@ Delegated child runs are **included by default**, each with its parent (`parentR
 | `sort` | string | `created_desc` | `created_desc` (newest), `created_asc` (oldest) or `duration_desc` (longest first; runs that have not ended come last) |
 | `agentId` | guid | none | Runs of one agent, by id |
 | `agentName` | string | none | Runs whose stored agent name is exactly this one (for a deleted agent and for the name box) |
-| `state` | string, repeatable or comma separated | none | `Created`, `Queued`, `Running`, `WaitingForApproval`, `Completed`, `Failed`, `Cancelled`, `TimedOut` |
+| `state` | string, repeatable or comma separated | none | `Created`, `Queued`, `Running`, `WaitingForApproval`, `WaitingForInput`, `Completed`, `Failed`, `Cancelled`, `TimedOut` |
 | `from`, `to` | date-time | none | Created at or after `from` and before `to` (UTC, half-open) |
 | `q` | string | none | Case-insensitive "contains" over the **first 200 characters of the user message** (2 to 100 characters, matched literally: `%`, `_` and `*` are ordinary characters). It does not search outputs, events or the rest of a long message |
 | `sessionId` | string | none | Runs of one chat session |
 | `provider`, `model` | string | none | The model provider and model the run resolved to (exact) |
+| `brandId` | string | none | Runs the host pinned to this brand (exact). Each row carries `brandId`, null when the run had none or started before it was recorded |
 | `includeChildren` | bool | `true` | `false` hides delegated child runs |
 | `count` | string | `none` | `exact` counts the matches up to 10,000 (`capped: true` beyond); `estimate` counts up to 100,000 and is flagged `approximate`; `none` returns no count (a count is a scan). `exact` needs at least one filter: on this own route the caller is already the filter, so a bare `count=exact` counts the caller's own runs; on `GET /api/admin/runs` a bare `count=exact` answers `400 count_requires_filter` |
 
@@ -694,7 +760,7 @@ Request cooperative cancellation of an active run. The owning orchestrator (whic
 different API instance — cancellation requests are stored durably, not held in-process)
 observes the request and stops the run, emitting `RunCancelled` through the normal event
 stream (also when the request arrives while the model is still streaming: the run ends `Cancelled`, never `RunFailed`). For an active run this endpoint does not itself change run state. A run that is
-`WaitingForApproval` has no executing owner to observe the request, so the runtime ends it directly.
+`WaitingForApproval` or `WaitingForInput` has no executing owner to observe the request, so the runtime ends it directly.
 
 **Auth:** Authenticated. Only the run's owner or a holder of `lari.runs.manage_all` may cancel it.
 
@@ -703,7 +769,7 @@ stream (also when the request arrives while the model is still streaming: the ru
 { "message": "Cancellation requested." }
 ```
 
-**Response `200 OK`** (run waiting for approval, cancelled at once): `{ "message": "Run cancelled." }`
+**Response `200 OK`** (run waiting for an approval or an answer, cancelled at once): `{ "message": "Run cancelled." }`
 
 **Errors:**
 - `404` — Run not found, or not accessible to the caller
@@ -721,11 +787,13 @@ Replay the durable event history of a run from `IAgentRunEventStore`. Unlike a S
 | --- | --- | --- | --- |
 | `afterSequence` | long | 0 | Return only events with a higher `sequence`; negative values return `400` |
 
-**Response `200 OK`:** `AgentRunEvent[]` in sequence order (`type`, `message`, `timestamp`, `eventId`, `schemaVersion`, `runId`, `rootRunId`, `parentRunId`, `sourceRunId`, `agentName`, `tenantId`, `sessionId`, `sequence`, `data`). `404` when the run does not exist or is not accessible.
+When a model stream breaks after part of the answer was shown, `RunFailed` carries `data.partialOutput: true`, `data.partialOutputCharacters` and `data.canContinue` (`data.reason` is `stream_interrupted`); the partial text is stored as an assistant message flagged `lari.interrupted`.
+
+**Response `200 OK`:** `AgentRunEvent[]` in sequence order (`type`, `message`, `timestamp`, `eventId`, `schemaVersion`, `runId`, `rootRunId`, `parentRunId`, `sourceRunId`, `agentName`, `tenantId`, `sessionId`, `sequence`, `data`, and, only when set, `finishReason` and `error` with `kind` and `retryable`). `404` when the run does not exist or is not accessible.
 
 The first-level keys of `data` are camelCase on every route that carries events (this one, `GET /api/lari/sessions/{id}/history/events` and the hub), whatever the casing of the code that published the event or of an older stored event (`RunEventWireCasing`); keys inside nested objects (tool arguments, results) are left as stored.
 
-`RunStarted` carries `data.input`, `inputCharacters` and `inputTruncated`, and `RunCompleted` carries the final response as `data.output`, `outputCharacters` and `outputTruncated` (both texts clipped to 4,000 characters; the chat message has the whole answer). A run that ended without a response, and any failed or cancelled run, has no `output`. See [`AgentRunEventType`](../core/agents-and-runs.md#agentruneventtype).
+`RunStarted` carries `data.input`, `inputCharacters` and `inputTruncated`, and `RunCompleted` carries the final response as `data.output`, `outputCharacters` and `outputTruncated` (both texts clipped to 4,000 characters). Do not read `data.output` as the answer: a client that needs the whole text takes it from the chat message or concatenates the `OutputDeltaProduced` messages of the run. `outputTruncated` is also true when the model did not finish the answer (the event's `finishReason` is `length`); only an `outputCharacters` above the length of `output` means the event clipped it. `DelegationCompleted` carries `data.cutOff`, true when the delegated agent's answer was cut at its output limit (the parent's answer may then be incomplete; the chat says so). A run whose model reached the limit before writing any text fails with `data.reason` `output_limit_reached`, which is not retryable unchanged. A run that ended without a response, and any failed or cancelled run, has no `output`. See [`AgentRunEventType`](../core/agents-and-runs.md#agentruneventtype).
 
 A hook's execution appears as `HookStarted` and `HookCompleted` or `HookFailed` events (`data`: `hookName`, `scope`, `triggerEventType`, `actionType`, `target`, and on the end event `durationMs`, `outcome` and, for a failure, a short redacted `error`). They follow the event that triggered the hook, so a hook of `RunCompleted` reports after the terminal event: the stored history has them, a live subscriber that stops at the terminal event may not. They never carry command text or tool arguments. See [Hook run events](../runtime/hooks-and-placeholders.md#hook-run-events).
 
@@ -755,7 +823,7 @@ who holds `lari.system.configure` adds it to the user). A caller without it gets
 
 ### `GET /api/admin/runs`
 
-The same filters, sort, paging, count modes, errors and row fields as [`GET /api/lari/runs`](#get-apilariruns), plus the query parameter `userId` (the runs of one user), and every row carries its `owner` (`id`, display `name`, `deleted` when the account no longer exists).
+The same filters, sort, paging, count modes, errors and row fields as [`GET /api/lari/runs`](#get-apilariruns), plus the query parameter `userId` (the runs of one user). Every row carries `heartbeatOverdue` (also on `GET /api/lari/runs`), true when a `Running` run's server has not reported for 3 minutes, and every row carries its `owner` (`id`, display `name`, `deleted` when the account no longer exists).
 
 Every successful list request writes **one** security audit entry, `RunHistoryListed` (identifier `runs-history`, the administrator as the user, a detail like `{"filters":["q","agentName"],"returned":50}`): the names of the filters that were set and how many runs came back, never the runs or the filter values. An audit store that fails fails the request.
 
@@ -772,7 +840,7 @@ One cheap call that fills the filter controls: the agents and the users seen in 
 {
   "agents": [ { "id": "3f2a9c1d-...", "name": "Billing agent", "deleted": false, "shortId": "3f2a9c1d", "runs": 120 } ],
   "users": [ { "id": "u-1", "name": "Ana Souza", "deleted": false, "runs": 80 } ],
-  "states": ["Created", "Queued", "Running", "WaitingForApproval", "Completed", "Failed", "Cancelled", "TimedOut"],
+  "states": ["Created", "Queued", "Running", "WaitingForApproval", "Completed", "Failed", "Cancelled", "TimedOut", "WaitingForInput"],
   "truncated": false, "agentsTruncated": false, "usersTruncated": false,
   "from": "2026-10-27T12:00:00Z", "to": null
 }
@@ -780,11 +848,45 @@ One cheap call that fills the filter controls: the agents and the users seen in 
 
 Each list holds the top 100 by run count; `truncated` is true when more exist. An agent is labelled by the same rule as in the run list (current name, else the stored name with `deleted: true`, else `name: null`).
 
+## Work plans (`/api/lari/plans`)
+
+Needs a plan store (`AddLariPlanInMemoryStores` or a durable one); without it every route answers `501 plans_not_enabled`. Creating also needs a registered planner (`501 planner_unavailable`). See [work plans](../runtime/plans.md).
+
+Every route needs `lari.plans.read`. A caller sees their own plans; other users' plans of the tenant need `lari.runs.read_all`, and changing them `lari.runs.manage_all`. A plan the caller may not see answers `404`.
+
+| Route | Permission | Body |
+| --- | --- | --- |
+| `GET /api/lari/plans?status=&owner=&page=&pageSize=` | read | `owner` is a user id or `all` |
+| `GET /api/lari/plans/{id}` | read | |
+| `GET /api/lari/plans/{id}/events?after={sequence}` | read | |
+| `POST /api/lari/plans` | manage and `lari.runs.execute` | `{ goal, title?, plannerAgentId?, sessionId?, limits? }`; `201` |
+| `POST /api/lari/plans/{id}/approve` | `lari.plans.approve` | `{ version }` |
+| `POST /api/lari/plans/{id}/reject` | `lari.plans.approve` | `{ version, reason }` |
+| `POST /api/lari/plans/{id}/pause` | manage | `{ mode: "drain" \| "now", expectedVersion? }` |
+| `POST /api/lari/plans/{id}/resume` | manage | `{ expectedVersion? }` |
+| `POST /api/lari/plans/{id}/cancel` | manage | `{ reason?, expectedVersion? }`, or no body |
+| `PATCH /api/lari/plans/{id}` | manage | `{ expectedVersion, ops[] }` |
+| `POST /api/lari/plans/{id}/tasks/{taskId}/retry` | manage | `{ changes?, fromSequence?, expectedVersion? }` |
+| `POST /api/lari/plans/{id}/tasks/{taskId}/complete` | manage | `{ reason, summary?, expectedVersion? }` |
+| `POST /api/lari/plans/{id}/tasks/{taskId}/skip` | manage | `{ reason, expectedVersion? }` |
+| `POST /api/lari/plans/{id}/tasks/{taskId}/verify` | the named checker | `{ decision: "approve" \| "reject", reason?, expectedVersion? }` |
+| `GET`, `PUT /api/lari/settings/plans` | `lari.plans.settings` | `PUT`: `{ defaults, approvalMode, version }` |
+
+`ops[].op` is `add_task`, `edit_task`, `split_task`, `reassign`, `skip_task`, `set_dependencies` or `set_limits`. A change to an approved plan that adds or changes work, or raises its cost or duration, waits for a new approval unless the caller holds `lari.plans.approve`.
+
+Errors: `409` with `currentVersion` on a version conflict or an illegal state; `422` with `{ code, message, problems: [{ code, message, taskId }] }`; `403` with the missing `permission`.
+
+A list item and `plan` in the detail hold `id`, `title`, `goal`, `status`, `version`, `pausedReason`, `statusReason`, `ownerUserId`, the dates, `spentUsd`, `estimatedUsd`, `maxPlanCostUsd`, `taskCount`, `doneCount` and `attentionTasks`. The list is `{ items, page, pageSize, total, hasMore }`. The detail adds `limits`, `approvalMode`, `tasks` (with the assignee's `name`, `writeTools`, `doneWhen`, `attempts`, `outputs`, `needsHumanCheck`, `canVerify`), `problems`, `finalReport`, `canManage` and `canApprove`. Durations are strings such as `"1.00:00:00"`.
+
+The run hub (`/hubs/lari/runs`) sends `PlanUpdated { planId, version, changedTaskIds }` to the plan owner's connections when `AddLariPlanHubEvents` is registered; read the plan again.
+
 ## Sessions (`/api/lari/sessions`)
 
 ### `GET /api/lari/sessions`
 
-List sessions for the current user.
+List sessions for the current user: the pinned ones first, then the others, each group newest first. Archived sessions are left out; `archived=true` lists only them. Each item carries `pinnedAt` and `archivedAt` (null when not set).
+
+**Query (all optional):** `limit` is 1 to 500 (default 100); `cursor` is the opaque `X-Lari-Next-Cursor` of the previous page (a page by `(createdAt, id)`, so no session is skipped or repeated while sessions are created); `offset` skips that many sessions, from 0 to 10000, and cannot be combined with `cursor`. The response headers `X-Lari-Has-More` (`true` or `false`), `X-Lari-Next-Cursor` and `X-Lari-Next-Offset` (when more exist) say whether the list goes on and where the next page starts. A `cursor` that this API did not issue gives `400`.
 
 **Auth:** Authenticated
 
@@ -810,22 +912,32 @@ Create a new empty session.
 
 ### `PATCH /api/lari/sessions/{id}`
 
-Rename a conversation. Only the title changes: the messages, the usage and cost totals, the default agent and the metadata are kept, and a rename that races a running turn cannot overwrite its usage (the stores set the title atomically). Like the other session routes it writes no security audit record.
+Rename, pin or archive a conversation. A rename changes only the title: the messages, the usage and cost totals, the default agent and the metadata are kept, and a rename that races a running turn cannot overwrite its usage (the stores set the title atomically). Like the other session routes it writes no security audit record.
 
 **Auth:** Authenticated. The session must belong to the caller's tenant and user (ownerless legacy sessions are also renamable within their tenant). `404` otherwise, for an unknown id too.
 
 **Request body:**
 ```json
-{ "title": "Quarterly budget review" }
+{ "title": "Quarterly budget review", "pinned": true }
 ```
 
-`title` is trimmed and must have 1 to 120 characters. A missing, empty or blank title is refused with `400` and `{ "message": "The conversation name cannot be blank." }`, and a longer one with `400` and `{ "message": "The conversation name can have at most 120 characters." }`; nothing changes.
+Every member is optional, and at least one is required. `pinned` and `archived` are booleans: archiving unpins, pinning unarchives, and asking for both at once is `400`.
+
+`title` is trimmed and must have 1 to 120 characters. An empty or blank title, or a body that changes nothing, is refused with `400` and `{ "message": "The conversation name cannot be blank." }`, and a longer one with `400` and `{ "message": "The conversation name can have at most 120 characters." }`; nothing changes.
 
 **Response `200 OK`:** the updated `ChatSession`. `400` for a refused title, `404` as above.
 
+### `PUT /api/lari/sessions/{id}/runs/{runId}/feedback`
+
+Rate the answer a run gave in the conversation. Body: `{ "rating": "up" }`, `"down"`, or `null` to remove the rating. The history returns it as `feedback` on the assistant messages of that run.
+
+**Auth:** Authenticated owner of the session. **Response:** `204`; `400` for another value; `404` when the session is not yours or the run is not one of it; `409` when the session already has 500 rated answers.
+
 ### `GET /api/lari/sessions/{id}/history`
 
-Get message history for a session. Only `user` messages with text and `assistant` messages with text or structured content (a pending tool call must survive a browser reload) are returned.
+Get message history for a session. Only `user` messages with text and `assistant` messages with text, structured content (a pending tool call must survive a browser reload) or media parts (a result a host module published) are returned.
+
+**Query (all optional):** `after={cursor}` returns only the messages whose `sequence` is greater than the cursor (an integer 0 or more), oldest first, which is how a client polls; `before={cursor}` returns the newest messages whose `sequence` is less than the cursor (1 or more), oldest first, which is how a client loads older messages (not together with `after`); `limit` is 1 to 200 (default 200 with `after`; otherwise the newest 50). A bad cursor or limit is `400`. The response headers `X-Lari-Has-More` (`true` when the page leaves messages out) and `X-Lari-Next-Before` (the cursor for the previous page, when older messages exist) say what the page does not hold; the body is unchanged.
 
 **Auth:** Authenticated. The session must belong to the caller's tenant and user; ownerless legacy sessions are also visible within their tenant. `404` otherwise.
 
@@ -851,7 +963,7 @@ Get message history for a session. Only `user` messages with text and `assistant
 ]
 ```
 
-`runId` links a turn to its run so a client can load that run's trace. `attachments` lists the files of a user turn (`fileName`, `fileId`, `sizeBytes`, `lineCount`, `contentType`).
+`runId` links a turn to its run so a client can load that run's trace. `attachments` lists the files of a user turn (`fileName`, `fileId`, `sizeBytes`, `lineCount`, `contentType`). `sequence` is the message's cursor in its conversation (assigned by the store, increasing, **not** necessarily contiguous: use it as an order, never as a count). A message a host module published outside a run also has `correlationId` (the job id). That message, and a user turn with attached media, has `mediaParts`, an array of `{ mediaId, kind, contentType, sizeBytes, fileName?, width?, height?, durationSeconds?, posterMediaId?, expiresAt, state }` (lower-case `kind` and `state`, never bytes); each is `null` where it does not apply. The rest of the message metadata is not exposed. See [Publishing into a conversation](../runtime/conversation-publisher.md).
 
 A user turn that was too long for the model and was saved as a file has a `largeInput` object, and its `content` is only the preview (the first `Lari:Chat:PreviewCharacters` characters), never the full text:
 
@@ -872,6 +984,18 @@ The text of a message saved as a file: what the user wrote, with line endings no
 
 Saved messages are removed with the conversation (`DELETE /api/lari/sessions/{id}`) and expire `Lari:Chat:LargeInputRetention` (30 days) after the session was last used.
 
+### `POST /api/lari/sessions/{id}/history/discard`
+
+Discards the end of a conversation so that it can be asked again or changed. It cannot be undone.
+
+**Auth:** Authenticated, same ownership rule as the history route.
+
+**Body:** exactly one of `{ "messageId": "..." }` (a message of the history) or `{ "runId": "..." }`. A user message or a run discards its whole turn and everything after it. An answer discards everything after the question it answers, which is kept.
+
+The messages go together with the records of their runs (events, steps, checkpoints, artifact records and delegated child runs), their saved long messages, their ratings, the skills they activated and any CLI session state. The usage ledger, the usage totals of the session, uploaded files and media stay. Each discard is recorded in the security audit (`ConversationHistoryDiscarded`, counts only).
+
+**Response `200 OK`:** `{ "messages": 3, "runs": 1 }`. `400` without exactly one id; `404` when the conversation is not the caller's or holds no such message or run; `409` (`conversation_busy`) while a run of it is working; `501` when the message store of the host cannot delete messages; `503` (`conversation_claim_unavailable`) when the conversation could not be reserved.
+
 ### `GET /api/lari/sessions/{id}/history/events`
 
 Every `AgentRunEvent` of every run in the session, from the durable event store, in one bounded request. The shared frontend folds it through the same reducer as live SignalR events so a reloaded conversation shows the same tool-call and delegation detail.
@@ -882,9 +1006,17 @@ Every `AgentRunEvent` of every run in the session, from the durable event store,
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `limit` | int | 5000 | 1–5000; other values return `400` |
+| `limit` | int | 5000 | 1–20000; other values return `400` |
 
-**Response `200 OK`:** `AgentRunEvent[]`. `404` when the session is not accessible.
+**Response `200 OK`:** `AgentRunEvent[]`: the newest `limit` events, oldest of them first, so a long conversation shows its end. The header `X-Lari-Truncated` is `true` when older events exist than the ones returned. `404` when the session is not accessible.
+
+### `GET /api/lari/sessions/{id}/active-run`
+
+The run that is answering the conversation right now, so that a client that was reloaded, or opened later, can follow it with `SubscribeRun`.
+
+**Auth:** Authenticated, same ownership rule as the history route.
+
+**Response `200 OK`:** `{ "runId": "...", "state": "Running", "input": "...", "createdAt": "..." }`, where `input` is the preview of what was asked (empty when there is none). **`204`** when no run is created, queued or running (a run that waits for a person shows in the history). `404` when the session is not accessible.
 
 ### `DELETE /api/lari/sessions/{id}`
 
@@ -896,11 +1028,61 @@ Delete a session and its messages. When the session had an external CLI session 
 
 ---
 
+## User media (`/api/lari/media`)
+
+The caller's own files in the [user media store](../storage/user-media.md): attached images and media a host module produced for the user. They live in the provider of the `user-media` storage usage and expire (`Lari:UserMedia:RetentionDays`, default 7). Every route needs a signed-in caller with a tenant claim, except the token route. Media of another user or tenant is indistinguishable from a missing id: `404` with `{ "code": "user_media_not_found" }`. No role reads another user's content. When the host did not register the store, every route answers `404` with `{ "code": "user_media_not_configured" }`. The bytes are put in the store by host code (`IUserMediaStore.PutAsync`) or, for an image the user attaches in chat, by the upload route below.
+
+### `POST /api/lari/media/uploads`
+
+**Auth:** signed-in caller with a tenant claim. **Rate limit:** `lari-media-upload` policy (see [Rate Limiting](#rate-limiting)).
+
+Multipart form with one file (any field name). Attaches an image for a chat message. The type is decided by the **bytes only** (PNG, JPEG or WebP signature); the file name, its extension and the client `Content-Type` are never used, so a `.png` that is not an image is refused. The image is checked, then re-encoded, so metadata (EXIF, GPS, text chunks) and anything appended after the image are gone, and the re-encoded bytes are what is stored (source `chat-upload`). A JPEG is turned upright by its orientation tag before the tag is dropped.
+
+Checks, in order, all before any decoding of the pixels and before anything is stored:
+
+| Check | Limit | Refusal |
+| --- | --- | --- |
+| Size | `Lari:UserMedia:MaxImageBytes` (default 10 MB), also checked while the body is read | `413` `{ "code": "image_too_large", "maxBytes" }` |
+| Type | magic bytes of PNG, JPEG, WebP | `415` `{ "code": "image_type_not_supported" }` |
+| Structure | well-formed headers; no bytes after the end of the image (after `IEND`, after the JPEG end marker, beyond the RIFF size) | `400` `{ "code": "image_malformed" }` |
+| Animation | animated PNG (`acTL`), animated WebP (`ANIM`/`ANMF` or the animation flag) | `400` `{ "code": "image_animated" }` |
+| Dimensions | shorter side at least 256 px, longer side at most 4096 px | `400` `{ "code": "image_dimensions", "minShortSide": 256, "maxLongSide": 4096 }` |
+
+**Response `200 OK`:** `{ "mediaId", "kind": "image", "contentType": "image/png" | "image/jpeg" | "image/webp", "sizeBytes", "width", "height", "expiresAt" }`, where the content type, size and dimensions are those of the stored (re-encoded) image. A PNG and a WebP keep their format; a JPEG stays a JPEG. `413` `{ "code": "user_media_quota_exceeded", "limit", "max", "current" }` when the user is over the item or byte quota (nothing is stored). `404` `{ "code": "user_media_not_configured" }` when the host has no media store, and `501` `{ "code": "image_upload_not_configured" }` when it has the store but no image sanitizer (the chat then does not offer images: see `imageUpload` in [`GET /api/lari/chat/limits`](#get-apilarichatlimits)). `400` `{ "code": "image_one_file" }` unless the form has exactly one non-empty file, `400` `image_trailing_data` for bytes after the end of the picture, and `415` when the body is not `multipart/form-data`. `429` when rate limited. The media is bound to the caller and tenant, not to a conversation, and it expires like any user media (default 7 days). `POST /api/fileupload/parse` does not change: it stays for documents and never receives images.
+
+### `GET /api/admin/media` and `DELETE /api/admin/media/{mediaId}`
+
+Policy `lari.media.manage_all`. With `userId` (required) the list returns the metadata of that user's media, never the content or the storage key; the delete removes one item (`204`, or `404`). Both are written to the security audit (the delete before it runs); without a security audit store the answer is `409` `audit_required`.
+
+### `GET /api/lari/media`
+
+The caller's media metadata, newest first, in every state: `[ { "mediaId", "contentType", "sizeBytes", "width", "height", "sha256", "source", "createdAt", "expiresAt", "state", "sessionId", "correlationId" } ]`; `width` and `height` are present for an image that was stored with its size (the upload route does) and `null` otherwise with `state` `available`, `expired` (also reported once `expiresAt` has passed, before the sweeper runs) or `deleted`. Never the bytes and never the storage key.
+
+### `GET /api/lari/media/{mediaId}/content`
+
+The bytes. Query `disposition=inline|attachment` (default `inline`; `400` `invalid_disposition` otherwise). A single `Range: bytes=...` gives `206` with `Content-Range`; a range that does not overlap the media gives `416` with `Content-Range: bytes */{size}`; a header with another unit, several ranges or a malformed value is ignored. The response carries `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, `Content-Security-Policy: sandbox; default-src 'none'`, `Referrer-Policy: no-referrer` and `Accept-Ranges: bytes`, and a `Content-Disposition` whose file name is the media id with an extension from the content type. `410` with `user_media_expired` or `user_media_deleted` for the owner's own media that is no longer readable.
+
+### `POST /api/lari/media/{mediaId}/access`
+
+A short access for elements that cannot send an `Authorization` header (`<video src>`, `<img src>`). Optional body `{ "disposition": "inline|attachment", "ttlSeconds": 300 }` (the default is `Lari:UserMedia:AccessTtlSeconds`; the access never outlives the media). **Response `200`:** `{ "mode": "signed-url" | "host-token", "url", "expiresAt", "disposition" }`. `signed-url` is the provider's own URL (S3, Azure Blob, GCS with a signing key); `host-token` is a relative URL of `GET /api/lari/media/{mediaId}/shared?token=...`. Issued only after the owner check: `404` for another user's media, `410` once expired or deleted, `503` `user_media_access_unavailable` when the provider cannot sign and the host has no token protector.
+
+### `GET /api/lari/media/{mediaId}/shared?token=...`
+
+**Auth:** none; the token replaces the bearer header. Same delivery, `Range` and headers as `content`. The token is sealed with ASP.NET data protection and names the tenant, owner, media id and disposition; it is not strictly single-use because a video element sends several `Range` requests to one URL, and every request re-checks the record. Any bad, foreign, tampered or expired token answers `404` `user_media_not_found`; media deleted or expired after the token was issued answers `410`.
+
+### `DELETE /api/lari/media/{mediaId}`
+
+Deletes the bytes at once (the owner only). **Response `204 No Content`**, or `404` for media that is not the caller's or is already gone. A tombstone stays in the index for 30 days.
+
+A put over the owner's quota (`Lari:UserMedia:MaxItemsPerUser`, `MaxBytesPerUser`) throws `UserMediaQuotaExceededException`, which the host answers `413` with `{ "code": "user_media_quota_exceeded", "limit": "items|bytes", "max", "current" }`.
+
+---
+
 ## Approvals (`/api/lari/runs/{runId}/approvals`)
 
 ### `POST /api/lari/runs/{runId}/approvals/{toolCallId}/approve`
 
-Approve a pending tool call and start the run continuation in the background. Approving a call whose live descriptor is `Privileged` (or whose descriptor no longer resolves) additionally needs `lari.tools.privileged` (`PrivilegedApprovalPolicy`; the built-in Administrator and Operator profiles hold it); rejecting does not. The decision is written to the security audit trail (`ToolApprovalGranted`).
+Approve a pending tool call and start the run continuation in the background. `runId` may be the root run of a delegated specialist that asked for the approval (the same holds for reject and resume). The optional body `{ "values": { ... } }` carries the statements a tool requires ([approval statements](../runtime/tool-approval-attestation.md)); a missing or invalid one answers `400` with `code: "approval_attestation_required"` and an `errors` list. Another person's call needs every permission the tool asks of a caller; the Administrator role counts for them as it does when the tool runs in the administrator's own chat, except for grant-restricted permissions and narrowed access tokens. Approving a call whose live descriptor is `Privileged` (or whose descriptor no longer resolves) additionally needs `lari.tools.privileged` (`PrivilegedApprovalPolicy`; the built-in Administrator and Operator profiles hold it); rejecting does not. The decision is written to the security audit trail (`ToolApprovalGranted`).
 
 **Auth:** Authenticated — must be the run's owner or hold `lari.runs.manage_all` (`404` when the run is not accessible, `403` when a privileged approval lacks the permission)
 
@@ -912,6 +1094,13 @@ Approve a pending tool call and start the run continuation in the background. Ap
 `400` for a blank tool call id or a decision the runtime refuses, `409` when the run is not waiting for that call.
 
 For a [CLI agent](../runtime/cli-agents.md#durable-approvals) run that paused for a typed workspace operation, `toolCallId` is the id of the CLI approval (the `toolCallId` of its `ApprovalRequested` event). The decision is recorded on the approval and on the run, and the continuation is a new CLI attempt on the same run; it makes no difference to the response. An approval that expired while the run waited ends the run `Failed` and answers `409`.
+
+Approving another person's call also needs the permissions its tool requires (`403`), an approval whose target no longer exists is refused with `409`
+`approval_target_missing` (reject it instead), and a refused own-approval code answers `403` with a `message` saying why.
+
+#### Sole approver
+
+A person cannot approve their own privileged call, unless nobody else in the tenant could: they are the only active user holding `lari.tools.privileged`, they have an authenticator enrolled and the tenant is not listed in `ToolApprovalOptions.SecondPersonTenants`. The body then also takes `code` (the current authenticator code) and `reason`. A code works once, and five wrong ones lock the person out for 15 minutes. Personal access tokens cannot use it. `GET /api/lari/approvals/sole-approver` returns `{ "canSelfApproveWithCode": true|false }`, and a background action follows the same rule. When the host names a backup approver for the tenant (`Lari:ToolApprovals:BackupApprovers:<tenant>`), a paused call or background action of that sole approver waits for the backup instead. The backup lists both with `GET /api/lari/approvals/backup` (a background item has `kind: "background"` and `actionId`), approves with `code` and `reason` at `POST /api/lari/approvals/backup/{runId}/{toolCallId}/approve` or `POST /api/lari/approvals/backup/background/{actionId}/approve`, and denies at the matching `/reject` (a background action needs `{ "reason": "..." }`). Anyone else, a personal or narrowed token and an expired action get `404`; CLI requests are not listed.
 
 ### `POST /api/lari/runs/{runId}/approvals/{toolCallId}/reject`
 
@@ -941,6 +1130,22 @@ Resume a run that is waiting for approval. Events are published via `IRunEventBu
 ```
 
 `409` with `{ "message": "Run is not waiting for approval." }` when the run is in any other state.
+
+---
+
+## User questions (`/api/lari/runs/{runId}/questions`)
+
+Answers to the questions of [`ask_user_question`](../runtime/user-questions.md). `runId` is the run that asked or its root run.
+
+**Auth:** only the user who owns the run. A run of another user or tenant answers `404`, also to a holder of `lari.runs.manage_all`.
+
+### `POST /api/lari/runs/{runId}/questions/{toolCallId}/answer`
+
+Body `{ "answers": [ { "selected": ["..."], "other": null } ] }`, one per question in the order asked. The run is resumed in the background. **`200`** `{ "message" }`, `400` with `message` and `errors` when the answers do not fit the questions, `404`, `409` when the call is no longer waiting for an answer (answered, expired or ended).
+
+### `POST /api/lari/runs/{runId}/questions/{toolCallId}/dismiss`
+
+No body. Skips the question, so the agent continues without an answer. Same status codes.
 
 ---
 
@@ -991,11 +1196,11 @@ A read-only, cross-run view for the Approvals screen. It adds **no decision path
 
 ### `GET /api/lari/approvals/pending`
 
-Query: `agentId`, `tool` (name contains), `risk` (`ReadOnly`, `Write`, `Destructive`, `Privileged`), `limit` (1 to 100, default 25), `offset`. The newest 500 waiting runs are scanned and listed oldest first. **Response:** `{ "total", "truncated", "limit", "offset", "items": [{ "runId", "rootRunId", "sessionId", "agentId", "agentName", "toolCallId", "toolName", "risk", "kind", "argumentsSummary", "requestedBy", "requestedAt", "expiresAt", "requiresPrivilege", "canApprove" }] }`. `canApprove` is false for a privileged call when the caller lacks `lari.tools.privileged` or is the user who started the run (the runtime refuses a privileged call decided by its requester with `409`). `kind` is `tool` (a model tool call) or `cli` (an operation an external CLI agent asked to run; its `toolCallId` is the approval id and `expiresAt` is set; deciding it through the run endpoints resumes the run with a new attempt, exactly as `POST /api/lari/cli-approvals/{id}/approve` does for a waiting run). `argumentsSummary` is one line of `name=value`: values of fields whose name looks sensitive (password, secret, token, api key, authorization, credential, private key, cookie, bearer, signature) are `***`, long values and nested documents are cut, and the whole line is at most 400 characters; a CLI operation shows its summary, never arguments. Tool-call approvals have no expiry (`expiresAt` is `null`).
+Query: `agentId`, `tool` (name contains), `risk` (`ReadOnly`, `Write`, `Destructive`, `Privileged`), `limit` (1 to 100, default 25), `offset` (0 to 10,000). The newest 500 waiting runs are scanned and listed oldest first. **Response:** `{ "total", "truncated", "limit", "offset", "items": [{ "runId", "rootRunId", "sessionId", "agentId", "agentName", "toolCallId", "toolName", "risk", "kind", "argumentsSummary", "requestedBy", "requestedAt", "expiresAt", "requiresPrivilege", "canApprove" }] }`. `canApprove` is false for a privileged call when the caller lacks `lari.tools.privileged` or is the user who started the run (the runtime refuses an approval of a privileged call by its requester with `409`; the requester can reject it). `kind` is `tool` (a model tool call) or `cli` (an operation an external CLI agent asked to run; its `toolCallId` is the approval id and `expiresAt` is set; deciding it through the run endpoints resumes the run with a new attempt, exactly as `POST /api/lari/cli-approvals/{id}/approve` does for a waiting run). Each item of a tool call also has `arguments`, `argumentsTruncated` and `argumentsTruncatedFields`: the arguments object the tool will receive, redacted (values of sensitive-looking fields are `***` at any depth, credentials inside text are replaced) and bounded (a string value is cut to 16,384 characters, all string values to 65,536 characters; a cut value ends with `…[truncated]` and its path, such as `sections[2].body`, is listed in `argumentsTruncatedFields`). It is returned only to the callers this endpoint already serves (the owner of the run, or an administrator of the tenant; another tenant's run is never listed), and it is `null` for a `cli` item, for a tool that sets `HideApprovalArguments`, for a tool the registry no longer resolves and for arguments that are not a JSON object. Decided calls in the history keep the summary only. `argumentsSummary` is one line of `name=value`: values of fields whose name looks sensitive (password, secret, token, api key, authorization, credential, private key, cookie, bearer, signature) are `***`, long values and nested documents are cut, and the whole line is at most 400 characters; a CLI operation shows its summary, never arguments. Tool-call approvals have no expiry (`expiresAt` is `null`).
 
 ### `GET /api/lari/approvals/history`
 
-Query: `decision` (`approved` or `rejected`), `agentId`, `tool`, `decidedBy` (administrators only), `from`, `to`, `limit`, `offset`. Read from the security audit trail (`ToolApprovalGranted` and `ToolApprovalRejected`), newest 200 decisions; an administrator sees every decision of the tenant, any other user their own. **Response:** `{ "total", "truncated", "items": [{ "runId", "sessionId", "agentId", "agentName", "toolCallId", "toolName", "risk", "argumentsSummary", "requestedBy", "decision", "decidedBy", "decidedAt", "reason" }] }`. The `toolName` and `risk` are the ones the decision recorded in the audit entry (`Run {id}: tool call {callId} approved. Tool: {name} Risk: {risk}.`, the name without whitespace and at most 128 characters, the risk `Unknown` when the tool had no descriptor), so they stay when the run is gone and the `tool` filter needs no run lookup; an entry written before they were recorded has `null` for both. The `argumentsSummary` is still read from the run's `ApprovalRequested` event, so it is `null` when the run or its events no longer exist, and `sessionId` comes from the run (the chat opens on it at `/chat/{sessionId}`). A rejection's `reason` is recorded after the tool and risk (`... Reason: ...`, at most 500 characters).
+Query: `decision` (`approved` or `rejected`), `agentId`, `tool`, `decidedBy` (administrators only), `from`, `to`, `limit`, `offset` (0 to 10,000). Read from the security audit trail (`ToolApprovalGranted` and `ToolApprovalRejected`), newest 1,000 decisions (the response says `truncated` when older ones exist); an administrator sees every decision of the tenant, any other user their own. **Response:** `{ "total", "truncated", "items": [{ "runId", "sessionId", "agentId", "agentName", "toolCallId", "toolName", "risk", "argumentsSummary", "requestedBy", "decision", "decidedBy", "decidedAt", "reason" }] }`. The `toolName` and `risk` are the ones the decision recorded in the audit entry (`Run {id}: tool call {callId} approved. Tool: {name} Risk: {risk}.`, the name without whitespace and at most 128 characters, the risk `Unknown` when the tool had no descriptor), so they stay when the run is gone and the `tool` filter needs no run lookup; an entry written before they were recorded has `null` for both. The `argumentsSummary` is still read from the run's `ApprovalRequested` event, so it is `null` when the run or its events no longer exist, and `sessionId` comes from the run (the chat opens on it at `/chat/{sessionId}`). A rejection's `reason` is recorded after the tool and risk (`... Reason: ...`, at most 500 characters).
 
 ---
 
@@ -1005,9 +1210,9 @@ The durable actions of tools declared `ExecutionMode = Background` (see [Backgro
 
 ### `GET /api/lari/approvals/background`
 
-Query: `view` (`pending` lists `PendingApproval`, `history` every other status), `status` (one or several names separated by commas: `PendingApproval`, `Approved`, `Running`, `Succeeded`, `Failed`, `Rejected`, `Expired`, `Cancelled`; it overrides `view`), `tool` (name contains), `agentId`, `limit` (1 to 100, default 25), `offset`. Newest first. A value that is not valid is `400`. **Response:** `{ "items": [ActionDto], "hasMore", "limit", "offset" }`.
+Query: `view` (`pending` lists `PendingApproval`, `history` every other status), `status` (one or several names separated by commas: `PendingApproval`, `Approved`, `Running`, `Succeeded`, `Failed`, `Rejected`, `Expired`, `Cancelled`; it overrides `view`), `tool` (name contains), `agentId`, `limit` (1 to 100, default 25), `offset` (0 to 10,000). Newest first. A value that is not valid is `400`. **Response:** `{ "items": [ActionDto], "hasMore", "limit", "offset" }`.
 
-`ActionDto`: `id` (`bga_` and 22 characters), `kind` (`"background"`), `status`, `toolName`, `risk`, `annotation`, `argumentsSummary` (one line of `name=value` with sensitive values `***`, at most 400 characters), `agentId`, `agentName`, `runId`, `rootRunId`, `sessionId`, `requestedBy`, `requestedAt`, `expiresAt`, `requiresApproval`, `decidedBy`, `decidedAt`, `decisionReason`, `startedAt`, `finishedAt`, `attempts`, `result` (redacted, at most `MaxResultCharacters`), `resultTruncated`, `resultReference` (a tool-output file path when the output was large), `error`, `errorCode`, `requiresPrivilege`, `canApprove` (pending and the caller may approve it) and `canCancel` (pending, or approved and not started). The full arguments are never returned.
+`ActionDto`: `id` (`bga_` and 22 characters), `kind` (`"background"`), `status`, `toolName`, `risk`, `annotation`, `argumentsSummary` (one line of `name=value` with sensitive values `***`, at most 400 characters), `agentId`, `agentName`, `runId`, `rootRunId`, `sessionId`, `requestedBy`, `requestedAt`, `expiresAt`, `requiresApproval`, `decidedBy`, `decidedAt`, `decisionReason`, `startedAt`, `finishedAt`, `attempts`, `result` (redacted, at most `MaxResultCharacters`), `resultTruncated`, `resultReference` (a tool-output file path when the output was large), `error`, `errorCode`, `requiresPrivilege`, `canApprove` (pending and the caller may approve it) and `canCancel` (pending, or approved and not started). While the action is pending, `arguments` (the redacted arguments object the tool will receive, with `argumentsTruncated` and `argumentsTruncatedFields`, as in [`GET /api/lari/approvals/pending`](#get-apilariapprovalspending)) is returned in the list and on the one action, to the same callers that may see the action; it is `null` once the action is decided, when the tool sets `HideApprovalArguments` or when the arguments cannot be read. The stored arguments are never returned unredacted.
 
 ### `GET /api/lari/approvals/background/{actionId}`
 
@@ -1029,11 +1234,11 @@ Optional body `{ "reason": "..." }`. Moves `PendingApproval` or `Approved`-not-s
 
 ## User Memories (`/api/lari/memories`)
 
-Lists and erases the long-term memories of a user. Every user may act on their own memories; an administrator may act on any user of the tenant with `?userId=`. A non-administrator who names another user receives `403`. The routes answer `404` when no `IMemoryService` is registered.
+Lists and erases the long-term memories of a user. Every user may act on their own memories; an administrator may act on any user of the tenant with `?userId=`. A non-administrator who names another user receives `403`. Listing or erasing the memories of another user is recorded in the security audit (`MemoriesListedByOther`, `MemoriesErasedByOther`: who did it, which user, and the ids or the count, never the text), and so is a search of the administrator browse (`MemoriesBrowsed`: who, the user it was narrowed to or `*`, and the names of the filters, never the searched text). The routes answer `404` when no `IMemoryService` is registered.
 
 ### `GET /api/lari/memories`, `GET /api/lari/memories?userId={id}`
 
-Lists live memories as `[{ "id", "excerpt", "createdAt", "sessionId", "runId", "category", "tiers" }]`, newest first. The excerpt is the audit excerpt, not the full memory content.
+Lists live memories as `[{ "id", "excerpt", "createdAt", "sessionId", "runId", "category", "tiers" }]`, newest first. The `excerpt` is the audit copy of the memory text, kept up to 4,000 characters (the longest a memory can be), so it holds the whole memory; the filter by text searches all of it.
 
 ### `DELETE /api/lari/memories`, `DELETE /api/lari/memories?userId={id}`
 
@@ -1041,7 +1246,7 @@ Deletes every live memory of the user from every memory backend. **Response `200
 
 ### `GET /api/lari/memories/browse` (administrators only)
 
-Query: `userId`, `agentId`, `sessionId`, `runId`, `category` (the category the memory was saved with, case-insensitive), `tier` (`FullText`, `Vector` or `Graph`; `400` for another value), `q` (case-insensitive text in the excerpt), `from`, `to`, `limit` (1 to 100, default 25), `offset`. Lists the live memories of every user of the tenant, newest first, from the newest 1,000 audit entries (of the tenant, or of `userId`). **Response:** `{ "total", "truncated", "limit", "offset", "items": [{ "id", "userId", "excerpt", "createdAt", "sessionId", "runId", "agentId", "category", "tiers" }] }`. `category` is the category the memory was saved with and `tiers` the memory tiers it was written to (`FullText` always, `Vector` and `Graph` while their storage module was active); both are `null` for a memory saved before the audit entry recorded them, and such a memory does not match a `category` or `tier` filter. A non-administrator receives `403`. Retention is set by the memory policy.
+Query: `userId`, `agentId`, `sessionId`, `runId`, `category` (the category the memory was saved with, case-insensitive), `tier` (`FullText`, `Vector` or `Graph`; `400` for another value), `q` (case-insensitive text in the excerpt), `from`, `to`, `limit` (1 to 100, default 25), `offset` (0 to 10,000). Lists the live memories of every user of the tenant, newest first, reading them page by page until 10,000 memories were scanned (`truncated` is `true` when it stopped there; `total` counts the matches among those read). **Response:** `{ "total", "truncated", "limit", "offset", "items": [{ "id", "userId", "excerpt", "createdAt", "sessionId", "runId", "agentId", "category", "tiers" }] }`. `category` is the category the memory was saved with and `tiers` the memory tiers it was written to (`FullText` always, `Vector` and `Graph` while their storage module was active); both are `null` for a memory saved before the audit entry recorded them, and such a memory does not match a `category` or `tier` filter. A non-administrator receives `403`. Retention is set by the memory policy.
 
 ### `GET /api/lari/memories/graph`
 
@@ -1079,7 +1284,7 @@ Query: `mode`, `userId`, `agentId` (a GUID), `category`, `tags` (comma separated
 
 ### `GET /api/admin/memory/graph/users` (`lari.memories.read_all`)
 
-Query: `q`, `limit` (1 to 100, default 25), `offset`. The users that have a graph, `{ "limit", "offset", "items": [{ "userId", "memories", "entities", "relations" }] }`. Audited.
+Query: `q`, `limit` (1 to 100, default 25), `offset` (0 to 100,000). The users that have a graph, `{ "limit", "offset", "items": [{ "userId", "memories", "entities", "relations" }] }`. Audited.
 
 ### `GET /api/admin/memory/graph/nodes/{nodeId}`
 
@@ -1091,7 +1296,7 @@ Query: `userId`. `{ "memoryId", "userId", "content", "category", "tags", "create
 
 ### `GET /api/admin/memory/graph/jobs`
 
-Query: `userId`, `state` (comma separated: `Pending`, `Running`, `Done`, `Empty`, `Failed`, `Dead`, `SkippedBudget`, `SkippedDisabled`), `limit` (1 to 100), `offset`, `all`. The extraction jobs of the caller, or of the named user (`lari.memories.read_all`), or of the whole tenant with `all=true` (`lari.memories.read_all`). A job carries the attempts, the next attempt and an `errorCode` (`invalid_answer`, `provider_error`, `timeout`, `store_unavailable`, `budget`, `disabled`; never text from the model or the memory). Failed and dead jobs are kept 7 days (`Memory:Graph:Retention:FailedJobDays`) and then purged.
+Query: `userId`, `state` (comma separated: `Pending`, `Running`, `Done`, `Empty`, `Failed`, `Dead`, `SkippedBudget`, `SkippedDisabled`), `limit` (1 to 100), `offset` (0 to 100,000), `all`. The extraction jobs of the caller, or of the named user (`lari.memories.read_all`), or of the whole tenant with `all=true` (`lari.memories.read_all`). A job carries the attempts, the next attempt and an `errorCode` (`invalid_answer`, `provider_error`, `timeout`, `store_unavailable`, `budget`, `disabled`; never text from the model or the memory). Failed and dead jobs are kept 7 days (`Memory:Graph:Retention:FailedJobDays`) and then purged.
 
 ### `POST /api/admin/memory/graph/jobs/retry`
 
@@ -1119,7 +1324,9 @@ Needs `lari.knowledge.manage`; scoped to the caller's tenant. A read-only explor
 
 Get the budget status of the authenticated tenant and user. Among the active budgets that apply (tenant-wide budgets and budgets of this user) the response is the most restrictive one: an exceeded budget first, otherwise the one with the highest `usagePercentage`. When no active budget applies, the response carries a placeholder budget with `isUnlimited: true`.
 
-An agent-scoped budget applies to the runs of that agent only, so it is part of the answer only when the caller names the agent with the optional query parameter `agentId` (an agent id, a GUID in any common spelling; the response then also considers the budgets of that agent). Without it, the endpoint reads the tenant and user budgets, as before. The admin report [`GET /api/admin/budgets/progress`](#get-apiadminbudgetsprogress) lists every active budget with its scope. The chat screen of the reference web host does not call this endpoint.
+An agent-scoped budget applies to the runs of that agent only, so it is part of the answer only when the caller names the agent with the optional query parameter `agentId` (an agent id, a GUID in any common spelling; the response then also considers the budgets of that agent). Without it, the endpoint reads the tenant and user budgets, as before. The admin report [`GET /api/admin/budgets/progress`](#get-apiadminbudgetsprogress) lists every active budget with its scope. The chat screen calls it to warn before a message is sent, from 80% of a limit (or its alert threshold) on.
+
+A budget that is not the caller's own counts what other people spent: without `lari.usage.read` the response keeps `usagePercentage` (whole percents, rounded down), `isAlert`, `isExceeded` and what kind of budget it is, with `limit`, `currency`, `currentUsage` and `remaining` set to `null`.
 
 **Auth:** Authenticated; `401` when the tenant or user claim is missing
 
@@ -1172,6 +1379,7 @@ stage a UTF-8 extracted-text copy that the agent file tools can search and read.
   "content": "Extracted text content for small files...",
   "contentOmitted": false,
   "attachmentCount": 0,
+  "warning": null,
   "metadata": { ... }
 }
 ```
@@ -1179,13 +1387,13 @@ stage a UTF-8 extracted-text copy that the agent file tools can search and read.
 A file the parsers cannot read answers `400` with `{ "code": "document_malformed", "message": "..." }`.
 
 `sizeBytes` is the original upload size; `lineCount` is the logical line count
-of the extracted text. The `readablePath` is the path that should be used with
+of the extracted text. `warning` is set when no text could be extracted (a scanned or image-only document has no text layer): the file is kept, but the agent cannot read anything in it. The `readablePath` is the path that should be used with
 `read_file`, `find_in_file`, and `grep_search`. For large extracted content,
 `content` is omitted and returned as a bounded `contentPreview`; the run should
 send the `fileId` in `fileContents` so the agent can search the staged file.
 
 The returned `fileId` can be sent in `fileContents[].fileId` when creating a
-run. **This is the supported way for an API client to place a file in the session workspace for the agent tools to read** (there is no separate "write into the workspace" route): the upload stages the file for the user, and starting a run with its `fileId` *moves* it into the workspace of that run's session, where `read_file`, `find_in_file` and `grep_search` can open it by its `readablePath`/`relativePath`. Because the file is moved, a `fileId` belongs to one session afterwards; upload the file again for another session. Content that a CLI agent produces in its own workspace is not reachable by this route (see [CLI agents](../runtime/cli-agents.md#attachments-citations-and-delegation)). The runtime validates tenant/user ownership, injects the safe working
+run. **This is the supported way for an API client to place a file in the session workspace for the agent tools to read** (there is no separate "write into the workspace" route): the upload stages the file for the user, and starting a run with its `fileId` *moves* it into the workspace of that run's session, where `read_file`, `find_in_file` and `grep_search` can open it by its `readablePath`/`relativePath`. Because the file is moved, a `fileId` belongs to one session afterwards; upload the file again for another session (a run that names it elsewhere is refused with `400` and code `file_not_available`). Content that a CLI agent produces in its own workspace is not reachable by this route (see [CLI agents](../runtime/cli-agents.md#attachments-citations-and-delegation)). The runtime validates tenant/user ownership, injects the safe working
 directory path plus byte/line metadata into the run context, and leaves the
 actual reading to the authorized `read_file`, `find_in_file` and `grep_search`
 tools. For extracted text larger than 64,000 characters, `content` is omitted
@@ -1280,6 +1488,27 @@ All five flags default to `true`.
 
 Replace the context settings with the posted object (same shape as above; an omitted flag takes its default `true`). **Response `200 OK`:** the stored settings.
 
+### `GET /api/admin/image-input-settings`
+
+Read how images a user attaches to a chat message reach the agent for this tenant. Needs `lari.system.configure`.
+
+**Response `200 OK`:**
+```json
+{ "mode": "Native", "visionClientName": null, "visionModelId": null }
+```
+
+| `mode` | What happens to an attached image |
+| --- | --- |
+| `Native` (default) | The pixels go straight to the chat model of the run when it can view images; otherwise the agent is told it cannot see them. |
+| `DescribeOnAttach` | A vision model describes each attached image once (the description is reused on later turns) and the text is put in the conversation. The chat model never receives the pixels, so the run can use any model. Every attached image is sent to the vision provider automatically. |
+| `ToolOnly` | Nothing is sent when the image is attached. The agent is told the image exists and may call the built-in `analyze_image` tool (or `analyze_images` to compare several images or score them) when it decides it needs to see it. An agent that does not have the tool is told the image cannot be viewed. |
+
+`visionClientName` and `visionModelId` choose the chat client and model that analyze images for `DescribeOnAttach`, `analyze_image` and `analyze_images`. When they are `null` the client and model of the run are used. The model must declare image input; there is no fallback to another provider.
+
+### `PUT /api/admin/image-input-settings`
+
+Replace the image input settings with the posted object (same shape; an omitted field takes its default). **Response `200 OK`:** the stored settings. **`400`** for an unknown `mode` or a name longer than 128 characters.
+
 ### `GET /api/admin/presentation-settings`
 
 Read the tenant's presentation settings: `{ "locale": "en-US", "currency": null, "timeZone": "UTC" }`. See [Tenant locale, currency and time zone](../administration/index.md#tenant-locale-currency-and-time-zone).
@@ -1296,7 +1525,15 @@ Replace the presentation settings. The body replaces the whole value, so an omit
 
 List all user profiles for the tenant. Needs `lari.profiles.manage`.
 
-**Response `200 OK`:** `UserAccessProfile[]`. `profileIds` and `profiles` (`{ id, name, builtIn }`) are what the user holds; `roles` (names of the built-in profiles held) and `permissions` (the union of the profiles plus the host-level grants of the membership) are the **effective** values, read-only.
+**Response `200 OK`:** `UserAccessProfile[]`. `profileIds` and `profiles` (`{ id, name, builtIn }`) are what the user holds; `roles` (names of the built-in profiles held) and `permissions` (the union of the profiles plus the host-level grants of the membership) are the **effective** values, read-only. `isServiceAccount` is `true` for an account the host lists in `Authentication:ServiceAccountUserIds` ([service accounts](../administration/index.md#service-accounts)).
+
+### `DELETE /api/admin/users/{userId}`
+
+Permission `lari.profiles.manage`; a personal access token is refused. Deletes a deactivated user of the tenant: the account, the membership, the sessions and the personal access tokens. The security audit is kept and records `UserDeleted` with ids only. Conversations, memories, media files and documents of the user stay unless `?eraseData=true` is given: then they are erased first (including every document the user uploaded), recorded as `UserDataErased` with counts, and the answer is `200` with those counts and `notReached`; `409 erasure_incomplete` keeps the account so the request can be repeated, `501` when the host cannot erase. `204` on success without it; `400 cannot_delete_self`; `403 profile_more_powerful`; `404`; `409 user_active`, `service_account` or `last_administrator`; `501` when the user store cannot delete.
+
+### `POST /api/admin/users/{userId}/password-reset`
+
+Issue a password reset token for a user (`lari.profiles.manage`, signed-in session only: a personal access token gets `403`). Returns `200` `{ "token", "expiresAt" }` (24 hours), used with `POST /api/auth/password/reset`. `404` unknown user; `409` `no_local_password` (inactive or external-only account); `403` `profile_more_powerful` or `user_in_other_tenants`.
 
 ### `PUT /api/admin/users/{userId}`
 
@@ -1317,6 +1554,7 @@ Update a user's active state and the access profiles the user holds (the whole l
 - A profile **added** to the user must hold only permissions the caller holds (`403 grant_not_allowed`, body `profileId`, `permission`, `reason`: `not_held` or `restricted_grant`). Profiles the user already held and that stay are not re-checked; removing a profile is always allowed.
 - A caller cannot deactivate themselves or remove their own Administrator profile (`400 cannot_change_own_access`).
 - The target is checked too: every profile the user would lose (all of them when deactivating) and, when deactivating, every host-level permission the user holds must be held by the caller, otherwise `403 profile_more_powerful` (body `profileId`, `permission`). A caller with only `lari.profiles.manage` cannot deactivate an administrator.
+- The change may not leave a grant-restricted permission without an active holder (`409 last_restricted_holder`), the same refusal as editing the profile that carries its last holder.
 - The change may not leave the tenant without an active user holding `administrator` (`409 last_administrator`; `503 admin_guard_unavailable` when the check cannot be made safely).
 
 **Response `200 OK`:** Updated `UserAccessProfile`
@@ -1343,8 +1581,11 @@ List all agents visible to the tenant (including system-shared agents). A system
     "topP": null,
     "topK": null,
     "maxOutputTokens": null,
+    "maxIterations": null,
+    "defaultMaxIterations": 8,
     "reasoningEffort": null,
     "reasoningOutput": null,
+    "fallbackModels": [],
     "isEnabled": true,
     "toolNames": ["search_knowledge_base", "search_document"],
     "hooks": [],
@@ -1414,7 +1655,7 @@ Create a new agent. The agent store must be mutable (`IMutableAgentRegistry`); a
   "requiresApproval": false,
   "requiredRoles": [],
   "requiredProfiles": [],
-  "skillBindings": [ { "skillKey": "core.knowledge-research", "isEnabled": true, "toolOverride": null } ],
+  "skillBindings": [ { "skillKey": "core.knowledge-research", "isEnabled": true, "toolOverride": null, "preActivated": false } ],
   "responseSchema": {
     "name": "classification",
     "schema": { "type": "object", "properties": { "label": { "type": "string" } }, "required": ["label"], "additionalProperties": false },
@@ -1436,7 +1677,9 @@ Create a new agent. The agent store must be mutable (`IMutableAgentRegistry`); a
 
 - `name` and `description` are required. A `lari` agent needs a `chatClientName` that is a model-provider module enabled for the tenant and a `modelId`. `temperature` must be between 0 and 2, `topP` greater than 0 and at most 1, `topK` and `maxOutputTokens` greater than 0.
 - `executionKind` is `lari` (default; a missing value means `lari` on create and keeps the current kind on update), `claude-code`, `codex` or `opencode`. CLI kinds also send `executionProfileId`, `providerConnectionId` and `modelId` chosen from [`GET /api/admin/agent-execution-options`](#get-apiadminagent-execution-options); an unknown kind, a disabled feature or an unresolvable combination is a `400`. See [CLI agents](../runtime/cli-agents.md#api).
+- `skillBindings[].preActivated` makes the skill active from the first turn of every run, with no `read_skill` round (see [Skills](../skills/index.md)). Omitted or `null` keeps what the stored binding says, and a new binding is not pre-activated. The agent responses return it, so a copy of an agent can carry it over.
 - `toolNames`, `knowledgeBases`, `ragPolicyId`, `memoryPolicyId` and each `skillBindings[].skillKey` must exist for the tenant (collections must also be enabled); otherwise `400`.
+- A `knowledgeBases` entry is a collection's vector store name, name or id. The agent stores, and the response returns, the vector store name.
 - `delegationTargetNames` (optional) lists the **names** of other agents in this tenant
   that this agent may delegate to. Each name is resolved to that agent's
   `AgentId` and exposed back as `delegationTargetIds`. An unknown name, or the agent's own
@@ -1460,6 +1703,8 @@ Three optional members set how a `lari` agent thinks and how it finds agents to 
 
 - **Omitted keeps, null clears nothing.** On create a missing `reasoningEffort` or `reasoningOutput` means unset (the agent sends no reasoning request, so cost and behavior do not change). On update a missing or `null` member keeps the stored value; `"clearReasoningEffort": true` and `"clearReasoningOutput": true` remove it (the same pattern as `clearResponseSchema`; when a value and its clear flag are both sent, the clear wins). The agent responses report `reasoningEffort` and `reasoningOutput` as the name or `null`.
 - **CLI agents.** An external CLI agent runs its own model loop, so a `reasoningEffort` or `reasoningOutput` on a `claude-code`, `codex` or `opencode` agent is a `400`, and switching an agent to one of those kinds clears the stored values. `delegationMode` applies to every kind.
+- **Iteration limit.** `maxIterations` (1 to 100) is the most model iterations one run of the agent may use. On create, a missing value means the host's limit (reported as `defaultMaxIterations`); on update, a missing or `null` value keeps the stored one and `"clearMaxIterations": true` removes it. CLI agents do not take it.
+- **Reserve models.** `fallbackModels` is an ordered list of `{ "modelId", "chatClientName" }` (a blank `chatClientName` keeps the agent's own provider; it is stored by the provider's canonical name). Empty, the default, turns the fallback off. Create with no member stores an empty list; on update a missing or `null` member keeps the stored list and a list (even `[]`) replaces it. A reserve model is tried only when the main model is unavailable, rate limited or out of quota before it sent anything; the cost follows the model that answers. A `400` explains the refusal: more than three entries, a blank model id, a provider that is not a configured model provider or not enabled for the tenant, a model that is not in that provider's catalog (checked when the catalog can be listed), a model that repeats the main model or another entry, or any entry on a CLI agent (a CLI agent keeps an empty list). Saving needs the same policy as any agent edit (`lari.agents.manage`).
 - **What the provider does with them.** The runtime sets the request's reasoning options only when at least one of the two is set. Anthropic: effort `None` sends `thinking: disabled` (on a model that cannot disable thinking nothing is sent); any other effort or an output setting asks for adaptive thinking; effort maps to `low`, `medium`, `high` or `xhigh` and a level the model does not accept is adjusted to the nearest accepted one; output `None` omits the reasoning from the answer, `Summary` and `Full` both return a summary (the API has no raw reasoning). A manual `ThinkingBudgetTokens` on the module takes precedence, and an agent with no reasoning uses the module's `DefaultEffort` when the model accepts it. OpenRouter applies only an effort other than `None`. AWS Bedrock turns an effort other than `None` into a thinking token budget (1024, 4096, 16384 or 32768 tokens for `Low` to `ExtraHigh`) and ignores the output setting. Google Vertex AI maps the effort to a thinking level and returns thoughts unless the output is `None`. A provider that does not support reasoning ignores both. See [Anthropic](../providers/index.md) for the model rules.
 - **Which levels a model takes.** `GET /api/admin/agent-providers` lists, per model, `capabilities`; the Anthropic catalog adds one flag per effort level the model accepts (`effort.low`, `effort.medium`, `effort.high`, `effort.xhigh`, `effort.max`) next to the `thinking.*` flags. No other provider catalog declares levels, so for those the console offers the full list. The agent enum has no `max`; that level is reachable only through the Anthropic module's `DefaultEffort`.
 - **Delegation mode.** `Explicit` lets the agent delegate only to `delegationTargetNames`. `AllVisibleAgents` also offers the newest enabled agents of the tenant (up to `Runtime:Limits:MaxAutoDelegationTargets`) in addition to the listed ones. `FirstLevelAgents` replaces the listed ones with the agents no other agent delegates to, and falls back to the listed ones when the host registers no topology resolver. Each target is still checked against the caller's access and the delegation limits when the run starts. A supplied `delegationMode` wins and sets `autoDelegateToAllAgents` to match (`true` only for `AllVisibleAgents`); sending both with a conflicting value is a `400`. A client that sends only the older `autoDelegateToAllAgents` keeps its behavior: `true` selects `AllVisibleAgents`, `false` returns an agent in `AllVisibleAgents` to `Explicit` and leaves any other mode alone. Omitting both keeps the stored mode. Resetting a module agent to its default (`POST /api/admin/agents/{id}/reset`) restores the reasoning members and the delegation mode to the values of the module default. Before this release an update that omitted `delegationMode` and sent `autoDelegateToAllAgents: false` also turned a stored `FirstLevelAgents` into `Explicit`; it no longer does.
@@ -1493,7 +1738,7 @@ At most 10 hooks per agent. Hooks run with the run's tenant and caller rights th
 
 Command hooks (`BashCommand`, `Script`) run operator-owned shell text with the host process's rights, so they are opt-in twice: the host registers a `HookCommandAllowlist` (command id to command text, set in code) and lists the tenant in `Runtime:Hooks:CommandHookTenants` (default empty). A request that carries a command hook for a tenant that is not listed is `403`; an id that is not registered, or a host without an allowlist, is `400`. The message does not reveal other ids.
 
-**Response `201 Created`:** Agent details (same shape as the list items)
+**Response `201 Created`:** Agent details (same shape as the list items). Its `warnings` (a list of sentences, empty in most answers and always empty in the list) says what was saved but will not be applied at run time, for example the `temperature` of an Anthropic agent whose model does not take sampling parameters. It also warns when the provider refuses the agent's model although its catalog lists it: a minimal request (a few output tokens) is sent to the model and a clear refusal is remembered for an hour; a run of such an agent fails at once with `model_unavailable`. A failure that says nothing about the model (no key, rate limit, network) is not a refusal. The same member is in the answer of an update.
 
 **Errors:**
 - `400` — validation failure, including an unresolvable `delegationTargetNames` entry
@@ -1530,13 +1775,35 @@ Runs already in progress keep the definition they started with; a run that was w
 
 ### Host-defined agents and overrides
 
-An agent the host defines (system-shared, `origin: "host"`) stays the host's source of defaults. A tenant's edits are a field-level patch stored per tenant (`origin` and `isCustomized` in the list tell which agents are customized): only the changed fields are stored, so a later host change to a field nobody customized still reaches every tenant. The customizable fields are `description`, `systemPrompt`, `executionKind`, `executionProfileId`, `providerConnectionId`, `chatClientName`, `modelId`, `temperature`, `topP`, `topK`, `maxOutputTokens`, `responseSchema`, `isEnabled`, `reasoningEffort`, `reasoningOutput`, `providerOptions`, `hooks`, `toolNames`, `skillBindings`, `delegationTargetIds`, `knowledgeBases`, `tags`, `ragPolicyId`, `memoryPolicyId`, `risk`, `requiresApproval`, `requiredRoles` and `requiredProfiles`. The runtime reads the effective agent (host definition plus the tenant's override) on the next run; nothing is cached. See [Agents and runs](../core/agents-and-runs.md#host-defined-agents-and-tenant-overrides).
+An agent the host defines (system-shared, `origin: "host"`) stays the host's source of defaults. A tenant's edits are a field-level patch stored per tenant (`origin` and `isCustomized` in the list tell which agents are customized): only the changed fields are stored, so a later host change to a field nobody customized still reaches every tenant. The customizable fields are `description`, `systemPrompt`, `executionKind`, `executionProfileId`, `providerConnectionId`, `chatClientName`, `modelId`, `temperature`, `topP`, `topK`, `maxOutputTokens`, `responseSchema`, `isEnabled`, `reasoningEffort`, `reasoningOutput`, `fallbackModels`, `providerOptions`, `hooks`, `toolNames`, `skillBindings`, `delegationTargetIds`, `knowledgeBases`, `tags`, `ragPolicyId`, `memoryPolicyId`, `risk`, `requiresApproval`, `requiredRoles` and `requiredProfiles`. The runtime reads the effective agent (host definition plus the tenant's override) on the next run; nothing is cached. See [Agents and runs](../core/agents-and-runs.md#host-defined-agents-and-tenant-overrides).
 
 ### `DELETE /api/admin/agents/{agentId}`
 
 Delete an agent.
 
 **Response `204 No Content`** or `404 Not Found` (`501` for a read-only registry). A host-defined agent cannot be deleted: **`409`** (`A host-defined agent cannot be deleted. Disable it instead.`); disable it with `PUT` (`isEnabled: false`) and reset the override to enable it again.
+
+### `GET /api/admin/agent-limits`
+
+Returns the ceilings an agent is validated against (`maxNameLength`, `maxDescriptionLength`, `maxSystemPromptLength`, `maxOutputTokens`, `maxIterations`, `maxToolCalls`) and the run limits used when an agent sets none (`defaultMaxIterations`, `defaultMaxToolCalls`). `maxSystemPromptLength` is the organization's instruction ceiling; `maxToolSeconds` and `maxToolLimitCalls` bound the tool limits. Needs `lari.agents.manage`.
+
+### `GET /api/admin/run-limits`, `PUT /api/admin/run-limits`
+
+The run limits of the organization's agents: `maxToolCalls` (1 to 100), `maxRunSeconds` (10 to 3600), `maxRunCostUsd` (0.01 to 100) `maxDelegationDepth` (0 to 10), `maxToolSeconds` (1 to 600), `maxParallelToolCalls` (1 to 16), `maxParallelDelegations` (1 to 8), `maxChildAgents` (0 to 32), `maxActiveSkills` (0 to 32), `modelCallRetries` (0 to 5) and `maxSystemPromptLength` (1000 to 500000 characters, 100000 when empty). An agent may also save `maxToolSeconds` (`clearMaxToolSeconds` removes it) and `toolLimits`, a list of `{ toolName, maxCalls, timeoutSeconds }` (an empty list removes them). An empty value follows the host; an agent's own value, saved with the same names (and `clearMaxRunSeconds`, `clearMaxRunCostUsd`, `clearMaxDelegationDepth` to remove it), applies only when lower than the organization's: the organization's value is the ceiling. Saving an agent with a higher one (a tool limit included) answers `400`, and a run uses the lower of the two. `GET /api/admin/agent-limits` returns the organization's values in `organization`. The read answers `limits` and `host` and needs `lari.agents.manage`; the write needs `lari.system.configure`.
+
+### `POST /api/admin/agents/{agentId}/draft-test`
+
+Tests an agent without saving it: the body is the one of the update, and the answer is `versionId`, which `POST /api/lari/runs` takes as `draftVersionId` (with `agentId`). Needs `lari.agents.manage` and `lari.runs.execute`; only who created the draft runs it, for 24 hours, in the process that created it. The run counts in budgets and passes guardrails and approvals like any run of the agent; the draft keeps the saved approval requirement and never raises the saved run cost limit.
+
+`lari.agents.manage` also reads (`GET` only) the access profiles and permission catalogue, the search rules, the memory rules and the knowledge collections.
+
+### `GET /api/admin/agent-references`
+
+The id and name of the search rules, memory rules, knowledge collections and access profiles an agent may point to. Needs `lari.agents.manage`.
+
+### `GET /api/admin/agents/{agentId}/versions`, `POST /api/admin/agents/{agentId}/versions/{versionId}/restore`
+
+The newest 50 saved versions of a tenant agent (`versionId`, `savedAt`, `savedBy`, `isCurrent`, `changedFields`); the restore saves a copy of an earlier one as the newest. Both need `lari.agents.manage`; `409` for a host-defined agent, `501` when the agent store keeps no history.
 
 ### `GET /api/admin/hook-commands`
 
@@ -1883,7 +2150,7 @@ actually consume.
 
 `hybridSearch` (see the policy body above), `queryLogEnabled`, `embeddingModuleName` and `embeddingModel` are optional. Create returns `201` with the collection, update `200`, and an unknown collection `404`; `400` carries the validation message of `IRagManagementService`.
 
-**Update errors:** `400` for an invalid request or a changed `embeddingDimensions`. `409` with `{ "code": "rag_embedding_change_refused", "message": "..." }` when `embeddingModuleName` or `embeddingModel` changes on a collection that already has documents (old chunks keep vectors from the old model); delete the documents or create a new collection and re-index. Changing them on an empty collection succeeds.
+**Update errors:** `400` for an invalid request or a changed `embeddingDimensions`. `409` with `{ "code": "rag_embedding_change_refused", "message": "..." }` when `embeddingModuleName` or `embeddingModel` changes on a collection that already has documents (old chunks keep vectors from the old model); delete the documents or create a new collection and re-index. A `Failed` document with no chunks does not count. Changing them on an empty collection succeeds.
 
 ### Documents
 
@@ -1896,9 +2163,13 @@ actually consume.
 | `POST` | `/api/admin/rag/previews/{previewId}/description` | Suggest a collection description from a preview (`lari-rag-description` policy) |
 | `POST` | `/api/admin/rag/collections/{id}/import` | Import a batch of files (max 300 MiB) |
 | `GET` / `PUT` | `/api/admin/rag/import-settings` | Read or replace the tenant's import limits |
+| `GET` / `PUT` | `/api/admin/rag/source-settings` | Read or set `{ "allowSourceDownload" }`, off by default |
+| `PUT` | `/api/admin/rag/documents/{id}/source-access` | Body `{ "sourceAccess": "FollowTenant" \| "ReferenceOnly" }`; answers the document |
 | `PUT` | `/api/admin/rag/documents/{id}` | Update document metadata |
 | `POST` | `/api/admin/rag/documents/{id}/retry` | Index a `Failed` document again |
 | `POST` | `/api/admin/rag/documents/{id}/rebuild-graph` | Re-extract only the knowledge graph of a `Ready` document from its indexed chunks (no embedding) |
+| `GET` | `/api/admin/rag/collections/{id}/vectors` | Read the chunks of the `Ready` documents back from the vector store and list the documents that miss some |
+| `POST` | `/api/admin/rag/collections/{id}/reindex?missingOnly=true` | Index the `Ready` documents of the collection again from the catalog content (all of them with `missingOnly=false`) |
 | `GET` | `/api/admin/rag/collections/{id}/graph` | Graph tab: the collection's summary and one page of its documents joined with the graph counts (see below) |
 | `GET` | `/api/admin/rag/documents/{id}/graph` | Graph tab: a page of the document's chunks and its top entities |
 | `GET` | `/api/admin/rag/documents/{id}/chunks/{index}` | Graph tab: one chunk with its embedding record, entities and neighbours |
@@ -1906,7 +2177,26 @@ actually consume.
 
 All ids are GUIDs and are checked against the caller's tenant (`404` otherwise).
 
+**Source files.** The upload and import forms take an optional `sourceAccess` field (`FollowTenant` or `ReferenceOnly`; omitted, a
+new document follows the tenant and a replaced one keeps its choice). Document responses add `sourceAccess` and `hasSourceFile`.
+See [downloading source documents](../rag/index.md#downloading-source-documents).
+
+### Knowledge sources (`/api/lari/knowledge`)
+
+Every route needs a signed-in caller with a tenant claim. A file is available only when the tenant allows downloads, the document is
+not reference only, has a stored file and is not being deleted, and the caller has `lari.knowledge.manage`, or has
+`lari.runs.execute` and can run an enabled agent that has the document's collection configured.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/api/lari/knowledge/sources/lookup` | Body `{ "documentIds": [...] }`, at most 100. Answers `{ "sources": [{ "documentId", "fileName", "sizeBytes" }] }` with only the documents the caller can download |
+| `GET` | `/api/lari/knowledge/documents/{documentId}/source` | The file as an attachment (`application/octet-stream`, `nosniff`, `private, no-store`, sanitized name). Audited as `KnowledgeSourceDownloaded` |
+
+Every refusal of the download, a missing document included, is the same `404` `{ "code": "rag_source_not_available", "message" }`.
+
 **Rebuild graph:** `POST /api/admin/rag/documents/{documentId}/rebuild-graph` (no body, `lari.knowledge.manage`, like retry) re-extracts only the knowledge graph of a `Ready` document, typically one with `warning: "graph_incomplete"`, from the chunks that are already indexed: no embedding call, the vectors and the keyword index are not touched, and the document stays `Ready` and searchable while it runs. `202 Accepted` with the document and `graphRebuildRunning: true`; the work continues in the background and the list shows `warning: null` and `graphRebuildRunning: false` when it ends (poll the document list; a failed rebuild leaves `graph_incomplete` set and logs the cause). `404` for an unknown document or another tenant's; `409` with `{ "code", "message" }` when the document is not `Ready` (`rag_document_not_ready`), the tenant has no graph store or entity extraction is off (`rag_graph_store_unavailable`), or a rebuild of the document is already running (`rag_graph_rebuild_running`). The entity-extraction tokens are billed as `EntityExtraction` usage to the requesting user and the collection and respect the budgets (a spent budget ends the rebuild with the warning still set). See [Rebuilding the graph of one document](../rag/index.md#rebuilding-the-graph-of-one-document).
+
+**Check and rebuild the vectors of a collection:** `GET /api/admin/rag/collections/{collectionId}/vectors` answers `200` with `documentsChecked`, `documentsMissingVectors` (document ids) and `complete`; it reads every chunk id the catalog lists back from the vector store and changes nothing. `POST /api/admin/rag/collections/{collectionId}/reindex` (`lari.knowledge.manage`) puts each `Ready` document that misses vectors (`missingOnly=true`, the default) or every `Ready` document (`missingOnly=false`) back into `Processing` and indexes it again from the stored content inside the request, with the retry policy of the recovery worker; it answers `200` with `documentsChecked`, `requeued`, `ready` and `failed` (document ids) and `404` for an unknown collection or another tenant's. This is the repair for a vector store that lost its data (for example the in-memory store after a restart) while the catalog kept the documents.
 
 **Inspect a collection, a document or a chunk (Graph tab).** Three read-only routes (`lari.knowledge.manage`, the caller's tenant) answer what the Graph tab of the RAG screen shows. The catalog gives the vector point id of every chunk (`ChunkIds[i]`), one batch read of the vector store gives the chunk text, section path and location, and the graph (when the tenant's graph store can explore, see [Admin — Graph](#admin--graph-apiadmingraph)) adds entity counts, entities and related chunks. The vector point id and the graph chunk id (`{documentId}-{index}`) differ and are joined by the document id and the chunk index. Without a graph store the routes still answer `200` with `graphAvailable: false` (no entities, no summary): the chunk data does not need the graph. A missing collection or document, one of another tenant, and a chunk index outside the document's chunks (a document that is not indexed has none) answer `404`; the explorer's own routes keep their `501`.
 
@@ -2015,7 +2305,7 @@ The shared [document extraction guide](../documents/index.md#parser-behavior-and
   "risk": "ReadOnly",
   "requiresApproval": false,
   "requiredRoles": [],
-  "requiredPermissions": [],
+  "requiredPermissions": ["lari.tools.execute"],
   "timeoutSeconds": 30,
   "annotation": "Looking up weather in ${city}",
   "executionMode": "Inline"
@@ -2025,6 +2315,10 @@ The shared [document extraction guide](../documents/index.md#parser-behavior-and
 `executionMode` is `Inline` (the call runs in the model turn) or `Background` (the call is recorded as a durable action and the model gets an action id at once; see [Background tools](../runtime/background-tools.md)). Omitted or `null` keeps the stored mode on update and means `Inline` on create; a tool saved before the field existed reads as `Inline`. The list and read responses return it.
 
 `annotation` is the optional activity label the chat shows while the tool runs (the admin field "Activity label"). It is trimmed; at most 200 characters; every `${name}` must start with a declared parameter name; otherwise `400`. On create, blank or omitted means none and the chat shows `Using <tool name>`. On update, an omitted or `null` `annotation` keeps the stored label (like `authentication`), and only an empty or blank string clears it. A kept label is checked against the updated parameters, so removing a parameter that the label names needs a new or empty `annotation`. It appears in the tool responses.
+
+`requiredRoles` limits the tool to callers that hold one of the roles. Omitted (or `null`), a new tool has none and an update keeps the stored roles; an explicit empty list `[]` removes them.
+
+`requiredPermissions` decides who may call the tool. Omitted (or `null`), a new tool requires `lari.tools.execute`, which the `Viewer` profile does not hold, and an update keeps what is stored. An explicit empty list `[]` requires nothing, so every user of an agent that lists the tool, chat-only users included, can call it; the response then carries `"noPermissionRequired": true`. A tool stored with an empty list by an earlier version reads as requiring `lari.tools.execute`: to open it again, save it with `[]`.
 
 `authentication` names the credential by the key of a tenant secret (see `/api/admin/secrets`); the value is read when the tool is called and never appears in a response. `type` is `None`, `Bearer` (sent as `Authorization: Bearer <secret>`), `ApiKey` (the secret is the value of the header in `headerName`) or `Basic` (`username` plus the secret as the password). A secret that does not exist for the tenant answers `400`. Binding a secret (a type other than `None` with a `secretKey`), changing the endpoint of a tool that carries one, and testing such a tool need `lari.secrets.manage` as well as `lari.integrations.manage` (`403 permission_required` naming `lari.secrets.manage`); the same holds for an MCP server's authentication, secret environment variables, OAuth client secret and target (URL, command, arguments, working directory, environment) and for discovering the tools of a server that carries a secret. Clearing a binding and tools without a secret need the integration permission alone. On update, omitting `authentication` keeps the stored one and `{ "type": "None" }` removes it. A header that holds a credential as its value is moved into a secret automatically the first time the tool is read; see [Secret references](../security/index.md#secret-references-for-api-tools-and-mcp-servers).
 
@@ -2051,6 +2345,16 @@ The shared [document extraction guide](../documents/index.md#parser-behavior-and
 | `POST` | `/api/admin/integrations/mcp-servers/oauth/callback` | Complete the sign-in (the console callback page posts here) |
 | `POST` | `/api/admin/integrations/mcp-servers/{serverId:guid}/oauth/callback` | Complete the sign-in for a known server |
 | `POST` | `/api/admin/integrations/mcp-servers/{serverId:guid}/oauth/disconnect` | Revoke (best effort) and delete the connection |
+
+The `oauth` block takes `connectionMode`: `tenant` (default, one connection shared by the tenant) or `user` (each user connects their own account; the routes above then act on the caller's own connection). Omitted on update, it keeps the stored mode. For a `user` server every signed-in user of the tenant has these routes (session only, no permission; `404` while OAuth is off, or for a server that is not an enabled per-user server):
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/me/mcp-connections` | The per-user servers and the caller's connection state |
+| `POST` | `/api/me/mcp-connections/{serverId:guid}/preview` | Review the sign-in |
+| `POST` | `/api/me/mcp-connections/{serverId:guid}/authorize` | Start the caller's sign-in |
+| `POST` | `/api/me/mcp-connections/callback` | Complete it |
+| `POST` | `/api/me/mcp-connections/{serverId:guid}/disconnect` | Revoke (best effort) and delete the caller's connection |
 
 **Register request body:**
 ```json
@@ -2115,6 +2419,8 @@ All routes need the administrator role and act inside the tenant of the session;
 ```
 
 `executionMode` (`Inline` or `Background`) is stored per tool like `annotation`: omitted or `null` keeps the stored mode, discovering the server again keeps it, and a tool stored before the field existed reads as `Inline`.
+
+`requiredRoles` and `requiredPermissions` follow the rules of [API tools](#api-tools): omitted or `null` keeps the stored choice (no roles and `lari.tools.execute` for a tool discovery has just added), and an explicit empty list removes the role limit or opens the tool to every caller.
 
 `annotation` is the optional activity label of the tool (see [API tools](#api-tools)): trimmed, at most 200 characters (`400` when longer). An omitted or `null` `annotation` keeps the stored label; only an empty or blank string clears it. Discovering the server again keeps it. `${name}` placeholders are not checked against the server's schema.
 
@@ -2195,6 +2501,7 @@ module seeds, and persistence details.
 | `PUT` | `/api/admin/memory-policy` | Update memory governance policy |
 | `GET` | `/api/admin/memory-policy/audit` | List memory audit entries |
 | `GET` / `PUT` | `/api/admin/memory/ranking-policy` | Read or replace the tenant or per-agent ranking policy |
+| `DELETE` | `/api/admin/memory/ranking-policy?agentId=` | Remove an agent's own ranking policy, so it follows the tenant's |
 | `GET` / `POST` | `/api/admin/memory/policies` | List or create named memory search templates |
 | `GET` / `PUT` / `DELETE` | `/api/admin/memory/policies/{policyId}` | Read, update or delete one template |
 | `GET` | `/api/admin/memory/embedding/status` | The embedding in use, what waits for a re-embedding, the current run and the vector queue |
@@ -2219,6 +2526,7 @@ Both `GET` and `PUT` accept an optional `agentId` query parameter. When omitted,
 {
   "isEnabled": true,
   "retentionDays": 30,
+  "scope": "Shared",
   "graphExtraction": {
     "enabled": "inherit",
     "provider": "anthropic",
@@ -2231,6 +2539,8 @@ Both `GET` and `PUT` accept an optional `agentId` query parameter. When omitted,
   "embedding": { "module": "google-gemini", "model": "gemini-embedding-001", "dimensions": 768 }
 }
 ```
+
+`scope` is `Shared` or `Agent` (see [Memory governance](../core/budgets-memory-identity.md#memory-governance)); leaving it out keeps the value in effect, and another value is a `400` `memory_scope_invalid`. The response of the read and of the write carries it.
 
 `embedding` is the embedding of the memory vector tier, for the tenant-wide policy only. Leaving it out keeps what is stored; a section with every field empty clears it so the host default applies (`Rag:DefaultEmbeddingModule`, `Memory:EmbeddingDimensions`). `module` is a model provider module with embeddings that is enabled for the tenant, `model` is typed (there is no catalog of embedding models), `dimensions` is 1 to 8192. A change that does not match the vectors the tenant already holds is refused with `409` `{ "code", "message", "current", "requested" }` where `code` is `memory_embedding_change_requires_reindex` (start a re-embedding first) or `memory_embedding_reindex_in_progress` (a run is active); `current` and `requested` are the profiles `{ module, model, dimensions, generation, description }`. A wrong selection is a `400` with `invalid_embedding`, `invalid_dimensions`, `unknown_embedding_module`, `embedding_module_not_enabled` or `embedding_tenant_only` (a section sent with an `agentId`). A change is recorded in the security audit trail as `MemoryEmbeddingPolicyChanged`. See [Embeddings and the vector tier](../core/budgets-memory-identity.md#embeddings-and-the-vector-tier).
 
@@ -2258,9 +2568,11 @@ have their stored content excerpt replaced with `[deleted]`, and search entries 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `userId` | string? | — | Filter to a specific user |
-| `limit` | int | 50 | Max entries returned (capped at 500) |
+| `limit` | int | 50 | Max entries returned per page (capped at 500) |
+| `offset` | int | 0 | Entries to skip, newest first (offset plus page stays within 4999); kept for older clients |
+| `cursor` | string | - | The opaque `X-Lari-Next-Cursor` of the previous page; pages by `(timestamp, id)` without skipping or repeating an entry, and cannot be combined with `offset` (`400` for a cursor this API did not issue) |
 
-**Response `200 OK`:** array of audit entries.
+**Response `200 OK`:** array of audit entries. `X-Lari-Total-Count` is how many entries match the `userId` filter (absent when a custom store cannot tell). The headers `X-Lari-Has-More`, `X-Lari-Next-Cursor` and `X-Lari-Next-Offset` say whether older entries exist and where the next page starts.
 
 ### `GET /api/admin/memory-policy`
 
@@ -2303,7 +2615,7 @@ The older tenant or per-agent search policy (`MemoryRankingPolicy`); both routes
 | `rrfK` | 1 to 1000 (default 60 when `null`) |
 | `rerankModelId` | the name of a registered chat client; an unknown name is refused, listing the registered ones |
 | `rerankCandidates` | 1 to 50 (default 20 when `null`) |
-| `autoInjectTokenBudget` | 1 to 4000 (default 1000 when `null`) |
+| `autoInjectTokenBudget` | 1 to 4000 (default 2000 when `null`) |
 
 `enableCrossEncoderRerank` and `rerankModelId` keep their names; the feature is "Rerank with a model" (see [Rerank with a model](../core/budgets-memory-identity.md#rerank-with-a-model)).
 
@@ -2321,7 +2633,7 @@ The older tenant or per-agent search policy (`MemoryRankingPolicy`); both routes
     "topKPerBackend": 20, "finalTopK": 5, "minScore": null,
     "recencyHalfLifeHours": 0, "importanceWeight": 0,
     "enableCrossEncoderRerank": false, "rerankModelId": null, "rerankModelRegistered": true,
-    "autoInjectIntoContext": false, "autoInjectUsePreviousMessage": true, "autoInjectTokenBudget": 1000,
+    "autoInjectIntoContext": false, "autoInjectUsePreviousMessage": true, "autoInjectTokenBudget": 2000,
     "rrfK": 60, "rerankCandidates": 20,
     "tierWeights": { "fulltext": 0.3, "vector": 0.6, "graph": 0.1 }
   },
@@ -2395,7 +2707,7 @@ Asks the active run to stop. The service removes its jobs, records the target ge
 
 ### `GET /api/admin/memory/embedding/jobs`
 
-The vector jobs of the tenant. **Query parameters:** `state` (comma-separated list of `Pending`, `Running`, `Failed`, `Dead`, `Done`), `generation`, `limit` (1 to 100, default 25) and `offset`. **Response `200 OK`:** `{ "limit", "offset", "items": [ { "id", "userId", "memoryId", "generation", "kind", "state", "attempts", "nextAttemptAt", "createdAt", "updatedAt", "errorCode", "reason" } ] }`. A job carries error codes and reasons only, never memory text. `userId` and `memoryId` (which user a memory belongs to) are returned only to a caller who also has `lari.memories.read_all`, like the memory graph routes; without it both are `null` (the job `id` still works for the requeue). `400` `invalid_paging` or `invalid_state`.
+The vector jobs of the tenant. **Query parameters:** `state` (comma-separated list of `Pending`, `Running`, `Failed`, `Dead`, `Done`), `generation`, `limit` (1 to 100, default 25) and `offset` (0 to 100,000). **Response `200 OK`:** `{ "limit", "offset", "items": [ { "id", "userId", "memoryId", "generation", "kind", "state", "attempts", "nextAttemptAt", "createdAt", "updatedAt", "errorCode", "reason" } ] }`. A job carries error codes and reasons only, never memory text. `userId` and `memoryId` (which user a memory belongs to) are returned only to a caller who also has `lari.memories.read_all`, like the memory graph routes; without it both are `null` (the job `id` still works for the requeue). `400` `invalid_paging` or `invalid_state`.
 
 ### `POST /api/admin/memory/embedding/jobs/requeue`
 
@@ -2421,7 +2733,7 @@ Aggregated token usage and cost for the tenant, built from the usage ledger (eve
 **Response `200 OK`:** a `UsageAnalyticsReport`: `since`, `until`, `sessionCount` (sessions created in the window), `totalTokens`, `totalCost`, `currency` (the currency with the largest cost, `USD` when nothing is priced), `currencies`, `dailyBuckets`, `byAgent` (each row has `agentId`, `agentName` and `deleted`: the agent's current name, or the name its usage rows carried when the agent no longer exists with `deleted: true`, or `null` with `deleted: true` when nobody knows it; `agentName` is `null` and `deleted` false for the unattributed bucket), `byUser`, `byModel`, `byExecution` (one row per `executor`, `provider`, `model` and agent, with `records`, `tokens`, `cost`, `unpricedRecords`, `unavailableRecords`, `estimatedRecords`; the model, agent, execution and daily groups also carry `cacheReadTokens` and `cacheWriteTokens`, additive, 0 when none), `embeddingByPurpose`, `byGeneration` (image, speech, video and avatar usage per `kind`, billed price `unit`, `provider` and `modelId`: `units`, `cost`, `records`, `unpricedRecords`, `currency`; a row with a null `unit` counts calls that could not be priced; the cost is also in `totalCost`, `dailyBuckets`, `byAgent` and `byUser`, and the units are never in `totalTokens`), `unavailableCalls` (calls that reported no usage: counted, never free, so the totals are a lower bound when above zero), `rolledDays` and `rawDays` (how many days of the window came from each path; their sum is the number of UTC days the window touches) and `ledgerTruncated` (true when a store without in-database aggregation stopped at `Billing:Analytics:MaxLedgerRows`). `totalTokens` and `totalCost` are the sum of the ledger rows plus the generation cost; the embedding and supporting-call part is also reported as `supporting` (`tokens`, `cost`, `calls`, `estimatedCalls`, `unpricedCalls`) and the same object is on every `byAgent`, `byUser` and `byModel` row, already included in its totals. `sessionCount` counts sessions created, so a user who only uploaded documents has `sessionCount` 0 and tokens from `supporting`. A row with a null `userId` or `agentId` is usage that nobody caused (for example a re-index by the system); an embedding model has its own `byModel` row. See [Billing and pricing](../core/billing-and-pricing.md#usage-analytics) for the field meanings and the named differences from the older session-based report (call day, executing user and agent, deleted sessions stay, child cost in the parent session, route provider for a CLI row).
 
 **Errors:**
-- `400` — `since` is after `until`, or `source` is not `auto` or `raw`
+- `400` — `since` is after `until`, the window is longer than 400 days, or `source` is not `auto` or `raw`
 
 **Limits:** no ledger row is read into the application. MongoDB and PostgreSQL aggregate inside the database (`$group`, `GROUP BY`), so a report is not capped and memory does not grow with the window; a clean rolled day is one read of the rollup store. A host store that implements only the original members is folded through the interface defaults, at most `Billing:Analytics:MaxLedgerRows` (default 5,000,000) rows per range, and the report then sets `ledgerTruncated`. Costs in different currencies are not converted; more than one entry in `currencies` means `totalCost` adds different units. See also [Observability](../observability/index.md#usage-analytics-api).
 
@@ -2505,9 +2817,19 @@ recorded action types.
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `userId` | string? | — | Filter to a specific user |
-| `limit` | int | 50 | Max entries returned (capped at 500) |
+| `limit` | int | 50 | Max entries returned per page (capped at 500) |
+| `offset` | int | 0 | Entries to skip, newest first (offset plus page stays within 4999); kept for older clients |
+| `cursor` | string | - | The opaque `X-Lari-Next-Cursor` of the previous page; pages by `(timestamp, id)` without skipping or repeating an entry, and cannot be combined with `offset` (`400` for a cursor this API did not issue) |
+| `from`, `before` | datetime? | - | Only entries at or after `from` and before `before` |
+| `action` | string? | - | Only this action |
+| `excludeSignIns` | bool | false | Leaves out `LoginSucceeded`, unless `action` is set |
+| `excludeViews` | bool | false | Leaves out `RunHistoryListed` and `MemoryGraphViewed`, unless `action` is set |
+| `q` | string? | - | Text in the identifier or detail, any letter case (at most 200 characters) |
+| `textAction` | string[] | - | Actions that also match `q`: the client translates action names, so it says which ones match |
 
-**Response `200 OK`:** array of audit entries.
+These filters search the whole trail, and `X-Lari-Total-Count` then counts the matching entries.
+
+**Response `200 OK`:** array of audit entries. The headers `X-Lari-Has-More`, `X-Lari-Next-Cursor` and `X-Lari-Next-Offset` say whether older entries exist and where the next page starts.
 
 ---
 
@@ -2543,6 +2865,33 @@ Every route needs `lari.secrets.manage`. Values are encrypted with `ISecretEncry
 
 ---
 
+## Admin — Encryption (`/api/admin/encryption/recryption`)
+
+The last step of a rotation of `LARI_ENCRYPTION_KEY` (see [Rotating the encryption key](../operations/index.md#rotating-the-encryption-key)). It covers every tenant, so it needs the host-level `lari.tenants.manage` permission. Starting a run writes a `SecretRecryptionStarted` entry to the security audit (the run id and whether it was a dry run, never a value).
+
+### `GET /api/admin/encryption/recryption`
+
+**Response `200`.** `{ "supported": true, "currentKeyId": "9f2c01ab", "latest": { ... } }`. `currentKeyId` is the short id of the key values are written with. `latest` is `null` until a run starts on this host; otherwise it is the progress of the run that is going on, or the result of the last one:
+
+```json
+{
+  "runId": "...", "state": "Running|Completed|Failed|Cancelled", "dryRun": false, "currentKeyId": "9f2c01ab",
+  "startedAt": "...", "finishedAt": null,
+  "remainingUnderOldKeys": 0, "canRemovePreviousKeys": true, "error": null,
+  "sources": [ { "source": "secrets", "scanned": 12, "alreadyCurrent": 3, "rewritten": 9, "wouldRewrite": 0, "unreadable": 0, "skipped": 0, "incomplete": false, "error": null } ]
+}
+```
+
+`sources` are, in the order they are read: `secrets` (provider keys, integration credentials, OAuth tokens of MCP servers), `module-secrets`, `mfa` (active and pending secrets), `webhooks`, `background-actions` (arguments of actions that have not ended) and `generation-jobs` (provider data of pending jobs); a store the host does not register is absent. `canRemovePreviousKeys` is true only when the run completed, every store was read to the end and no value depends on a key other than the current one.
+
+### `POST /api/admin/encryption/recryption`
+
+Body (optional): `{ "dryRun": true }`; a dry run counts the values that depend on a retired key (`wouldRewrite`) and writes nothing.
+
+**Response `202`** with the report of the run, which goes on in the background (poll `GET`). `409` when a run is already going on (with its report) or when the host's encryption service does not name its keys. A run only rewrites values that are not under the current key, so it can be repeated after a restart, and run on several replicas, without harm.
+
+---
+
 ### System status (`/api/admin/system/status`)
 
 `GET /api/admin/system/status` (`lari.status.view`) feeds the Status tab of System status. It reads existing services, a cache and the results of background probes; it probes no dependency itself, and the only store reads are the counts of the approvals contributor (cached for 15 seconds). It returns names, counts and times only (no key, connection string or endpoint with credentials: an endpoint is reduced to its host name).
@@ -2556,6 +2905,7 @@ Every route needs `lari.secrets.manage`. Values are encrypted with `ISecretEncry
   "graphStore": { "active": "neo4j", "available": ["neo4j"] },
   "budgets": { "active": 3, "breached": 1 },
   "approvals": { "pendingApprovals": 2, "backgroundPending": 1, "backgroundApproved": 0, "backgroundRunning": 0 },
+  "scheduledTriggers": [ { "name": "retention-cleanup", "lastStartedAt": "2026-11-26T03:00:00Z", "lastDurationSeconds": 4.2, "outcome": "Succeeded", "error": null } ],
   "hostWithheld": false,
   "host": {
     "persistence": { "backend": "mongodb", "displayName": "MongoDB", "isDurable": true },
@@ -2582,11 +2932,11 @@ Every route needs `lari.secrets.manage`. Values are encrypted with `ISecretEncry
 
 **Access cache.** `host.accessCache` reports the cache of the effective access ([Persistence](../persistence/index.md#access-cache-redis)): `mode` (`off`, `process` or `redis`; the default `auto` is `redis` with `ConnectionStrings:Redis` and `process` without), `circuit` (`closed` or `open`: open means the stores are answering because Redis failed), `feed` (`healthy` or `unhealthy`, `none` when the cache is off: the cross-instance invalidation subscription), `l1Entries`, `strict` and `note` (present in process mode: the worst-case delay for another instance to see a change, because without Redis no instance tells the others; `null` otherwise). With `Lari:Access:Cache:Strict` a write that changes access (a profile, the profiles of a user, an account, the default profiles) answers `503` with code `access_cache_unavailable` when its invalidation could not reach Redis; the write is refused before it is made, so nothing changed and the request can be repeated.
 
-**Who sees what.** The tenant-level fields (`providers`, `vectorStore`, `graphStore`, `budgets`, `approvals`, `attention`) are read for the caller's tenant. `host` holds every install-wide figure (persistence, dependency health, retention, limits, backup, telemetry, MCP hosts, build) and is `null` (with `hostWithheld: true`) unless the caller holds the platform permission `lari.platform.view`; no other permission opens it, `lari.tenants.manage` included. The two parts are cached apart (15 seconds, `System:Status:CacheSeconds`): the tenant part per tenant id and the host part under one key, and the host part is only composed for a caller with the permission, so a host figure cannot reach another caller. `budgets` is `null` when no budget service is registered.
+**Who sees what.** The tenant-level fields (`providers`, `vectorStore`, `graphStore`, `budgets`, `approvals`, `scheduledTriggers`, `attention`) are read for the caller's tenant. `host` holds every install-wide figure (persistence, dependency health, retention, limits, backup, telemetry, MCP hosts, build) and is `null` (with `hostWithheld: true`) unless the caller holds the platform permission `lari.platform.view`; no other permission opens it, `lari.tenants.manage` included. The two parts are cached apart (15 seconds, `System:Status:CacheSeconds`): the tenant part per tenant id and the host part under one key, and the host part is only composed for a caller with the permission, so a host figure cannot reach another caller. `budgets` is `null` when no budget service is registered.
 
 **Contributors.** The approvals, retention, limits, extraction and backup parts come from `ISystemStatusContributor` services, collected in parallel with a timeout of `System:Status:ContributorTimeoutSeconds` (default 3). A contributor that throws or does not answer in time is left out and listed in `unavailable` with a one-line reason; it never fails the call, and the field it feeds is `null`. `approvals.pendingApprovals` is the exact count of what the approvals inbox lists (a run waiting for a tool-call decision that is not decided yet); `backgroundPending`, `backgroundApproved` and `backgroundRunning` count the tenant's background actions by status. Retention and limits are read from the options instances the runtime registered, so they show what is in force; `seconds` is `null` for a setting that is off and a duration of `0` means no limit. `backup` is read from `System:Status:Backup:Directory` (a read-only mount of the dumps; the name `lari-YYYYMMDDTHHMMSSZ` gives the time, the modification time is the fallback) and says `monitored: false` when no directory is mounted.
 
-**Health.** The `health.items` rows come from health checks tagged `status`, run by a background publisher every `System:Status:ProbePeriodSeconds` (default 15, 5 to 300; the first run 5 seconds after start) with a timeout of `System:Status:ProbeTimeoutSeconds` (default 3) each. A row exists only for a dependency that is configured: `mongodb` and `postgresql` (the persistence in use), `redis` (`ConnectionStrings:Redis`), `qdrant` (`Modules:qdrant:Host`), `neo4j` (`Modules:neo4j:Uri`), `storage` (one `ExistsAsync` of a key that is never written, on the host default provider), `loki` (`Logging:Loki:Url`, `/ready`) and `prometheus` (`System:Status:Probes:PrometheusUrl`, `/-/ready`). The probes target the host-default instance of each store: a tenant that binds its own Qdrant or Neo4j through module parameters is not probed. `state` is `healthy`, `degraded`, `unhealthy` or `unknown` (before the first probe); `lastHealthyAt` is the last time this API process saw the service healthy, so it is kept in memory, per replica, and restarts with the process (`lastHealthyIsSinceProcessStart`). A result never carries a server name, user, URL or exception message. The status-only probes are skipped by the anonymous `/health` endpoint; `/health/ready` is unchanged.
+**Health.** The `health.items` rows come from health checks tagged `status`, run by a background publisher every `System:Status:ProbePeriodSeconds` (default 15, 5 to 300; the first run 5 seconds after start) with a timeout of `System:Status:ProbeTimeoutSeconds` (default 3) each. A row exists only for a dependency that is configured: `mongodb` and `postgresql` (the persistence in use), `redis` (`ConnectionStrings:Redis`), `qdrant` (`Modules:qdrant:Host` or `ConnectionStrings:Qdrant`), `neo4j` (`Modules:neo4j:Uri`), `storage` (one `ExistsAsync` of a key that is never written, on the host default provider), `loki` (`Logging:Loki:Url`, `/ready`) and `prometheus` (`System:Status:Probes:PrometheusUrl`, `/-/ready`). The probes target the host-default instance of each store: a tenant that binds its own Qdrant or Neo4j through module parameters is not probed. `state` is `healthy`, `degraded`, `unhealthy` or `unknown` (before the first probe); `lastHealthyAt` is the last time this API process saw the service healthy, so it is kept in memory, per replica, and restarts with the process (`lastHealthyIsSinceProcessStart`). A result never carries a server name, user, URL or exception message. The status-only probes are skipped by the anonymous `/health` endpoint; `/health/ready` is unchanged.
 
 **Severity.** Every row carries a `severity` (`ok`, `amber`, `red`, `unknown`) computed on the server from `System:Status:Thresholds:*` (`LatencyAmberMs` 500, `VolumeFreeAmberPercent` 15, `VolumeFreeRedPercent` 5, `RedisMemoryAmberPercent` 80, `BackupAmberHours` 24, `BackupRedHours` 168) and the thresholds are returned in `host.thresholds`; the frontend only maps a severity to a colour.
 
@@ -2596,7 +2946,7 @@ Every route needs `lari.secrets.manage`. Values are encrypted with `ISecretEncry
 
 ### Storage and health (`/api/admin/system/storage`)
 
-`GET /api/admin/system/storage` (`lari.status.view`) feeds the Storage and health tab of System status: what each store holds (sizes, counts, the ledger and run history, free space). It is cached on the server for `System:Status:StorageCacheSeconds` (default 600, ten minutes) and the screen loads it when the tab opens; it is never polled. `POST /api/admin/system/storage/refresh` recomputes the parts the caller may see and returns the new answer; it is accepted once per `System:Status:StorageRefreshIntervalSeconds` (default 60) per part and per tenant, and another call inside that time answers `429` with a `Retry-After` header in seconds.
+`GET /api/admin/system/storage` (`lari.status.view`) feeds the Storage and health tab of System status: what each store holds (sizes, counts, the ledger and run history, free space). It is cached on the server for `System:Status:StorageCacheSeconds` (default 600, ten minutes) and the screen loads it when the tab opens; it is never polled. `POST /api/admin/system/storage/refresh` (also `lari.system.configure`) recomputes the parts the caller may see and returns the new answer; it is accepted once per `System:Status:StorageRefreshIntervalSeconds` (default 60) per part and per tenant, and another call inside that time answers `429` with a `Retry-After` header in seconds.
 
 ```json
 {
@@ -2659,13 +3009,13 @@ Names of the registered modules enabled for the caller's tenant: the intersectio
 | `GET` | `/api/admin/modules/backend-bindings` | List capability bindings and bindable modules |
 | `PUT` | `/api/admin/modules/backend-bindings/{category}/{capability}` | Bind a capability to a wired module |
 
-`GET /api/admin/modules` returns `[{ "name", "displayName", "category", "description", "requiredCategory", "isCore", "isEnabled", "updatedAt", "updatedBy" }]`; a module with no stored record is reported with the default enablement. `PUT /api/admin/modules/{name}` takes `{ "isEnabled": true }` and returns the same item. `404` when the module is not wired into the host; `409` when a core module (`isCore`) is disabled, or when enabling a module whose `requiredCategory` has no enabled module. When `IModuleActivationService` is registered the change runs its activation handlers.
+`GET /api/admin/modules` returns `[{ "name", "displayName", "category", "description", "requiredCategory", "isCore", "isEnabled", "updatedAt", "updatedBy" }]`; a module with no stored record is reported with the default enablement. `PUT /api/admin/modules/{name}` takes `{ "isEnabled": true }` and returns the same item. `404` when the module is not wired into the host; `409` when a core module (`isCore`) is disabled, or when enabling a module whose `requiredCategory` has no enabled module. When `IModuleActivationService` is registered the change runs its activation handlers. `POST /api/admin/modules/{name}/replay-activation` runs the handlers of an enabled module again (same item returned; `409` when it is not enabled, `501` without the activation service).
 
-`GET .../parameters` returns `{ "name", "displayName", "parameters": [ { "name", "displayName", "isRequired", "isSecret", "defaultValue", "value", "type", "allowedValues", "min", "max", "unit", "optionsSource", "allowCustomValue", "validationPattern", "formatHint", "typeInferred", ... } ] }`, where `value` is the effective host, tenant or default value and secrets are returned as `****`. The control metadata is additive: `type` is one of `string`, `secret`, `bool`, `int`, `decimal`, `enum`, `url` and `list` (a descriptor that declares none reports a type inferred from the secret flag and the default, `string` when unsure); `allowedValues` is `[ { "value", "label" } ]` for an `enum`; `min`, `max` and `unit` describe a number; `optionsSource` is `model-catalog` for a parameter whose choices are the provider's models, `allowCustomValue` says a value outside the choices is still accepted, and `validationPattern` (a regular expression) with `formatHint` describes the format such a value must have. See [Parameter types](../modules/index.md#parameter-types-and-the-configure-dialog). `PUT .../parameters/{parameterName}` takes `{ "value": "..." }` and answers `204`; a value that does not fit a type the descriptor declares (`typeInferred` is `false`: not a boolean, a number outside `min` and `max`, a value outside `allowedValues`, a malformed URL) answers `400` with `{ "message" }` and stores nothing, and an empty value always clears the setting. `404` for an unknown module or undeclared parameter, `409` when the parameter is read-only (every parameter of `storage-local`, `aws-s3`, `gcp-gcs` and `azure-blob`, which the operator sets in host configuration, as is `mongodb`'s) or pinned by host configuration, `501` when no `IModuleConfigStore` is registered. A secret parameter is encrypted when an `ISecretEncryptionService` is registered.
+`GET .../parameters` returns `{ "name", "displayName", "parameters": [ { "name", "displayName", "isRequired", "isSecret", "defaultValue", "value", "type", "allowedValues", "min", "max", "unit", "optionsSource", "modelKind", "allowCustomValue", "validationPattern", "formatHint", "typeInferred", ... } ] }`, where `value` is the effective host, tenant or default value and secrets are returned as `****`. The control metadata is additive: `type` is one of `string`, `secret`, `bool`, `int`, `decimal`, `enum`, `url` and `list` (a descriptor that declares none reports a type inferred from the secret flag and the default, `string` when unsure); `allowedValues` is `[ { "value", "label" } ]` for an `enum`; `min`, `max` and `unit` describe a number; `optionsSource` is `model-catalog` for a parameter whose choices are the provider's models (`modelKind`, when set, is the kind of model the list should show, for example `image`, `speech` or `video`: the console passes it as `?kind=` to `model-options`), `allowCustomValue` says a value outside the choices is still accepted, and `validationPattern` (a regular expression) with `formatHint` describes the format such a value must have. See [Parameter types](../modules/index.md#parameter-types-and-the-configure-dialog). `PUT .../parameters/{parameterName}` takes `{ "value": "..." }` and answers `204`; a value that does not fit a type the descriptor declares (`typeInferred` is `false`: not a boolean, a number outside `min` and `max`, a value outside `allowedValues`, a malformed URL) answers `400` with `{ "message" }` and stores nothing, and an empty value always clears the setting. `404` for an unknown module or undeclared parameter, `409` when the parameter is read-only (every parameter of `storage-local`, `aws-s3`, `gcp-gcs` and `azure-blob`, which the operator sets in host configuration, as is `mongodb`'s) or pinned by host configuration, `501` when no `IModuleConfigStore` is registered. A secret parameter is encrypted when an `ISecretEncryptionService` is registered. When the module is enabled, saving a parameter calls `IModuleActivationHandler.OnConfigurationChangedAsync` of its handlers; a handler that fails is logged and the value stays saved.
 
 `GET .../model-options?kind=` returns `{ "module", "available", "kind", "source", "error", "models": [ { "id", "name", "description", "contextLength", "lifecycle", "deprecatedAt", "retiresAt", "kind" } ] }`. `kind` is one of the price catalog kinds (`chat`, `embedding`, `image`, `speech`, `transcription`, `video`, `avatar`, `music`, `voice`, `other`; any other value answers `400`). Without it a chat provider lists its chat models and a media module its own media models; the response `kind` is the filter you sent (`null` when none). A provider that offers several kinds (Gemini, Bedrock, OpenRouter, Pollinations) lists the asked kind from its own API; the media modules `openai-media`, `openai-speech`, `google-gemini-media` and `elevenlabs-media` read their provider's model list with the module's resolved configuration; a provider with no model API (fal, Runway, HeyGen, ComfyUI, MuseTalk, VoiceStudio, Vertex media) falls back to the price list by kind from the provider's model list, using the tenant's saved credentials. `source` is `catalog` for the live list and `price-list` when the live list could not be read and the provider's price list (the chat models its adapter knows) stands in; the same fallback fills `GET /api/admin/agent-providers` for a provider whose catalog is empty. A media module that is not enabled for the tenant reports `available: false` with an error category. It never fails because the list is missing: a module without a model list or a price list, or one whose credentials are not saved yet, answers `200` with `available: false`, an empty `models` and, when the call failed, only the error category. `404` for a module that is not wired.
 
-`GET .../active-vector-store` returns `{ "active": "qdrant", "candidates": [ { "name", "displayName" } ] }` (wired `VectorStorage` modules). `PUT` takes `{ "moduleName": "qdrant" }` and must name a wired `VectorStorage` module.
+`GET .../active-vector-store` returns `{ "active": "qdrant", "candidates": [ { "name", "displayName" } ] }` (wired `VectorStorage` modules), plus `resolved`: `{ "name", "displayName", "state", "missingParameters" }`, the store retrieval uses for the tenant. `state` is `host_default` (no module chosen or enabled; `name` is null), `ready`, `not_configured` (searching and indexing fail with `provider_not_configured`) or `unavailable` (the store could not be built). It says whether the store is configured, not whether its server answers. `resolved` is null on a host that does not resolve vector stores per tenant. `PUT` takes `{ "moduleName": "qdrant" }` and must name a wired `VectorStorage` module.
 
 `GET .../backend-bindings` returns `{ "bindings": [ { "category", "capability", "moduleName", "updatedAt" } ], "candidates": [ { "category", "name", "displayName" } ] }`. `PUT .../backend-bindings/{category}/{capability}` takes `{ "moduleName": "..." }` and answers `204`; the bindable categories are `VectorStorage` and `GraphStorage` (for example capability `retrieval` or `memory`). `400` for another category, a blank capability or module, or a module that is not wired in that category; `501` when no `ICapabilityBackendBindingStore` is registered.
 
@@ -2684,7 +3034,7 @@ Per-usage overrides of which Storage module holds a tenant's objects (see [Stora
 | `GET` | `/api/admin/storage/preferences/usages` | List the usages the host registers, for a picker; each configurable row carries a `layout` object |
 | `GET` | `/api/admin/storage/preferences/layout` | Per object provider: effective base path, tenant-folder setting and state (`verified`, `marker`, `fresh`, `mismatch`, `unavailable`); read-only, never writes the marker |
 
-`GET .../usages` returns `[ { "usage", "displayName", "description", "source", "writtenBy", "defaultBehavior", "configurable", "reason", "provider", "hasPreference", "deprecatedAlias" } ]` ordered by usage: every usage of the framework registry (`social-media`, `channel-media`, `channel-store`, `generated-media` and the local areas `agent-files`, `tool-output`, `cli-workspace`, `cli-sessions`), every usage with a host binding (`Modules:storage:Bindings:{usage}`), and every usage the caller's tenant has a preference for. `source` is `known`, `binding` or `preference` (the first that applies); `writtenBy` names the component that stores or reads it and `defaultBehavior` says where it goes with nothing configured; `configurable: false` marks a local area that cannot be bound to a provider (`reason` says why, `provider` is `null`, and `PUT` for it answers `400`); `provider` is otherwise the provider the host resolves without a tenant override (the binding, else `Modules:storage:DefaultProvider`, else `storage-local`); `hasPreference` says the tenant has stored an override; `deprecatedAlias` marks `channel-media`, the former name of `social-media`, which Channels adapters still use. Read-only, administrators only.
+`GET .../usages` returns `[ { "usage", "displayName", "description", "source", "writtenBy", "defaultBehavior", "configurable", "reason", "provider", "hasPreference", "deprecatedAlias" } ]` ordered by usage: every usage of the framework registry (`social-media`, `channel-media`, `channel-store`, `generated-media`, `usage-export`, `user-media`, `rag-sources` and the local areas `agent-files`, `tool-output`, `cli-workspace`, `cli-sessions`), every usage with a host binding (`Modules:storage:Bindings:{usage}`), and every usage the caller's tenant has a preference for. `source` is `known`, `binding` or `preference` (the first that applies); `writtenBy` names the component that stores or reads it and `defaultBehavior` says where it goes with nothing configured; `configurable: false` marks a local area that cannot be bound to a provider (`reason` says why, `provider` is `null`, and `PUT` for it answers `400`); `provider` is otherwise the provider the host resolves without a tenant override (the binding, else `Modules:storage:DefaultProvider`, else `storage-local`); `hasPreference` says the tenant has stored an override; `deprecatedAlias` marks `channel-media`, the former name of `social-media`, which Channels adapters still use. Read-only, administrators only.
 
 `PUT` takes `{ "providerName": "local" }`. The name must be a wired module of category `Storage` with a registered provider (`400` otherwise). A provider that is wired but disabled for the tenant is still accepted: the resolver, not this route, enforces enablement when the preference is used. Responses are `{ "tenantId", "usage", "providerName", "updatedAt", "updatedBy" }`.
 
@@ -2797,13 +3147,148 @@ Tenant catalog and cross-tenant access. Every route uses the `TenantCatalogManag
 
 ---
 
+## Personal access tokens (`/api/me/tokens`)
+
+A personal access token is a bearer credential for a script or an integration. It is sent like a session token (`Authorization: Bearer lpt_...`) and acts as its owner, with these limits:
+
+- It carries only the permissions it was created with, each of which the owner held at that time, and it never has more than the owner holds now: a permission removed from the owner stops working on the token at once, and a token whose owner lost access in the tenant is refused.
+- It carries no role, so nothing that is granted by role alone applies to it.
+- A run it starts, approves, answers or resumes stays within the token's permissions, including delegated runs; tools read the limit as `ToolInvocationContext.PermissionCeiling`.
+- It expires: 30 days by default, at most 365 (`expiresInDays`). A user may hold at most 20 active tokens.
+- It cannot do what needs a signed-in session: every `/api/auth/*` route (password, second factor, sessions) and these token routes answer `403` `{ "message" }` when the request was made with a token, so a leaked token cannot make itself permanent.
+- Only the SHA-256 hash of the value is stored. The value is returned once, in the response that creates the token, with `Cache-Control: no-store`. Lost values cannot be recovered; create a new token and revoke the old one.
+- Creating and revoking a token write a security audit entry (`PersonalTokenCreated`, `PersonalTokenRevoked`) with the id, name, permissions and expiry, never the value. `lastUsedAt` is updated at most once a minute.
+
+Storage: in memory by default (tokens are lost on restart); the reference host uses MongoDB (`personal_access_tokens`) when it is the selected persistence. With PostgreSQL they are kept in `lari_personal_access_tokens` (`AddLariPostgresTokenAndWebhookStores`).
+
+### `POST /api/me/tokens`
+
+**Auth:** a signed-in session (not a token)
+
+**Request**
+
+```json
+{ "name": "nightly export", "permissions": ["lari.usage.read"], "expiresInDays": 90 }
+```
+
+**Response `201 Created`**
+
+```json
+{
+  "token": {
+    "id": "0198...", "userId": "u1", "name": "nightly export", "tokenPrefix": "lpt_a1B2",
+    "permissions": ["lari.usage.read"], "createdAt": "2026-12-16T09:00:00Z", "expiresAt": "2027-03-16T09:00:00Z",
+    "lastUsedAt": null, "revokedAt": null, "revokedBy": null, "active": true
+  },
+  "value": "lpt_a1B2..."
+}
+```
+
+`400 { "message" }` when the name is empty or over 80 characters, no permission is given, a permission is not held by the caller, the lifetime is out of range or the user already has 20 active tokens.
+
+### `GET /api/me/tokens`
+
+The caller's tokens, newest first, without values: the same `token` objects as above, including revoked and expired ones (`active` is false).
+
+### `DELETE /api/me/tokens/{id}`
+
+Revokes one of the caller's tokens. `204`, or `404` when it does not exist, belongs to someone else or is already revoked.
+
+### `GET /api/admin/personal-tokens` and `DELETE /api/admin/personal-tokens/{id}`
+
+**Auth:** `lari.profiles.manage`. Lists every token of the tenant (same objects, `userId` says whose), and revokes any of them (`204` or `404`), for example when a person leaves.
+
+---
+
+## Admin — Webhooks (`/api/admin/webhooks`)
+
+**Auth:** `lari.integrations.manage`. A webhook sends a signed `POST` with a JSON body to an address the tenant owns whenever an event it subscribed to is published. Code that produces events calls `WebhookService.PublishAsync(tenantId, eventType, data)`; the runtime publishes `run.completed`, `run.failed` and `approval.requested` (below) and `webhook.test` is sent on request. Event type names are lower-case words joined by dots (`run.completed`); a subscription lists names, prefixes such as `run.*`, or `*`.
+
+**Events the runtime publishes.** The payload is minimal: ids, the agent name, the tool name and a stable failure code. It never carries a message, the arguments or result of a tool call, a user id or an e-mail address. The event id is `evt_` followed by the id of the run event, so a repeat of the same run event is recognizable. An event is queued only after the run event was accepted by the event bus, and a failure to queue it never changes the run.
+
+| Event | When | `data` fields |
+| --- | --- | --- |
+| `run.completed` | A top-level run completed (a run delegated to a child agent does not publish its own). | `runId`, `rootRunId`, `sessionId` (null without a conversation), `agentName`, `occurredAt` |
+| `run.failed` | A top-level run failed. | The same, plus `error`: `{ "kind", "retryable" }`, the stable code of the failure (an error category such as `RateLimited`, or a reason such as `timed_out`) |
+| `approval.requested` | A tool call waits for a person to approve it (also for a delegated run). | The same as `run.completed`, plus `toolCallId`, `toolName` and `risk` (null when the tool has no risk class) |
+
+A run that ends for another reason (cancelled, budget exceeded, context limit) publishes none of the three, and a run that the recovery service ends as abandoned does not publish `run.failed` yet.
+
+**Address.** It must be `https` (an `http` address only with `Lari:Webhooks:AllowInsecureHttp` in development), without credentials, and a public host: `localhost`, `*.local`, `*.internal`, names without a dot and any name that resolves to a loopback, private, link-local, cloud-metadata or multicast address are refused with `400`. The same address policy as the other outbound calls applies again at every delivery, on the address actually connected to, and redirects are not followed, so a name that later points inside the network, or a redirect, makes the delivery fail without retry.
+
+**Body.**
+
+```json
+{ "id": "evt_0198...", "type": "run.completed", "createdAt": "2026-12-16T09:00:00Z", "tenantId": "acme", "data": { } }
+```
+
+**Headers.**
+
+| Header | Value |
+| --- | --- |
+| `Lari-Webhook-Id` | The event id. It is the same on every retry and on a manual resend. |
+| `Lari-Webhook-Delivery` | The id of this delivery (a resend has a new one). |
+| `Lari-Webhook-Event` | The event type. |
+| `Lari-Webhook-Timestamp` | Unix seconds when this attempt was signed. |
+| `Lari-Webhook-Signature` | `v1=` and the lower-case hex HMAC-SHA256 of `{timestamp}.{body}`, keyed with the signing secret of the webhook. |
+
+**Verifying.** Compute the HMAC over the raw body exactly as received, compare in constant time, reject a timestamp more than 5 minutes from your clock (the timestamp is inside the signed text, so it cannot be changed to look fresh), and ignore an event id you already handled: that is the replay protection, since a signature alone cannot stop a captured request from being sent again. During a secret rotation the header may hold several signatures separated by a space. `WebhookSigner.Verify` and `WebhookReceiver` in `Lari.AI.Core.Webhooks` do all of this for a .NET receiver.
+
+**Delivery and retries.** Publishing writes one pending delivery per enabled matching subscription and returns; a background worker sends it with a 10 second timeout. A `2xx` answer completes the delivery. A timeout, a connection error, `5xx`, `408` and `429` are retried with backoff: 10 s, 1 min, 5 min, 30 min, 2 h and 6 h (each stretched by up to 20 percent), 7 attempts in all. Any other answer, an address the network policy blocks, or a disabled webhook ends the delivery as `Failed` at once. A failed delivery can be sent again by hand. Replicas can run the worker together: a delivery is leased to one worker at a time (2 minutes). A body over 256 KiB (`Lari:Webhooks:MaxPayloadBytes`) is not delivered. Every attempt is logged (number, time, HTTP status, a short error without the receiver's response body, duration; the last 20 are kept).
+
+**The secret.** `whsec_` plus 43 characters, generated by the framework. It is stored encrypted with the host's secret encryption service (the framework has to read it to sign), returned once in the create and rotate responses with `Cache-Control: no-store`, and never listed: the API shows only `secretHint`, its last four characters.
+
+**Audit.** Create, change, rotate, delete and resend write a security audit entry (`WebhookCreated`, `WebhookChanged`, `WebhookSecretRotated`, `WebhookDeleted`, `WebhookResent`) without the secret or the path of the address.
+
+**Settings** (`Lari:Webhooks`): `MaxSubscriptionsPerTenant` (20), `MaxPayloadBytes` (262144), `RequestTimeoutSeconds` (10), `PollIntervalSeconds` (2), `BatchSize` (20), `AllowInsecureHttp` (false). Storage: in memory by default; MongoDB (`webhook_subscriptions`, `webhook_deliveries`) in the reference host when it is the selected persistence; PostgreSQL (`lari_webhook_subscriptions`, `lari_webhook_deliveries`) through `AddLariPostgresTokenAndWebhookStores`.
+
+### `GET /api/admin/webhooks`, `GET /api/admin/webhooks/{id}`
+
+The webhooks of the tenant: `{ id, url, eventTypes, enabled, description, secretHint, createdAt, createdBy, updatedAt }`. `404` for an id of another tenant.
+
+### `POST /api/admin/webhooks`
+
+**Request** `{ "url": "https://hooks.example.com/lari", "eventTypes": ["run.*"], "description": "optional" }`
+
+**Response `201 Created`** `{ "webhook": { ... }, "secret": "whsec_..." }`. `400 { "message" }` for an address that is not public https, one to twenty event types that are not valid names, prefixes or `*`, a description over 200 characters, or the limit of webhooks per tenant.
+
+### `PATCH /api/admin/webhooks/{id}`
+
+Changes `url`, `eventTypes`, `enabled` or `description`; a field that is left out is kept. `200` with the webhook, `400 { "message" }` or `404`.
+
+### `DELETE /api/admin/webhooks/{id}`
+
+Deletes the webhook and its delivery log. `204` or `404`.
+
+### `POST /api/admin/webhooks/{id}/rotate-secret`
+
+Replaces the signing secret; `200` `{ "webhook", "secret" }` or `404`. Update the receiver before the next delivery: a delivery already queued is signed with the new secret.
+
+### `POST /api/admin/webhooks/{id}/test`
+
+Queues a `webhook.test` event to this webhook only, whatever its event types. `202` `{ "deliveryId" }` or `404`.
+
+### `GET /api/admin/webhooks/deliveries`
+
+The delivery log of the tenant, newest first. Query: `subscriptionId`, `status` (`Pending`, `Succeeded` or `Failed`; `400` for another value) and `limit` (1 to 200, default 50). Each item: `{ id, subscriptionId, eventId, eventType, status, createdAt, nextAttemptAt, attemptCount, lastAttemptAt, lastStatusCode, lastError, resendOf }`; `nextAttemptAt` is set while the delivery is pending.
+
+### `GET /api/admin/webhooks/deliveries/{id}`
+
+One delivery with `attempts` (`{ number, at, statusCode, error, durationMs }`) and the `payload` that is sent. `404` when it does not exist.
+
+### `POST /api/admin/webhooks/deliveries/{id}/resend`
+
+Queues the same event again for the same webhook, due at once, as a new delivery whose `resendOf` is this one; the original keeps its log. `202` with the new delivery, or `404`. The event id is the same, so a receiver that already handled the event ignores it.
+
+---
+
 ## SignalR Hub (`/hubs/lari/runs`)
 
 The `AgentRunHub` provides real-time run event streaming and control.
 
 **Connection:** `http://localhost:8080/hubs/lari/runs`
 
-**Authentication:** the hub is `[Authorize]`. Browsers send the bearer token as the `access_token` query parameter, which `LariBearerAuthenticationHandler` accepts only for paths starting with `/hubs/lari/runs`; non-browser clients can use the `Authorization` header or an access token provider. The route is mapped by `MapLariRunHub(pattern)`, so the pattern is the host's choice (the query-token rule is tied to the default path).
+**Authentication:** the hub is `[Authorize]`. Browsers send the bearer token as the `access_token` query parameter, which `LariBearerAuthenticationHandler` accepts only for paths under `/hubs/lari`; non-browser clients can use the `Authorization` header or an access token provider. The route is mapped by `MapLariRunHub(pattern)`, so the pattern is the host's choice (the query-token rule applies only under `/hubs/lari`).
 
 ### Client Methods
 
@@ -2813,16 +3298,19 @@ The `AgentRunHub` provides real-time run event streaming and control.
 | `ApproveTool` | `runId: string`, `toolCallId: string` | Approve a pending tool call, record the decision in the audit trail and start the continuation. A `Privileged` call needs `lari.tools.privileged`. |
 | `RejectTool` | `runId: string`, `toolCallId: string`, `reason?: string` | Reject a pending tool call and start the continuation |
 | `ResumeRun` | `runId: string` | Resume a run that is waiting for approval (error when the run is in another state) |
+| `SubscribeSession` | `sessionId: Guid`, `afterSequence?: long` | Follow a conversation: the connection receives `OnSessionEvent` for the messages a host module publishes into it and for job progress. Returns once the replay (published messages after `afterSequence`, at most 200, then the active progress) is sent. The caller must own the session; otherwise `HubException("Session not found or access denied.")`. |
+| `UnsubscribeSession` | `sessionId: Guid` | Stop following a conversation (idempotent). |
 
 Hook events (`HookStarted`, `HookCompleted`, `HookFailed`) are published on the same stream as any other run event.
 
-`SubscribeRun` first replays the run's stored history from `IAgentRunEventStore` (events after `afterSequence`), then follows the live `IRunEventBus` until the run reaches a terminal state or the connection closes; a run that is already terminal returns after the replay. Methods throw `HubException` (`Run not found or access denied.`, `A valid run id and tool call id are required.`) on invalid input.
+`SubscribeRun` first replays the run's stored history from `IAgentRunEventStore` (events after `afterSequence`), then follows the live `IRunEventBus` until the run reaches a terminal state or the connection closes; a run that is already terminal returns after the replay. Methods throw `HubException` (`Run not found or access denied.`, `A valid run id and tool call id are required.`) on invalid input. The hub runs one invocation of a connection at a time, so a `SubscribeRun` still following a run (also one that waits for an approval or an answer) holds back the next call: open another connection, or close this one, to follow a different run meanwhile.
 
 ### Server Events
 
 | Event | Payload | Description |
 | --- | --- | --- |
 | `OnEvent` | `AgentRunEvent` | Fired for each run event (history replay and live tail alike) |
+| `OnSessionEvent` | `{ type: "MessageAppended", sessionId, message }`, `{ type: "MediaJobProgress", sessionId, progress }` or `{ type: "RunStarted", sessionId, run: { runId, input } }` | Fired to the connections that called `SubscribeSession`. `RunStarted` is sent when `POST /api/lari/runs` creates a run on the conversation and is not replayed (ask `GET .../active-run`); `input` is a preview of the message. `message` has the shape of one item of the history route; `progress` is `{ jobId, stage, percent?, message?, state, revision, at }`. Payloads are small and never carry bytes. See [Publishing into a conversation](../runtime/conversation-publisher.md). |
 
 A decision taken with `ApproveTool` or `RejectTool` (or the REST approval routes) is the run event `ApprovalDecided` on that same `OnEvent` call and in the run history: `data` is `{ toolCallId, decision, decidedBy, reason }` with `decision` = `approved` or `rejected` (`reason` only for a rejection). It is numbered like any other event of the run, so it reaches subscribers connected to any replica and a reconnect with `afterSequence` replays it. There is no other server message: the former `OnStatusChanged` group message, which only reached the connections of one process, was removed.
 

@@ -41,8 +41,9 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
 
         var secondRequest = AllText(model.Requests[1]);
         var thirdRequest = AllText(model.Requests[2]);
-        Assert.Contains("Delivery: PreviewOnly", secondRequest, StringComparison.Ordinal);
-        Assert.Contains("NOT delivered", secondRequest, StringComparison.Ordinal);
+        Assert.Contains("--- LARGE USER MESSAGE ---", secondRequest, StringComparison.Ordinal);
+        Assert.Contains("You have not seen the rest", secondRequest, StringComparison.Ordinal);
+        Assert.DoesNotContain("Path for read_file", secondRequest, StringComparison.Ordinal);
         // The stored message is the canonical notice, so the agent that can read the file is told where it is again.
         Assert.Contains("Delivery: File", thirdRequest, StringComparison.Ordinal);
         Assert.Contains("Path for read_file/find_in_file/grep_search/get_file_info: chat-input/message-", thirdRequest, StringComparison.Ordinal);
@@ -277,7 +278,7 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
     }
 
     [Fact]
-    public async Task TwoSimultaneousLongSends_InOneSession_AreBothSaved()
+    public async Task TwoSimultaneousLongSends_InOneSession_SaveEveryAcceptedOne()
     {
         var workspace = NewWorkspace();
         await using var factory = Factory(workspace, new ScriptedModel(_ => Answer("ok")));
@@ -291,9 +292,12 @@ public sealed partial class CoreApiLargeChatInputJourneyTests
         var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(index =>
             tenant.Client.PostAsJsonAsync("/api/lari/runs", new { agentId, input = Lines(2_000 + index), sessionId = first.SessionId }, ct)));
 
-        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
-        Assert.Equal(2, Directory.EnumerateFiles(workspace, "message-*.txt", SearchOption.AllDirectories).Count());
-        foreach (var response in responses)
+        // A conversation answers one message at a time: the second send is accepted only if the first one has already finished.
+        var accepted = responses.Where(response => response.StatusCode == HttpStatusCode.OK).ToArray();
+        Assert.NotEmpty(accepted);
+        Assert.All(responses.Except(accepted), response => Assert.Equal(HttpStatusCode.Conflict, response.StatusCode));
+        Assert.Equal(accepted.Length, Directory.EnumerateFiles(workspace, "message-*.txt", SearchOption.AllDirectories).Count());
+        foreach (var response in accepted)
         {
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             await WaitAsync(factory, body.GetProperty("runId").GetGuid(), ct);

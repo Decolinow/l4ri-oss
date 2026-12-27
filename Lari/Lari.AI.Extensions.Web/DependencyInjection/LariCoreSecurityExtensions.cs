@@ -27,7 +27,15 @@ public static class LariCoreSecurityExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddLariAccessProfiles();
+        services.AddOptions<LariAuthenticationOptions>().Bind(configuration.GetSection(LariAuthenticationOptions.SectionName));
         services.TryAddSingleton<ILariAuthenticationService, PasswordAuthenticationService>();
+        var challenge = configuration.GetSection(LariHumanChallengeOptions.SectionName).Get<LariHumanChallengeOptions>();
+        if (challenge?.IsConfigured == true)
+        {
+            services.AddHttpClient(TurnstileHumanChallengeVerifier.HttpClientName);
+            services.TryAddSingleton(challenge);
+            services.TryAddSingleton<IHumanChallengeVerifier, TurnstileHumanChallengeVerifier>();
+        }
         services.TryAddSingleton<ILariAuthorizationService, LariDefaultAuthorizationService>();
 
         var authentication = services

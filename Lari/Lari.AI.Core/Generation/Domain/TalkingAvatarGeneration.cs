@@ -25,6 +25,7 @@ namespace Lari.AI.Core.Generation.Domain;
 /// <param name="Video">The source video bytes; needs <paramref name="VideoContentType"/>. Mutually exclusive with image fields.</param>
 /// <param name="VideoContentType">The media type of <paramref name="Video"/>.</param>
 /// <param name="VideoUri">Alternative to <paramref name="Video"/>: an absolute https URL of the source video.</param>
+/// <param name="FramesPerSecond">Optional output frame rate override when the provider accepts one.</param>
 public sealed record TalkingAvatarGenerationRequest(
     byte[]? Image = null,
     string? ImageContentType = null,
@@ -46,7 +47,8 @@ public sealed record TalkingAvatarGenerationRequest(
     bool GenerateCaptions = false,
     byte[]? Video = null,
     string? VideoContentType = null,
-    string? VideoUri = null);
+    string? VideoUri = null,
+    int? FramesPerSecond = null);
 
 /// <summary>A generated talking-avatar video with its optional thumbnail and subtitle files.</summary>
 public sealed record GeneratedTalkingAvatar(
@@ -59,7 +61,14 @@ public sealed record GeneratedTalkingAvatar(
     string? ThumbnailContentType = null,
     byte[]? Subtitle = null,
     string? SubtitleContentType = null,
-    GenerationUsage? Usage = null);
+    GenerationUsage? Usage = null)
+{
+    /// <summary>
+    /// True when <see cref="DurationSeconds"/> is a requested or default value and not a length the provider reported or
+    /// that was read from the file, so the cost of the video is an estimate.
+    /// </summary>
+    public bool DurationIsEstimated { get; init; }
+}
 
 /// <summary>The outcome of one talking-avatar generation.</summary>
 public sealed record TalkingAvatarGenerationResult(
@@ -142,6 +151,11 @@ public static class TalkingAvatarGenerationRequestValidator
         if (hasScript && string.IsNullOrWhiteSpace(request.VoiceProfileId))
         {
             return "A script requires a voice profile id.";
+        }
+
+        if (request.FramesPerSecond is <= 0)
+        {
+            return "Frames per second must be positive.";
         }
 
         return null;

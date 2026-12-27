@@ -1,7 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LariLoader, LariLoaderGate, LariSkeleton } from '../../../../src/design-system/components/LariLoader';
-import { LariLoading } from '../../../../src/design-system/components/LariLoading';
 
 function mockReducedMotion(matches: boolean) {
   vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
@@ -87,8 +86,8 @@ describe('LariLoader', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  test('the legacy LariLoading renders the page loader with its label at once', () => {
-    render(<LariLoading label="Loading skills" className="integration-loading" />);
+  test('the page loader with no delay renders its label at once', () => {
+    render(<LariLoader variant="page" delayMs={0} label="Loading skills" />);
     expect(screen.getByRole('status')).toHaveClass('lari-loader--page');
     expect(screen.getByText('Loading skills')).toBeInTheDocument();
   });

@@ -10,6 +10,19 @@ public static partial class SkillValidation
     /// <summary>Longest <see cref="SkillDefinition.Description"/> in characters; the description is always in the model context, so it stays short.</summary>
     public const int MaxDescriptionCharacters = 400;
 
+    /// <summary>Longest <see cref="SkillDefinition.Key"/> in characters.</summary>
+    public const int MaxKeyCharacters = 128;
+    /// <summary>Longest <see cref="SkillDefinition.DisplayName"/> in characters.</summary>
+    public const int MaxDisplayNameCharacters = 200;
+    /// <summary>Most <see cref="SkillDefinition.Tags"/> a skill may have. Tags are matched by <c>search_skills</c> like the name, so they also carry synonyms and the name in another language.</summary>
+    public const int MaxTags = 32;
+    /// <summary>Longest tag in characters.</summary>
+    public const int MaxTagCharacters = 64;
+    /// <summary>Most <see cref="SkillDefinition.AllowedTools"/> a skill may grant.</summary>
+    public const int MaxAllowedTools = 64;
+    /// <summary>Longest allowed tool name in characters.</summary>
+    public const int MaxAllowedToolCharacters = 200;
+
     [GeneratedRegex(@"^[a-z0-9]+(?:[._-][a-z0-9]+)*$", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPattern();
 
@@ -25,6 +38,36 @@ public static partial class SkillValidation
             throw new ArgumentException(
                 "Skill keys must be lowercase and contain only letters, numbers, '.', '_' or '-'.",
                 nameof(skill));
+        }
+
+        if (skill.Key.Length > MaxKeyCharacters)
+        {
+            throw new ArgumentException($"Skill keys cannot exceed {MaxKeyCharacters} characters.", nameof(skill));
+        }
+
+        if (skill.DisplayName is { Length: > MaxDisplayNameCharacters })
+        {
+            throw new ArgumentException($"Skill display name cannot exceed {MaxDisplayNameCharacters} characters.", nameof(skill));
+        }
+
+        if (skill.Tags.Count > MaxTags)
+        {
+            throw new ArgumentException($"A skill can have at most {MaxTags} tags.", nameof(skill));
+        }
+
+        if (skill.Tags.Any(tag => string.IsNullOrWhiteSpace(tag) || tag.Length > MaxTagCharacters))
+        {
+            throw new ArgumentException($"Skill tags cannot be blank or exceed {MaxTagCharacters} characters.", nameof(skill));
+        }
+
+        if (skill.AllowedTools.Count > MaxAllowedTools)
+        {
+            throw new ArgumentException($"A skill can grant at most {MaxAllowedTools} tools.", nameof(skill));
+        }
+
+        if (skill.AllowedTools.Any(tool => tool is { Length: > MaxAllowedToolCharacters }))
+        {
+            throw new ArgumentException($"Skill allowed tool names cannot exceed {MaxAllowedToolCharacters} characters.", nameof(skill));
         }
 
         if (string.IsNullOrWhiteSpace(skill.Description))

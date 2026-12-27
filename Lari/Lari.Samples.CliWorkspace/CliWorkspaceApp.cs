@@ -6,6 +6,7 @@ using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Conversations.Domain;
 using Lari.AI.Core.Conversations.Ports;
+using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Runtime.Agents.Execution.Cli;
@@ -159,6 +160,12 @@ public static class CliWorkspaceApp
             var services = host.Services;
             await services.EnableSampleModulesAsync(Tenant).ConfigureAwait(false);
             await services.EnableSampleModulesAsync(LimitedTenant).ConfigureAwait(false);
+            // The workspace tools need the tool permission, and writing also the file write one; the sample has no sign-in, so it
+            // stores the profile directly.
+            await SampleAccess.SeedUserAsync(
+                services, User, "sample-user@example.com", "Sample User",
+                permissions: [LariPermissions.ToolsExecute, LariPermissions.ToolsFilesWrite],
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             var driver = new Driver(services, clock, console, mode.IsReal);
             await driver.RegisterAgentsAsync(plan, cancellationToken).ConfigureAwait(false);
 

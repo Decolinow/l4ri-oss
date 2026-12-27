@@ -71,6 +71,7 @@ public sealed class McpRemoteClientFactory : IDisposable
     private readonly OAuth.McpOAuthTokenService? _oauth;
     private readonly Lazy<HttpClient> _http;
     private readonly bool _ownsHttp;
+    private readonly Microsoft.Extensions.Logging.ILogger<McpRemoteClientFactory>? _logger;
 
     /// <summary>
     /// Creates a factory for remote MCP clients bound to the options; the secrets, HTTP client and OAuth service are optional.
@@ -79,8 +80,10 @@ public sealed class McpRemoteClientFactory : IDisposable
         McpRemoteOptions options,
         IntegrationSecrets? secrets = null,
         HttpClient? http = null,
-        OAuth.McpOAuthTokenService? oauth = null)
+        OAuth.McpOAuthTokenService? oauth = null,
+        Microsoft.Extensions.Logging.ILogger<McpRemoteClientFactory>? logger = null)
     {
+        _logger = logger;
         ArgumentNullException.ThrowIfNull(options);
         Policy = new McpEndpointPolicy(options);
         _secrets = secrets;
@@ -109,19 +112,35 @@ public sealed class McpRemoteClientFactory : IDisposable
         McpAuthentication.Validate(authentication);
     }
 
-    /// <summary>Creates a client that is not yet initialized. The caller initializes it and disposes it.</summary>
-    public IMcpClient Create(McpServerRecord server, string tenantId)
+    /// <summary>
+    /// Creates a client that is not yet initialized. The caller initializes it and disposes it. A per-user server needs the
+    /// overload with the user.
+    /// </summary>
+    public IMcpClient Create(McpServerRecord server, string tenantId) => Create(server, tenantId, null);
+
+    /// <summary>
+    /// Creates a client for a call of <paramref name="userId"/>: for a per-user OAuth server it sends that user's token and no
+    /// other. Throws <see cref="OAuth.McpOAuthAuthorizationRequiredException"/> for a per-user server without a user.
+    /// </summary>
+    public IMcpClient Create(McpServerRecord server, string tenantId, string? userId)
     {
         ArgumentNullException.ThrowIfNull(server);
+        if (OAuth.McpOAuthTokenService.SubjectFor(server, tenantId, userId) is null)
+        {
+            throw OAuth.McpOAuthAuthorizationRequiredException.For(server, again: false);
+        }
+
         var (authenticator, hooks) = server.OAuth is not null
-            ? CreateOAuthCredential(server, tenantId)
+            ? CreateOAuthCredential(server, tenantId, userId)
             : (CreateAuthenticator(server.Authentication, tenantId), null);
-        return McpTransports.Normalize(server.Transport) switch
+        RemoteMcpClient client = McpTransports.Normalize(server.Transport) switch
         {
             McpTransports.Http => new StreamableHttpMcpClient(server.Url ?? string.Empty, server.Name, _http.Value, Policy, authenticator, hooks),
             McpTransports.Sse => new SseMcpClient(server.Url ?? string.Empty, server.Name, _http.Value, Policy, authenticator, hooks),
             _ => throw new ArgumentException($"The transport '{server.Transport}' is not a remote MCP transport.")
         };
+        client.Logger = _logger;
+        return client;
     }
 
     /// <summary>
@@ -146,7 +165,12 @@ public sealed class McpRemoteClientFactory : IDisposable
     /// The pool fingerprint of a session: <see cref="Fingerprint(McpServerRecord)"/>, plus for an OAuth server the id of its
     /// connection, which changes on every authorization so a session of an earlier grant is not reused. Never a token.
     /// </summary>
-    public async ValueTask<string> FingerprintAsync(McpServerRecord server, string tenantId, CancellationToken cancellationToken = default)
+    public ValueTask<string> FingerprintAsync(McpServerRecord server, string tenantId, CancellationToken cancellationToken = default)
+        => FingerprintAsync(server, tenantId, null, cancellationToken);
+
+    /// <summary>The same for the connection a call of <paramref name="userId"/> uses.</summary>
+    public async ValueTask<string> FingerprintAsync(
+        McpServerRecord server, string tenantId, string? userId, CancellationToken cancellationToken)
     {
         var fingerprint = Fingerprint(server);
         if (server.OAuth is null || _oauth is null)
@@ -154,27 +178,27 @@ public sealed class McpRemoteClientFactory : IDisposable
             return fingerprint;
         }
 
-        var connectionId = await _oauth.GetConnectionIdAsync(tenantId, server.Id, cancellationToken).ConfigureAwait(false);
+        var connectionId = await _oauth.GetConnectionIdAsync(tenantId, server, userId, cancellationToken).ConfigureAwait(false);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint + connectionId?.ToString("N"))));
     }
 
     // The access token is read for every request (after the address passed the policy), so a refreshed token is used by the next one.
     private (Func<CancellationToken, ValueTask<McpAuthHeader?>> Authenticator, McpRemoteAuthHooks Hooks) CreateOAuthCredential(
-        McpServerRecord server, string tenantId)
+        McpServerRecord server, string tenantId, string? userId)
     {
         var oauth = _oauth
             ?? throw new InvalidOperationException($"MCP server '{server.Name}' uses OAuth sign-in, which is not available on this host.");
         string? lastToken = null;
         Func<CancellationToken, ValueTask<McpAuthHeader?>> authenticator = async cancellationToken =>
         {
-            var token = await oauth.GetAccessTokenAsync(tenantId, server, cancellationToken).ConfigureAwait(false);
+            var token = await oauth.GetAccessTokenAsync(tenantId, server, userId, cancellationToken).ConfigureAwait(false);
             lastToken = token;
             return new McpAuthHeader("Authorization", "Bearer " + token, token);
         };
         var hooks = new McpRemoteAuthHooks(
             async cancellationToken => lastToken is { } rejected
-                && await oauth.RefreshAfterRejectionAsync(tenantId, server, rejected, cancellationToken).ConfigureAwait(false),
-            (scopes, cancellationToken) => oauth.RecordInsufficientScopeAsync(tenantId, server, scopes, cancellationToken));
+                && await oauth.RefreshAfterRejectionAsync(tenantId, server, rejected, userId, cancellationToken).ConfigureAwait(false),
+            (scopes, cancellationToken) => oauth.RecordInsufficientScopeAsync(tenantId, server, scopes, userId, cancellationToken));
         return (authenticator, hooks);
     }
 

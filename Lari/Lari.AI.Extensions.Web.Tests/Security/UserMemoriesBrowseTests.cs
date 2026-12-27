@@ -56,7 +56,7 @@ public sealed class UserMemoriesBrowseTests
     {
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user), new(LariClaimTypes.TenantId, tenant) };
         if (admin) claims.AddRange(TestAccess.Administrator());
-        return new UserMemoriesController(f.Service, f.Audit)
+        return new UserMemoriesController(f.Service, f.Audit, new Lari.AI.Runtime.Identity.Infrastructure.InMemory.InMemorySecurityAuditStore())
         {
             ControllerContext = new ControllerContext
             {

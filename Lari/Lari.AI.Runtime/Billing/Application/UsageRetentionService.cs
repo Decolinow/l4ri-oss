@@ -9,7 +9,10 @@ namespace Lari.AI.Runtime.Billing.Application;
 /// <param name="RowsDeleted">Ledger and generation rows deleted.</param>
 /// <param name="BlockedDay">The first day that was old enough but not safe to delete yet (null when none): it is why the pass stopped.</param>
 /// <param name="BlockedReason">Why <paramref name="BlockedDay"/> is not safe: no rollup, a dirty rollup, a row count that differs, or no export.</param>
-public sealed record UsageRetentionResult(int DaysPurged, long RowsDeleted, DateOnly? BlockedDay, string? BlockedReason);
+/// <param name="UnseenRowsDeleted">Rows that a delete removed beyond the rows the rollup and the export were checked against: a row written
+/// into a day after its last check, in the time of the delete itself. They are in neither the rollup nor the export; the pass logs them.
+/// Only a store that cannot delete by id (<c>SupportsDeleteByIds</c>) can delete such a row.</param>
+public sealed record UsageRetentionResult(int DaysPurged, long RowsDeleted, DateOnly? BlockedDay, string? BlockedReason, long UnseenRowsDeleted = 0);
 
 /// <summary>
 /// Raw-row retention of the usage ledger and the generation rows (<c>Billing:Analytics:Retention:RawDays</c>, off by default). It is the only
@@ -29,6 +32,13 @@ public sealed record UsageRetentionResult(int DaysPurged, long RowsDeleted, Date
 /// A row stamped inside an already purged day and written later (an outbox replay after more than <c>RawDays</c> days; <c>RawDays</c> is at
 /// least <c>VerifyDays + 1</c> to make this a rare case) is not in the rollup or the export: the watermark never goes back, so it stays in
 /// the store unseen. This is the one limit of the retention and is documented in the billing guide.
+/// </para>
+/// <para>
+/// The counts are taken again right before the delete, so a row that lands after the check blocks the day. A store that deletes by id
+/// (<c>SupportsDeleteByIds</c>, as the first-party stores do) then has the ids of the day listed, their number compared with the checked
+/// count, and exactly those rows deleted: a row that lands while the delete runs is kept (and logged). A store that only deletes by time
+/// cannot tell such a row apart; the pass compares what the delete removed with the checked counts and reports the difference
+/// (<see cref="UsageRetentionResult.UnseenRowsDeleted"/>, a log error, and the <c>lari.retention.unseen_rows_deleted</c> counter).
 /// </para>
 /// </summary>
 public sealed class UsageRetentionService
@@ -99,6 +109,7 @@ public sealed class UsageRetentionService
 
         var purged = 0;
         long deleted = 0;
+        long unseen = 0;
         DateOnly? blocked = null;
         string? reason = null;
         var expected = start;
@@ -129,8 +140,69 @@ public sealed class UsageRetentionService
                 break;
             }
 
+            // Count again right before the delete: the check above read the export state and more, and a row can land meanwhile.
+            var (ledgerNow, generationNow) = await CountDayAsync(tenantId, day.Day, cancellationToken);
+            if (ledgerNow != ledgerRows || generationNow != generationRows)
+            {
+                (blocked, reason) = (day.Day, "the row counts of the stores differ from the counts stored at the rollup (a late row)");
+                break;
+            }
+
+            // A store that deletes by id deletes exactly the rows listed here, once their number is the checked one (rows are only ever added).
+            var ledgerIds = _ledger is { SupportsDeleteByIds: true } && ledgerRows > 0
+                ? await ListDayIdsAsync(
+                    (since, until, after, size) => _ledger.ListPageAsync(tenantId, since, until, after, size, cancellationToken),
+                    row => new UsagePageCursor(row.Timestamp, row.Id), day.Day)
+                : null;
+            var generationIds = _generation is { SupportsDeleteByIds: true } && generationRows > 0
+                ? await ListDayIdsAsync(
+                    (since, until, after, size) => _generation.ListPageAsync(tenantId, since, until, after, size, cancellationToken),
+                    row => new UsagePageCursor(row.Timestamp, row.Id), day.Day)
+                : null;
+            if ((ledgerIds is not null && ledgerIds.Count != ledgerRows) || (generationIds is not null && generationIds.Count != generationRows))
+            {
+                (blocked, reason) = (day.Day, "the row counts of the stores differ from the counts stored at the rollup (a late row)");
+                break;
+            }
+
             var end = UsageRollupBuilder.StartOf(day.Day.AddDays(1));
-            deleted += await DeleteBeforeAsync(tenantId, end, ledgerRows, generationRows, cancellationToken);
+            long removed = 0;
+            if (_ledger is not null && ledgerRows > 0)
+            {
+                removed += ledgerIds is null
+                    ? await DeleteAllAsync((limit, token) => _ledger.DeleteBeforeAsync(tenantId, end, limit, token), cancellationToken)
+                    : await DeleteIdsAsync((ids, token) => _ledger.DeleteByIdsAsync(tenantId, ids, token), ledgerIds, cancellationToken);
+            }
+
+            if (_generation is not null && generationRows > 0)
+            {
+                removed += generationIds is null
+                    ? await DeleteAllAsync((limit, token) => _generation.DeleteBeforeAsync(tenantId, end, limit, token), cancellationToken)
+                    : await DeleteIdsAsync((ids, token) => _generation.DeleteByIdsAsync(tenantId, ids, token), generationIds, cancellationToken);
+            }
+
+            if (ledgerIds is not null || generationIds is not null)
+            {
+                var (ledgerLeft, generationLeft) = await CountDayAsync(tenantId, day.Day, cancellationToken);
+                if (ledgerLeft + generationLeft > 0)
+                {
+                    _logger?.LogWarning(
+                        "The usage retention of a tenant kept {Rows} rows written into {Day} while it was purged; they are in neither the rollup nor the export.",
+                        ledgerLeft + generationLeft, day.Day);
+                }
+            }
+
+            deleted += removed;
+            if (removed > ledgerRows + generationRows)
+            {
+                var extra = removed - ledgerRows - generationRows;
+                unseen += extra;
+                LariDiagnostics.RecordRetentionUnseenRows(extra);
+                _logger?.LogError(
+                    "The usage retention of a tenant deleted {Rows} rows beyond the {Checked} it had checked for {Day}: rows written during the delete are in neither the rollup nor the export.",
+                    extra, ledgerRows + generationRows, day.Day);
+            }
+
             await AdvanceWatermarkAsync(tenantId, day.Day.AddDays(1), cancellationToken);
             purged++;
             expected = day.Day.AddDays(1);
@@ -144,7 +216,7 @@ public sealed class UsageRetentionService
                 blockedDay, reason);
         }
 
-        return new UsageRetentionResult(purged, deleted, blocked, reason);
+        return new UsageRetentionResult(purged, deleted, blocked, reason, unseen);
     }
 
     private async Task<DateOnly?> OldestRowDayAsync(string tenantId, CancellationToken cancellationToken)
@@ -205,20 +277,45 @@ public sealed class UsageRetentionService
         return (true, null, ledgerRows, generationRows);
     }
 
+    private async Task<(long Ledger, long Generation)> CountDayAsync(string tenantId, DateOnly day, CancellationToken cancellationToken)
+    {
+        var since = UsageRollupBuilder.StartOf(day);
+        var until = UsageRollupBuilder.StartOf(day.AddDays(1));
+        var ledgerRows = _ledger is null ? 0 : CountOf(await _ledger.CountByDayAsync(tenantId, since, until, cancellationToken), day);
+        var generationRows = _generation is null ? 0 : CountOf(await _generation.CountByDayAsync(tenantId, since, until, cancellationToken), day);
+        return (ledgerRows, generationRows);
+    }
+
     private static long CountOf(IReadOnlyList<UsageDayCount> counts, DateOnly day)
         => counts.Where(count => count.Day == day).Sum(count => count.Rows);
 
-    private async Task<long> DeleteBeforeAsync(string tenantId, DateTimeOffset before, long ledgerRows, long generationRows, CancellationToken cancellationToken)
+    /// <summary>The ids of the rows of one UTC day, read in keyset pages.</summary>
+    private async Task<List<Guid>> ListDayIdsAsync<TRow>(
+        Func<DateTimeOffset, DateTimeOffset, UsagePageCursor?, int, ValueTask<IReadOnlyList<TRow>>> readPage,
+        Func<TRow, UsagePageCursor> keyOf,
+        DateOnly day)
+    {
+        var since = UsageRollupBuilder.StartOf(day);
+        var end = UsageRollupBuilder.StartOf(day.AddDays(1));
+        var ids = new List<Guid>();
+        UsagePageCursor? cursor = null;
+        while (true)
+        {
+            var page = await readPage(since, end.AddTicks(-1), cursor, _options.RetentionBatchSize);
+            ids.AddRange(page.Select(keyOf).Where(key => key.Timestamp < end).Select(key => key.Id));
+            if (page.Count < _options.RetentionBatchSize) return ids;
+            cursor = keyOf(page[^1]);
+        }
+    }
+
+    private async Task<long> DeleteIdsAsync(
+        Func<IReadOnlyCollection<Guid>, CancellationToken, ValueTask<int>> deleteBatch, List<Guid> ids, CancellationToken cancellationToken)
     {
         long total = 0;
-        if (_ledger is not null && ledgerRows > 0)
+        foreach (var batch in ids.Chunk(_options.RetentionBatchSize))
         {
-            total += await DeleteAllAsync((limit, token) => _ledger.DeleteBeforeAsync(tenantId, before, limit, token), cancellationToken);
-        }
-
-        if (_generation is not null && generationRows > 0)
-        {
-            total += await DeleteAllAsync((limit, token) => _generation.DeleteBeforeAsync(tenantId, before, limit, token), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            total += await deleteBatch(batch, cancellationToken);
         }
 
         return total;

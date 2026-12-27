@@ -5,12 +5,16 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Lari.AI.Runtime.Tools.Reflection;
 
 /// <summary>Invokes the tools of an <see cref="InMemoryToolRegistry"/> by reflection.</summary>
 public sealed class ReflectionToolInvoker(InMemoryToolRegistry toolRegistry) : IToolInvoker
 {
+    // The schema writes enums as their names, also inside objects and arrays; the converter reads names and numbers.
+    private static readonly JsonSerializerOptions ArgumentOptions = new() { Converters = { new JsonStringEnumConverter() } };
+
     /// <inheritdoc />
     public async ValueTask<ToolInvocationResult> InvokeAsync(
         ToolInvocationContext context,
@@ -218,11 +222,11 @@ public sealed class ReflectionToolInvoker(InMemoryToolRegistry toolRegistry) : I
             return jsonElement.GetGuid();
         }
 
-        if (targetType.IsEnum)
+        if (targetType.IsEnum && jsonElement.ValueKind == JsonValueKind.String)
         {
-            return Enum.Parse(targetType, jsonElement.GetString() ?? string.Empty, ignoreCase: true);
+            return Enum.Parse(targetType, jsonElement.GetString()!, ignoreCase: true);
         }
 
-        return jsonElement.Deserialize(targetType);
+        return jsonElement.Deserialize(targetType, ArgumentOptions);
     }
 }

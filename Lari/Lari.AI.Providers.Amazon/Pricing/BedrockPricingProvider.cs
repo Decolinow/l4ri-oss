@@ -1,8 +1,9 @@
 using System.Globalization;
-using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Core.Shared.Http;
 
 namespace Lari.AI.Providers.Amazon.Pricing;
 
@@ -32,6 +33,9 @@ public sealed class BedrockPricingProvider : IPricingProvider, IPricingCatalogSc
     private readonly HttpClient _httpClient;
     private readonly string _region;
     private readonly Func<CancellationToken, Task<IReadOnlyList<BedrockPricingModelInfo>>>? _modelCatalog;
+
+    /// <summary>Largest price list or catalog download that is parsed; AWS's regional list is a few megabytes.</summary>
+    internal long MaxDownloadBytes { get; init; } = 64L * 1024 * 1024;
 
     /// <summary>Creates the provider.</summary>
     /// <param name="httpClient">HTTP client used to fetch the catalogs; a new client is created when <see langword="null"/>.</param>
@@ -77,7 +81,7 @@ public sealed class BedrockPricingProvider : IPricingProvider, IPricingCatalogSc
                     CultureInfo.InvariantCulture,
                     OfficialCatalogUrlFormat,
                     Uri.EscapeDataString(_region));
-                var priceList = await _httpClient.GetStringAsync(url, cancellationToken).ConfigureAwait(false);
+                var priceList = Encoding.UTF8.GetString(await DownloadAsync(url, cancellationToken).ConfigureAwait(false));
 
                 foreach (var item in ParseOfficialPriceList(priceList, models, _region))
                 {
@@ -99,8 +103,10 @@ public sealed class BedrockPricingProvider : IPricingProvider, IPricingCatalogSc
         {
             try
             {
-                var catalog = await _httpClient.GetFromJsonAsync<Dictionary<string, LiteLlmModelEntry>>(
-                    CatalogUrl,
+                using var body = new MemoryStream(await DownloadAsync(CatalogUrl, cancellationToken).ConfigureAwait(false));
+                var catalog = await JsonSerializer.DeserializeAsync<Dictionary<string, LiteLlmModelEntry>>(
+                    body,
+                    JsonSerializerOptions.Web,
                     cancellationToken).ConfigureAwait(false);
                 foreach (var item in ParseBedrockEntries(catalog ?? new Dictionary<string, LiteLlmModelEntry>()))
                 {
@@ -114,6 +120,17 @@ public sealed class BedrockPricingProvider : IPricingProvider, IPricingCatalogSc
         }
 
         return pricing.Values.ToArray();
+    }
+
+    // The body is read with a bound. HttpClient.Timeout stops at the response headers here, so it is applied to the body too.
+    private async Task<byte[]> DownloadAsync(string url, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_httpClient.Timeout != Timeout.InfiniteTimeSpan) timeout.CancelAfter(_httpClient.Timeout);
+        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await BoundedBodyReader.TryReadAsync(response.Content, MaxDownloadBytes, timeout.Token).ConfigureAwait(false)
+            ?? throw new InvalidDataException("The price list is larger than the download limit.");
     }
 
     /// <summary>
@@ -411,6 +428,8 @@ public sealed class BedrockPricingProvider : IPricingProvider, IPricingCatalogSc
     /// </summary>
     private static readonly AnthropicBedrockSeed[] AnthropicBedrockSeeds =
     [
+        new("anthropic.claude-opus-5-6", new(4m, 20m, 0.20m, 5m), new(4.40m, 22m, 0.22m, 5.50m), null),
+        new("anthropic.claude-sonnet-5-6", new(2m, 10m, 0.10m, 2.50m), new(2.20m, 11m, 0.11m, 2.75m), null),
         new("anthropic.claude-opus-5-5", new(4m, 20m, 0.20m, 5m), new(4.40m, 22m, 0.22m, 5.50m), new(4.80m, 24m, 0.24m, 6m)),
         new("anthropic.claude-sonnet-5-5", new(2m, 10m, 0.10m, 2.50m), new(2.20m, 11m, 0.11m, 2.75m), new(2.40m, 12m, 0.12m, 3m)),
         new(

@@ -54,7 +54,8 @@ public static class LariNeo4jConfigurationExtensions
             uri: uri,
             user: string.IsNullOrWhiteSpace(user) ? "neo4j" : user.Trim(),
             password: password,
-            registerDefaultGraphStoreHandle: false);
+            registerDefaultGraphStoreHandle: false,
+            keywordAnalyzer: configuration["Modules:neo4j:KeywordAnalyzer"]);
     }
 
     private static void ValidateNeo4jUri(string uri)

@@ -5,6 +5,7 @@ import { UsersTab } from '../../../../dist/features/admin-users/UsersTab.js';
 import { resetAccessCatalogCache } from '../../../../dist/features/admin-access-profiles/useAccessCatalog.js';
 import type { UserAccessProfile } from '../../../../dist/types/index.js';
 import { catalogue, createApiMock, profileList } from '../admin-access-profiles/fixtures';
+import recordedUsers from './usersWire/serviceAccount.json';
 
 const authMocks = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 
@@ -170,4 +171,72 @@ test('reads a user whose profiles come as text or as objects without calling a s
   fireEvent.click(within(dialog).getByRole('button', { name: /Save user$/i }));
   await waitFor(() => expect(api.calls.some((call) => call.method === 'PUT')).toBe(true));
   expect(api.calls.find((call) => call.method === 'PUT')!.body).toEqual({ isActive: true, profileIds: ['viewer', 'apf_auditor'] });
+});
+
+test('marks the service account of the recorded user list of the API, and only that one', async () => {
+  render(<UsersTab users={recordedUsers as UserAccessProfile[]} onUsersChange={() => undefined} currentUserId="another-user" onNotice={() => undefined} onError={() => undefined} />);
+  const serviceRow = (await screen.findByText('Stage runner')).closest('li') as HTMLElement;
+  expect(within(serviceRow).getByText('Service account')).toBeInTheDocument();
+  expect(within(serviceRow).queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+
+  const personRow = screen.getByRole('button', { name: 'Edit admin' }).closest('li') as HTMLElement;
+  expect(within(personRow).queryByText('Service account')).not.toBeInTheDocument();
+});
+
+test('marks a service account and offers no Edit for it, while a person keeps the Edit action', async () => {
+  const serviceUser: UserAccessProfile = {
+    ...fixtureUser,
+    userId: 'svc-1',
+    userName: 'stage-runner',
+    email: 'stage-runner@example.com',
+    displayName: 'Stage runner',
+    isServiceAccount: true,
+  };
+  render(
+    <UsersTab users={[fixtureUser, serviceUser]} onUsersChange={() => undefined} currentUserId="another-user" onNotice={() => undefined} onError={() => undefined} />,
+  );
+  const personRow = (await screen.findByText('Test User')).closest('li') as HTMLElement;
+  expect(within(personRow).getByRole('button', { name: 'Edit Test User' })).toBeInTheDocument();
+  expect(within(personRow).queryByText('Service account')).not.toBeInTheDocument();
+
+  const serviceRow = screen.getByText('Stage runner').closest('li') as HTMLElement;
+  expect(within(serviceRow).getByText('Service account')).toBeInTheDocument();
+  expect(within(serviceRow).queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+});
+
+test('shows the refusal for the last holder of a restricted permission inside the dialog, with the permission in words', async () => {
+  api = createApiMock({
+    'GET /api/admin/access-profiles': () => profileList,
+    'GET /api/admin/permissions': () => catalogue,
+    'PUT /api/admin/users/user-1': () => [409, {
+      message: "The permission 'lari.secrets.manage' is grant-restricted and this user is its last active holder: assign it to another user first.",
+      code: 'last_restricted_holder',
+      permission: 'lari.secrets.manage',
+    }],
+  });
+  authMocks.apiFetch.mockImplementation(api.apiFetch);
+  const dialog = await openEditDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: /Save user/ }));
+
+  const alert = await within(dialog).findByRole('alert');
+  expect(alert).toHaveTextContent('This change would leave a restricted permission without a holder');
+  expect(alert).toHaveTextContent('"Manage secrets" can be granted only by a person who holds it');
+  // The dialog stays open so the person can change the profiles and try again.
+  expect(within(dialog).getByRole('button', { name: /Save user/ })).toBeInTheDocument();
+});
+
+test('opens on the active users, and a press of Inactive shows the rest', async () => {
+  const inactive = { ...fixtureUser, userId: 'user-2', userName: 'gone', email: 'gone@example.com', displayName: 'Gone User', isActive: false };
+  render(<UsersTab users={[fixtureUser, inactive]} onUsersChange={() => undefined} onNotice={() => undefined} onError={() => undefined} />);
+
+  expect(await screen.findByText('Test User')).toBeInTheDocument();
+  expect(screen.queryByText('Gone User')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^Active/ }));
+  expect(await screen.findByText('Gone User')).toBeInTheDocument();
+});
+
+test('opening a row opens the editor of that user', async () => {
+  render(<UsersTab users={[fixtureUser]} onUsersChange={() => undefined} onNotice={() => undefined} onError={() => undefined} />);
+  fireEvent.click(await screen.findByText('Test User'));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Test User');
 });

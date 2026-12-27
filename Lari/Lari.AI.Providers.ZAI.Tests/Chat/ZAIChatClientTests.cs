@@ -389,6 +389,46 @@ public sealed class ZAIChatClientTests
         Assert.Equal("Done", string.Concat(updates.SelectMany(u => u.Contents.OfType<TextContent>().Select(t => t.Text))));
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"1261","message":"Prompt too long"}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"1261","message":"Prompt exceeds max length"}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"1210","message":"tokens in request more than max tokens allowed"}}""", LariErrorCategory.ContextLimitExceeded)]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"1210","message":"Invalid API parameter, please check the documentation."}}""", LariErrorCategory.InvalidRequest)]
+    [InlineData(HttpStatusCode.TooManyRequests, """{"error":{"code":"1302","message":"Rate limit reached for requests"}}""", LariErrorCategory.RateLimited)]
+    public async Task GetResponseAsync_ClassifiesContextOverflowAnswers(HttpStatusCode status, string body, LariErrorCategory expected)
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(
+            new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") }));
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://zai.test/api/paas/v4/") };
+        using var client = new ZAIChatClient(new ZAIOptions { ApiKey = "test-key", Model = "glm-4.6" }, httpClient);
+
+        var error = await Assert.ThrowsAsync<LariException>(() => client.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "Oi")], cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Equal(expected, error.Category);
+    }
+
+    [Fact]
+    public async Task GetStreamingResponseAsync_AFullContextWindowFinishReasonIsReportedAsCutOff()
+    {
+        const string sse =
+            "data: {\"id\":\"r1\",\"model\":\"glm-4.6\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Half an ans\"},\"finish_reason\":\"model_context_window_exceeded\"}]}\n\n" +
+            "data: [DONE]\n\n";
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") }));
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://zai.test/api/paas/v4/") };
+        using var client = new ZAIChatClient(new ZAIOptions { ApiKey = "test-key", Model = "glm-4.6" }, httpClient);
+
+        var reasons = new List<ChatFinishReason?>();
+        await foreach (var update in client.GetStreamingResponseAsync(
+            [new ChatMessage(ChatRole.User, "Oi")], cancellationToken: TestContext.Current.CancellationToken))
+        {
+            reasons.Add(update.FinishReason);
+        }
+
+        Assert.Contains(ChatFinishReason.Length, reasons);
+    }
+
     private sealed class StubHttpMessageHandler(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> responseFactory)
         : HttpMessageHandler

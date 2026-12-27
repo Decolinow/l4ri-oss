@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { readAppStyles } from '../../../appStyles.mjs';
 
 /** Minimal reader for the flat rules of the shared stylesheet, for CSS guard tests. */
-const css = readFileSync(path.resolve(__dirname, '../../../../src/app/App.css'), 'utf8')
+const css = readAppStyles('src')
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 /**

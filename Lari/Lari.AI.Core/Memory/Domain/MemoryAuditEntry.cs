@@ -12,7 +12,10 @@ public enum MemoryAuditAction
     Search,
 
     /// <summary>A memory was deleted.</summary>
-    Delete
+    Delete,
+
+    /// <summary>The content of a memory was changed.</summary>
+    Update
 }
 
 /// <summary>
@@ -23,7 +26,7 @@ public enum MemoryAuditAction
 /// <param name="TenantId">The tenant.</param>
 /// <param name="UserId">The user whose memory or search it is.</param>
 /// <param name="Action">What happened.</param>
-/// <param name="Detail">An excerpt (at most 200 characters) of the memory content or of the query; replaced by <see cref="DeletedDetail"/> or <see cref="RedactedSearchDetail"/> when erased.</param>
+/// <param name="Detail">The content of the memory (at most <see cref="MaxDetailCharacters"/> characters, which is the longest a memory can be, so it is never cut), or for a search entry only the hash and length of the query (<see cref="DescribeSearchQuery"/>); replaced by <see cref="DeletedDetail"/> or <see cref="RedactedSearchDetail"/> when erased.</param>
 /// <param name="Timestamp">When it happened (UTC).</param>
 public sealed record MemoryAuditEntry(
     Guid Id,
@@ -33,8 +36,22 @@ public sealed record MemoryAuditEntry(
     string Detail,
     DateTimeOffset Timestamp)
 {
+    /// <summary>The most characters of a memory kept in <see cref="Detail"/>: the longest content a memory may have.</summary>
+    public const int MaxDetailCharacters = 4_000;
+
     /// <summary>The <see cref="Detail"/> a write entry carries after its memory was deleted.</summary>
     public const string DeletedDetail = "[deleted]";
+
+    /// <summary>
+    /// What a search entry keeps of the query: the first 16 hex digits of its SHA-256 hash and its length in characters
+    /// (<c>sha256:3f2a...;length:42</c>), never the text. The same query always gives the same detail, so repeated searches can be counted.
+    /// </summary>
+    public static string DescribeSearchQuery(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(query));
+        return $"sha256:{Convert.ToHexString(hash, 0, 8).ToLowerInvariant()};length:{query.Length}";
+    }
 
     /// <summary>The <see cref="Detail"/> a search entry carries after its query excerpt was erased or aged out.</summary>
     public const string RedactedSearchDetail = "[redacted]";
@@ -54,6 +71,9 @@ public sealed record MemoryAuditEntry(
     /// </summary>
     public AgentId? AgentId { get; init; }
 
+    /// <summary>The agent the memory is private to (write and update entries); null when it is shared. See <see cref="UserMemory.AgentScope"/>.</summary>
+    public string? AgentScope { get; init; }
+
     /// <summary>
     /// The category the memory was saved with (write entries only), for example <c>preference</c>. Null for an entry written before
     /// the field existed and for search and delete entries.
@@ -65,6 +85,12 @@ public sealed record MemoryAuditEntry(
     /// only while their storage module is active. Null for an entry written before the field existed and for search and delete entries.
     /// </summary>
     public IReadOnlyList<MemoryTierKind>? Tiers { get; init; }
+
+    /// <summary>The entry with <paramref name="tier"/> in its tiers, or the same instance when it is there already.</summary>
+    public MemoryAuditEntry WithTier(MemoryTierKind tier)
+        => Tiers is { } tiers && tiers.Contains(tier)
+            ? this
+            : this with { Tiers = (Tiers ?? [MemoryTierKind.FullText]).Append(tier).Distinct().Order().ToArray() };
 
     /// <summary>The tags the memory was saved with (write entries only); null for an entry written before the field existed.</summary>
     public IReadOnlyList<string>? Tags { get; init; }

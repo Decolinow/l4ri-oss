@@ -1,3 +1,5 @@
+using Lari.AI.Core.Identity.Ports;
+using Lari.AI.Core.Identity;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Persistence.PostgreSql.Shared;
@@ -48,10 +50,30 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
     /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
     public PostgresRunStore(NpgsqlDataSource dataSource) : base(dataSource, CreateTableSql) { }
 
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Creates the store so that each run also keeps the display name its user has in <paramref name="users"/>.</summary>
+    /// <param name="dataSource">The Npgsql data source the store opens its connections from.</param>
+    /// <param name="users">Where the display names are read from.</param>
+    public PostgresRunStore(NpgsqlDataSource dataSource, IUserAccessStore users) : this(dataSource) => _users = users;
+
+    /// <inheritdoc />
+    public async ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE lari_agent_runs SET data = data - 'UserName' WHERE tenant_id = @tenant AND data->>'UserId' = @user AND data->>'UserName' IS NOT NULL",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("user", userId);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     /// <inheritdoc />
     /// <remarks>A plain insert; an existing run id makes the database error propagate.</remarks>
     public async ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
+        run = run with { UserName = run.UserName ?? await ActorDisplayName.ResolveAsync(_users, run.TenantId, run.UserId, cancellationToken) };
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             "INSERT INTO lari_agent_runs (id, tenant_id, state, created_at, last_heartbeat_at, data) VALUES (@id, @tenant, @state, @created, @beat, @data)",
@@ -213,7 +235,7 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
     }
 
     /// <inheritdoc />
-    /// <remarks>Counts the runs in the <c>Created</c>, <c>Queued</c>, <c>Running</c> and <c>WaitingForApproval</c> states across all tenants; the pending approvals are the waiting runs whose tool call is not decided yet. Never returns <c>null</c>.</remarks>
+    /// <remarks>Counts the runs in the <c>Created</c>, <c>Queued</c>, <c>Running</c>, <c>WaitingForApproval</c> and <c>WaitingForInput</c> states across all tenants; the pending approvals are the waiting runs whose tool call is not decided yet. Never returns <c>null</c>.</remarks>
     public async ValueTask<RunActivityCounts?> CountActivityAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -224,8 +246,8 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
             connection);
         command.Parameters.AddWithValue(
             "states",
-            new[] { nameof(AgentRunState.Created), nameof(AgentRunState.Queued), nameof(AgentRunState.Running), nameof(AgentRunState.WaitingForApproval) });
-        long created = 0, queued = 0, running = 0, waiting = 0, pending = 0;
+            new[] { nameof(AgentRunState.Created), nameof(AgentRunState.Queued), nameof(AgentRunState.Running), nameof(AgentRunState.WaitingForApproval), nameof(AgentRunState.WaitingForInput) });
+        long created = 0, queued = 0, running = 0, waiting = 0, pending = 0, asking = 0;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
@@ -236,10 +258,56 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
                 case nameof(AgentRunState.Queued): queued = count; break;
                 case nameof(AgentRunState.Running): running = count; break;
                 case nameof(AgentRunState.WaitingForApproval): waiting = count; pending = reader.GetInt64(2); break;
+                case nameof(AgentRunState.WaitingForInput): asking = count; break;
             }
         }
 
-        return new RunActivityCounts(created, queued, running, waiting, pending);
+        return new RunActivityCounts(created, queued, running, waiting, pending) { WaitingForInput = asking };
+    }
+
+    /// <inheritdoc />
+    public bool SupportsUserQuestions => true;
+
+    /// <inheritdoc />
+    /// <remarks>Locks the run row, so the first response wins across replicas.</remarks>
+    public async ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId, string tenantId, string toolCallId, UserQuestionResponse response,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var run = await LockAsync(connection, transaction, runId, cancellationToken);
+        if (run is null || run.TenantId != tenantId || run.State != AgentRunState.WaitingForInput) return false;
+        if (run.ToolCallCheckpoint is not { UserQuestion: { Response: null } pending } checkpoint || pending.CallId != toolCallId) return false;
+
+        await WriteAsync(connection, transaction,
+            run with { ToolCallCheckpoint = checkpoint with { UserQuestion = pending with { Response = response } } }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyDictionary<Guid, AgentRunUsage>?> SummarizeAgentUsageAsync(
+        string tenantId, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT data->'AgentId'->>'Value', max(created_at), count(*) FILTER (WHERE created_at >= @since) "
+            + "FROM lari_agent_runs WHERE tenant_id = @tenant GROUP BY 1",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("since", since.ToUniversalTime());
+        var usage = new Dictionary<Guid, AgentRunUsage>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (!reader.IsDBNull(0) && Guid.TryParse(reader.GetString(0), out var agent))
+            {
+                usage[agent] = new AgentRunUsage(reader.GetFieldValue<DateTimeOffset>(1), (int)reader.GetInt64(2));
+            }
+        }
+
+        return usage;
     }
 
     /// <inheritdoc />
@@ -317,12 +385,31 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
             cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>Locks the run row and sets the brand; does nothing when the run does not exist.</remarks>
+    public ValueTask SetBrandAsync(AgentRunId runId, string brandId, CancellationToken cancellationToken = default)
+        => MutateAsync(runId, run => run with { BrandId = brandId }, cancellationToken);
+
+    /// <inheritdoc />
     /// <remarks>Locks the run row and replaces the checkpoint; <c>HadApproval</c> becomes true when the checkpoint is an approval one and is never cleared. Does nothing when the run does not exist.</remarks>
     public ValueTask SetToolCallCheckpointAsync(AgentRunId runId, ToolCallCheckpoint? checkpoint, CancellationToken cancellationToken = default)
         => MutateAsync(
             runId,
             run => run with { ToolCallCheckpoint = checkpoint, HadApproval = run.HadApproval || RunLabels.IsApprovalCheckpoint(checkpoint) },
             cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>Locks the run row, so the narrowing cannot interleave with another one.</remarks>
+    public async ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId, string tenantId, IReadOnlyList<string> ceiling, CancellationToken cancellationToken = default)
+    {
+        await MutateAsync(
+            runId,
+            run => string.Equals(run.TenantId, tenantId, StringComparison.Ordinal)
+                ? run with { PermissionCeiling = Lari.AI.Core.Identity.Domain.PermissionCeilings.Narrow(run.PermissionCeiling, ceiling) }
+                : run,
+            cancellationToken);
+        return true;
+    }
 
     /// <inheritdoc />
     /// <remarks>Locks the run row and sets the heartbeat time without fencing; does nothing when the run does not exist.</remarks>
@@ -350,9 +437,33 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
 
     /// <inheritdoc />
     /// <remarks>Locks the run row and applies the decision only when the run belongs to the tenant, is waiting for approval, and the checkpoint waits for exactly this tool call with no decision yet; returns <c>false</c> otherwise.</remarks>
-    public async ValueTask<bool> TryDecideToolCallAsync(
+    public ValueTask<bool> TryDecideToolCallAsync(
         AgentRunId runId, string tenantId, string toolCallId, bool approved, string? reason = null,
         CancellationToken cancellationToken = default)
+        => TryDecideAsync(
+            runId, tenantId, toolCallId,
+            checkpoint => checkpoint with { ApprovalGranted = approved, ApprovalReason = reason },
+            cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>The conditions of <see cref="TryDecideToolCallAsync"/>, writing the approver and the statements under the same row lock.</remarks>
+    public ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId, string tenantId, string toolCallId, ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+        => TryDecideAsync(
+            runId, tenantId, toolCallId,
+            checkpoint => checkpoint with
+            {
+                ApprovalGranted = decision.Approved,
+                ApprovalReason = decision.Reason,
+                ApprovalDecidedBy = decision.DecidedBy,
+                ApprovalValues = decision.Values
+            },
+            cancellationToken);
+
+    private async ValueTask<bool> TryDecideAsync(
+        AgentRunId runId, string tenantId, string toolCallId, Func<ToolCallCheckpoint, ToolCallCheckpoint> decide,
+        CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -362,7 +473,7 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
         if (checkpoint is null || checkpoint.WaitingForApprovalCallId != toolCallId || checkpoint.ApprovalGranted is not null) return false;
 
         await WriteAsync(connection, transaction,
-            run with { ToolCallCheckpoint = checkpoint with { ApprovalGranted = approved, ApprovalReason = reason } }, cancellationToken);
+            run with { ToolCallCheckpoint = decide(checkpoint) }, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
@@ -464,5 +575,135 @@ public sealed class PostgresRunStore : PostgresStoreBase, IRunStore
         var data = JsonbParameter(Serialize(run));
         data.ParameterName = "data";
         command.Parameters.Add(data);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Removes the runs of the session and the delegated child runs whose parent is one of them.</remarks>
+    public async ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_agent_runs WHERE tenant_id = @tenant AND (data->>'SessionId' = @session OR data->'ParentRunId'->>'Value' IN "
+            + "(SELECT id::text FROM lari_agent_runs WHERE tenant_id = @tenant AND data->>'SessionId' = @session))",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("session", sessionId);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_agent_runs WHERE tenant_id = @tenant AND (id::text = ANY(@ids) OR data->'ParentRunId'->>'Value' = ANY(@ids))",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("ids", runIds.Select(id => id.Value.ToString()).ToArray());
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Removes at most <paramref name="batchSize"/> terminal runs created before the cutoff, picked by id; <c>created_at</c> is the indexed age.</remarks>
+    public async ValueTask<int> DeleteTerminalOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_agent_runs WHERE id IN (SELECT id FROM lari_agent_runs WHERE created_at < @cutoff "
+            + "AND COALESCE((data->>'CompletedAt')::timestamptz, created_at) < @cutoff AND state = ANY(@states) LIMIT @batch)",
+            connection);
+        command.Parameters.AddWithValue("cutoff", cutoff);
+        command.Parameters.AddWithValue("states", new[]
+        {
+            AgentRunState.Completed.ToString(), AgentRunState.Failed.ToString(),
+            AgentRunState.Cancelled.ToString(), AgentRunState.TimedOut.ToString(), AgentRunState.Capped.ToString()
+        });
+        command.Parameters.AddWithValue("batch", batchSize);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteTerminalOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_agent_runs WHERE id IN (SELECT id FROM lari_agent_runs WHERE tenant_id = @tenant AND created_at < @cutoff "
+            + "AND COALESCE((data->>'CompletedAt')::timestamptz, created_at) < @cutoff AND state = ANY(@states) LIMIT @batch)",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("cutoff", cutoff);
+        command.Parameters.AddWithValue("states", new[]
+        {
+            AgentRunState.Completed.ToString(), AgentRunState.Failed.ToString(),
+            AgentRunState.Cancelled.ToString(), AgentRunState.TimedOut.ToString(), AgentRunState.Capped.ToString()
+        });
+        command.Parameters.AddWithValue("batch", batchSize);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<ExpiredRun>?> ListTerminalOlderThanAsync(string? tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT tenant_id, id FROM lari_agent_runs WHERE " + (tenantId is null ? "" : "tenant_id = @tenant AND ")
+            + "created_at < @cutoff AND COALESCE((data->>'CompletedAt')::timestamptz, created_at) < @cutoff AND state = ANY(@states) LIMIT @batch",
+            connection);
+        if (tenantId is not null) command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("cutoff", cutoff);
+        command.Parameters.AddWithValue("states", new[]
+        {
+            AgentRunState.Completed.ToString(), AgentRunState.Failed.ToString(),
+            AgentRunState.Cancelled.ToString(), AgentRunState.TimedOut.ToString(), AgentRunState.Capped.ToString()
+        });
+        command.Parameters.AddWithValue("batch", batchSize);
+        var expired = new List<ExpiredRun>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            expired.Add(new ExpiredRun(reader.GetString(0), new AgentRunId(reader.GetGuid(1))));
+        }
+
+        return expired;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteTerminalByIdsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "DELETE FROM lari_agent_runs WHERE tenant_id = @tenant AND id::text = ANY(@ids) AND state = ANY(@states)",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("ids", runIds.Select(id => id.Value.ToString()).ToArray());
+        command.Parameters.AddWithValue("states", new[]
+        {
+            AgentRunState.Completed.ToString(), AgentRunState.Failed.ToString(),
+            AgentRunState.Cancelled.ToString(), AgentRunState.TimedOut.ToString(), AgentRunState.Capped.ToString()
+        });
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<AgentRunId>> ListRunIdsBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT id FROM lari_agent_runs WHERE tenant_id = @tenant AND (data->>'SessionId' = @session OR data->'ParentRunId'->>'Value' IN "
+            + "(SELECT id::text FROM lari_agent_runs WHERE tenant_id = @tenant AND data->>'SessionId' = @session))",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("session", sessionId);
+        var ids = new List<AgentRunId>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            ids.Add(new AgentRunId(reader.GetGuid(0)));
+        }
+
+        return ids;
     }
 }

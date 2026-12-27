@@ -88,11 +88,15 @@ public sealed class RedisBusSheddingTests : IAsyncLifetime
 
         await subscriber.WaitAsync(TimeSpan.FromSeconds(20), Ct);
 
-        // The live tail: everything but the deltas, ending with the final event that carries the message.
+        // The live tail: everything but the deltas, ending with the final event that carries the message, and a signal that events
+        // were dropped (the highest dropped sequence is the last delta, 4), so the subscriber reloads them from the durable history.
         lock (delivered)
         {
-            Assert.Equal([1L, 5L, 6L], delivered.Select(e => e.Sequence).ToArray());
+            Assert.Equal([1L, 5L, 6L], delivered.Where(e => e.Type != AgentRunEventType.HistoryReloadRequired).Select(e => e.Sequence).ToArray());
             Assert.Equal(AgentRunEventType.RunCompleted, delivered[^1].Type);
+            var signals = delivered.Where(e => e.Type == AgentRunEventType.HistoryReloadRequired).ToArray();
+            Assert.NotEmpty(signals);
+            Assert.Equal(4L, signals[^1].Sequence);
         }
 
         // The feed (what the durable history is written from): every event, the deltas too, in order.

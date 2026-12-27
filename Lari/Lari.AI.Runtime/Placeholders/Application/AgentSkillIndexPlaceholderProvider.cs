@@ -9,7 +9,7 @@ namespace Lari.AI.Runtime.Placeholders.Application;
 /// Resolves <c>${{agent.skillIndex}}</c> to the calling agent's enabled
 /// <see cref="Lari.AI.Core.Agents.Domain.AgentSkillBinding"/> entries as
 /// <c>- {key}: {description}</c> lines — name and one-line description only,
-/// never a skill's <c>Instructions</c> body. Available to any agent, not only the built-in DefaultAgent; a
+/// never a skill's <c>Instructions</c> body, and without the skills the agent has pre-activated (they are already loaded). Available to any agent, not only the built-in DefaultAgent; a
 /// custom agent's <c>SystemPrompt</c> opts in by referencing the placeholder,
 /// the same way <c>${{defaultAgent.routingContext}}</c> works.
 /// </summary>
@@ -46,7 +46,8 @@ public sealed class AgentSkillIndexPlaceholderProvider(
         }
 
         var agent = await agentRegistry.GetAsync(context.AgentId, context.TenantId, null, cancellationToken);
-        var bindings = agent?.SkillBindings.Where(binding => binding.IsEnabled).ToArray() ?? [];
+        // A pre-activated skill is already in the prompt: listing it again would only repeat it.
+        var bindings = agent?.SkillBindings.Where(binding => binding.IsEnabled && !binding.PreActivated).ToArray() ?? [];
         if (bindings.Length == 0)
         {
             return "- no skills are associated with this agent";

@@ -1,4 +1,5 @@
 using Lari.AI.Core.Runs.Domain;
+using Lari.AI.Core.Voice.Domain;
 
 namespace Lari.AI.Core.Tools.Domain;
 
@@ -32,6 +33,19 @@ public sealed record ToolInvocationContext(
     /// <summary>The root run of the delegation tree this call belongs to; <c>null</c> outside delegation.</summary>
     public AgentRunId? RootRunId { get; init; }
 
+    /// <summary>
+    /// The brand the run is pinned to, set by the host on the run request and never by the model; <c>null</c> when the run has
+    /// no brand. A delegated child run keeps the brand of its root run, so a tool can enforce it for the whole delegation tree.
+    /// </summary>
+    public string? BrandId { get; init; }
+
+    /// <summary>The channel of <see cref="BrandId"/> the run is pinned to, set by the host; <c>null</c> when none.</summary>
+    public string? ChannelId { get; init; }
+
+    /// <summary>The most permissions this call may use, whatever the user's stored access grants; <c>null</c>: no ceiling, the stored access alone
+    /// decides. A tool that checks permissions itself must apply it too (see <see cref="Lari.AI.Core.Identity.Domain.PermissionCeilings"/>).</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
+
     /// <summary>Whether a human approval for this call has been granted.</summary>
     public bool ApprovalGranted { get; init; }
 
@@ -42,11 +56,20 @@ public sealed record ToolInvocationContext(
     /// </summary>
     public bool FromDeterministicPlan { get; init; }
 
+    /// <summary>How the input of the run arrived, so work the tool starts later keeps it.</summary>
+    public InputOrigin InputOrigin { get; init; } = InputOrigin.Typed;
+
     /// <summary>
     /// The person who approved this call when <see cref="ApprovalGranted"/> is set. Tools that keep their own
     /// approval records use it as the approver, so the approver is never inferred from the requester.
     /// </summary>
     public string? ApprovedBy { get; init; }
+
+    /// <summary>
+    /// The statements accepted with the approval, plus the hash (and version) of the terms shown; <c>null</c> when the tool
+    /// declares no <see cref="ToolDescriptor.ApprovalRequirement"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ApprovalMetadata { get; init; }
 
     /// <summary>
     /// Name of the chat client of the parent run, set for calls made by a delegated child run; <c>null</c> otherwise.
@@ -78,6 +101,24 @@ public sealed record ToolInvocationResult(
 
     /// <summary>True when the same call may succeed later, for example after a timeout or a rate limit.</summary>
     public bool IsRetryable { get; init; }
+
+    /// <summary>
+    /// What the call cost in USD when the tool knows it (a paid generation, for example); <c>null</c> when it reports no cost.
+    /// It is added to the cost of the root run, which <c>RuntimeLimits.MaxRunCostUsd</c> caps.
+    /// </summary>
+    public decimal? CostUsd { get; init; }
+
+    /// <summary>
+    /// The model calls the tool made on behalf of the run, such as a vision call, set by the tool pipeline. Their cost is already
+    /// inside <see cref="CostUsd"/>; a tool that sets <see cref="CostUsd"/> itself must leave those calls out of it.
+    /// </summary>
+    public IReadOnlyList<Lari.AI.Core.Billing.Domain.ToolModelCall>? ModelCalls { get; init; }
+
+    /// <summary>
+    /// The media generations the tool made, set by the tool pipeline and published as run events. Their cost is not added to
+    /// <see cref="CostUsd"/>.
+    /// </summary>
+    public IReadOnlyList<Lari.AI.Core.Billing.Domain.ToolGeneration>? Generations { get; init; }
 
     /// <summary>Structured data the tool returned next to its text (for example an MCP <c>structuredContent</c>); the text for the model is <see cref="Response"/>.</summary>
     public string? StructuredContentJson { get; init; }

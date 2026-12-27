@@ -23,7 +23,7 @@ public sealed class RemoteMemoryResultRanker(
     IDistributionTenantBindingStore tenantBindingStore,
     IDistributionTargetCatalog targetCatalog,
     ITenantClaimSigner claimSigner,
-    IModuleInvocationClient invocationClient) : IMemoryResultRanker
+    IModuleInvocationClient invocationClient) : IQueryAwareMemoryResultRanker
 {
     private const string Capability = "memory";
     private const string Operation = "rank";
@@ -38,6 +38,17 @@ public sealed class RemoteMemoryResultRanker(
     /// tenant's <see cref="MemoryRankingPolicy"/>.
     /// </summary>
     public MemoryRankingStrategyKind Strategy => MemoryRankingStrategyKind.WeightedFusion;
+
+    /// <summary>
+    /// The path the memory search takes: the call to the worker is awaited and follows the cancellation of the search. The worker
+    /// ranks by the policy alone, so <paramref name="query"/> is not sent.
+    /// </summary>
+    public Task<IReadOnlyList<MemorySearchResult>> RankAsync(
+        IReadOnlyDictionary<string, IReadOnlyList<MemorySearchResult>> resultsByBackend,
+        MemoryRankingPolicy policy,
+        string query,
+        CancellationToken cancellationToken = default)
+        => RankCoreAsync(resultsByBackend, policy, cancellationToken);
 
     /// <summary>
     /// The <see cref="IMemoryResultRanker.Rank"/> port is synchronous, so this

@@ -1,7 +1,7 @@
 import { theme as antdTheme } from 'antd';
 import type { ThemeConfig } from 'antd';
 import type { AliasToken, MapToken, SeedToken } from 'antd/es/theme/interface';
-import { lariBaseTokens, lariControlTokens, lariDarkSeedOverrides, lariDarkTokens } from '../tokens/tokens';
+import { lariBaseTokens, lariControlTokens, lariDarkSeedOverrides, lariDarkTokens, lariTouchControlTokens } from '../tokens/tokens';
 import type { LariDensityName } from '../tokens/tokens';
 
 export type LariThemeMode = 'light' | 'dark';
@@ -40,6 +40,10 @@ function componentTokens(mode: LariThemeMode): ThemeConfig['components'] {
       itemSelectedColor: selected,
       itemHoverColor: tokens.colorPrimaryTextHover as string,
       itemActiveColor: tokens.colorPrimaryTextActive as string,
+    },
+    Segmented: {
+      itemSelectedBg: (tokens.colorPrimaryBg ?? '#eae7fd') as string,
+      itemSelectedColor: selected,
     },
     Menu: {
       itemSelectedColor: selected,
@@ -90,15 +94,27 @@ function componentTokens(mode: LariThemeMode): ThemeConfig['components'] {
   };
 }
 
+/**
+ * Component tokens that do not follow the control heights on touch. The date picker derives its cells from the small
+ * height (seven 66 px columns would not fit 375 px), and the menu item height is fixed above.
+ */
+const touchComponentTokens = {
+  DatePicker: { cellWidth: lariTouchControlTokens.controlHeight, cellHeight: lariTouchControlTokens.controlHeight },
+  Menu: { itemHeight: lariTouchControlTokens.controlHeight },
+};
+
 /** The antd `theme` prop for a mode. Pure, so tests can resolve it with `theme.getDesignToken`. */
-export function createLariThemeConfig(mode: LariThemeMode, density: LariDensity = 'comfortable'): ThemeConfig {
+export function createLariThemeConfig(mode: LariThemeMode, density: LariDensity = 'comfortable', touch = false): ThemeConfig {
   const base = mode === 'dark' ? lariDarkTokens : lariBaseTokens;
+  const components = componentTokens(mode);
   return {
     algorithm: mode === 'dark'
       ? [antdTheme.darkAlgorithm, pinDarkSeeds]
       : antdTheme.defaultAlgorithm,
     cssVar: { key: `lari-${mode}` },
-    token: { ...base, ...lariControlTokens[density] },
-    components: componentTokens(mode),
+    token: { ...base, ...lariControlTokens[density], ...(touch ? lariTouchControlTokens : {}) },
+    components: touch
+      ? { ...components, DatePicker: touchComponentTokens.DatePicker, Menu: { ...components?.Menu, ...touchComponentTokens.Menu } }
+      : components,
   };
 }

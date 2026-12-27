@@ -110,6 +110,20 @@ public sealed class InMemoryRunStepIdempotencyStore : IRunStepIdempotencyStore
                 ? record
                 : null);
     }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByRunsAsync(IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = runIds.Select(runId => runId.Value).ToHashSet();
+        var removed = 0;
+        foreach (var key in _records.Keys.Where(key => ids.Contains(key.RunId)).ToArray())
+        {
+            if (_records.TryRemove(key, out _)) removed++;
+        }
+
+        return ValueTask.FromResult(removed);
+    }
 }
 
 /// <summary>A step idempotency store that keeps nothing.</summary>

@@ -92,10 +92,18 @@ public sealed class MongoTenantMembershipStore : ITenantMembershipStore, IMongoC
     /// <inheritdoc/>
     /// <remarks>Memberships of the tenant that carry the profile id, sorted by user id; <paramref name="take"/> is clamped at 0 (an empty list).</remarks>
     public async ValueTask<IReadOnlyList<TenantMembership>> ListByProfileAsync(string tenantId, string profileId, int take, bool includeInactive = true, CancellationToken cancellationToken = default)
-        => await _memberships.Find(ByProfile(tenantId, profileId, includeInactive))
+    {
+        // The driver reads a limit of 0 as no limit at all.
+        if (take <= 0)
+        {
+            return [];
+        }
+
+        return await _memberships.Find(ByProfile(tenantId, profileId, includeInactive))
             .SortBy(value => value.UserId)
-            .Limit(Math.Max(0, take))
+            .Limit(take)
             .ToListAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     public async ValueTask<int> CountByProfileAsync(string tenantId, string profileId, bool includeInactive = true, CancellationToken cancellationToken = default)

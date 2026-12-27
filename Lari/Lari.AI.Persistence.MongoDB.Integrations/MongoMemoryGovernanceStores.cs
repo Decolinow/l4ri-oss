@@ -1,4 +1,4 @@
-﻿using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Memory.Domain;
 using Lari.AI.Core.Memory.Ports;
 using Lari.AI.Persistence.MongoDB.Migrations;
@@ -156,6 +156,36 @@ public sealed class MongoMemoryAuditStore : IMemoryAuditStore, IMongoCollectionM
     }
 
     /// <inheritdoc />
+    /// <remarks>Keyset page ordered by (timestamp, id) descending, strictly after the cursor; a blank <paramref name="userId"/> means all users.</remarks>
+    public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListPageAsync(
+        string tenantId,
+        string? userId,
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var builder = Builders<MemoryAuditEntry>.Filter;
+        var filter = builder.Eq(value => value.TenantId, tenantId);
+        if (!string.IsNullOrWhiteSpace(userId))
+        {
+            filter &= builder.Eq(value => value.UserId, userId);
+        }
+
+        if (after is not null)
+        {
+            filter &= builder.Lte(value => value.Timestamp, after.Timestamp)
+                & (builder.Lt(value => value.Timestamp, after.Timestamp)
+                    | (builder.Eq(value => value.Timestamp, after.Timestamp) & builder.Lt(value => value.Id, after.Id)));
+        }
+
+        return await _entries.Find(filter)
+            .Sort(Builders<MemoryAuditEntry>.Sort.Descending(value => value.Timestamp).Descending(value => value.Id))
+            .Limit(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     /// <remarks>Newest first; a blank <paramref name="userId"/> is treated as no user filter, and <paramref name="limit"/> is raised to at least 1.</remarks>
     public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListAsync(
         string tenantId,
@@ -191,6 +221,33 @@ public sealed class MongoMemoryAuditStore : IMemoryAuditStore, IMongoCollectionM
                 && value.Timestamp < olderThan)
             .ToListAsync(cancellationToken);
         return matches;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The same entries as <see cref="ListExpiredWritesAsync"/>, sorted by timestamp then id and paged by a keyset filter in the query.</remarks>
+    public async ValueTask<IReadOnlyList<MemoryAuditEntry>> ListExpiredWritesPageAsync(
+        string tenantId,
+        DateTimeOffset olderThan,
+        int limit,
+        DateTimeOffset? afterTimestamp = null,
+        Guid? afterId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var filters = Builders<MemoryAuditEntry>.Filter;
+        var filter = filters.Eq(value => value.TenantId, tenantId)
+            & filters.Eq(value => value.Action, MemoryAuditAction.Write)
+            & filters.Eq(value => value.DeletedAt, null)
+            & filters.Lt(value => value.Timestamp, olderThan);
+        if (afterTimestamp is { } after)
+        {
+            filter &= filters.Gt(value => value.Timestamp, after)
+                | (filters.Eq(value => value.Timestamp, after) & filters.Gt(value => value.Id, afterId ?? Guid.Empty));
+        }
+
+        return await _entries.Find(filter)
+            .SortBy(value => value.Timestamp).ThenBy(value => value.Id)
+            .Limit(Math.Max(1, limit))
+            .ToListAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -319,9 +376,21 @@ public sealed class MongoMemoryAuditStore : IMemoryAuditStore, IMongoCollectionM
 
         var update = Builders<MemoryAuditEntry>.Update
             .Set(value => value.DeletedAt, redactedAt)
-            .Set(value => value.Detail, MemoryAuditEntry.RedactedSearchDetail);
+            .Set(value => value.Detail, MemoryAuditEntry.RedactedSearchDetail)
+            .Unset(value => value.Tags);
         var result = await _entries.UpdateManyAsync(filter, update, cancellationToken: cancellationToken);
         return (int)result.ModifiedCount;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>One <c>DeleteMany</c> over the <c>Search</c> entries of every tenant recorded before the cutoff.</remarks>
+    public async ValueTask<int> PurgeSearchEntriesAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default)
+    {
+        var result = await _entries.DeleteManyAsync(
+            Builders<MemoryAuditEntry>.Filter.Eq(value => value.Action, MemoryAuditAction.Search)
+                & Builders<MemoryAuditEntry>.Filter.Lt(value => value.Timestamp, olderThan),
+            cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
     }
 
     /// <inheritdoc />
@@ -335,7 +404,58 @@ public sealed class MongoMemoryAuditStore : IMemoryAuditStore, IMongoCollectionM
                 && value.MemoryId == memoryId
                 && value.Action == MemoryAuditAction.Write)
             .SortByDescending(value => value.Timestamp)
+            .ThenBy(value => value.DeletedAt)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>One query for the write entries of the ids; the newest entry of each id decides.</remarks>
+    public async ValueTask<IReadOnlyCollection<string>> GetDeletedMemoryIdsAsync(
+        string tenantId,
+        IReadOnlyCollection<string> memoryIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (memoryIds.Count == 0)
+        {
+            return [];
+        }
+
+        var filter = Builders<MemoryAuditEntry>.Filter.And(
+            Builders<MemoryAuditEntry>.Filter.Eq(value => value.TenantId, tenantId),
+            Builders<MemoryAuditEntry>.Filter.In(value => value.MemoryId, memoryIds),
+            Builders<MemoryAuditEntry>.Filter.Eq(value => value.Action, MemoryAuditAction.Write));
+        var writes = await _entries.Find(filter).ToListAsync(cancellationToken);
+        return writes
+            .GroupBy(value => value.MemoryId!, StringComparer.Ordinal)
+            .Where(group => group.OrderByDescending(value => value.Timestamp).ThenBy(value => value.DeletedAt is not null).First().DeletedAt is not null)
+            .Select(group => group.Key)
+            .ToArray();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Replaces each live <c>Write</c> entry of the memory that does not list the tier.</remarks>
+    public async ValueTask MarkTierWrittenAsync(
+        string tenantId,
+        string memoryId,
+        MemoryTierKind tier,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await _entries
+            .Find(value => value.TenantId == tenantId
+                && value.MemoryId == memoryId
+                && value.Action == MemoryAuditAction.Write
+                && value.DeletedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var entry in entries)
+        {
+            var updated = entry.WithTier(tier);
+            if (!ReferenceEquals(updated, entry))
+            {
+                // The deleted filter keeps an erasure that happened meanwhile from being undone.
+                await _entries.ReplaceOneAsync(
+                    value => value.Id == entry.Id && value.DeletedAt == null, updated, cancellationToken: cancellationToken);
+            }
+        }
+    }
 
     /// <inheritdoc />
     /// <remarks>One <c>UpdateMany</c> over the memory's live <c>Write</c> entries; does nothing when there are none.</remarks>
@@ -347,7 +467,8 @@ public sealed class MongoMemoryAuditStore : IMemoryAuditStore, IMongoCollectionM
     {
         var update = Builders<MemoryAuditEntry>.Update
             .Set(value => value.DeletedAt, deletedAt)
-            .Set(value => value.Detail, MemoryAuditEntry.DeletedDetail);
+            .Set(value => value.Detail, MemoryAuditEntry.DeletedDetail)
+            .Unset(value => value.Tags);
         await _entries.UpdateManyAsync(
             value => value.TenantId == tenantId
                 && value.MemoryId == memoryId

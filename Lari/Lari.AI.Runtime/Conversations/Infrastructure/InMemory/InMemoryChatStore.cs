@@ -116,6 +116,7 @@ public sealed class InMemoryChatStore : IChatSessionStore, IChatMessageStore
 
             var list = query
                 .OrderByDescending(s => s.CreatedAt)
+                .ThenByDescending(s => s.Id)
                 .Skip(offset)
                 .Take(limit)
                 .ToList();
@@ -147,6 +148,101 @@ public sealed class InMemoryChatStore : IChatSessionStore, IChatMessageStore
                 .Take(pageSize)
                 .ToList();
             return ValueTask.FromResult<IReadOnlyList<ChatSession>>(list);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ChatSession>> ListUserPageAsync(
+        string tenantId,
+        string userId,
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        lock (_lock)
+        {
+            var list = _sessions.Values
+                .Where(s => s.TenantId == tenantId
+                    && s.UserId == userId
+                    && (after is null
+                        || s.CreatedAt < after.Timestamp
+                        || (s.CreatedAt == after.Timestamp && s.Id.CompareTo(after.Id) < 0)))
+                .OrderByDescending(s => s.CreatedAt)
+                .ThenByDescending(s => s.Id)
+                .Take(pageSize)
+                .ToList();
+            return ValueTask.FromResult<IReadOnlyList<ChatSession>>(list);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ChatSession>> ListUserSectionPageAsync(
+        string tenantId,
+        string userId,
+        bool pinned,
+        bool archived,
+        Lari.AI.Core.Billing.Domain.UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        lock (_lock)
+        {
+            var list = _sessions.Values
+                .Where(s => s.TenantId == tenantId
+                    && s.UserId == userId
+                    && (s.PinnedAt is not null) == pinned
+                    && (s.ArchivedAt is not null) == archived
+                    && (after is null
+                        || s.CreatedAt < after.Timestamp
+                        || (s.CreatedAt == after.Timestamp && s.Id.CompareTo(after.Id) < 0)))
+                .OrderByDescending(s => s.CreatedAt)
+                .ThenByDescending(s => s.Id)
+                .Take(pageSize)
+                .ToList();
+            return ValueTask.FromResult<IReadOnlyList<ChatSession>>(list);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ChatSession?> SetListStateAsync(
+        Guid sessionId,
+        string tenantId,
+        bool? pinned,
+        bool? archived,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(sessionId, out var session) || session.TenantId != tenantId)
+            {
+                return ValueTask.FromResult<ChatSession?>(null);
+            }
+
+            var changed = session.WithListState(pinned, archived, DateTimeOffset.UtcNow);
+            _sessions[sessionId] = changed;
+            return ValueTask.FromResult<ChatSession?>(changed);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> SetAnswerFeedbackAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid runId,
+        string? rating,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (!_sessions.TryGetValue(sessionId, out var session) || session.TenantId != tenantId)
+            {
+                return ValueTask.FromResult(false);
+            }
+
+            _sessions[sessionId] = session.WithAnswerFeedback(runId, rating);
+            return ValueTask.FromResult(true);
         }
     }
 
@@ -386,6 +482,130 @@ public sealed class InMemoryChatStore : IChatSessionStore, IChatMessageStore
             }
 
             return ValueTask.CompletedTask;
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteMessagesAsync(
+        Guid sessionId, string tenantId, IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken = default)
+    {
+        var ids = messageIds.ToHashSet();
+        lock (_lock)
+        {
+            return ValueTask.FromResult(_messages.TryGetValue(sessionId, out var history)
+                ? history.RemoveAll(m => m.TenantId == tenantId && ids.Contains(m.Id))
+                : 0);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ChatMessageAddResult> AddIfAbsentAsync(ChatMessageRecord message, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (_messages.TryGetValue(message.SessionId, out var existingHistory))
+            {
+                var existing = existingHistory.FirstOrDefault(candidate => candidate.Id == message.Id);
+                if (existing is not null)
+                {
+                    return ValueTask.FromResult(new ChatMessageAddResult(existing, false));
+                }
+            }
+
+            if (!_messages.TryGetValue(message.SessionId, out var history))
+            {
+                history = new List<ChatMessageRecord>();
+                _messages[message.SessionId] = history;
+            }
+
+            var next = _nextSequence.GetValueOrDefault(message.SessionId) + 1;
+            _nextSequence[message.SessionId] = next;
+            var stored = message with { Sequence = next };
+            history.Add(stored);
+            var excess = history.Count - _maxMessagesPerSession;
+            if (excess > 0)
+            {
+                history.RemoveRange(0, excess);
+            }
+
+            return ValueTask.FromResult(new ChatMessageAddResult(stored, true));
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ChatMessageRecord>?> GetAfterMessageAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid afterMessageId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (!_messages.TryGetValue(sessionId, out var history))
+            {
+                return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>?>(null);
+            }
+
+            var anchor = history.FirstOrDefault(m => m.Id == afterMessageId && m.TenantId == tenantId);
+            if (anchor is null)
+            {
+                return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>?>(null);
+            }
+
+            IReadOnlyList<ChatMessageRecord> later = limit <= 0
+                ? Array.Empty<ChatMessageRecord>()
+                : history.Where(m => m.TenantId == tenantId && m.Sequence > anchor.Sequence).OrderBy(m => m.Sequence).Take(limit).ToList();
+            return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>?>(later);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ChatMessageRecord>> GetAfterAsync(
+        Guid sessionId,
+        string tenantId,
+        long afterSequence,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (limit <= 0 || !_messages.TryGetValue(sessionId, out var history))
+            {
+                return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>>(Array.Empty<ChatMessageRecord>());
+            }
+
+            var list = history
+                .Where(m => m.TenantId == tenantId && m.Sequence > afterSequence)
+                .OrderBy(m => m.Sequence)
+                .Take(limit)
+                .ToList();
+            return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>>(list);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ChatMessageRecord>> GetBeforeAsync(
+        Guid sessionId,
+        string tenantId,
+        long beforeSequence,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (limit <= 0 || !_messages.TryGetValue(sessionId, out var history))
+            {
+                return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>>(Array.Empty<ChatMessageRecord>());
+            }
+
+            var list = history
+                .Where(m => m.TenantId == tenantId && m.Sequence < beforeSequence)
+                .OrderByDescending(m => m.Sequence)
+                .Take(limit)
+                .OrderBy(m => m.Sequence)
+                .ToList();
+            return ValueTask.FromResult<IReadOnlyList<ChatMessageRecord>>(list);
         }
     }
 

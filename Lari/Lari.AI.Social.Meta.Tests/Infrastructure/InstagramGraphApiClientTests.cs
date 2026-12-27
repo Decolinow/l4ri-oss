@@ -93,6 +93,56 @@ public sealed class InstagramGraphApiClientTests
     }
 
     [Fact]
+    public async Task PublishAsync_ForCarouselCreatesOrderedChildrenAndParentWithAiDisclosure()
+    {
+        var childIds = new Queue<string>(["18000000000000001", "18000000000000002", "18000000000000003"]);
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/v19.0/17841400000000001/media")
+            {
+                var id = childIds.Count > 0 ? childIds.Dequeue() : "18000000000000004";
+                return HttpResponses.Json(HttpStatusCode.OK, $$"""{"id":"{{id}}"}""");
+            }
+
+            if (request.Method == HttpMethod.Get)
+            {
+                return HttpResponses.Json(HttpStatusCode.OK, """{"status_code":"FINISHED"}""");
+            }
+
+            return HttpResponses.Json(HttpStatusCode.OK, """{"id":"17900000000000001"}""");
+        });
+        var client = CreateClient(handler);
+        var content = CreateContent() with
+        {
+            Caption = "Three coordinated looks",
+            MediaStorageKeys = ["asset-1", "asset-2", "asset-3"],
+            PlatformMetadata = new Dictionary<string, string> { [PlatformMetadataKeys.Instagram.IsAiGenerated] = "true" }
+        };
+
+        var result = await client.PublishAsync(
+            content,
+            new InstagramMediaItem[] { new("https://cdn.example/one.jpg", false), new("https://cdn.example/two.mp4", true), new("https://cdn.example/three.jpg", false) },
+            "idem-carousel",
+            null,
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var createBodies = handler.Requests.Where(request => request.Method == HttpMethod.Post && request.Uri!.AbsolutePath.EndsWith("/media", StringComparison.Ordinal)).Select(request => request.Body).ToArray();
+        Assert.Equal(4, createBodies.Length);
+        Assert.Contains("https://cdn.example/one.jpg", createBodies[0]);
+        Assert.Contains("is_carousel_item", createBodies[0]);
+        Assert.DoesNotContain("is_ai_generated", createBodies[0]);
+        Assert.Contains("https://cdn.example/two.mp4", createBodies[1]);
+        Assert.Contains("VIDEO", createBodies[1]);
+        Assert.Contains("https://cdn.example/three.jpg", createBodies[2]);
+        Assert.Contains("CAROUSEL", createBodies[3]);
+        Assert.Contains("18000000000000001,18000000000000002,18000000000000003", createBodies[3]);
+        Assert.Contains("is_ai_generated", createBodies[3]);
+        Assert.Contains("Three coordinated looks", createBodies[3]);
+        Assert.Equal("/v19.0/17841400000000001/media_publish", handler.Requests[^1].Uri!.AbsolutePath);
+    }
+
+    [Fact]
     public async Task PublishAsync_WithoutAccessToken_ReturnsNotConfiguredFailureWithoutCallingApi()
     {
         var handler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));

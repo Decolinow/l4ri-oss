@@ -49,6 +49,25 @@ export function toParameterDefinition(option: AgentProviderOption): ModuleParame
   };
 }
 
+/** The key of a value that applies to one model only. */
+export const modelOptionKey = (name: string, model: string) => `${name}|${model}`;
+
+/** Splits a stored key into the parameter name and the model it is limited to, if any. */
+export function splitOptionKey(key: string): { name: string; model: string | null } {
+  const at = key.indexOf('|');
+  return at < 0 ? { name: key, model: null } : { name: key.slice(0, at), model: key.slice(at + 1) };
+}
+
+/** The models that have their own value for one setting. */
+export function modelOverridesOf(values: ProviderOptionValues, name: string): { model: string; value: string }[] {
+  return Object.entries(values).flatMap(([key, value]) => {
+    const split = splitOptionKey(key);
+    return split.model !== null && split.name.toLowerCase() === name.toLowerCase()
+      ? [{ model: split.model, value }]
+      : [];
+  });
+}
+
 /** Case-insensitive key lookup: the server stores the descriptor's casing, a draft may hold another. */
 function findKey(values: ProviderOptionValues, name: string): string | undefined {
   return Object.keys(values).find((key) => key.toLowerCase() === name.toLowerCase());
@@ -65,8 +84,9 @@ export function pruneProviderOptions(
   const kept: ProviderOptionValues = {};
   const dropped: string[] = [];
   for (const [key, value] of Object.entries(values)) {
-    const option = options.find((candidate) => candidate.name.toLowerCase() === key.toLowerCase());
-    if (option && !option.isHostPinned) kept[option.name] = value;
+    const { name, model } = splitOptionKey(key);
+    const option = options.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+    if (option && !option.isHostPinned) kept[model === null ? option.name : modelOptionKey(option.name, model)] = value;
     else dropped.push(key);
   }
   return { kept, dropped };

@@ -53,6 +53,103 @@ public interface IChatSessionStore
     }
 
     /// <summary>
+    /// Returns up to <paramref name="pageSize"/> sessions of <paramref name="userId"/> in the tenant strictly after <paramref name="after"/>
+    /// in the order <c>(CreatedAt descending, Id descending)</c>: the keyset page of one user's own list. The default reads at most
+    /// <see cref="FallbackReadLimit"/> of the user's newest sessions through <see cref="ListAsync"/> and pages over them in memory; the
+    /// first-party stores override it with an indexed query.
+    /// </summary>
+    async ValueTask<IReadOnlyList<ChatSession>> ListUserPageAsync(
+        string tenantId,
+        string userId,
+        Billing.Domain.UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var rows = await ListAsync(tenantId, userId, null, null, FallbackReadLimit, 0, cancellationToken);
+        return rows
+            .Where(row => after is null
+                || row.CreatedAt < after.Timestamp
+                || (row.CreatedAt == after.Timestamp && row.Id.CompareTo(after.Id) < 0))
+            .OrderByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Take(pageSize)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Returns one section of a user's conversation list: the sessions that are pinned or not and archived or not, strictly after
+    /// <paramref name="after"/> in the order <c>(CreatedAt descending, Id descending)</c>. The default filters at most
+    /// <see cref="FallbackReadLimit"/> of the user's newest sessions in memory; the first-party stores override it with a query.
+    /// </summary>
+    async ValueTask<IReadOnlyList<ChatSession>> ListUserSectionPageAsync(
+        string tenantId,
+        string userId,
+        bool pinned,
+        bool archived,
+        Billing.Domain.UsagePageCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        var rows = await ListAsync(tenantId, userId, null, null, FallbackReadLimit, 0, cancellationToken);
+        return rows
+            .Where(row => (row.PinnedAt is not null) == pinned && (row.ArchivedAt is not null) == archived)
+            .Where(row => after is null
+                || row.CreatedAt < after.Timestamp
+                || (row.CreatedAt == after.Timestamp && row.Id.CompareTo(after.Id) < 0))
+            .OrderByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Take(pageSize)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Pins, unpins, archives or restores the session (see <see cref="ChatSession.WithListState"/>) and returns the updated session,
+    /// or <see langword="null"/> when it does not exist for <paramref name="tenantId"/>. First-party stores change only those two
+    /// fields atomically. The default reads and upserts the whole session.
+    /// </summary>
+    async ValueTask<ChatSession?> SetListStateAsync(
+        Guid sessionId,
+        string tenantId,
+        bool? pinned,
+        bool? archived,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await GetAsync(sessionId, tenantId, cancellationToken);
+        if (session is null)
+        {
+            return null;
+        }
+
+        var changed = session.WithListState(pinned, archived, DateTimeOffset.UtcNow);
+        await UpsertAsync(changed, cancellationToken);
+        return changed;
+    }
+
+    /// <summary>
+    /// Rates the answer of <paramref name="runId"/> in the session, or removes its rating for <c>null</c>; <c>false</c> when the
+    /// session does not exist for <paramref name="tenantId"/>. First-party stores change only that entry, atomically. The default
+    /// reads and upserts the whole session.
+    /// </summary>
+    async ValueTask<bool> SetAnswerFeedbackAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid runId,
+        string? rating,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await GetAsync(sessionId, tenantId, cancellationToken);
+        if (session is null)
+        {
+            return false;
+        }
+
+        await UpsertAsync(session.WithAnswerFeedback(runId, rating), cancellationToken);
+        return true;
+    }
+
+    /// <summary>
     /// The sessions the tenant created inside the window as rollup rows (<see cref="Billing.Domain.UsageRollupKind.SessionsStarted"/>), one per UTC
     /// creation day, user and default agent, counted by the store itself; <paramref name="since"/> is inclusive and
     /// <paramref name="untilExclusive"/> exclusive. A session without a user or a default agent has the empty string for it. The default
@@ -219,4 +316,116 @@ public interface IChatMessageStore
     ValueTask<IReadOnlyList<ChatMessageRecord>> GetHistoryAsync(Guid sessionId, string tenantId, int limit = 50, CancellationToken cancellationToken = default);
     /// <summary>Appends the message to its session.</summary>
     ValueTask AddAsync(ChatMessageRecord message, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the listed messages of the session that are stored for <paramref name="tenantId"/> and returns how many were removed; ids of
+    /// other sessions or tenants are left alone. First-party stores implement it; the default throws <see cref="NotSupportedException"/>,
+    /// so a host store that cannot delete never reports messages as discarded.
+    /// </summary>
+    ValueTask<int> DeleteMessagesAsync(
+        Guid sessionId, string tenantId, IReadOnlyCollection<Guid> messageIds, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This message store cannot delete messages.");
+
+    /// <summary>
+    /// Appends the message unless the session already holds a message with the same <see cref="ChatMessageRecord.Id"/>, and returns the stored
+    /// record (with its <see cref="ChatMessageRecord.Sequence"/>) and whether it was created now. First-party stores make the check and the
+    /// write one step (the id is a unique key), so two replicas adding the same id store it once. The default reads the newest
+    /// <see cref="DefaultLookupWindow"/> messages and then adds, which is enough for a host store with a single writer; two simultaneous
+    /// first adds can both store the message there.
+    /// </summary>
+    async ValueTask<ChatMessageAddResult> AddIfAbsentAsync(ChatMessageRecord message, CancellationToken cancellationToken = default)
+    {
+        var tenantId = message.TenantId ?? string.Empty;
+        var existing = (await GetHistoryAsync(message.SessionId, tenantId, DefaultLookupWindow, cancellationToken))
+            .FirstOrDefault(candidate => candidate.Id == message.Id);
+        if (existing is not null)
+        {
+            return new ChatMessageAddResult(existing, false);
+        }
+
+        await AddAsync(message, cancellationToken);
+        var stored = (await GetHistoryAsync(message.SessionId, tenantId, DefaultLookupWindow, cancellationToken))
+            .FirstOrDefault(candidate => candidate.Id == message.Id);
+        return new ChatMessageAddResult(stored ?? message, true);
+    }
+
+    /// <summary>
+    /// Returns the newest <paramref name="limit"/> messages of the session whose <see cref="ChatMessageRecord.Sequence"/> is less than
+    /// <paramref name="beforeSequence"/>, oldest first, and only those stored for <paramref name="tenantId"/>: the page before the one a client
+    /// already holds. The default reads the newest <see cref="DefaultReadWindow"/> messages and filters.
+    /// </summary>
+    async ValueTask<IReadOnlyList<ChatMessageRecord>> GetBeforeAsync(
+        Guid sessionId,
+        string tenantId,
+        long beforeSequence,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return Array.Empty<ChatMessageRecord>();
+        }
+
+        return (await GetHistoryAsync(sessionId, tenantId, DefaultReadWindow, cancellationToken))
+            .Where(message => message.Sequence < beforeSequence)
+            .OrderByDescending(message => message.Sequence)
+            .Take(limit)
+            .OrderBy(message => message.Sequence)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Returns the messages of the session whose <see cref="ChatMessageRecord.Sequence"/> is greater than <paramref name="afterSequence"/>,
+    /// oldest first, at most <paramref name="limit"/>, and only those stored for <paramref name="tenantId"/>. The sequence is an order, not a
+    /// count: it can skip values. The default reads the newest <see cref="DefaultReadWindow"/> messages and filters.
+    /// </summary>
+    async ValueTask<IReadOnlyList<ChatMessageRecord>> GetAfterAsync(
+        Guid sessionId,
+        string tenantId,
+        long afterSequence,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit <= 0)
+        {
+            return Array.Empty<ChatMessageRecord>();
+        }
+
+        return (await GetHistoryAsync(sessionId, tenantId, DefaultReadWindow, cancellationToken))
+            .Where(message => message.Sequence > afterSequence)
+            .OrderBy(message => message.Sequence)
+            .Take(limit)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Returns the messages of the session stored after the message <paramref name="afterMessageId"/>, oldest first, at most
+    /// <paramref name="limit"/>, and only those stored for <paramref name="tenantId"/>; <see langword="null"/> when that message is not in the
+    /// session (it was deleted, or belongs to another tenant), so the caller can read the history another way. An empty list means it is the
+    /// last message. First-party stores resolve the message and read from its position in the store; the default looks the message up in the
+    /// newest <see cref="DefaultReadWindow"/> messages and then uses <see cref="GetAfterAsync"/>.
+    /// </summary>
+    async ValueTask<IReadOnlyList<ChatMessageRecord>?> GetAfterMessageAsync(
+        Guid sessionId,
+        string tenantId,
+        Guid afterMessageId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var anchor = (await GetHistoryAsync(sessionId, tenantId, DefaultReadWindow, cancellationToken))
+            .FirstOrDefault(message => message.Id == afterMessageId);
+        return anchor is null ? null : await GetAfterAsync(sessionId, tenantId, anchor.Sequence, limit, cancellationToken);
+    }
+
+    /// <summary>How many of the newest messages the default <see cref="AddIfAbsentAsync"/> looks through.</summary>
+    public const int DefaultLookupWindow = 1_000;
+
+    /// <summary>How many of the newest messages the default <see cref="GetAfterAsync"/> reads.</summary>
+    public const int DefaultReadWindow = 5_000;
 }
+
+/// <summary>The result of <see cref="IChatMessageStore.AddIfAbsentAsync"/>.</summary>
+/// <param name="Message">The stored message, with its sequence.</param>
+/// <param name="Created">True when this call stored it; false when it was already there.</param>
+public sealed record ChatMessageAddResult(ChatMessageRecord Message, bool Created);
+

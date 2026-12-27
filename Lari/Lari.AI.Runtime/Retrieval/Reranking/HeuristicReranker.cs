@@ -29,19 +29,23 @@ public sealed class HeuristicReranker : IReranker
     {
         // Whole-word tokenization (not raw space-split) so punctuation-attached
         // terms ("pricing?", "score.") still match their bare form.
-        var queryTerms = LexicalTokenizer.Tokenize(query);
+        // Function words and one-letter terms do not count: a query such as "what is the pricing" matches on "pricing" only.
+        var queryTerms = QueryTerms.Significant(query);
 
         var reranked = candidates
             .Select(c =>
             {
-                var contentTerms = LexicalTokenizer.Tokenize(c.Content);
+                var contentTerms = QueryTerms.All(c.Content);
                 var matchCount = queryTerms.Count(contentTerms.Contains);
                 var matchRatio = queryTerms.Count == 0 ? 0.0 : (double)matchCount / queryTerms.Count;
                 var termBoost = 1.0 + (Math.Min(matchRatio, 1.0) * MaxBoostFraction);
                 return new RankedResult(
                     c.Id, c.Content, c.Score * termBoost, Name, c.Metadata);
             })
-            .OrderByDescending(r => r.Score)
+            .Select((r, index) => (Result: r, Index: index))
+            .OrderByDescending(x => x.Result.Score)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Result)
             .ToArray();
 
         return Task.FromResult<IReadOnlyList<RankedResult>>(reranked);

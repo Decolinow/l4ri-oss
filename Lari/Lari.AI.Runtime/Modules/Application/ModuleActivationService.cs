@@ -39,6 +39,13 @@ public interface IModuleActivationService
     /// <see cref="SetEnabledAsync"/> would otherwise treat as a no-op.
     /// </summary>
     Task ReplayActivationAsync(string tenantId, string moduleName, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tells the handlers of <paramref name="moduleName"/> that one of its parameters was saved
+    /// (<see cref="IModuleActivationHandler.OnConfigurationChangedAsync"/>). The caller checks that the module is enabled. A handler
+    /// that fails is logged and does not stop the others: the value is already stored. The default does nothing.
+    /// </summary>
+    Task NotifyConfigurationChangedAsync(string tenantId, string moduleName, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Runs the activation handlers of a module when it is enabled for a tenant.</summary>
@@ -74,6 +81,22 @@ public sealed class ModuleActivationService(
     /// <inheritdoc />
     public Task ReplayActivationAsync(string tenantId, string moduleName, CancellationToken cancellationToken)
         => DispatchAsync(tenantId, moduleName, enabled: true, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task NotifyConfigurationChangedAsync(string tenantId, string moduleName, CancellationToken cancellationToken)
+    {
+        foreach (var handler in handlers.Where(h => h.ModuleName.Equals(moduleName, StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                await handler.OnConfigurationChangedAsync(tenantId, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogWarning(exception, "A configuration change handler of module {Module} failed for tenant {Tenant}", moduleName, tenantId);
+            }
+        }
+    }
 
     private async Task DispatchAsync(string tenantId, string moduleName, bool enabled, CancellationToken cancellationToken)
     {

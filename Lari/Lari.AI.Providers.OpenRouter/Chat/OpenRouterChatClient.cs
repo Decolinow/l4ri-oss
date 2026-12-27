@@ -1,4 +1,5 @@
-﻿using Lari.AI.Core.Providers.Domain;
+﻿using Lari.AI.Core.Shared.Http;
+using Lari.AI.Core.Providers.Domain;
 using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Providers.OpenRouter.Configuration;
@@ -85,7 +86,7 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             ?? throw new LariException(LariErrorCategory.InternalError, "OpenRouter returned an empty response body.");
 
         var choice = completion.Choices.FirstOrDefault();
-        var messageText = choice?.Message?.Content ?? string.Empty;
+        var messageText = ExtractResponseText(choice?.Message?.Content);
         var finishReason = MapFinishReason(choice?.FinishReason);
 
         var chatMessage = new ChatMessage(ChatRole.Assistant, messageText);
@@ -218,7 +219,7 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             if (chunk.Error is not null)
             {
                 throw new LariException(
-                    LariErrorCategory.ProviderError,
+                    IsContextOverflow(chunk.Error) ? LariErrorCategory.ContextLimitExceeded : LariErrorCategory.ProviderError,
                     $"OpenRouter stream error: {chunk.Error.Message ?? "unknown error"}");
             }
 
@@ -391,10 +392,10 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
 
         foreach (var m in chatMessages)
         {
-            var text = string.IsNullOrWhiteSpace(m.Text) ? null : m.Text;
+            var content = BuildMessageContent(m);
 
             // Standard message body
-            var body = new OpenRouterMessageBody(m.Role.Value, text);
+            var body = new OpenRouterMessageBody(m.Role.Value, content);
 
             // Handle tool calls (Assistant -> Tool)
             var toolCalls = m.Contents.OfType<FunctionCallContent>().ToArray();
@@ -472,6 +473,48 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             ResponseFormat = BuildResponseFormat(options)
         };
     }
+
+    private static object? BuildMessageContent(ChatMessage message)
+    {
+        var hasMedia = message.Contents.Any(c => c is DataContent or UriContent);
+        if (!hasMedia)
+        {
+            return string.IsNullOrWhiteSpace(message.Text) ? null : message.Text;
+        }
+
+        var parts = new List<object>();
+        foreach (var item in message.Contents)
+        {
+            switch (item)
+            {
+                case TextContent text when !string.IsNullOrWhiteSpace(text.Text):
+                    parts.Add(new { type = "text", text = text.Text });
+                    break;
+                case DataContent data when !data.Data.IsEmpty:
+                    var mediaType = string.IsNullOrWhiteSpace(data.MediaType) ? "application/octet-stream" : data.MediaType;
+                    var dataUri = $"data:{mediaType};base64,{Convert.ToBase64String(data.Data.Span)}";
+                    parts.Add(new { type = "image_url", image_url = new { url = dataUri } });
+                    break;
+                case UriContent uri when uri.Uri is not null:
+                    parts.Add(new { type = "image_url", image_url = new { url = uri.Uri.AbsoluteUri } });
+                    break;
+            }
+        }
+
+        return parts.Count > 0 ? parts : null;
+    }
+
+    private static string ExtractResponseText(object? content) => content switch
+    {
+        null => string.Empty,
+        string text => text,
+        JsonElement element when element.ValueKind == JsonValueKind.String => element.GetString() ?? string.Empty,
+        JsonElement element when element.ValueKind == JsonValueKind.Array => string.Concat(
+            element.EnumerateArray()
+                .Where(p => p.ValueKind == JsonValueKind.Object && p.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                .Select(p => p.GetProperty("text").GetString())),
+        _ => content.ToString() ?? string.Empty
+    };
 
     /// <summary>
     /// OpenRouter takes the OpenAI shape: <c>json_schema</c> with the schema, or <c>json_object</c> for plain JSON.
@@ -604,7 +647,7 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
 
             if (!response.IsSuccessStatusCode)
             {
-                await ThrowForErrorResponseAsync(response, requestBody.Model, cancellationToken);
+                await ThrowForErrorResponseAsync(response, requestBody.Model, _options.ApiKey, cancellationToken);
             }
 
             return response;
@@ -626,23 +669,32 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
     private static async Task ThrowForErrorResponseAsync(
         HttpResponseMessage response,
         string model,
+        string apiKey,
         CancellationToken cancellationToken)
     {
-        string? detail = null;
+        OpenRouterErrorDetail? error = null;
         try
         {
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-            var errorBody = JsonSerializer.Deserialize<OpenRouterErrorResponse>(
-                responseBody, JsonOptions);
-            detail = errorBody?.Error?.Message;
+            error = JsonSerializer.Deserialize<OpenRouterErrorResponse>(
+                responseBody, JsonOptions)?.Error;
         }
         catch (JsonException)
         {
             // Best-effort: OpenRouter or an intermediary can return a non-JSON error body.
         }
 
+        // The text is the provider's (or an intermediary's) and ends up in logs, the UI and the model context, so it is bounded.
+        const int maxDetailCharacters = 2_000;
+        var detail = error?.Message is { } text ? OutboundHttp.Redact(text, apiKey) : null;
+        if (detail is { Length: > maxDetailCharacters })
+        {
+            detail = $"{detail[..maxDetailCharacters]}... [truncated]";
+        }
+
         var category = response.StatusCode switch
         {
+            HttpStatusCode.RequestEntityTooLarge => LariErrorCategory.ContextLimitExceeded,
             HttpStatusCode.Unauthorized => LariErrorCategory.Unauthorized,
             HttpStatusCode.Forbidden => LariErrorCategory.Unauthorized,
             HttpStatusCode.PaymentRequired => LariErrorCategory.ProviderQuotaExceeded,
@@ -650,7 +702,9 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             HttpStatusCode.ServiceUnavailable => LariErrorCategory.ModelUnavailable,
             HttpStatusCode.GatewayTimeout => LariErrorCategory.ModelUnavailable,
             HttpStatusCode.BadGateway => LariErrorCategory.ModelUnavailable,
-            HttpStatusCode.BadRequest => ClassifyBadRequest(detail),
+            HttpStatusCode.BadRequest => IsContextOverflow(error)
+                ? LariErrorCategory.ContextLimitExceeded
+                : LariErrorCategory.InvalidRequest,
             HttpStatusCode.NotFound => LariErrorCategory.InvalidRequest,
             _ => LariErrorCategory.InternalError
         };
@@ -667,25 +721,38 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
         throw new LariException(category, message);
     }
 
-    private static LariErrorCategory ClassifyBadRequest(string? detail)
+    // The typed "error_type" decides when OpenRouter sends one. Otherwise the text does, including the upstream body that
+    // hides behind a message such as "Provider returned error".
+    private static bool IsContextOverflow(OpenRouterErrorDetail? error)
     {
-        if (detail is not null)
+        if (error is null)
         {
-            var lower = detail.ToLowerInvariant();
-            if (lower.Contains("context") || lower.Contains("token") && lower.Contains("limit"))
-            {
-                return LariErrorCategory.ContextLimitExceeded;
-            }
+            return false;
         }
 
-        return LariErrorCategory.InvalidRequest;
+        return MetadataText(error, "error_type") switch
+        {
+            "context_length_exceeded" => true,
+            "rate_limit_exceeded" or "token_limit_exceeded" or "max_tokens_exceeded" or "string_too_long" => false,
+            _ => ContextOverflowMessage.Matches(error.Message) || ContextOverflowMessage.Matches(MetadataText(error, "raw"))
+        };
+    }
+
+    private static string? MetadataText(OpenRouterErrorDetail error, string name)
+    {
+        if (error.Metadata is not { ValueKind: JsonValueKind.Object } metadata || !metadata.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
     }
 
     private static ChatFinishReason? MapFinishReason(string? reason) =>
         reason switch
         {
             "stop" => ChatFinishReason.Stop,
-            "length" => ChatFinishReason.Length,
+            "length" or "model_context_window_exceeded" => ChatFinishReason.Length,
             "tool_calls" or "function_call" => ChatFinishReason.ToolCalls,
             "content_filter" => ChatFinishReason.ContentFilter,
             null or "" => null,
@@ -699,20 +766,32 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             return null;
         }
 
-        // OpenRouter's prompt_tokens includes cached tokens. Report only the uncached input here
-        // and the cached part separately, so pricing does not charge cached tokens twice.
+        // OpenRouter's prompt_tokens includes the cached tokens and the tokens written to the cache. Report only the plain input here,
+        // the cached part as the cache read and the written part as the cache write, so pricing does not charge any of them twice.
         var cachedTokens = usage.PromptDetails?.CachedTokens;
-        var uncachedInput = cachedTokens is > 0
-            ? Math.Max(0, usage.PromptTokens - cachedTokens.Value)
-            : usage.PromptTokens;
+        var writtenTokens = usage.PromptDetails?.CacheWriteTokens;
+        var uncachedInput = Math.Max(0, usage.PromptTokens - Math.Max(0, cachedTokens ?? 0) - Math.Max(0, writtenTokens ?? 0));
 
+        // completion_tokens already includes the reasoning tokens, which are billed as output; the count is informational.
+        var reasoningTokens = usage.CompletionDetails?.ReasoningTokens;
         var details = new UsageDetails
         {
             InputTokenCount = uncachedInput,
             OutputTokenCount = usage.CompletionTokens,
             TotalTokenCount = usage.TotalTokens,
-            CachedInputTokenCount = cachedTokens
+            CachedInputTokenCount = cachedTokens,
+            ReasoningTokenCount = reasoningTokens is > 0 ? reasoningTokens : null
         };
+        if (writtenTokens is > 0)
+        {
+            (details.AdditionalCounts ??= [])["cache_write_input_tokens"] = writtenTokens.Value;
+        }
+
+        // The counts are integers, so the dollars travel in billionths.
+        if (usage.Cost is { } cost && cost >= 0 && cost < 1_000_000_000m)
+        {
+            (details.AdditionalCounts ??= [])["reported_cost_usd_nanos"] = (long)Math.Round(cost * 1_000_000_000m);
+        }
 
         return details;
     }
@@ -741,7 +820,10 @@ public sealed class OpenRouterChatClient : IChatClient, ILariKindModelProvider
             m.ContextLength,
             ParsePrice(m.Pricing?.Prompt),
             ParsePrice(m.Pricing?.Completion),
-            m.SupportedParameters
+            m.SupportedParameters,
+            Capabilities: m.Architecture?.InputModalities is { } modalities
+                ? new Dictionary<string, bool> { ["image_input"] = modalities.Contains("image", StringComparer.OrdinalIgnoreCase) }
+                : null
         )).ToList();
     }
 

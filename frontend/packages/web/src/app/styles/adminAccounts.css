@@ -1,0 +1,182 @@
+/* ---- round 2: admin-users-budgets-tenants-secrets-pricing-placeholders ---- */
+/*
+ * Design review, round 2: Users, Budgets, Tenants, Secrets, Pricing and Placeholders.
+ * Every selector is scoped to a class added by these features (or to an existing shared class under one of them), so the
+ * fragment can be merged into App.css without touching other screens. Colours come from the antd tokens, so the rules
+ * hold in the light and the dark theme; no text is smaller than 12 px.
+ */
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Users
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* A phone: the Edit icon is a 44 px tap target (the desktop icon button is 24 px). */
+@media (max-width: 576px) {
+  .users-tab .lari-row-actions__button.ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Budgets
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* Group headings carry user data (an agent or a user name): sentence case, 12 px semibold, secondary colour. Never upper-cased. */
+.budget-progress__group .budget-progress__group-title {
+  margin: 0 0 var(--lari-space-2);
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.budget-progress__row .budget-progress__title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--lari-space-2);
+}
+
+.budget-progress__row .budget-progress__icon {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-secondary);
+}
+
+/* The bar is the brand colour while healthy and the threshold colour near or over the limit; never the info cyan of antd. */
+.budget-progress__bar.budget-progress__bar--healthy .ant-progress-track {
+  background: var(--ant-color-primary);
+}
+
+.budget-progress__bar.budget-progress__bar--approaching .ant-progress-track {
+  background: var(--ant-color-warning);
+}
+
+.budget-progress__bar.budget-progress__bar--breached .ant-progress-track {
+  background: var(--ant-color-error);
+}
+
+/* The note that explains the next-call figures: once, under the groups, at reading width. */
+.budget-progress__footnote {
+  max-width: var(--lari-measure);
+  margin: var(--lari-space-3) 0 0;
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Tenants
+   --------------------------------------------------------------------------------------------------------------- */
+
+.tenant-mode-select.ant-select {
+  min-width: 12rem;
+}
+
+/*
+ * The tenant and user lists of the Access view open at their natural width, left aligned under the control, and never
+ * wider than the viewport: a long "Name · 12 users" option cannot spill over the navigation.
+ */
+.tenant-select-popup.ant-select-dropdown {
+  min-width: min(20rem, calc(100vw - 2 * var(--lari-space-4)));
+  max-width: calc(100vw - 2 * var(--lari-space-4));
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Secrets
+   --------------------------------------------------------------------------------------------------------------- */
+
+.secrets-intro.ant-typography {
+  max-width: var(--lari-measure);
+  margin-bottom: var(--lari-space-3);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Pricing
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* Prose never runs longer than the comfortable measure, whatever the width of the card. */
+.pricing-prose,
+.pricing-details dd,
+.pricing-alert .ant-alert-title,
+.pricing-alert .ant-alert-content {
+  max-width: var(--lari-measure);
+}
+
+.pricing-notices.ant-space {
+  display: flex;
+  width: 100%;
+}
+
+/*
+ * One filter row. The selects are compact and the two switches travel as a single group, so when the bar has to wrap the
+ * group moves as a whole and "No price" is never left alone in a row of its own.
+ */
+.model-pricing-filters.pricing-filters .ant-select {
+  width: 8rem;
+  min-width: 8rem;
+}
+
+.model-pricing-filters.pricing-filters {
+  row-gap: var(--lari-space-2);
+}
+
+.pricing-filter-toggles {
+  display: inline-flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--lari-space-4);
+  white-space: nowrap;
+}
+
+/* On a phone the model name and id wrap: held to one line they push the actions column off the screen. */
+@media (max-width: 480px) {
+  .model-pricing-model .lari-cell-clamp {
+    max-width: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .pricing-filter-toggles {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+   Placeholders
+   --------------------------------------------------------------------------------------------------------------- */
+
+/* The small heading above a card title is sentence case, 12 px semibold, secondary: no capitals, no tracking. */
+.placeholders-card .ant-typography.lari-admin-card__eyebrow {
+  color: var(--ant-color-text-secondary);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.placeholders-card .lari-admin-card__description {
+  max-width: var(--lari-measure);
+}
+
+.placeholder-token {
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: none) {
+  .session-item__rename,
+  .session-item__delete {
+    color: var(--ant-color-text-secondary) !important;
+    opacity: 1;
+  }
+}
+
+.messages {
+  mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent);
+}
+

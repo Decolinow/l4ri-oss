@@ -18,7 +18,7 @@ public class MemoryRankingPolicyTests
         Assert.Equal(5, policy.FinalTopK);
         Assert.Null(policy.MinScore);
         Assert.Equal(0, policy.RecencyHalfLifeHours);
-        Assert.Equal(0, policy.ImportanceWeight);
+        Assert.Equal(MemoryRetrievalLimits.DefaultImportanceWeight, policy.ImportanceWeight);
         Assert.False(policy.EnableCrossEncoderRerank);
         Assert.Null(policy.RerankModelId);
         Assert.False(policy.AutoInjectIntoContext);

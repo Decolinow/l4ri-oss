@@ -6,7 +6,9 @@ using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
+using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
+using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Extensions.Web.RunHistory;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -31,6 +33,9 @@ public sealed class AdminRunsController : ControllerBase
 
     private readonly RunHistoryService _history;
     private readonly ISecurityAuditStore? _audit;
+    private readonly IEnumerable<IApprovalAccessCheck>? _accessChecks;
+    private readonly IAgentRunEventStore? _events;
+    private readonly IEnumerable<ICompanyViewRestriction>? _restrictions;
 
     /// <summary>Builds the controller and the <see cref="RunHistoryService"/> it delegates the queries to.</summary>
     /// <param name="runStore">Source of the run records.</param>
@@ -39,14 +44,23 @@ public sealed class AdminRunsController : ControllerBase
     /// <param name="usageLedger">Optional ledger used to attach embedding usage to the runs.</param>
     /// <param name="audit">Optional security audit store; without it list requests are not audited.</param>
     /// <param name="dataProtection">Optional data protection provider for the paging cursor protector (the protector's own fallback applies when <c>null</c>).</param>
+    /// <param name="accessChecks">Host rules about whose data another person's run may be read by.</param>
+    /// <param name="eventStore">The run history the host rules read the tool calls from; without it a restricted reader is shown less.</param>
+    /// <param name="restrictions">Host rules about who sees only their own part of the company; such a reader is listed their own runs.</param>
     public AdminRunsController(
         IRunStore runStore,
         IAgentRegistry agentRegistry,
         IUserAccessStore? userAccess = null,
         IEmbeddingUsageStore? usageLedger = null,
         ISecurityAuditStore? audit = null,
-        IDataProtectionProvider? dataProtection = null)
+        IDataProtectionProvider? dataProtection = null,
+        IEnumerable<IApprovalAccessCheck>? accessChecks = null,
+        IAgentRunEventStore? eventStore = null,
+        IEnumerable<ICompanyViewRestriction>? restrictions = null)
     {
+        _restrictions = restrictions;
+        _accessChecks = accessChecks;
+        _events = eventStore;
         _history = new RunHistoryService(runStore, agentRegistry, new RunCursorProtector(dataProtection), userAccess, usageLedger);
         _audit = audit;
     }
@@ -68,10 +82,18 @@ public sealed class AdminRunsController : ControllerBase
     {
         if (!MayReadAll) return MissingPermission();
 
-        var (query, error) = _history.BuildQuery(filters, TenantId, ownerUserId: null, mayChooseOwner: true);
+        // A reader limited to a part of the company is listed their own runs only, whatever user they ask for.
+        var reader = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var ownOnly = await OwnRunsOnlyAsync(cancellationToken);
+        if (ownOnly && string.IsNullOrWhiteSpace(reader)) return Forbid();
+
+        var (query, error) = _history.BuildQuery(filters, TenantId, ownerUserId: ownOnly ? reader : null, mayChooseOwner: true);
         if (error is not null) return error.ToResult();
 
-        var (body, returned) = await _history.ListAsync(query!, cancellationToken);
+        // A reader whose scope is restricted is shown only the runs inside it, and no total.
+        var restricted = !ownOnly && !await MayReadEverythingAsync(cancellationToken);
+        var (body, returned) = await _history.ListAsync(query!, cancellationToken,
+            restricted ? run => ApproverAccess.MayShowRunAsync(_accessChecks, User, run, _events, cancellationToken) : null);
         await RecordAsync(filters, returned, cancellationToken);
         return Ok(body);
     }
@@ -96,9 +118,22 @@ public sealed class AdminRunsController : ControllerBase
             return BadRequest(new { code = "invalid_text", message = "The search text must be at most 100 characters." });
         }
 
+        // The choices carry run counts over every scope, which cannot be narrowed: a restricted reader gets none.
+        if (await OwnRunsOnlyAsync(cancellationToken) || !await MayReadEverythingAsync(cancellationToken))
+        {
+            return Ok(new { agents = Array.Empty<object>(), users = Array.Empty<object>(), states = Enum.GetNames<AgentRunState>(), truncated = false });
+        }
+
         var window = from ?? DateTimeOffset.UtcNow.AddDays(-DefaultChoicesWindowDays);
         return Ok(await _history.FilterChoicesAsync(TenantId, window, to, q, cancellationToken));
     }
+
+    private ValueTask<bool> OwnRunsOnlyAsync(CancellationToken cancellationToken)
+        => CompanyViewRestriction.AppliesAsync(_restrictions, TenantId, User.FindFirstValue(ClaimTypes.NameIdentifier), cancellationToken);
+
+    private ValueTask<bool> MayReadEverythingAsync(CancellationToken cancellationToken)
+        => ApprovalAccess.MayReadUnknownWorkAsync(_accessChecks, TenantId, User.FindFirstValue(ClaimTypes.NameIdentifier), owner: null,
+            brandId: null, PermissionCeilings.FromPrincipal(User), cancellationToken);
 
     /// <summary>One entry per list request. An audit store that fails fails the request: reading other users' runs is not allowed to go unrecorded.</summary>
     private async Task RecordAsync(RunHistoryFilters filters, int returned, CancellationToken cancellationToken)

@@ -49,7 +49,7 @@ public sealed class WhatsAppGraphApiVersionTests
 
         Assert.Equal(2, requests.Count);
         Assert.Equal($"https://graph.facebook.com/{expectedSegment}/1234/messages", requests[0].RequestUri!.ToString());
-        Assert.Equal($"https://graph.facebook.com/{expectedSegment}/1234/media/media-1", requests[1].RequestUri!.ToString());
+        Assert.Equal($"https://graph.facebook.com/{expectedSegment}/media-1?phone_number_id=1234", requests[1].RequestUri!.ToString());
     }
 
     [Theory]

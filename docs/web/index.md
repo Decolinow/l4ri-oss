@@ -2,11 +2,11 @@
 
 # Web host documentation
 
-This area documents the reusable ASP.NET Core and HTTP integration surface of `Lari.AI.Extensions.Web`: the generic controllers, the SignalR run hub, the bearer authentication handler, health probes and rate-limit policies. Start with the [host API guide](host-api.md) for service registration, authentication ownership, middleware, routes and operational boundaries. The request and response reference for every route is the [API reference](../api/index.md).
+This area documents the reusable ASP.NET Core and HTTP integration surface of `Lari.AI.Extensions.Web`: the generic controllers, the SignalR run hub, the bearer authentication handler, health probes and rate-limit policies. To call agents from Claude Code, Claude Desktop or another runtime, see [agents over MCP and A2A](agent-protocols.md). Start with the [host API guide](host-api.md) for service registration, authentication ownership, middleware, routes and operational boundaries. The request and response reference for every route is the [API reference](../api/index.md).
 
 ## Purpose and boundary
 
-`Lari.AI.Extensions.Web` is an opt-in composition layer over Core, Runtime and Storage. It supplies 40 controllers under `Lari/Lari.AI.Extensions.Web/Controllers/`, the `AgentRunHub` (`/hubs/lari/runs`), `LariBearerAuthenticationHandler`, the `TenantCatalogManage` authorization policy, `ModuleNotEnabledExceptionHandler`, the generic rate-limit policies and the health and status mappers. It does not supply authentication policy beyond the bearer handler, durable stores, CORS, product routes or the frontend. The community reference host `Lari/Lari.AI.Api` composes it with in-memory defaults; the [Api README](../../Lari/Lari.AI.Api/README.md) lists its limits.
+`Lari.AI.Extensions.Web` is an opt-in composition layer over Core, Runtime and Storage. It supplies 51 controllers under `Lari/Lari.AI.Extensions.Web/Controllers/`, the `AgentRunHub` (`/hubs/lari/runs`), `LariBearerAuthenticationHandler`, the `TenantCatalogManage` authorization policy, `ModuleNotEnabledExceptionHandler`, the generic rate-limit policies and the health and status mappers. It does not supply authentication policy beyond the bearer handler, durable stores, CORS, product routes or the frontend. The community reference host `Lari/Lari.AI.Api` composes it with in-memory defaults; the [Api README](../../Lari/Lari.AI.Api/README.md) lists its limits.
 
 Not included: routes for image, video, speech or voice generation ([Core: Generation](../core/generation.md) is a host-side contract), product-specific administration, and any tenant-resolution policy beyond reading the `LariClaimTypes.TenantId` claim.
 
@@ -46,7 +46,7 @@ sequenceDiagram
 builder.Services.AddLariWebApi();              // controllers, run hub, health checks, ProblemDetails, module-gate handler
 builder.Services.AddLariCoreAuthentication(builder.Configuration);   // bearer handler, auth service, Google/GitHub when configured
 builder.Services.AddLariCoreAuthorization();   // fallback policy and TenantCatalogManage
-builder.Services.AddLariCoreRateLimiting();    // lari-auth, lari-runs, lari-fileupload, lari-rag-description
+builder.Services.AddLariCoreRateLimiting(builder.Configuration);   // lari-auth, lari-runs, lari-fileupload, lari-rag-description
 var app = builder.Build();
 app.UseLariWebApi();
 ```
@@ -60,7 +60,7 @@ The full list of services each controller needs is in the [host API guide](host-
 | `Authentication:TenantBootstrapAllowlist` | unset: any tenant id may bootstrap | Host | No | Comma-separated tenant ids allowed for first-administrator creation (`AuthController.IsTenantBootstrapAllowed`) |
 | `Authentication:Google:ClientId`, `Authentication:Google:ClientSecret` | unset: provider not registered | Host | `ClientSecret` | Google OAuth credentials (read by `LariExternalAuthentication.AddLariExternalProviders`) |
 | `Authentication:GitHub:ClientId`, `Authentication:GitHub:ClientSecret` | unset: provider not registered | Host | `ClientSecret` | GitHub OAuth credentials |
-| `Frontend:BaseUrl` | `http://localhost:3000` (also set by the reference host) | Host | No | Trusted frontend origin for the OAuth redirect (`?oauthCode=` and `?oauthError=`) and, in the reference host, the CORS origin |
+| `Frontend:BaseUrl` | `http://localhost:3000` (also set by the reference host) | Host | No | Trusted frontend origin for the OAuth redirect (`#oauthCode=` and `?oauthError=`) and, in the reference host, the CORS origin |
 | `Integrations:Mcp:AllowedCommands` | empty: no MCP process may start | Host | No | Allowlist read by `McpCommandAllowlist` |
 | `Lari:Runtime:Mcp:AllowedHosts` | empty: no remote MCP server | Host | No | Hosts a tenant's `http` or `sse` MCP server URL may use (exact name or subdomain; comma-separated or indexed). An IP literal, `localhost` or `*.localhost` needs an exact entry. See [MCP servers](../runtime/mcp-servers.md#configuration) |
 | `Lari:Runtime:Mcp:AllowInsecureLoopback` | `false` | Host | No | Accepts `http` and a loopback connection for a loopback host that is also listed by its exact name |
@@ -77,7 +77,7 @@ The full list of services each controller needs is in the [host API guide](host-
 | `Runtime:Hooks:CommandHookTenants` | empty: no tenant | Host | No | Array of tenant ids that may author (`403` otherwise) and run command hooks (`BashCommand`, `Script`) through `/api/admin/agents`; also needs a `HookCommandAllowlist` registered in DI. See [hooks](../runtime/hooks-and-placeholders.md#authoring-hooks-through-the-admin-api) |
 | `LARI_ENCRYPTION_KEY` | none: start-up fails | Host | Yes | Key for tenant secrets and MFA secrets |
 
-The rate-limit values (10, 30, 10 and 5 requests per minute) are code constants of `AddLariCoreRateLimiting()`, not configuration keys. The method's optional callback adds further policies to the same `RateLimiterOptions`; a host that needs different values for the four generic policies registers its own limiter instead of calling the method.
+Rate limits come from `Lari:RateLimiting:*` when the host calls `AddLariCoreRateLimiting(configuration)`, as the reference host does: `Enabled` (`true`), `Store` (`process` or `redis`), `Runs:PermitPerMinute` (`30`), `Auth:PermitPerMinute` (`10`), `MemoryGraph:PermitPerMinute` (`120`) and `MemoryGraphWrite:PermitPerMinute` (`6`). The upload limits (10 per minute) and the RAG description limit (5 per minute) are code constants. The method's optional callback adds further policies to the same `RateLimiterOptions`.
 
 ## Security, limits and failures
 

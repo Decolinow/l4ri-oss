@@ -1,4 +1,6 @@
 using Lari.AI.Core.Agents.Domain;
+using Lari.AI.Core.Providers.Ports;
+using Microsoft.Extensions.AI;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Skills.Domain;
 using Lari.AI.Core.Tools.Domain;
@@ -44,6 +46,52 @@ public sealed class SkillToolsTests
 
     private static ToolInvocationContext Context(AgentRunId runId, string toolName, string arguments = "{}")
         => new(Guid.NewGuid().ToString(), toolName, arguments, runId, "tenant-a");
+
+    [Fact]
+    public async Task SearchSkills_WhenNoWordMatchesALargeCatalog_RanksByMeaningWithTheHostsEmbedder()
+    {
+        var skills = Enumerable.Range(0, 25)
+            .Select(index => ReconcileSkill with { Key = $"other.skill{index:00}", Description = "Use when unrelated.", Tags = ["misc"] })
+            .Append(ReconcileSkill)
+            .ToArray();
+        var agent = AgentDefinitions.CreateDefault(
+            "finance-agent", "Handles finance requests.", skillBindings: skills.Select(skill => new AgentSkillBinding(skill.Key)).ToArray());
+        var runStore = new InMemoryRunStore();
+        var runId = AgentRunId.Create();
+        await runStore.CreateAsync(
+            new AgentRun(runId, agent.Id, agent.VersionId, AgentRunState.Running, "test", "tenant-a", DateTimeOffset.UtcNow),
+            TestContext.Current.CancellationToken);
+        var tools = new SkillTools(
+            new InMemorySkillCatalog(skills), new InMemorySkillActivationStore(), runStore, new InMemoryAgentRegistry([agent]),
+            embeddings: new MeaningEmbeddings());
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "conciliar extrato bancario", TestContext.Current.CancellationToken);
+
+        Assert.StartsWith("No skill matched the words", result, StringComparison.Ordinal);
+        Assert.Contains("- finance.reconcile:", result.Split('\n')[1], StringComparison.Ordinal);
+    }
+
+    // Texts about banks point one way, everything else the other, in any language.
+    private sealed class MeaningEmbeddings : IEmbeddingGeneratorProvider, IEmbeddingGenerator<string, Embedding<float>>
+    {
+        public IEmbeddingGenerator<string, Embedding<float>> GetGenerator() => this;
+
+        public ValueTask<IEmbeddingGenerator<string, Embedding<float>>> GetGeneratorAsync(
+            string? moduleName, string? tenantId, CancellationToken cancellationToken = default) => new(this);
+
+        public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+            IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new GeneratedEmbeddings<Embedding<float>>(values.Select(value => new Embedding<float>(
+                value.Contains("banc", StringComparison.OrdinalIgnoreCase) || value.Contains("bank", StringComparison.OrdinalIgnoreCase)
+                    ? new float[] { 1, 0 } : new float[] { 0, 1 }))));
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose()
+        {
+        }
+    }
 
     [Fact]
     public async Task ReadSkill_ForABoundKey_ReturnsInstructionsAndActivatesTheSkill()
@@ -114,6 +162,23 @@ public sealed class SkillToolsTests
     }
 
     [Fact]
+    public async Task SearchSkills_SaysHowManyMatchesItDoesNotList()
+    {
+        var keys = Enumerable.Range(1, 13).Select(index => $"finance.reconcile{index:00}").ToArray();
+        var (tools, catalog, _, _, runId) = CreateHarness(bindings: keys.Select(key => new AgentSkillBinding(key)).ToArray());
+        foreach (var key in keys)
+        {
+            await catalog.UpsertAsync(ReconcileSkill with { Key = key }, TestContext.Current.CancellationToken);
+        }
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "reconcile", TestContext.Current.CancellationToken);
+
+        Assert.Equal(10, result.Split('\n').Count(line => line.StartsWith("- ", StringComparison.Ordinal)));
+        Assert.Contains("3 more matching skills were not listed (13 in total)", result);
+    }
+
+    [Fact]
     public async Task SearchSkills_MatchesTheSkillKeyUsingWhitespaceSeparatedTerms()
     {
         var (tools, _, _, _, runId) = CreateHarness();
@@ -143,7 +208,8 @@ public sealed class SkillToolsTests
         var result = await tools.SearchSkills(
             Context(runId, SkillTools.SearchSkillsToolName), "onboard new hire", TestContext.Current.CancellationToken);
 
-        Assert.Equal("No matching skill found.", result);
+        Assert.DoesNotContain("hr.onboarding", result, StringComparison.Ordinal);
+        Assert.Contains("finance.reconcile", result);
     }
 
     [Fact]
@@ -155,5 +221,88 @@ public sealed class SkillToolsTests
             Context(runId, SkillTools.SearchSkillsToolName), "anything", TestContext.Current.CancellationToken);
 
         Assert.Equal("No skills are associated with this agent.", result);
+    }
+
+    private static async Task<(SkillTools Tools, AgentRunId RunId)> HarnessWith(params SkillDefinition[] skills)
+    {
+        var catalog = new InMemorySkillCatalog(skills);
+        var agent = AgentDefinitions.CreateDefault(
+            "a", "d", skillBindings: skills.Select(skill => new AgentSkillBinding(skill.Key)).ToList());
+        var runStore = new InMemoryRunStore();
+        var runId = AgentRunId.Create();
+        await runStore.CreateAsync(new AgentRun(
+            runId, agent.Id, agent.VersionId, AgentRunState.Running, "test", "tenant-a", DateTimeOffset.UtcNow));
+        return (new SkillTools(catalog, new InMemorySkillActivationStore(), runStore, new InMemoryAgentRegistry([agent])), runId);
+    }
+
+    private static SkillDefinition Skill(string key, string description, params string[] tags) => new()
+    {
+        TenantId = string.Empty, Key = key, Description = description, Instructions = "x", Tags = tags,
+    };
+
+    [Fact]
+    public async Task SearchSkills_MatchesWholeWords_AndIgnoresFillerWords()
+    {
+        var (tools, runId) = await HarnessWith(
+            Skill("report.write", "Drafts a weekly report", "writing"),
+            Skill("travel.plan", "Plans a trip to another town; the answer is in the other place with a heart on it"));
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "how to write a report", TestContext.Current.CancellationToken);
+
+        Assert.Equal("- report.write: Drafts a weekly report", result);
+    }
+
+    [Fact]
+    public async Task SearchSkills_WeighsKeyAndTagsAboveDescription_AndIgnoresAccents()
+    {
+        var (tools, runId) = await HarnessWith(
+            Skill("a.notes", "Helps with invoice questions"),
+            Skill("z.invoice", "Other", "fatura"));
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "invoice fátura", TestContext.Current.CancellationToken);
+
+        Assert.StartsWith("- z.invoice", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchSkills_WhenNothingMatchesAndTheCatalogIsSmall_ReturnsTheWholeIndex()
+    {
+        var (tools, runId) = await HarnessWith(Skill("a.one", "First"), Skill("b.two", "Second"));
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "relatório mensal", TestContext.Current.CancellationToken);
+
+        Assert.Contains("- a.one: First", result);
+        Assert.Contains("- b.two: Second", result);
+    }
+
+    [Fact]
+    public async Task SearchSkills_WhenNothingMatchesAndTheCatalogIsLarge_SaysSo()
+    {
+        var (tools, runId) = await HarnessWith(
+            Enumerable.Range(0, 21).Select(index => Skill($"s.k{index}", $"Description {index}")).ToArray());
+
+        var result = await tools.SearchSkills(
+            Context(runId, SkillTools.SearchSkillsToolName), "relatório mensal", TestContext.Current.CancellationToken);
+
+        Assert.Equal("No matching skill found.", result);
+    }
+
+    [Theory]
+    [InlineData("conciliação do extrato bancário")]
+    [InlineData("CONCILIAR extrato")]
+    [InlineData("preciso fazer a conciliacao")]
+    public async Task SearchSkills_FindsAnEnglishSkillByItsPortugueseNameAndTags_WithOrWithoutAccents(string query)
+    {
+        var (tools, catalog, _, _, runId) = CreateHarness();
+        await catalog.UpsertAsync(
+            ReconcileSkill with { DisplayName = "Conciliação bancária", Tags = ["finance", "extrato", "conciliar"] },
+            TestContext.Current.CancellationToken);
+
+        var result = await tools.SearchSkills(Context(runId, SkillTools.SearchSkillsToolName), query, TestContext.Current.CancellationToken);
+
+        Assert.Contains("- finance.reconcile:", result, StringComparison.Ordinal);
     }
 }

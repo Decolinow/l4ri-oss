@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button, Flex, Result } from 'antd';
 import { dismissSplash } from './splash';
+import { t } from '../i18n';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -43,9 +44,9 @@ export default class ErrorBoundary extends React.Component<
         <Flex justify="center" align="center" role="alert">
           <Result
             status="error"
-            title="Something went wrong"
-            subTitle="An unexpected error occurred in the interface. You can try reloading the page; if the problem persists, contact your administrator."
-            extra={<Button type="primary" onClick={this.handleReload}>Reload</Button>}
+            title={t('Something went wrong')}
+            subTitle={t('An unexpected error occurred in the interface. You can try reloading the page; if the problem persists, contact your administrator.')}
+            extra={<Button type="primary" onClick={this.handleReload}>{t('Reload')}</Button>}
           />
         </Flex>
       );

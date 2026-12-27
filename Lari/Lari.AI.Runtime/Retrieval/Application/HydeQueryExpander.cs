@@ -1,6 +1,9 @@
+using Lari.AI.Runtime.Agents.Application;
 using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Billing.Domain;
+using Lari.AI.Core.Modules.Domain;
+using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Retrieval.Ports;
 using Microsoft.Extensions.AI;
 using System.Text;
@@ -14,7 +17,9 @@ namespace Lari.AI.Runtime.Retrieval.Application;
 /// </summary>
 public sealed class HydeQueryExpander : IQueryExpander
 {
-    private readonly IChatClient _chatClient;
+    private readonly IChatClient? _chatClient;
+    private readonly IDefaultAgentProviderResolver? _defaultProvider;
+    private readonly IChatClientProvider? _chatClients;
     private readonly IModelCallUsageRecorder? _usageRecorder;
 
     /// <inheritdoc />
@@ -25,6 +30,48 @@ public sealed class HydeQueryExpander : IQueryExpander
     {
         _chatClient = chatClient;
         _usageRecorder = usageRecorder;
+    }
+
+    /// <summary>
+    /// Creates the expander that asks, for each search, the chat model of the tenant the search runs for, and
+    /// <paramref name="chatClient"/> outside a tenant or when the tenant has none.
+    /// </summary>
+    public HydeQueryExpander(IChatClient chatClient, IChatClientProvider chatClients, IModelCallUsageRecorder? usageRecorder = null)
+        : this(chatClient, usageRecorder)
+    {
+        _chatClients = chatClients;
+    }
+
+    // For a host that pins no default client: each search asks the tenant's default provider.
+    internal HydeQueryExpander(IChatClientProvider chatClients, IDefaultAgentProviderResolver defaultProvider, IModelCallUsageRecorder? usageRecorder)
+    {
+        _chatClients = chatClients;
+        _defaultProvider = defaultProvider;
+        _usageRecorder = usageRecorder;
+    }
+
+    private async ValueTask<IChatClient?> ResolveClientAsync(CancellationToken cancellationToken)
+    {
+        if (_chatClients is null || ModelCallUsageScope.Current?.TenantId is not { Length: > 0 } tenantId)
+        {
+            return _chatClient;
+        }
+
+        try
+        {
+            var client = await _chatClients.GetClientAsync(null, tenantId, cancellationToken) ?? _chatClient;
+            if (client is null && _defaultProvider is not null
+                && await _defaultProvider.ResolveAsync(tenantId, cancellationToken) is { } resolution)
+            {
+                client = await _chatClients.GetClientAsync(resolution.Provider, tenantId, cancellationToken);
+            }
+
+            return client;
+        }
+        catch (ModuleNotEnabledException)
+        {
+            return _chatClient;
+        }
     }
 
     /// <inheritdoc />
@@ -41,6 +88,12 @@ public sealed class HydeQueryExpander : IQueryExpander
         var expandedQueries = new List<string> { query };
 
         // Generate hypothetical answers
+        var chatClient = await ResolveClientAsync(cancellationToken);
+        if (chatClient is null)
+        {
+            return expandedQueries;
+        }
+
         var prompt = BuildHydePrompt(query, count);
         // A used-up budget blocks the call before it is made (the recorder logs the reason); the query is then searched as typed.
         IAsyncDisposable hold;
@@ -57,11 +110,11 @@ public sealed class HydeQueryExpander : IQueryExpander
         ChatResponse response;
         await using (hold)
         {
-            response = await _chatClient.GetResponseAsync(
+            response = await chatClient.GetResponseAsync(
                 prompt,
                 cancellationToken: cancellationToken);
             await SupportingModelCalls.ReportAsync(
-                _usageRecorder, EmbeddingUsagePurpose.QueryExpansion, _chatClient, response, cancellationToken);
+                _usageRecorder, EmbeddingUsagePurpose.QueryExpansion, chatClient, response, cancellationToken, inputCharacters: prompt.Length);
         }
 
         var hypotheticalAnswers = ParseHypotheticalAnswers(response.Text, count);
@@ -83,40 +136,71 @@ public sealed class HydeQueryExpander : IQueryExpander
         return sb.ToString();
     }
 
-    private static IReadOnlyList<string> ParseHypotheticalAnswers(string response, int expectedCount)
-    {
-        var answers = new List<string>();
-        var lines = response.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    private static readonly string[] PreamblePrefixes =
+    [
+        "here are", "here is", "here's", "sure", "certainly", "of course", "okay", "ok,", "below are", "below is", "question"
+    ];
 
-        foreach (var line in lines)
+    /// <summary>
+    /// The labelled answers ("Answer N: ..."), each with the unlabelled lines that continue it. A reply with no label at all falls
+    /// back to its content lines, minus a lead-in sentence ("Here are three answers:") that would be searched as if it were an answer.
+    /// </summary>
+    internal static IReadOnlyList<string> ParseHypotheticalAnswers(string response, int expectedCount)
+    {
+        var labelled = new List<StringBuilder>();
+        var loose = new List<string>();
+
+        foreach (var line in response.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            var trimmed = line.Trim();
-            if (string.IsNullOrWhiteSpace(trimmed))
+            var trimmed = line.Trim().TrimStart('*', '#', '-', ' ');
+            if (trimmed.Length == 0)
             {
                 continue;
             }
 
-            // Look for lines starting with "Answer N:" pattern
-            if (trimmed.StartsWith("Answer", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("Answer", StringComparison.OrdinalIgnoreCase) && IsLabel(trimmed, out var rest))
             {
-                var colonIndex = trimmed.IndexOf(':');
-                if (colonIndex > 0 && colonIndex < trimmed.Length - 1)
+                if (!string.IsNullOrWhiteSpace(rest))
                 {
-                    var answer = trimmed[(colonIndex + 1)..].Trim();
-                    if (!string.IsNullOrWhiteSpace(answer))
-                    {
-                        answers.Add(answer);
-                    }
+                    labelled.Add(new StringBuilder(rest));
                 }
+
+                continue;
             }
-            // Also accept lines that don't match the pattern but contain content
-            else if (trimmed.Length > 20 && !trimmed.StartsWith("Question", StringComparison.OrdinalIgnoreCase))
+
+            if (labelled.Count > 0)
             {
-                answers.Add(trimmed);
+                // A line after a label continues that answer; text before the first label is a lead-in and is dropped.
+                labelled[^1].Append(' ').Append(trimmed);
+            }
+            else if (trimmed.Length > 20
+                && !trimmed.EndsWith(':')
+                && !PreamblePrefixes.Any(prefix => trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            {
+                loose.Add(trimmed);
             }
         }
 
-        // Return up to expectedCount answers
+        var answers = labelled.Count > 0 ? labelled.Select(builder => builder.ToString().Trim()).ToList() : loose;
         return answers.Take(expectedCount).ToList();
+    }
+
+    private static bool IsLabel(string line, out string rest)
+    {
+        rest = string.Empty;
+        var colon = line.IndexOf(':');
+        if (colon <= "Answer".Length - 1 || colon > 12)
+        {
+            return false;
+        }
+
+        var between = line["Answer".Length..colon].Trim().Trim('*', ' ');
+        if (between.Length > 0 && !between.All(char.IsDigit))
+        {
+            return false;
+        }
+
+        rest = line[(colon + 1)..].Trim().Trim('*').Trim();
+        return true;
     }
 }

@@ -37,8 +37,8 @@ threshold:
 ```
 
 `largeInput` is `null` for a message that went to the agent as typed. For a native agent the delivery is `File` in this
-response; the run may still tell an agent that has no `read_file` that it got the preview only, and the history reports that
-(`delivery: "PreviewOnly"`) once the turn has run. For a CLI agent the response already says `CliAttachment` or `PreviewOnly`.
+response; a run that cannot use `read_file` gets the text in the request instead (see below), and the history reports
+`delivery: "PreviewOnly"` once the turn has run. For a CLI agent the response already says `CliAttachment` or `PreviewOnly`.
 
 ### The notice the model receives
 
@@ -127,10 +127,13 @@ message always holds the **canonical** notice (`Delivery: File` with the path), 
 agent that is about to receive it, from the tools the runtime really exposes to that user in that run (exposure policy, module
 enablement and role checks all apply):
 
-- With `read_file`: the notice is sent as above.
-- Without it: `Delivery: PreviewOnly`, no path, and the statement that the rest **was not delivered**; the agent must answer from
-  the preview, say so, and ask for a shorter message. The chat badge reads "Saved as file, agent saw only the start" (the
-  delivery of that turn is recorded with the message, `Metadata["largeInputDelivery"]`).
+- With `read_file`, for a user who may execute it: the notice is sent as above, naming only the file tools the run has.
+- Otherwise: the saved text is read by the runtime (tenant, user and conversation checked) and sent **in the request**, in
+  place of the notice. Files uploaded to the conversation are included the same way, in place of their read paths. All of it
+  shares `Runtime:Context:AttachmentContextRatio` (0.50) of the input budget, newest turn first; what does not fit is cut, and
+  the model is told how much it has not seen. A file with no readable text (a scanned PDF, an unsupported format) is named as
+  unseen. No file tool is granted and none is named. A host without the file or large-input store falls back to
+  `Delivery: PreviewOnly`: the preview and the statement that the rest was not delivered.
 - When the saved file no longer exists (the retention removed it): `Delivery: Expired`, no path, and the statement that the full
   text is no longer available. The chat badge says "Saved as file, no longer available" and "Show more" explains that instead of
   showing an error.
@@ -141,7 +144,7 @@ agent with it gives the path again; a CLI turn followed by a model agent, and th
 the CLI has no path into the saved file; the file staged for the current turn is named as an attachment. The CLI session cursor
 (`CliHistoryCursor`) compares the canonical forms, so a session is still resumed across such a turn.
 
-The decision is **not** to expose the file tools automatically. They open the whole session workspace (every upload and every
+The content is included rather than the file tools granted. They open the whole session workspace (every upload and every
 tool output, not only this message) and doing it silently would bypass the agent definition and the exposure policy that
 administrators rely on; a message must not widen what an agent may do. An administrator who wants a long-input-capable agent
 gives it `read_file` (and `grep_search` / `find_in_file`) like any other tool.
@@ -150,8 +153,8 @@ gives it `read_file` (and `grep_search` / `find_in_file`) like any other tool.
 
 - **A normal send, a resumed run and a replay.** The notice is the run input and the stored user message, so an approval pause
   and its resume (`ResumeAsync` rebuilds the request from the stored run), a restart and a replay keep the reference.
-- **Later turns.** History is loaded from the message store, which holds the canonical notice; the long text is never sent
-  again, and the notice is adapted to the current agent as described above. Memory lookup and the run list summary use the
+- **Later turns.** History is loaded from the message store, which holds the canonical notice, and each turn is adapted to the
+  current agent as described above: a run that cannot read files gets the text again, within the same share of the window. Memory lookup and the run list summary use the
   preview, not the notice text.
 - **Delegation.** A delegated child has no chat session and receives only the `task` its parent wrote. It does read the
   parent's files: `AgentRunRequest.WorkspaceSessionId` / `ToolInvocationContext.WorkspaceSessionId` name the session whose

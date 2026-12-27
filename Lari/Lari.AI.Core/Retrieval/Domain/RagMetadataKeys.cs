@@ -37,4 +37,7 @@ public static class RagMetadataKeys
 
     /// <summary>End of the chunk's own text in the stored document content (exclusive).</summary>
     public const string CharEnd = "charEnd";
+
+    /// <summary>Metadata key of the model id that embedded the chunk; absent when the embedder reports none.</summary>
+    public const string EmbeddingModel = "embeddingModel";
 }

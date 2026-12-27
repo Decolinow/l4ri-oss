@@ -10,6 +10,16 @@ public enum McpOAuthRegistrationMode
     PreRegistered
 }
 
+/// <summary>Who signs in to an OAuth-protected MCP server, and so whose access a tool call has.</summary>
+public enum McpOAuthConnectionMode
+{
+    /// <summary>One connection of the tenant, made by an administrator and used by every user of the tenant. The default.</summary>
+    Tenant,
+
+    /// <summary>Each user connects their own account, and a call of a user uses that user's token only.</summary>
+    User
+}
+
 /// <summary>
 /// The OAuth sign-in of a remote MCP server: the optional pre-registered client and the scopes to ask for. It is a separate
 /// member of <see cref="McpServerRecord"/> (not a value of <see cref="ApiToolAuthenticationType"/>) and exclusive with
@@ -20,4 +30,11 @@ public sealed record McpOAuthSettings(
     string? ClientId,
     string? ClientSecretKey,
     string? Scopes,
-    McpOAuthRegistrationMode Registration);
+    McpOAuthRegistrationMode Registration)
+{
+    /// <summary>
+    /// Who signs in. <c>null</c> in a stored record means <see cref="McpOAuthConnectionMode.Tenant"/>; in a save command it keeps
+    /// the stored mode.
+    /// </summary>
+    public McpOAuthConnectionMode? ConnectionMode { get; init; }
+}

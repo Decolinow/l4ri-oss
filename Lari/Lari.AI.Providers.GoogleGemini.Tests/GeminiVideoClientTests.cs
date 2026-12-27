@@ -94,6 +94,18 @@ public sealed class GeminiVideoClientTests
 
         Assert.Equal(5, result.Video.DurationSeconds);
         Assert.Equal(5, result.Video.Usage!.DurationSeconds);
+        Assert.False(result.Video.DurationIsEstimated);
+    }
+
+    [Fact]
+    public async Task TheDurationIsMarkedEstimatedWhenTheFileStatesNone()
+    {
+        var handler = Script(RespondOk("video-completed.json"), Download(duration: 0));
+
+        var result = await VideoClient(handler).GenerateAsync(TextRequest(8), Token);
+
+        Assert.Equal(8, result.Video.DurationSeconds);
+        Assert.True(result.Video.DurationIsEstimated);
     }
 
     [Fact]
@@ -463,6 +475,38 @@ public sealed class GeminiVideoClientTests
 
         Assert.Equal("safety_blocked", exception.Code);
         Assert.Equal("v1_vid_0002", exception.Handle!.ProviderRequestId);
+    }
+
+    [Fact]
+    public async Task WhenTheCallerCancelsWhileWaiting_TheRenderIsCancelledAtTheService()
+    {
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var handler = Script(
+            RespondOk("video-in-progress.json"),
+            _ =>
+            {
+                cancelled.Cancel();
+                return RespondOk("video-in-progress.json")(_);
+            },
+            _ => HttpResponses.Json(HttpStatusCode.OK, "{}"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => VideoClient(handler, Stored()).GenerateAsync(TextRequest(), cancelled.Token));
+
+        var cancel = handler.Requests[^1];
+        Assert.Equal(HttpMethod.Post, cancel.Method);
+        Assert.Equal($"{InteractionsPath}/v1_vid_0002/cancel", cancel.Uri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task TheCoreCancelPortCancelsTheRender()
+    {
+        var handler = Script(_ => HttpResponses.Json(HttpStatusCode.OK, "{}"));
+        ICancelableGenerationClient client = VideoClient(handler, Stored());
+
+        await client.CancelAsync(new GenerationJobHandle("v1_vid_0002", "google-gemini"), Token);
+
+        Assert.Equal($"{InteractionsPath}/v1_vid_0002/cancel", handler.Requests[0].Uri!.AbsolutePath);
     }
 
     [Theory]

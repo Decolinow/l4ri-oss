@@ -20,7 +20,7 @@ const response = (payload: unknown, status = 200) => ({
 }) as unknown as Response;
 
 const memories = [
-  { id: 'm1', userId: 'u1', excerpt: 'Likes green tea', createdAt: '2026-11-20T10:00:00Z', sessionId: 's1', runId: 'r1', agentId: 'a1', category: 'preference', tiers: ['FullText', 'Vector'] },
+  { id: 'm1', userId: 'u1', excerpt: 'Likes green tea', createdAt: '2026-11-20T10:00:00Z', sessionId: 's1', runId: 'r1', agentId: 'a1', agentScope: 'a1', category: 'preference', tiers: ['FullText', 'Vector'] },
   { id: 'm2', userId: 'u2', excerpt: 'Lives in Lisbon', createdAt: '2026-11-21T10:00:00Z', sessionId: 's2', runId: 'r2', agentId: null },
 ];
 
@@ -50,6 +50,14 @@ describe('UserMemoriesPanel', () => {
     expect(await screen.findByText('Concierge')).toBeInTheDocument();
     expect(screen.getAllByText('Ana').length).toBeGreaterThan(0);
     expect(screen.getAllByText('2 memories').length).toBeGreaterThan(0);
+  });
+
+  test('marks the memory that is private to its agent', async () => {
+    setup();
+    render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
+    await screen.findByText('Likes green tea');
+
+    expect(screen.getAllByText('Private')).toHaveLength(1);
   });
 
   test('sends the text filter to the API from the first page', async () => {
@@ -108,7 +116,7 @@ describe('UserMemoriesPanel', () => {
     render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
     await screen.findByText('Likes green tea');
 
-    fireEvent.click(screen.getByRole('button', { name: 'View memory from Ana' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all memory from Ana' }));
 
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('Memory id')).toBeInTheDocument();
@@ -175,7 +183,7 @@ describe('UserMemoriesPanel design consistency', () => {
     expect(screen.getByLabelText('Search memory excerpts')).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by agent')).toBeInTheDocument();
     expect(screen.queryByLabelText('Filter by session')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Filter by tier')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter by how it is found')).not.toBeInTheDocument();
 
     const toggle = screen.getByRole('button', { name: /More filters/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -184,7 +192,7 @@ describe('UserMemoriesPanel design consistency', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Filter by session')).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by category')).toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by tier')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by how it is found')).toBeInTheDocument();
   });
 
   test('keeps the extra filters open while one of them is set', async () => {
@@ -213,7 +221,7 @@ describe('UserMemoriesPanel design consistency', () => {
     render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
     await screen.findByText('Likes green tea');
 
-    expect(screen.getByRole('button', { name: 'View memory from Ana' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show all memory from Ana' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'More actions for memory from Ana' })).toBeInTheDocument();
   });
 });
@@ -224,9 +232,9 @@ describe('UserMemoriesPanel category and tier', () => {
     render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
     await screen.findByText('Likes green tea');
 
-    expect(screen.getByText('preference')).toBeInTheDocument();
-    expect(screen.getByText('Full text')).toBeInTheDocument();
-    expect(screen.getByText('Vector')).toBeInTheDocument();
+    expect(screen.getByText('Preference')).toBeInTheDocument();
+    expect(screen.getByText('By words')).toBeInTheDocument();
+    expect(screen.getByText('By meaning')).toBeInTheDocument();
     // m2 carries neither: its two cells show a dash.
     const row = screen.getByText('Lives in Lisbon').closest('li') as HTMLElement;
     expect(within(row).getAllByText('—').length).toBeGreaterThanOrEqual(3);
@@ -248,11 +256,11 @@ describe('UserMemoriesPanel category and tier', () => {
     render(<UserMemoriesPanel onNotice={() => undefined} onError={() => undefined} />);
     await screen.findByText('Likes green tea');
 
-    fireEvent.click(screen.getAllByLabelText(/View memory from/)[0]);
+    fireEvent.click(screen.getAllByLabelText(/Show all memory from/)[0]);
 
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByText('Category')).toBeInTheDocument();
-    expect(within(drawer).getByText('preference')).toBeInTheDocument();
-    expect(within(drawer).getByText('Full text')).toBeInTheDocument();
+    expect(within(drawer).getByText('Preference')).toBeInTheDocument();
+    expect(within(drawer).getByText('By words')).toBeInTheDocument();
   });
 });

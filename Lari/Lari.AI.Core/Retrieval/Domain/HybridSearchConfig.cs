@@ -24,8 +24,33 @@ public sealed record HybridSearchConfig
     public double WeightKeyword { get; init; } = 0.25;
     /// <summary>Weight of the graph source in <see cref="FusionStrategyKind.WeightedLinear"/> and <see cref="FusionStrategyKind.GraphVector"/>.</summary>
     public double WeightGraph { get; init; } = 0.25;
+    /// <summary>
+    /// Share of the graph term in the score of a vector-only search that re-scores its results with the graph (0 through 1). The other
+    /// terms (similarity, importance and lexical match) keep their relative proportions and share the rest. The default is 0.25.
+    /// Not used when the graph is a fused source: <see cref="WeightGraph"/> weighs it there.
+    /// </summary>
+    public double GraphRescoreWeight { get; init; } = 0.25;
     /// <summary>Most results the retrieval returns after fusion and reranking. The service clamps the effective top-K to 1 through 100.</summary>
     public int MaxResults { get; init; } = 5;
+    /// <summary>
+    /// How many candidates each source is asked for and the fusion and the reranker work on, before the final list is cut to
+    /// <see cref="MaxResults"/>. <see langword="null"/> uses <c>max(4 x k, 20)</c>, where k is the number of results requested; the value
+    /// is never below k and never above <see cref="MaximumCandidatePool"/>. A reciprocal rank fusion rewards agreement deep in the lists,
+    /// and a reranker can only promote what it is shown, so both need more candidates than the final list holds.
+    /// </summary>
+    public int? CandidatePoolSize { get; init; }
+
+    /// <summary>The largest candidate pool a search works on.</summary>
+    public const int MaximumCandidatePool = 100;
+
+    /// <summary>The candidate pool of a search that returns <paramref name="topK"/> results: the configured size or <c>max(4 x k, 20)</c>, between k and <see cref="MaximumCandidatePool"/>.</summary>
+    public int EffectiveCandidatePool(int topK)
+    {
+        var k = Math.Clamp(topK, 1, MaximumCandidatePool);
+        var pool = CandidatePoolSize ?? Math.Max(4 * k, 20);
+        return Math.Clamp(pool, k, MaximumCandidatePool);
+    }
+
     /// <summary>Whether the fused list is reranked. Needs <see cref="RerankerKind"/> other than <see cref="Retrieval.Domain.RerankerKind.None"/>.</summary>
     public bool RerankerEnabled { get; init; }
     /// <summary>The reranker to use. A failing reranker keeps the fused order.</summary>
@@ -60,6 +85,36 @@ public sealed record HybridSearchConfig
     /// guide ("Relevance floor") before choosing a value. A value must be a finite number.
     /// </summary>
     public double? MinScore { get; init; }
+
+    /// <summary>
+    /// Sends the keyword source the query without the function words of English, Portuguese and Spanish ("de", "que", "the"). Off by
+    /// default. A query made of function words only is sent as typed.
+    /// </summary>
+    public bool KeywordDropStopWords { get; init; }
+
+    /// <summary>Also counts the query terms found in the text of a chunk in the lexical part of the vector score, not only those in its title, description, tags and section. Off by default.</summary>
+    public bool LexicalIncludesContent { get; init; }
+
+    /// <summary>Embeds the HyDE answers as documents instead of as questions, which only matters for an embedding provider that tells the two apart. Off by default.</summary>
+    public bool HyDEAnswersAsDocuments { get; init; }
+
+    /// <summary>Deadline of the reranker in milliseconds; past it the fused order is kept and the search reports <c>reranker:failed</c>. <see langword="null"/> (the default) sets none.</summary>
+    public int? RerankTimeoutMilliseconds { get; init; }
+
+    /// <summary>How many of the best fused candidates the reranker is shown, never fewer than the results returned. <see langword="null"/> (the default) shows it the whole candidate pool.</summary>
+    public int? RerankCandidateLimit { get; init; }
+
+    /// <summary>Caps the answer of a chat-model reranker in proportion to the number of candidates. Off by default: a model that reasons before it answers spends output tokens on it.</summary>
+    public bool RerankBoundedOutput { get; init; }
+
+    /// <summary>Tells a chat-model reranker that the passages can be in any language and are judged by their meaning. Off by default.</summary>
+    public bool RerankLanguageNeutralPrompt { get; init; }
+
+    /// <summary>
+    /// Joins neighbouring chunks of one document into a single passage without repeating their overlapping text, and keeps the keyword
+    /// score of a passage the keyword source found. Off by default. A search can then return fewer passages than asked for.
+    /// </summary>
+    public bool CompactPassages { get; init; }
 
     /// <summary>A configuration with every default.</summary>
     public static HybridSearchConfig CreateDefault() => new();

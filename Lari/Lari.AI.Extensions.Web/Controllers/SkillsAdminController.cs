@@ -96,7 +96,8 @@ public sealed class SkillsAdminController(ISkillCatalog catalog, ISkillMarkdownC
     /// <param name="key">Skill key from the route (trimmed, case-insensitive).</param>
     /// <param name="request">The new field values.</param>
     /// <param name="cancellationToken">Cancels the catalog call.</param>
-    /// <returns><c>200</c> with the updated skill; <c>404</c> when the tenant has no such skill; <c>400</c> with
+    /// <returns><c>200</c> with the updated skill; <c>404</c> when the tenant has no such skill; <c>409</c> with
+    /// <c>{ message, currentVersion }</c> when <c>expectedVersion</c> is set and is not the stored version; <c>400</c> with
     /// a message when validation fails.</returns>
     [HttpPut("{key}")]
     public async Task<IActionResult> Update(
@@ -112,6 +113,15 @@ public sealed class SkillsAdminController(ISkillCatalog catalog, ISkillMarkdownC
         if (existing is null)
         {
             return NotFound();
+        }
+
+        if (request.ExpectedVersion is { } expected && expected != existing.Version)
+        {
+            return Conflict(new
+            {
+                message = $"The skill '{existing.Key}' is at version {existing.Version}, not {expected}: it changed since you read it. Read it again and apply your change to the current text.",
+                currentVersion = existing.Version,
+            });
         }
 
         try
@@ -299,6 +309,7 @@ public sealed class SkillsAdminController(ISkillCatalog catalog, ISkillMarkdownC
 /// <param name="OwnerModule">Owning module name (lower-cased); defaults to <c>skills</c> when blank.</param>
 /// <param name="Tags">Free-form labels; blanks are dropped, lower-cased and de-duplicated.</param>
 /// <param name="IsEnabled">Whether the skill is active. Defaults to <see langword="true"/>.</param>
+/// <param name="ExpectedVersion">Update only: the version the editor read. When set and the stored version differs, the update is refused with <c>409</c>, so two people editing the same skill cannot silently overwrite each other. Omit it to skip the check.</param>
 public sealed record SaveSkillRequest(
     string? Key,
     string? DisplayName,
@@ -307,7 +318,8 @@ public sealed record SaveSkillRequest(
     IReadOnlyList<string>? AllowedTools,
     string? OwnerModule,
     IReadOnlyList<string>? Tags,
-    bool IsEnabled = true);
+    bool IsEnabled = true,
+    int? ExpectedVersion = null);
 
 /// <summary>Multipart form of <c>POST api/admin/skills/import</c>.</summary>
 public sealed class ImportSkillsRequest

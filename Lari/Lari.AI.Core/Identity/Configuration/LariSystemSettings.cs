@@ -52,12 +52,29 @@ public sealed record LariSystemSettings(
     }
 
     /// <summary>
-    /// The defaults of a new tenant: self-registration and password registration on, external providers off, no default agent, updated by <c>system</c>.
+    /// How images attached to a chat message reach the agent, and which vision model describes them. Settings documents written before
+    /// this field existed read back with the defaults (<see cref="ImageInputMode.Native"/>).
+    /// </summary>
+    public TenantImageInputSettings ImageInput
+    {
+        get => field ?? new();
+        init;
+    }
+
+    /// <summary>The run limits of the organization's agents; empty values keep the host's.</summary>
+    public TenantRunLimits RunLimits
+    {
+        get => field ?? new();
+        init;
+    }
+
+    /// <summary>
+    /// The defaults of a new tenant: self-registration off (password registration stays allowed once it is turned on), external providers off, no default agent, updated by <c>system</c>.
     /// </summary>
     public static LariSystemSettings CreateDefault(string tenantId)
         => new(
             tenantId,
-            SelfRegistrationEnabled: true,
+            SelfRegistrationEnabled: false,
             PasswordRegistrationEnabled: true,
             GoogleAuthenticationEnabled: false,
             GitHubAuthenticationEnabled: false,

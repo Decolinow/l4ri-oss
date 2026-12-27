@@ -13,23 +13,52 @@ import {
   setProviderOption,
   toParameterDefinition,
 } from './agentProviderOptions';
+import { ModelOverrides } from './ModelOverrides';
+import { t, tn } from '../../i18n';
 
 const idFor = (name: string) => `agent-provider-option-${name}`;
 
 /** How many settings stay in plain view; a longer list keeps the rest under "Advanced settings". */
 export const PRIMARY_OPTION_COUNT = 3;
 
+/** A short duration code (`5m`, `1h`) written out ("5 minutes"); any other value is returned as it is. */
+export function spellDuration(value: string): string {
+  const found = /^(\d+)([smhd])$/.exec(value);
+  if (!found) return value;
+  const count = Number(found[1]);
+  switch (found[2]) {
+    case 's': return tn(count, '{count} second', '{count} seconds');
+    case 'm': return tn(count, '{count} minute', '{count} minutes');
+    case 'h': return tn(count, '{count} hour', '{count} hours');
+    default: return tn(count, '{count} day', '{count} days');
+  }
+}
+
+/** The control's choices with durations written out; a duration default is left to the hint, which spells it. */
+function spellParameter(parameter: ReturnType<typeof toParameterDefinition>) {
+  if (!parameter.allowedValues?.some((choice) => spellDuration(choice.value) !== choice.value)) return parameter;
+  return {
+    ...parameter,
+    defaultValue: null,
+    allowedValues: parameter.allowedValues.map((choice) => ({ ...choice, label: spellDuration(choice.value) })),
+  };
+}
+
 function describeDefault(option: AgentProviderOption): string {
-  if (option.providerValue === null || option.providerValue === '') return 'Default: not set (provider default).';
+  if (option.providerValue === null || option.providerValue === '') return t('Default: not set (provider default).');
   const unit = option.unit && option.type !== 'bool' ? ` ${option.unit}` : '';
-  return `Default: ${option.providerValue}${unit}.`;
+  // A switch and the automatic choice are words; other values (durations, sizes) are shown as configured.
+  const value = option.type === 'bool'
+    ? (option.providerValue.toLowerCase() === 'true' ? t('On') : t('Off'))
+    : option.providerValue === 'Automatic' ? t('Automatic') : `${spellDuration(option.providerValue)}${unit}`;
+  return t('Default: {value}.', { value });
 }
 
 function describeHint(option: AgentProviderOption): string {
   const parts = [describeDefault(option)];
-  if (option.isHostPinned) parts.push('Fixed by host configuration; it cannot be changed per agent.');
-  else if (option.isCeiling && option.limit) parts.push(`An agent can lower this value, not raise it above ${option.limit}, the value set for the provider.`);
-  if (option.description) parts.push(option.description);
+  if (option.isHostPinned) parts.push(t('Fixed by server configuration; it cannot be changed per agent.'));
+  else if (option.isCeiling && option.limit) parts.push(t('An agent can lower this value, not raise it above {limit}, the value set for the provider.', { limit: option.limit }));
+  if (option.description) parts.push(t(option.description));
   return parts.join(' ');
 }
 
@@ -82,11 +111,11 @@ export function AgentProviderSettings({
         const { kept, dropped } = pruneProviderOptions(valuesRef.current, loaded);
         if (dropped.length > 0) {
           (onPrunedRef.current ?? onChangeRef.current)(kept);
-          setDroppedNotice(`Removed settings that no longer apply to ${name}: ${dropped.join(', ')}.`);
+          setDroppedNotice(t('Removed settings that no longer apply to {name}: {list}.', { name, list: dropped.join(', ') }));
         }
         if (loaded.some((option) => option.optionsSource === 'model-catalog')) {
           setModels({ status: 'loading' });
-          requestJson(`/api/admin/modules/${encodeURIComponent(name)}/model-options`, { signal: controller.signal })
+          requestJson(`/api/admin/modules/${encodeURIComponent(name)}/model-options?kind=chat`, { signal: controller.signal })
             .then((response: ModuleModelOptionsResponse) => setModels(
               response.available && response.models.length > 0
                 ? { status: 'ready', models: response.models }
@@ -103,7 +132,7 @@ export function AgentProviderSettings({
   }, [provider, requestJson]);
 
   const definitions = useMemo(
-    () => (options ?? []).map((option) => ({ option, parameter: toParameterDefinition(option) })),
+    () => (options ?? []).map((option) => ({ option, parameter: spellParameter(toParameterDefinition(option)) })),
     [options],
   );
 
@@ -129,7 +158,7 @@ export function AgentProviderSettings({
     const current = valueOf(option.name);
     const id = idFor(option.name);
     return (
-      <FormField key={option.name} label={option.displayName} hint={describeHint(option)} htmlFor={id}>
+      <FormField key={option.name} label={t(option.displayName)} hint={describeHint(option)} htmlFor={id}>
         <div className="agent-provider-setting" id={`${id}-row`}>
           <div className="agent-provider-setting__control">
             <ModuleParameterField
@@ -144,12 +173,16 @@ export function AgentProviderSettings({
             type="link"
             size="small"
             disabled={current === '' || option.isHostPinned}
-            aria-label={`Reset ${option.displayName} to the provider default`}
+            aria-label={t('Reset {name} to the provider default', { name: t(option.displayName) })}
+            title={t('Reset {name} to the provider default', { name: t(option.displayName) })}
             onClick={() => onChange(setProviderOption(values, option.name, ''))}
           >
-            Reset to default
+            {t('Reset to default')}
           </Button>
         </div>
+        {!option.isHostPinned && (
+          <ModelOverrides parameter={parameter} inputId={id} values={values} onChange={onChange} models={models} />
+        )}
       </FormField>
     );
   };
@@ -159,13 +192,13 @@ export function AgentProviderSettings({
 
   return (
     <FormSection
-      title="Provider settings for this agent"
-      description="Override how the provider runs this agent only. A setting you leave alone follows the provider configuration, so a later change there still applies."
+      title={t('Provider settings for this agent')}
+      description={t('Override how the provider runs this agent only. A setting you leave alone follows the provider configuration, so a later change there still applies.')}
     >
       <Flex vertical gap="middle">
         {changeNotice && <LariAlert tone={droppedNotice ? 'warning' : 'info'}>{changeNotice}</LariAlert>}
-        {failed && <LariAlert tone="warning">The provider settings could not be loaded. The agent keeps the values it has.</LariAlert>}
-        {options === null && !failed && <LariLoader variant="inline" label="Loading provider settings…" />}
+        {failed && <LariAlert tone="warning">{t('The provider settings could not be loaded. The agent keeps the values it has.')}</LariAlert>}
+        {options === null && !failed && <LariLoader variant="inline" label={t('Loading provider settings…')} />}
       </Flex>
       {primary.map(renderOption)}
       {advanced.length > 0 && (
@@ -175,7 +208,7 @@ export function AgentProviderSettings({
           className="agent-provider-advanced"
           items={[{
             key: 'advanced',
-            label: `Advanced settings (${advanced.length})`,
+            label: t('Advanced settings ({total})', { total: advanced.length }),
             children: advanced.map(renderOption),
           }]}
         />

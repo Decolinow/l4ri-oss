@@ -61,7 +61,7 @@ describe('server preference documents', () => {
     const document = toServerDocument({ ...DEFAULT_PREFERENCES, density: 'compact' }, 'dark');
 
     expect(Object.keys(document).sort()).toEqual(
-      ['chatDisplayMode', 'density', 'locale', 'messageTextSize', 'motion', 'sendMode', 'theme', 'timeZone'],
+      ['chatDisplayMode', 'consoleNoticeApprovals', 'consoleNoticeFailures', 'consoleNoticeVideoReady', 'density', 'language', 'locale', 'messageTextSize', 'motion', 'sendMode', 'theme', 'timeZone'],
     );
     expect(document.theme).toBe('dark');
     expect(document.density).toBe('compact');

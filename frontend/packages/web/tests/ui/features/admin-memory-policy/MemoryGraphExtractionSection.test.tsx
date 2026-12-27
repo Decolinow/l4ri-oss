@@ -106,8 +106,8 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
   it('shows the section on the tenant policy, following the host in every field when nothing is stored', async () => {
     await renderPanel();
 
-    expect(screen.getByLabelText('Extraction for this tenant')).toBeInTheDocument();
-    expect(screen.getByText('Follow the host setting')).toBeInTheDocument();
+    expect(screen.getByLabelText('Extraction for this organization')).toBeInTheDocument();
+    expect(screen.getByText('Follow the server setting')).toBeInTheDocument();
     expect(screen.getByLabelText('Extraction provider')).toBeInTheDocument();
     expect(screen.getByLabelText('Verification provider')).toBeInTheDocument();
     expect(screen.getByLabelText('Verification mode')).toBeInTheDocument();
@@ -119,14 +119,14 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     await renderPanel();
 
     const effective = await screen.findByLabelText('Effective extraction settings');
-    expect(effective).toHaveTextContent('In effect now: extraction by anthropic · claude-host (host setting)');
+    expect(effective).toHaveTextContent('In effect now: extraction by anthropic · claude-host (server setting)');
     expect(effective).toHaveTextContent('verification Relations by the extraction provider and model');
   });
 
   it('explains that the host switch is off instead of promising an effect', async () => {
     await renderPanel({ status: { ...effectiveStatus, extractionEnabled: false, hostEnabled: false, policySwitch: null, extraction: null, verification: null } });
 
-    expect(await screen.findByText(/The host has the memory graph off/)).toBeInTheDocument();
+    expect(await screen.findByText(/The server has the memory graph off/)).toBeInTheDocument();
   });
 
   it('loads a stored choice into the fields', async () => {
@@ -137,7 +137,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
       },
     });
 
-    expect(screen.getByText('Off for this tenant')).toBeInTheDocument();
+    expect(screen.getByText('Off for this organization')).toBeInTheDocument();
     // The canonical module name (google-gemini) matches the catalog name (Google Gemini).
     await waitFor(() => expect(screen.getByLabelText('Verification provider').closest('.ant-select')).toHaveTextContent('Google Gemini'));
     expect(screen.getByLabelText('Extraction provider').closest('.ant-select')).toHaveTextContent('Anthropic');
@@ -148,13 +148,13 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     const notices: string[] = [];
     const { policyPuts } = await renderPanel({}, { onNotice: (message) => notices.push(message) });
 
-    await choose('Extraction for this tenant', 'On (when the host has it on)');
+    await choose('Extraction for this organization', 'On (when the server has it on)');
     await choose('Extraction provider', 'Anthropic');
     await choose('Extraction model', 'Claude Small (claude-small)');
     await choose('Verification mode', 'Off');
     fireEvent.change(screen.getByLabelText('Minimum confidence'), { target: { value: '0.75' } });
     await act(async () => {
-      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
+      fireEvent.click(screen.getByText(/Save organization policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -162,7 +162,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
       enabled: 'on', provider: 'Anthropic', model: 'claude-small', verificationProvider: null, verificationModel: null,
       verificationMode: 'Off', minConfidence: 0.75,
     });
-    await waitFor(() => expect(notices).toContain('Tenant memory policy saved.'));
+    await waitFor(() => expect(notices).toContain('Organization memory policy saved.'));
   });
 
   it('clears the model when the provider changes, because a model belongs to its provider', async () => {
@@ -171,7 +171,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     await waitFor(() => expect(screen.getByLabelText('Extraction provider').closest('.ant-select')).toHaveTextContent('Anthropic'));
     await choose('Extraction provider', 'Google Gemini');
     await act(async () => {
-      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
+      fireEvent.click(screen.getByText(/Save organization policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -182,7 +182,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     const { policyPuts } = await renderPanel();
 
     await act(async () => {
-      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
+      fireEvent.click(screen.getByText(/Save organization policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
@@ -201,12 +201,12 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
+      fireEvent.click(screen.getByText(/Save organization policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));
     await waitFor(() => expect(errors.some((message) => message?.includes("is not a model of the provider 'anthropic'"))).toBe(true));
-    expect(notices).not.toContain('Tenant memory policy saved.');
+    expect(notices).not.toContain('Organization memory policy saved.');
   });
 
   it('falls back to typed names when the provider catalog is not available to the caller', async () => {
@@ -215,7 +215,7 @@ describe('Memory graph extraction section of the tenant memory policy', () => {
     await waitFor(() => expect(screen.getByLabelText('Extraction provider')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Extraction provider'), { target: { value: 'anthropic' } });
     await act(async () => {
-      fireEvent.click(screen.getByText(/Save tenant policy/i).closest('button')!);
+      fireEvent.click(screen.getByText(/Save organization policy/i).closest('button')!);
     });
 
     await waitFor(() => expect(policyPuts).toHaveLength(1));

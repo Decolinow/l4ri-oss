@@ -7,7 +7,6 @@ import { LariDataTable } from '../../design-system/components/LariDataTable';
 import type { LariDataTableColumn } from '../../design-system/components/LariDataTable';
 import { LariDateTimeCell } from '../../design-system/components/LariDateTimeCell';
 import { LariEmptyState } from '../../design-system/components/LariEmptyState';
-import { LariLoader } from '../../design-system/components/LariLoader';
 import type { LariRowAction } from '../../design-system/components/LariRowActions';
 import { AdminLoadFailure } from '../admin/loadFailure';
 import type { AccessProfile, ClonedAccessProfile } from '../../types';
@@ -17,6 +16,10 @@ import { DeleteAccessProfileDialog } from './DeleteAccessProfileDialog';
 import { useAccessCatalog } from './useAccessCatalog';
 import { useAccessProfiles } from './useAccessProfiles';
 import './accessProfiles.css';
+import { LariPageSkeleton } from '../../design-system/components/LariPageSkeleton';
+import { t } from '../../i18n';
+import { useTestRows } from '../admin/useTestRows';
+import { useCanUse } from '../admin/useCanUse';
 
 interface EditorTarget {
   /** null opens the editor on a new profile. */
@@ -38,6 +41,8 @@ export default function AccessProfilesPanel({
   /** The shell's router, for the links of the "Used by" panel. */
   onNavigate?: (path: string) => void;
 }) {
+  // Who only manages agents reads the profiles an agent may require.
+  const readOnly = !useCanUse()('lari.profiles.manage');
   const list = useAccessProfiles();
   const catalog = useAccessCatalog();
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -45,6 +50,7 @@ export default function AccessProfilesPanel({
   const [deleting, setDeleting] = useState<AccessProfile | null>(null);
 
   const customCount = useMemo(() => list.profiles.filter((profile) => !profile.builtIn).length, [list.profiles]);
+  const profileRows = useTestRows(list.profiles, (profile) => [profile.name]);
   const limitReached = customCount >= list.limits.maxProfiles;
 
   const failure = list.error ?? catalog.error;
@@ -52,7 +58,7 @@ export default function AccessProfilesPanel({
     return (
       <AdminLoadFailure
         error={failure}
-        subject="Access profiles"
+        subject={t('Access profiles')}
         onRetry={() => {
           if (list.error) void list.reload();
           if (catalog.error) catalog.reload();
@@ -62,31 +68,31 @@ export default function AccessProfilesPanel({
   }
   // Only the first load replaces the screen: a reload after a save keeps the table, its search and any open dialog.
   if ((list.isLoading && list.profiles.length === 0) || catalog.isLoading || !catalog.catalogue) {
-    return <LariLoader variant="page" label="Loading access profiles" />;
+    return <LariPageSkeleton label={t('Loading access profiles')} rows={6} card />;
   }
 
   const openNew = () => { onError(null); setEditor({ profile: null }); };
 
   const rowActions = (profile: AccessProfile): LariRowAction[] => [
     {
-      key: profile.builtIn ? 'view' : 'edit',
-      label: profile.builtIn ? 'View' : 'Edit',
-      icon: profile.builtIn ? <EyeOutlined /> : <EditOutlined />,
+      key: profile.builtIn || readOnly ? 'view' : 'edit',
+      label: profile.builtIn || readOnly ? t('View') : t('Edit'),
+      icon: profile.builtIn || readOnly ? <EyeOutlined aria-hidden /> : <EditOutlined aria-hidden />,
       primary: true,
       onClick: () => { onError(null); setEditor({ profile }); },
     },
-    {
+    ...(readOnly ? [] : [{
       key: 'clone',
-      label: 'Clone',
-      icon: <lariIcons.clone />,
+      label: t('Clone'),
+      icon: <lariIcons.clone aria-hidden />,
       disabled: limitReached,
-      disabledReason: limitReached ? `This tenant has the most custom profiles it can have (${list.limits.maxProfiles}).` : undefined,
+      disabledReason: limitReached ? t('This organization has the most custom profiles it can have ({max}).', { max: list.limits.maxProfiles }) : undefined,
       onClick: () => { onError(null); setCloning(profile); },
-    },
-    ...(profile.builtIn ? [] : [{
+    }]),
+    ...(profile.builtIn || readOnly ? [] : [{
       key: 'delete',
-      label: 'Delete',
-      icon: <DeleteOutlined />,
+      label: t('Delete'),
+      icon: <DeleteOutlined aria-hidden />,
       danger: true,
       onClick: () => { onError(null); setDeleting(profile); },
     }]),
@@ -94,69 +100,74 @@ export default function AccessProfilesPanel({
 
   const columns: LariDataTableColumn<AccessProfile>[] = [
     {
-      header: 'Name',
+      header: t('Name'),
       key: 'name',
+      minWidth: 180,
       sortValue: (profile) => profile.name,
       render: (profile) => (
         <Flex align="center" gap="small" wrap>
-          <Typography.Text strong>{profile.name}</Typography.Text>
-          {profile.builtIn ? <Tag>Built-in</Tag> : null}
+          <Typography.Text strong className="access-profile-name">{t(profile.name)}</Typography.Text>
+          {profile.builtIn ? <Tag>{t('Built-in')}</Tag> : null}
         </Flex>
       ),
     },
     {
-      header: 'Description',
+      header: t('Description'), role: 'meta',
       kind: 'text',
+      // Kept on a phone too: the list then stacks each profile with its description and people.
+      priority: 1,
       minWidth: 220,
-      render: (profile) => profile.description?.trim() || '—',
+      render: (profile) => (profile.description?.trim() ? t(profile.description.trim()) : '—'),
     },
     {
-      header: 'Permissions',
+      header: t('Permissions'), role: 'meta',
       kind: 'number',
       sortValue: (profile) => profile.permissions.length,
       render: (profile) => profile.permissions.length,
     },
     {
-      header: 'Users',
+      header: t('People (inactive and tests included)'), role: 'meta',
       kind: 'number',
+      priority: 1,
       sortValue: (profile) => profile.userCount ?? 0,
       render: (profile) => profile.userCount ?? 0,
     },
     {
-      header: 'Updated',
+      header: t('Updated'),
       kind: 'date',
       sortValue: (profile) => profile.updatedAt ?? '',
-      render: (profile) => (profile.builtIn ? '—' : <LariDateTimeCell value={profile.updatedAt} />),
+      render: (profile) => (profile.builtIn ? '—' : <LariDateTimeCell display value={profile.updatedAt} />),
     },
   ];
 
   return (
     <Flex vertical gap="middle" className="lari-access-profiles">
       {limitReached ? (
-        <LariAlert tone="note">{`This tenant has the most custom access profiles it can have (${list.limits.maxProfiles}). Delete one to create another.`}</LariAlert>
+        <LariAlert tone="note">{t('This organization has the most custom access profiles it can have ({max}). Delete one to create another.', { max: list.limits.maxProfiles })}</LariAlert>
       ) : null}
 
+      {profileRows.testSwitch}
       <LariDataTable
-        items={list.profiles}
+        items={profileRows.visible}
         getKey={(profile) => profile.id}
         columns={columns}
         rowActions={rowActions}
         maxRowActions={2}
         actionsColumnWidth={104}
-        getRowLabel={(profile) => profile.name}
-        searchPlaceholder="Search access profiles"
-        getSearchText={(profile) => `${profile.name} ${profile.description ?? ''}`}
-        newLabel="New access profile"
+        getRowLabel={(profile) => t(profile.name)}
+        searchPlaceholder={t('Search access profiles')}
+        getSearchText={(profile) => `${profile.name} ${t(profile.name)} ${t(profile.description?.trim() ?? '')}`}
+        newLabel={t('New access profile')}
         // With no custom profile the empty-state panel below carries the one primary action.
-        canCreate={customCount > 0 && !limitReached}
+        canCreate={!readOnly && customCount > 0 && !limitReached}
         onNew={openNew}
       />
 
-      {customCount === 0 ? (
+      {customCount === 0 && !readOnly ? (
         <LariEmptyState
-          title="No custom access profiles yet"
-          description="The built-in profiles cannot be changed. Create a profile to give people exactly the permissions they need, or clone a built-in one to start from it."
-          action={limitReached ? undefined : { label: 'New access profile', onClick: openNew }}
+          title={t('No custom access profiles yet')}
+          description={t('The built-in profiles cannot be changed. Create a profile to give people exactly the permissions they need, or clone a built-in one to start from it.')}
+          action={limitReached ? undefined : { label: t('New access profile'), onClick: openNew }}
         />
       ) : null}
 
@@ -165,6 +176,7 @@ export default function AccessProfilesPanel({
           // A fresh editor for each profile, so a clone opens with its own state.
           key={editor.profile?.id ?? 'new'}
           profile={editor.profile}
+          viewOnly={readOnly}
           catalogue={catalog.catalogue}
           profiles={list.profiles}
           droppedPermissions={editor.dropped}
@@ -173,7 +185,7 @@ export default function AccessProfilesPanel({
           onSaved={(saved, created) => {
             setEditor(null);
             void list.reload();
-            onNotice(created ? `Access profile “${saved.name}” created.` : `Access profile “${saved.name}” saved.`);
+            onNotice(created ? t('Access profile “{name}” created.', { name: saved.name }) : t('Access profile “{name}” saved.', { name: saved.name }));
           }}
           onClone={(source) => { setEditor(null); setCloning(source); }}
         />
@@ -187,7 +199,7 @@ export default function AccessProfilesPanel({
             const source = cloning;
             setCloning(null);
             void list.reload();
-            onNotice(`Access profile “${copy.name}” created from “${source.name}”.`);
+            onNotice(t('Access profile “{name}” created from “{source}”.', { name: copy.name, source: source.name }));
             setEditor({ profile: copy, dropped: copy.droppedPermissions ?? [] });
           }}
         />
@@ -201,7 +213,7 @@ export default function AccessProfilesPanel({
           onDeleted={(removed) => {
             setDeleting(null);
             void list.reload();
-            onNotice(`Access profile “${removed.name}” deleted.`);
+            onNotice(t('Access profile “{name}” deleted.', { name: removed.name }));
           }}
         />
       ) : null}

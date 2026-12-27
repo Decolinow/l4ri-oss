@@ -5,8 +5,9 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { LariTableTitle } from '../../../../dist/design-system/components/LariTableTitle.js';
 import { LariCodeBlock } from '../../../../dist/design-system/components/LariCodeBlock.js';
+import { readAppStyles } from '../../../appStyles.mjs';
 
-const css = fs.readFileSync(path.resolve(process.cwd(), 'dist/app/App.css'), 'utf8');
+const css = readAppStyles('dist');
 
 function ruleFor(selector: string) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

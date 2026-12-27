@@ -61,6 +61,66 @@ public static class AgentProviderOptions
     /// <summary>Longest option value, in characters.</summary>
     public const int MaxValueLength = 512;
 
+    /// <summary>Longest model id of a model-scoped option key, in characters.</summary>
+    public const int MaxModelIdLength = 160;
+
+    /// <summary>
+    /// Separates the parameter name from the model id in a model-scoped key (<c>Temperature|claude-opus-4</c>). A key without it
+    /// applies to every model of the provider, which is how options were always stored. A parameter name never contains it.
+    /// </summary>
+    public const char ModelScopeSeparator = '|';
+
+    /// <summary>The key of <paramref name="parameter"/> when it applies to <paramref name="modelId"/> only.</summary>
+    public static string ScopedKey(string parameter, string modelId)
+        => $"{parameter.Trim()}{ModelScopeSeparator}{modelId.Trim()}";
+
+    /// <summary>
+    /// Splits an option key into the parameter name and the model id it is scoped to (null for a key that applies to every model).
+    /// </summary>
+    public static (string Parameter, string? ModelId) SplitKey(string? key)
+    {
+        var text = key?.Trim() ?? string.Empty;
+        var at = text.IndexOf(ModelScopeSeparator);
+        return at < 0
+            ? (text, null)
+            : (text[..at].Trim(), text[(at + 1)..].Trim());
+    }
+
+    /// <summary>
+    /// The options that apply when the agent runs <paramref name="modelId"/>: the keys without a model scope, with the keys scoped to
+    /// that model (matched without regard to case) over them. A key scoped to another model is left out. Null when nothing applies.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? ForModel(IReadOnlyDictionary<string, string>? options, string? modelId)
+    {
+        if (options is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in options)
+        {
+            var (parameter, scope) = SplitKey(key);
+            if (scope is null && parameter.Length > 0)
+            {
+                result[parameter] = value;
+            }
+        }
+
+        foreach (var (key, value) in options)
+        {
+            var (parameter, scope) = SplitKey(key);
+            if (scope is not null && parameter.Length > 0
+                && !string.IsNullOrWhiteSpace(modelId)
+                && string.Equals(scope, modelId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                result[parameter] = value;
+            }
+        }
+
+        return result.Count == 0 ? null : result;
+    }
+
     /// <summary>
     /// True when <paramref name="parameter"/> may be overridden per agent: it is flagged
     /// <see cref="ModuleParameterDefinition.AgentOverridable"/> and is a declared-type, writable, non-secret, non-URL value.
@@ -85,7 +145,8 @@ public static class AgentProviderOptions
 
     /// <summary>
     /// Checks <paramref name="overrides"/> against <paramref name="descriptor"/>. An empty value means "not overridden" and is
-    /// dropped silently. A key is matched to the descriptor's parameter name without regard to case.
+    /// dropped silently. A key is matched to the descriptor's parameter name without regard to case; a key scoped to a model
+    /// (<see cref="ScopedKey"/>) is checked like the parameter it names and keeps its scope in <see cref="AgentProviderOptionEvaluation.Applied"/>.
     /// </summary>
     /// <param name="descriptor">The provider module the agent uses.</param>
     /// <param name="overrides">The agent's options; <see langword="null"/> or empty yields an empty result.</param>
@@ -118,16 +179,17 @@ public static class AgentProviderOptions
 
         foreach (var (rawKey, rawValue) in overrides.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var key = rawKey?.Trim() ?? string.Empty;
+            var (key, scope) = SplitKey(rawKey);
             if (string.IsNullOrWhiteSpace(rawValue))
             {
                 continue;
             }
 
-            if (key.Length == 0 || key.Length > 64 || rawValue.Length > MaxValueLength)
+            if (key.Length == 0 || key.Length > 64 || rawValue.Length > MaxValueLength
+                || (scope is not null && (scope.Length == 0 || scope.Length > MaxModelIdLength)))
             {
                 issues.Add(new AgentProviderOptionIssue(
-                    key, AgentProviderOptionIssueKind.TooLarge, $"'{Truncate(key)}' has a key or value that is too long."));
+                    key, AgentProviderOptionIssueKind.TooLarge, $"'{Truncate(rawKey?.Trim() ?? string.Empty)}' has an empty or too long key or value."));
                 continue;
             }
 
@@ -158,6 +220,7 @@ public static class AgentProviderOptions
                 continue;
             }
 
+            var appliedKey = scope is null ? parameter.Name : ScopedKey(parameter.Name, scope);
             var value = Normalize(parameter, rawValue.Trim());
             if (ModuleParameterTypes.Validate(parameter, value) is { } problem)
             {
@@ -176,13 +239,13 @@ public static class AgentProviderOptions
                 issues.Add(new AgentProviderOptionIssue(parameter.Name, AgentProviderOptionIssueKind.AboveLimit, message));
                 if (ceiling == AgentProviderCeilingBehavior.Clamp)
                 {
-                    applied[parameter.Name] = limitText;
+                    applied[appliedKey] = limitText;
                 }
 
                 continue;
             }
 
-            applied[parameter.Name] = value;
+            applied[appliedKey] = value;
         }
 
         return new AgentProviderOptionEvaluation(applied, issues);

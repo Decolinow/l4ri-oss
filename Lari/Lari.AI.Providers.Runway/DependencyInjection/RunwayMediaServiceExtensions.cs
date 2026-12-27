@@ -27,9 +27,10 @@ public static class RunwayMediaServiceExtensions
             [
                 new ModuleParameterDefinition("ApiKey", "API key", "Runway API key", IsRequired: true, IsSecret: true),
                 new ModuleParameterDefinition("BaseUrl", "Base URL", "Runway API base URL", IsRequired: false, IsSecret: false, DefaultValue: RunwayOptions.DefaultBaseUrl) { Type = ModuleParameterType.Url },
-                new ModuleParameterDefinition("Model", "Video model", "Runway video model", IsRequired: false, IsSecret: false, DefaultValue: RunwayOptions.DefaultModel) { Type = ModuleParameterType.Enum, AllowedValues = [new("gen4.5")], AllowCustomValue = true },
+                new ModuleParameterDefinition("Model", "Video model", "Runway video model", IsRequired: false, IsSecret: false, DefaultValue: RunwayOptions.DefaultModel) { Type = ModuleParameterType.Enum, AllowedValues = [new("gen4.5")], AllowCustomValue = true, OptionsSource = ModuleParameterOptionsSources.ModelCatalog, ModelKind = "video" },
                 new ModuleParameterDefinition("ApiVersion", "API version", "Runway API version header", IsRequired: false, IsSecret: false, DefaultValue: RunwayOptions.DefaultApiVersion) { Type = ModuleParameterType.Enum, AllowedValues = [new("2024-11-06")], AllowCustomValue = true, ValidationPattern = @"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", FormatHint = "YYYY-MM-DD" },
                 new ModuleParameterDefinition("TimeoutSeconds", "Timeout", "Provider timeout", IsRequired: false, IsSecret: false, DefaultValue: "900") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
+                new ModuleParameterDefinition("DownloadTimeoutSeconds", "Download timeout", "Timeout of the download of the finished video", IsRequired: false, IsSecret: false, DefaultValue: "300") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 new ModuleParameterDefinition("PollIntervalSeconds", "Poll interval", "Task poll interval", IsRequired: false, IsSecret: false, DefaultValue: "5") { Type = ModuleParameterType.Int, Min = 1, Unit = "seconds" },
                 new ModuleParameterDefinition("MaxPollAttempts", "Poll attempts", "Maximum task polling attempts", IsRequired: false, IsSecret: false, DefaultValue: "180") { Type = ModuleParameterType.Int, Min = 1 },
                 new ModuleParameterDefinition("DownloadHostAllowlist", "Download hosts", "Comma-separated hosts the output may be downloaded from; can only narrow the host operator list", IsRequired: false, IsSecret: false, DefaultValue: string.Join(",", RunwayOptions.DefaultDownloadHostAllowlist)) { Type = ModuleParameterType.List },
@@ -65,6 +66,7 @@ public static class RunwayMediaServiceExtensions
         // The per-call timeout of the client (TimeoutSeconds, tenant-configurable) is the only limit.
         // Redirects are followed by hand and every connection refuses a private, loopback, link-local or metadata destination.
         services.AddHttpClient("lari-runway-media", client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .AddHttpMessageHandler(() => new Lari.AI.Core.Providers.Domain.TransientHttpRetryHandler())
             .ConfigurePrimaryHttpMessageHandler(provider => SafeMediaHttpHandler.Create(
                 bool.TryParse(provider.GetService<IConfiguration>()?["Lari:Providers:Runway:AllowPrivateDestinations"], out var allow) && allow));
         services.AddSingleton<IVideoGenerationClientFactory, RunwayVideoGenerationClientFactory>();

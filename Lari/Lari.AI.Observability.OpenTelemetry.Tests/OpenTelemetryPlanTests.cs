@@ -246,6 +246,18 @@ public class OpenTelemetryRegistrationTests
     }
 
     [Fact]
+    public void TheGrpcClientSpanIsRecorded_SoItsHttpSpanHasAParentInTheTraceStore()
+    {
+        using var host = Build(new LariOpenTelemetryOptions { ExportersEnabled = false, SamplingRatio = 1.0 });
+        Assert.NotNull(host.Services.GetService<TracerProvider>());
+
+        using var source = new System.Diagnostics.ActivitySource("Grpc.Net.Client");
+        using var call = source.StartActivity("Grpc.Net.Client.GrpcOut");
+
+        Assert.True(call?.Recorded);
+    }
+
+    [Fact]
     public void ResourceAttributesAreSharedBetweenTracesAndMetrics()
     {
         using var host = Build(new LariOpenTelemetryOptions

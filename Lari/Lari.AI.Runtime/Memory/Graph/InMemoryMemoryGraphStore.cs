@@ -128,6 +128,15 @@ public sealed class InMemoryMemoryGraphStore : IMemoryGraphStore, IMemoryGraphRe
     }
 
     /// <inheritdoc />
+    public Task<MemoryGraphRecord?> LoadMemoryAsync(string tenantId, string userId, string memoryId, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult(_graphs.TryGetValue((tenantId, userId), out var memories) ? memories.GetValueOrDefault(memoryId) : null);
+        }
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<MemoryGraphUserCount>> ListUsersAsync(
         string tenantId, string? query, int limit, int offset, CancellationToken cancellationToken)
     {

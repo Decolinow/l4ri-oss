@@ -93,7 +93,7 @@ public static class AwsS3StorageServiceExtensions
             ReadHostConfig(configuration, "ForcePathStyle", "STORAGE_AWS_S3_FORCE_PATH_STYLE"),
             out var parsedForcePathStyle) && parsedForcePathStyle;
 
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new AwsS3StorageOptions
+        var options = new AwsS3StorageOptions
         {
             Bucket = bucket ?? string.Empty,
             Region = region,
@@ -101,7 +101,18 @@ public static class AwsS3StorageServiceExtensions
             SecretAccessKey = secretAccessKey,
             ServiceUrl = serviceUrl,
             ForcePathStyle = forcePathStyle,
-        }));
+        };
+        if (long.TryParse(ReadHostConfig(configuration, "MaxBufferedReadBytes", "STORAGE_AWS_S3_MAX_BUFFERED_READ_BYTES"), out var maxBytes) && maxBytes > 0)
+        {
+            options.MaxBufferedReadBytes = maxBytes;
+        }
+
+        if (int.TryParse(ReadHostConfig(configuration, "MaxListedKeys", "STORAGE_AWS_S3_MAX_LISTED_KEYS"), out var maxKeys) && maxKeys > 0)
+        {
+            options.MaxListedKeys = maxKeys;
+        }
+
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(options));
         services.AddSingleton<IObjectStorage, S3ObjectStorage>();
 
         return services;

@@ -27,8 +27,19 @@ public sealed record TokenUsage(
     /// </summary>
     public int BillableInputTokens => InputTokens + (CacheReadTokens ?? 0) + (CacheWriteTokens ?? 0);
 
-    /// <summary>Tokens processed by the model: <see cref="BillableInputTokens"/> plus output. Used by token budgets.</summary>
-    public int TotalProcessedTokens => BillableInputTokens + OutputTokens;
+    /// <summary>
+    /// Tokens that count against a token budget: input, cache writes and output in full, and cache reads at the reduced weight of
+    /// <see cref="TokenBudgetWeights.CacheReadWeight"/> (their price relative to a normal input token).
+    /// </summary>
+    public int TotalProcessedTokens => ProcessedTokens(null);
+
+    /// <summary>
+    /// <see cref="TotalProcessedTokens"/> with cache reads at <paramref name="cacheReadWeight"/>, the weight of the model that served them
+    /// (<see cref="TokenBudgetWeights.WeightFor"/>); the configured default when null.
+    /// </summary>
+    public int ProcessedTokens(decimal? cacheReadWeight)
+        => (int)Math.Min(int.MaxValue,
+            (long)InputTokens + (CacheWriteTokens ?? 0) + OutputTokens + TokenBudgetWeights.WeightedCacheRead(CacheReadTokens ?? 0, cacheReadWeight));
 
     /// <summary>
     /// Adds the counts of two usages field by field. Optional counts that are missing on both sides become 0.

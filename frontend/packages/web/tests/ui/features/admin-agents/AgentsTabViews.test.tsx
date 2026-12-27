@@ -30,6 +30,9 @@ const agents = [
   { ...baseAgent, id: 'editor', name: 'Editor', hierarchyRole: 'DelegationOnly', childAgentIds: [], parentAgentIds: ['writer'], delegationTargetIds: [] },
 ];
 
+// The search box of the list appears from ten rows on.
+const manyAgents = [...agents, ...Array.from({ length: 7 }, (_, i) => ({ ...baseAgent, id: `filler-${i}`, name: `Filler ${i}`, hierarchyRole: 'DelegationOnly', childAgentIds: [], parentAgentIds: [], delegationTargetIds: [] }))];
+
 function installFetch() {
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -85,7 +88,7 @@ describe('AgentsTab views', () => {
 
     const tablist = await screen.findByRole('tablist', { name: 'Agent views' });
     const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Agents (3)', 'Delegation hierarchy']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Agents (3)', 'Delegation hierarchy', 'Reported problems']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: /^Agents/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /New agent/ })).toBeVisible();
@@ -96,7 +99,7 @@ describe('AgentsTab views', () => {
   it('switches to the hierarchy with the keyboard and reports the view for the address', async () => {
     installFetch();
     const onViewChange = vi.fn();
-    renderTab({ onViewChange });
+    renderTab({ onViewChange }, manyAgents);
 
     // The tabs are a roving tablist: the arrow keys move the focus, Enter or Space opens the focused tab.
     const agentsTab = await screen.findByRole('tab', { name: /^Agents/ });
@@ -122,12 +125,12 @@ describe('AgentsTab views', () => {
 
     expect(await screen.findByRole('tabpanel', { name: /Delegation hierarchy/ })).toBeVisible();
     expect(screen.getByRole('tab', { name: /Delegation hierarchy/ })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByTitle('Open DefaultAgent')).toBeVisible();
+    expect(await screen.findByTitle('Open Assistant')).toBeVisible();
   });
 
   it('keeps the search of the agent list when the hierarchy is visited and back', async () => {
     installFetch();
-    renderTab();
+    renderTab({}, manyAgents);
 
     const search = await screen.findByLabelText('Search agents…');
     fireEvent.change(search, { target: { value: 'editor' } });
@@ -158,8 +161,8 @@ describe('AgentHierarchyTree', () => {
 
     const titles = [...document.querySelectorAll('.agent-hierarchy-node__line')]
       .map((node) => node.textContent)
-      .filter((text) => ['DefaultAgent', 'Writer', 'Editor'].includes(text ?? ''));
-    expect(titles).toEqual(['DefaultAgent', 'Writer', 'Editor']);
+      .filter((text) => ['Assistant', 'Writer', 'Editor'].includes(text ?? ''));
+    expect(titles).toEqual(['Assistant', 'Writer', 'Editor']);
     expect(screen.queryByText('No delegations yet')).toBeNull();
   });
 

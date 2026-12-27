@@ -16,6 +16,15 @@ export interface UserAccessProfile {
   profiles?: AccessProfileRef[];
   authenticationProviders: string[];
   isActive: boolean;
+  /**
+   * True for an account a service signs in with (it runs agent stages, not a person): the Users screen marks it "Service account"
+   * and offers no Edit. The host names these accounts in `Authentication:ServiceAccountUserIds`. Absent on older servers.
+   */
+  isServiceAccount?: boolean;
+  /** Whether the account has a second factor. Absent on older servers. */
+  mfaEnabled?: boolean;
+  /** Whether the host requires a second factor of this account; without one only the account screens work. */
+  mfaRequired?: boolean;
   createdAt: string;
   updatedAt: string;
   /** Tenant locale (BCP 47). Absent or null on servers that predate tenant presentation settings. */
@@ -36,6 +45,12 @@ export interface AuthenticationStatus {
   gitHubAuthenticationEnabled: boolean;
   googleConfigured: boolean;
   gitHubConfigured: boolean;
+  /** Whether the host can email reset links. Absent on older servers. */
+  passwordRecoveryEnabled?: boolean;
+  /** Whether creating the first administrator asks for the setup code of the installation. */
+  bootstrapCodeRequired?: boolean;
+  /** Minutes without input after which the console signs out; 0 or absent for no limit. */
+  sessionIdleTimeoutMinutes?: number;
   /** Tenant presentation settings; absent or null on older servers. */
   locale?: string | null;
   currency?: string | null;
@@ -90,21 +105,115 @@ export type SecurityAuditAction =
   | 'TenantAccessChanged'
   | 'PasswordChanged'
   | 'PasswordChangeFailed'
+  | 'PasswordResetIssued'
+  | 'PasswordReset'
   | 'ProfileUpdated'
   | 'AccessProfileCreated'
   | 'AccessProfileUpdated'
   | 'AccessProfileDeleted'
   | 'UserAccessChanged'
-  | 'AccessGrantRefused';
+  | 'UserDeleted'
+  | 'UserDataErased'
+  | 'PlanSettingsChanged'
+  | 'AccessGrantRefused'
+  | 'ExecutionSucceeded'
+  | 'ExecutionFailed'
+  | 'ExecutionIncomplete'
+  | 'ModuleInvocationSucceeded'
+  | 'ModuleInvocationFailed'
+  | 'ControlPlaneQuerySucceeded'
+  | 'ControlPlaneQueryFailed'
+  | 'ToolApprovalGranted'
+  | 'ToolApprovalRejected'
+  | 'IntegrationCredentialMigrated'
+  | 'IntegrationCredentialMigrationFailed'
+  | 'PricingOverrideSet'
+  | 'PricingOverrideRemoved'
+  | 'BackgroundActionRequested'
+  | 'BackgroundActionApproved'
+  | 'BackgroundActionRejected'
+  | 'BackgroundActionCancelled'
+  | 'BackgroundActionExpired'
+  | 'BackgroundActionSucceeded'
+  | 'BackgroundActionFailed'
+  | 'AgentOverrideSet'
+  | 'AgentOverrideReset'
+  | 'AgentCreated'
+  | 'AgentUpdated'
+  | 'AgentDeleted'
+  | 'AgentRunLimitsChanged'
+  | 'UsageRepriced'
+  | 'UsageRecomputed'
+  | 'UsageExportRun'
+  | 'RunHistoryListed'
+  | 'McpOAuthAuthorizationStarted'
+  | 'McpOAuthConnected'
+  | 'McpOAuthAuthorizationFailed'
+  | 'McpOAuthReauthorizationRequired'
+  | 'McpOAuthDisconnected'
+  | 'McpOAuthClientRegistered'
+  | 'MemoryGraphViewed'
+  | 'MemoryGraphMemoryRead'
+  | 'MemoryGraphJobsRetried'
+  | 'MemoryExported'
+  | 'MemoryGraphPolicyChanged'
+  | 'MemoryEmbeddingPolicyChanged'
+  | 'MemoryEmbeddingReindexStarted'
+  | 'MemoryEmbeddingReindexCancelled'
+  | 'MemoryVectorJobsRequeued'
+  | 'KnowledgeSourceDownloaded'
+  | 'PersonalTokenCreated'
+  | 'PersonalTokenRevoked'
+  | 'WebhookCreated'
+  | 'WebhookChanged'
+  | 'WebhookSecretRotated'
+  | 'WebhookDeleted'
+  | 'WebhookResent'
+  | 'WhatsAppSettingsChanged'
+  | 'HomeConnectionChanged'
+  | 'HomeGrantsChanged'
+  | 'ChannelSenderLinked'
+  | 'ChannelSenderRevoked'
+  | 'ChannelApprovalRefused'
+  | 'ChannelSenderConfirmed'
+  | 'ChannelSenderRefused'
+  | 'ChannelSenderPaused'
+  | 'ChannelSenderResumed'
+  | 'WhatsAppSpendWarning'
+  | 'ChannelSenderPermissionsChanged'
+  | 'SecretRecryptionStarted'
+  | 'MemoriesListedByOther'
+  | 'MemoriesErasedByOther'
+  | 'MemoriesBrowsed'
+  | 'SignedOut'
+  | 'SignedOutEverywhere'
+  | 'OtherSessionsRevoked'
+  | 'VoiceConsentAccepted'
+  | 'VoiceTranscribed'
+  | 'VoiceSettingsChanged'
+  | 'VoiceSynthesized'
+  | 'OAuthClientChanged'
+  | 'OAuthLinkAuthorized'
+  | 'OAuthLinkRefused'
+  | 'OAuthLinkRevoked'
+  | 'OAuthReplayDetected'
+  | 'AlexaVoiceLinked'
+  | 'AlexaVoiceUnlinked'
+  | 'TelegramBotTokenChanged';
 
 export interface SecurityAuditEntry {
   id: string;
   tenantId: string;
   /** The acting user; null for a sign-in nobody owns (an unknown login) and for events the system causes. */
   userId?: string | null;
+  /** The acting user's display name when the event was recorded; absent on older events and after their data is erased. */
+  actorName?: string | null;
   /** What the event is about (a login name, a tool call id, a tenant). Always a string in the API; empty when none is known, so never render it unchecked. */
   identifier: string;
   action: SecurityAuditAction;
   detail: string;
   timestamp: string;
+  /** Address and browser the event came from; absent when the event records no origin. */
+  sourceIp?: string | null;
+  userAgent?: string | null;
 }

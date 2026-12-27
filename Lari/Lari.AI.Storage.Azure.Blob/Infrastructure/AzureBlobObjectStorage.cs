@@ -4,6 +4,7 @@ using Azure.Storage.Blobs.Models;
 using Azure.Storage.Sas;
 using Lari.AI.Storage.Azure.Blob.Configuration;
 using Lari.AI.Storage.Domain;
+using Lari.AI.Storage.Infrastructure;
 using Lari.AI.Storage.Ports;
 using Microsoft.Extensions.Options;
 
@@ -28,9 +29,15 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
     private const string FileNameMetadataKey = "lariFileName";
     private const string LegacyFileNameMetadataKey = "lari-file-name";
 
+    // A metadata value is an HTTP header: a name outside printable ASCII is kept percent-encoded under its own key, so a name
+    // that was stored as written (percent signs included) is never decoded.
+    private const string EncodedFileNameMetadataKey = "lariFileNameEncoded";
+
     private readonly BlobContainerClient _container;
     private readonly SemaphoreSlim _ensureLock = new(1, 1);
     private bool _containerCreated;
+    private readonly long _maxBufferedReadBytes;
+    private readonly int _maxListedKeys;
 
     /// <summary>Creates the provider from the options.</summary>
     public AzureBlobObjectStorage(IOptions<AzureBlobStorageOptions> options)
@@ -40,6 +47,11 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
 
     /// <summary>Creates the provider from the options.</summary>
     public AzureBlobObjectStorage(AzureBlobStorageOptions options)
+        : this(options, new BlobClientOptions())
+    {
+    }
+
+    internal AzureBlobObjectStorage(AzureBlobStorageOptions options, BlobClientOptions clientOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -54,8 +66,10 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
         // No network at construction: the container is created lazily on first
         // use so DI registration stays deterministic (mirrors LocalFileObjectStorage
         // creating its root directory, but without a startup network round trip).
-        var service = new BlobServiceClient(options.ConnectionString);
+        var service = new BlobServiceClient(options.ConnectionString, clientOptions);
         _container = service.GetBlobContainerClient(container);
+        _maxBufferedReadBytes = options.MaxBufferedReadBytes;
+        _maxListedKeys = options.MaxListedKeys;
     }
 
     /// <inheritdoc />
@@ -87,20 +101,45 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
         var blob = _container.GetBlobClient(normalized);
         try
         {
-            var result = await blob.DownloadContentAsync(cancellationToken).ConfigureAwait(false);
+            // Streamed, not DownloadContentAsync: that one holds the whole blob before its size can be looked at.
+            var result = await blob.DownloadStreamingAsync(new BlobDownloadOptions(), cancellationToken).ConfigureAwait(false);
+            await using var download = result.Value.Content;
             var details = result.Value.Details;
-            var fileName = ReadUserMetadata(details.Metadata, FileNameMetadataKey)
-                ?? ReadUserMetadata(details.Metadata, LegacyFileNameMetadataKey);
+            ObjectStorageLimits.EnsureReadable(normalized, details.ContentLength, _maxBufferedReadBytes);
+            var body = await ObjectStorageLimits.ReadToEndAsync(download, normalized, _maxBufferedReadBytes, cancellationToken)
+                .ConfigureAwait(false);
+            var fileName = ReadFileName(details.Metadata);
             var contentType = string.IsNullOrWhiteSpace(details.ContentType)
                 ? "application/octet-stream"
                 : details.ContentType;
 
             return new StoredObject(
                 normalized,
-                result.Value.Content.ToArray(),
+                body,
                 contentType,
-                details.ContentLength,
+                body.LongLength,
                 fileName);
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One properties (HEAD) request: type, size and file name without the content.</summary>
+    public async Task<StoredObjectInfo?> GetInfoAsync(string key, CancellationToken cancellationToken = default)
+    {
+        var normalized = StorageKeyValidator.Validate(key);
+        await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var properties = (await _container.GetBlobClient(normalized)
+                .GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Value;
+            var contentType = string.IsNullOrWhiteSpace(properties.ContentType)
+                ? "application/octet-stream"
+                : properties.ContentType;
+            return new StoredObjectInfo(normalized, contentType, properties.ContentLength, ReadFileName(properties.Metadata));
         }
         catch (RequestFailedException ex) when (ex.Status == 404)
         {
@@ -136,12 +175,14 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> ListAsync(string? prefix = null, CancellationToken cancellationToken = default)
     {
+        var safePrefix = ObjectStorageLimits.ValidatePrefix(prefix);
         await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
 
         var keys = new List<string>();
-        await foreach (var item in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, cancellationToken).ConfigureAwait(false))
+        await foreach (var item in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, safePrefix, cancellationToken).ConfigureAwait(false))
         {
             keys.Add(item.Name);
+            ObjectStorageLimits.EnsureListable(keys.Count, _maxListedKeys);
         }
 
         return keys;
@@ -150,10 +191,11 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
     /// <summary>The blobs and bytes under a prefix from the listing (each blob carries its content length); stops at the cap.</summary>
     public async Task<ObjectStorageStatistics> GetStatisticsAsync(string? prefix, int maxObjects, CancellationToken cancellationToken = default)
     {
+        var safePrefix = ObjectStorageLimits.ValidatePrefix(prefix);
         await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
 
         long files = 0, bytes = 0;
-        await foreach (var item in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, cancellationToken).ConfigureAwait(false))
+        await foreach (var item in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, safePrefix, cancellationToken).ConfigureAwait(false))
         {
             if (files >= maxObjects)
             {
@@ -168,8 +210,8 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
     }
 
     /// <summary>
-    /// Reads one page of two names (so that a layout marker that sorts first is followed by one more) instead of
-    /// the whole listing.
+    /// Reads pages of two names (so that a layout marker that sorts first is followed by one more) until one holds another key or
+    /// the listing ends, instead of the whole listing. The service may answer an empty page that still continues.
     /// </summary>
     public async Task<string?> FindAnyObjectKeyAsync(string? excludeKey = null, CancellationToken cancellationToken = default)
     {
@@ -178,9 +220,13 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
         await foreach (var page in _container.GetBlobsAsync(BlobTraits.None, BlobStates.None, null, cancellationToken)
             .AsPages(continuationToken: null, pageSizeHint: 2).WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            return page.Values
+            var found = page.Values
                 .Select(item => item.Name)
                 .FirstOrDefault(name => !string.Equals(name, excludeKey, StringComparison.Ordinal));
+            if (found is not null)
+            {
+                return found;
+            }
         }
 
         return null;
@@ -227,6 +273,26 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
         try
         {
             return await blob.OpenReadAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<Stream?> OpenReadAsync(string key, long offset, long? length, CancellationToken cancellationToken)
+    {
+        ObjectStorageRanges.Validate(offset, length);
+        var normalized = StorageKeyValidator.Validate(key);
+        await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
+
+        var blob = _container.GetBlobClient(normalized);
+        try
+        {
+            // The blob stream fetches from the given position, so the start of the object is never transferred.
+            var stream = await blob.OpenReadAsync(offset, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return await ObjectStorageRanges.SliceAsync(stream, 0, length, cancellationToken).ConfigureAwait(false);
         }
         catch (RequestFailedException ex) when (ex.Status == 404)
         {
@@ -287,12 +353,18 @@ public sealed class AzureBlobObjectStorage : IObjectStorage, IObjectStorageStati
     {
         if (!string.IsNullOrWhiteSpace(fileName))
         {
+            var plain = fileName.All(c => c is >= ' ' and <= '~');
             options.Metadata = new Dictionary<string, string>
             {
-                [FileNameMetadataKey] = fileName,
+                [plain ? FileNameMetadataKey : EncodedFileNameMetadataKey] = plain ? fileName : Uri.EscapeDataString(fileName),
             };
         }
     }
+
+    private static string? ReadFileName(IDictionary<string, string>? metadata)
+        => ReadUserMetadata(metadata, EncodedFileNameMetadataKey) is { } encoded
+            ? Uri.UnescapeDataString(encoded)
+            : ReadUserMetadata(metadata, FileNameMetadataKey) ?? ReadUserMetadata(metadata, LegacyFileNameMetadataKey);
 
     private static string? ReadUserMetadata(IDictionary<string, string>? metadata, string key)
     {

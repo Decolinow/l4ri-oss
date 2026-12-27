@@ -10,7 +10,11 @@ namespace Lari.AI.Runtime.Agents.Execution.Cli;
 /// </summary>
 /// <param name="Output">The response text.</param>
 /// <param name="SessionId">The session id the CLI reported; <c>null</c> when it reported none.</param>
-public sealed record CliExecutionResult(string Output, string? SessionId);
+public sealed record CliExecutionResult(string Output, string? SessionId)
+{
+    /// <summary><c>length</c> when the CLI reported that the answer was cut at the output or context limit; otherwise <c>null</c>.</summary>
+    public string? FinishReason { get; init; }
+}
 
 /// <summary>
 /// Projects JSONL observations into response text while the host-supervised
@@ -45,6 +49,8 @@ public sealed class CliExecutionRunner(CliProcessSupervisor supervisor, Microsof
         var failed = false;
         var malformed = 0;
         var sawFinalStep = false;
+        // The answer stopped at the output or context limit (the last model message or step says so).
+        var cutOff = false;
         string? lastFinish = null;
         string? errorCode = null;
         string? diagnostics = null;
@@ -95,6 +101,10 @@ public sealed class CliExecutionRunner(CliProcessSupervisor supervisor, Microsof
                     return;
                 }
                 if (observation is null) return;
+                // Claude Code names why each of its own messages (not a subagent's) and the whole turn stopped; the last one counts.
+                if (kind == AgentExecutionKinds.ClaudeCode && observation.FinishReason is { } stopReason
+                    && (observation.Kind != "message.delta" || observation.Id is null))
+                    cutOff = stopReason is "max_tokens" or "model_context_window_exceeded";
                 if (observation.MessageUsage is { } messageUsage)
                 {
                     if (observation.Kind == "message.start")
@@ -131,11 +141,12 @@ public sealed class CliExecutionRunner(CliProcessSupervisor supervisor, Microsof
                 }
                 if (observation.Kind == "turn.completed") completed = true;
                 if (kind == AgentExecutionKinds.OpenCode && observation.Kind == "step_start")
-                    sawFinalStep = false;
+                    sawFinalStep = cutOff = false;
                 if (kind == AgentExecutionKinds.OpenCode && observation.Kind == "step_finish")
                 {
                     lastFinish = observation.FinishReason;
-                    sawFinalStep = observation.FinishReason is "stop";
+                    cutOff = observation.FinishReason is "length";
+                    sawFinalStep = observation.FinishReason is "stop" or "length";
                 }
 
                 string? text = null;
@@ -180,12 +191,12 @@ public sealed class CliExecutionRunner(CliProcessSupervisor supervisor, Microsof
         if (exitCode != 0 || failed)
             throw Fail($"CLI execution failed ({errorCode ?? (exitCode != 0 ? "exit_" + exitCode : "failed")}).");
         if (kind == AgentExecutionKinds.OpenCode)
-            completed = sawFinalStep && output.Length > 0;
+            completed = sawFinalStep && (output.Length > 0 || cutOff);
         // The reason string belongs to OpenCode; it is only reported (as an allow-listed code), never interpreted.
-        if (kind == AgentExecutionKinds.OpenCode && lastFinish is not null and not "stop")
+        if (kind == AgentExecutionKinds.OpenCode && lastFinish is not null and not ("stop" or "length"))
             throw Fail($"CLI execution failed (finish_{CliEventParser.SafeCode(lastFinish)}).");
         if (!completed)
             throw Fail("CLI execution ended without a confirmed result.");
-        return new CliExecutionResult(output.ToString(), session);
+        return new CliExecutionResult(output.ToString(), session) { FinishReason = cutOff ? "length" : null };
     }
 }

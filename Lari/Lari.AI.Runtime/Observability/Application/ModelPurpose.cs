@@ -12,6 +12,8 @@ public static class ModelPurpose
     public const string Chat = "chat";
     /// <summary>The summarizing of a conversation to make it fit the context window.</summary>
     public const string Compaction = "compaction";
+    /// <summary>The description of an image by a vision model, for an attached image or for the <c>analyze_image</c> tool.</summary>
+    public const string Vision = "vision";
     /// <summary>The creation of an embedding.</summary>
     public const string Embedding = "embedding";
     /// <summary>The extraction of entities from a text.</summary>
@@ -25,6 +27,9 @@ public static class ModelPurpose
     /// <summary>The verification of extracted relations of the memory graph.</summary>
     public const string MemoryGraphVerification = "memory_graph_verification";
 
+    /// <summary>A guardrail check by a decision model or a judge.</summary>
+    public const string Guardrail = "guardrail";
+
     /// <summary>The label of a ledger purpose: every embedding purpose is <c>embedding</c>, and the supporting calls have their own.</summary>
     public static string From(EmbeddingUsagePurpose purpose) => purpose switch
     {
@@ -35,6 +40,8 @@ public static class ModelPurpose
         EmbeddingUsagePurpose.Reranking => Reranking,
         EmbeddingUsagePurpose.MemoryGraphExtraction => MemoryGraphExtraction,
         EmbeddingUsagePurpose.MemoryGraphVerification => MemoryGraphVerification,
+        EmbeddingUsagePurpose.ImageAnalysis => Vision,
+        EmbeddingUsagePurpose.Guardrail => Guardrail,
         _ => Embedding,
     };
 }

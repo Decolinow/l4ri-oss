@@ -6,6 +6,7 @@ using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Runtime.Agents.Application;
+using Lari.AI.Runtime.Retrieval;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
@@ -29,7 +30,7 @@ namespace Lari.AI.Runtime.Memory.Application;
 public sealed class MemoryContextInjector : IMemoryContextInjector
 {
     private const int ApproxCharsPerToken = 4;
-    private const int MaxQueryChars = 1_000;
+    private const int MaxQueryChars = 4_000;
 
     private readonly IMemoryService _memoryService;
     private readonly IMemoryConfigResolver? _configResolver;
@@ -38,6 +39,7 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
     private readonly IToolExposurePolicy? _toolExposurePolicy;
     private readonly ILogger<MemoryContextInjector>? _logger;
     private readonly IMemoryAuditStore? _auditStore;
+    private readonly Lari.AI.Core.Identity.Ports.IUserPreferencesStore? _preferences;
 
     /// <summary>Creates the injector over the memory service; the other dependencies are optional.</summary>
     public MemoryContextInjector(
@@ -47,8 +49,10 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         IToolRegistry? toolRegistry = null,
         IToolExposurePolicy? toolExposurePolicy = null,
         ILogger<MemoryContextInjector>? logger = null,
-        IMemoryAuditStore? auditStore = null)
+        IMemoryAuditStore? auditStore = null,
+        Lari.AI.Core.Identity.Ports.IUserPreferencesStore? preferences = null)
     {
+        _preferences = preferences;
         _auditStore = auditStore;
         _memoryService = memoryService;
         _configResolver = configResolver;
@@ -58,6 +62,9 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         _logger = logger;
     }
 
+    /// <summary>Delivers the block as a tool result (<see cref="MemoryRecallOptions.DeliverAsToolResult"/>).</summary>
+    public bool RecallsAsToolResult { get; init; }
+
     /// <inheritdoc />
     public async Task<ChatMessage?> BuildMemoryContextAsync(
         string tenantId,
@@ -66,7 +73,8 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         string? sessionId,
         AgentId? agentId,
         CancellationToken cancellationToken = default,
-        string? previousUserInput = null)
+        string? previousUserInput = null,
+        IReadOnlyCollection<string>? alreadyPresentMemoryIds = null)
     {
         var policy = await ResolvePolicyAsync(tenantId, agentId, cancellationToken);
         if (!policy.AutoInjectIntoContext)
@@ -81,7 +89,8 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
                 tenantId,
                 userId,
                 sessionId,
-                cancellationToken))
+                cancellationToken)
+            || (await MemoryUserChoices.ReadAsync(_preferences, tenantId, userId, cancellationToken)).Paused)
         {
             Record("skipped");
             return null;
@@ -91,6 +100,14 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         if (query.Length == 0)
         {
             Record("skipped");
+            return null;
+        }
+
+        // A turn made only of function words and one-letter terms ("ok", "and then?") has nothing to look for; searching it
+        // would only inject whatever memory happens to sit closest to noise.
+        if (QueryTerms.Significant(query).Count == 0)
+        {
+            Record("no_terms");
             return null;
         }
 
@@ -116,8 +133,10 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
             return null;
         }
 
+        var present = alreadyPresentMemoryIds is { Count: > 0 } ids ? ids.ToHashSet(StringComparer.Ordinal) : null;
         var materializedResults = results
-            .Where(result => !string.IsNullOrWhiteSpace(result.Content))
+            .Where(result => !string.IsNullOrWhiteSpace(result.Content) && (present is null || !present.Contains(result.Id))
+                && (policy.AutoInjectMinScore is not { } floor || result.Score >= floor))
             .GroupBy(result => result.Id, StringComparer.Ordinal)
             .Select(group => group.First())
             .ToArray();
@@ -137,36 +156,69 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         Record("injected");
         LariDiagnostics.MemoryAutoInjectTokensHistogram.Record(EstimateTokens(formatted.Text));
 
-        return new ChatMessage(ChatRole.User, formatted.Text)
+        var message = new ChatMessage(ChatRole.User, formatted.Text)
         {
             AdditionalProperties = new AdditionalPropertiesDictionary
             {
                 [ChatMessageKinds.MemoryIdsKey] = ModelFacingJson.Serialize(formatted.MemoryIds)
             }
         };
+        if (materializedResults.FirstOrDefault(result => result.AgentScope is not null && formatted.MemoryIds.Contains(result.Id)) is { } scoped)
+        {
+            message.AdditionalProperties[ChatMessageKinds.MemoryScopeKey] = scoped.AgentScope;
+        }
+
+        return message;
     }
+
+    /// <inheritdoc />
+    public async Task<bool> IsAutoRecallEnabledAsync(
+        string tenantId,
+        AgentId? agentId,
+        CancellationToken cancellationToken = default)
+        => (await ResolvePolicyAsync(tenantId, agentId, cancellationToken)).AutoInjectIntoContext;
 
     /// <summary>A memory the audit store marks deleted is gone; one the store never saw (an audit store emptied by a restart) is kept.</summary>
     public async Task<bool> AreStillRecallableAsync(
         string tenantId,
         IReadOnlyCollection<string> memoryIds,
         CancellationToken cancellationToken = default)
-    {
-        if (_auditStore is null)
-        {
-            return true;
-        }
+        => (await GetDeletedMemoryIdsAsync(tenantId, memoryIds, cancellationToken)).Count == 0;
 
-        foreach (var memoryId in memoryIds)
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<string>> GetDeletedMemoryIdsAsync(
+        string tenantId,
+        IReadOnlyCollection<string> memoryIds,
+        CancellationToken cancellationToken = default)
+        => _auditStore is null || memoryIds.Count == 0
+            ? []
+            : await _auditStore.GetDeletedMemoryIdsAsync(tenantId, memoryIds, cancellationToken);
+
+    /// <summary>The memory ids that the recalled-memory blocks among the messages were built from.</summary>
+    internal static IReadOnlyCollection<string> PresentMemoryIds(IEnumerable<ChatMessage> messages)
+    {
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var message in messages)
         {
-            var entry = await _auditStore.GetWriteEntryAsync(tenantId, memoryId, cancellationToken);
-            if (entry?.DeletedAt is not null)
+            if (message.AdditionalProperties?.TryGetValue(ChatMessageKinds.MemoryIdsKey, out var value) != true || value is not string json)
             {
-                return false;
+                continue;
+            }
+
+            try
+            {
+                foreach (var id in JsonSerializer.Deserialize<string[]>(json) ?? [])
+                {
+                    present.Add(id);
+                }
+            }
+            catch (JsonException)
+            {
+                // A malformed list says nothing about which memories are present.
             }
         }
 
-        return true;
+        return present;
     }
 
     private static void Record(string outcome)
@@ -184,7 +236,8 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
     /// <summary>
     /// The text the memory is searched with: the current input, or, for a short follow-up with a previous user message in
     /// the session, the previous message and the current input on two lines. Never longer than <see cref="MaxQueryChars"/>
-    /// characters; when it has to be cut, the current input is kept whole and the oldest part of the previous message goes.
+    /// characters; when it has to be cut, the current input is kept whole and the oldest part of the previous message goes. A single
+    /// message over the limit is searched by its beginning and its end.
     /// </summary>
     internal static string BuildQuery(string? userInput, string? previousUserInput, bool usePreviousMessage)
     {
@@ -201,7 +254,14 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
             return previous + "\n" + current;
         }
 
-        return current.Length > MaxQueryChars ? current[..MaxQueryChars] : current;
+        // A long message is searched by its beginning and its end: the question is often the last thing a user writes.
+        if (current.Length <= MaxQueryChars)
+        {
+            return current;
+        }
+
+        var head = MaxQueryChars / 4;
+        return current[..head] + "\n" + current[^(MaxQueryChars - head - 1)..];
     }
 
     private sealed record FormattedBlock(string Text, IReadOnlyList<string> MemoryIds);
@@ -228,8 +288,13 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
         return MemoryRankingPolicy.CreateDefault(tenantId);
     }
 
-    // Records are added whole while they fit the budget, so the block never ends in half a record
-    // and always keeps its closing tags. Returns null when not even one record fits.
+    // Records are added whole while they fit the budget, so the block never ends in half a record and always keeps its
+    // closing tags. A record that does not fit is shortened (when at least MinShortenedContentChars of it stay) or skipped, and
+    // the records after it are still tried; the block says how many recalled memories it leaves out. Returns null when not even
+    // one record fits.
+    private const int MinShortenedContentChars = 200;
+    private const string ShortenedMarker = " […shortened; call search_memory for the whole memory]";
+
     private static FormattedBlock? FormatResults(IReadOnlyList<MemorySearchResult> results, int tokenBudget)
     {
         var builder = new StringBuilder()
@@ -239,44 +304,85 @@ public sealed class MemoryContextInjector : IMemoryContextInjector
             .AppendLine("<MEMORIES>");
 
         var closing = "</MEMORIES>" + Environment.NewLine + "</DURABLE_MEMORY_CONTEXT>";
+        // Room kept for the note that says how many memories were left out.
+        const int noteReserve = 200;
         var maxChars = (long)tokenBudget * ApproxCharsPerToken;
         var keptIds = new List<string>();
 
         foreach (var result in results)
         {
-            var memoryId = ModelFacingJson.Serialize(SanitizeInline(result.Id));
-            var sessionId = ModelFacingJson.Serialize(SanitizeInline(result.SessionId));
-            var category = ModelFacingJson.Serialize(SanitizeInline(result.Category));
-            var content = ModelFacingJson.Serialize(SanitizeInline(result.Content));
-            var createdUtc = result.CreatedAt?.ToUniversalTime()
-                .ToString("O", CultureInfo.InvariantCulture)
-                ?? "unknown";
-            var record = new StringBuilder()
-                .Append("- memoryId=")
-                .Append(memoryId)
-                .Append("; sessionId=")
-                .Append(sessionId)
-                .Append("; category=")
-                .Append(category)
-                .Append("; importance=")
-                .Append(result.Importance.ToString(CultureInfo.InvariantCulture))
-                .Append("; relevance=")
-                .Append(result.Score.ToString("0.###", CultureInfo.InvariantCulture))
-                .Append("; createdUtc=")
-                .Append(createdUtc)
-                .Append("; content=")
-                .AppendLine(content);
-
-            if (builder.Length + record.Length + closing.Length > maxChars)
+            var record = BuildRecord(result, SanitizeInline(result.Content));
+            var room = maxChars - builder.Length - closing.Length - noteReserve;
+            if (record.Length > room)
             {
-                break;
+                var content = SanitizeInline(result.Content);
+                var overhead = record.Length - ModelFacingJson.Serialize(content).Length;
+                // Characters of the content that fit, leaving room for the marker and the JSON escaping of the cut text.
+                // When more records follow, one record takes at most half of what is left so the others still have room.
+                var share = keptIds.Count == 0 && results.Count > 1 ? room / 2 : room;
+                var allowed = (int)Math.Min(content.Length, share - overhead - ShortenedMarker.Length - 2);
+                if (allowed < MinShortenedContentChars)
+                {
+                    continue;
+                }
+
+                var cut = content[..allowed];
+                if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
+                record = BuildRecord(result, cut + ShortenedMarker);
+                while (record.Length > room && cut.Length > MinShortenedContentChars)
+                {
+                    cut = cut[..(cut.Length - Math.Max(1, (record.Length - (int)room)))];
+                    record = BuildRecord(result, cut + ShortenedMarker);
+                }
+
+                if (record.Length > room)
+                {
+                    continue;
+                }
             }
 
             builder.Append(record);
             keptIds.Add(result.Id);
         }
 
-        return keptIds.Count == 0 ? null : new FormattedBlock(builder.Append(closing).ToString(), keptIds);
+        if (keptIds.Count == 0)
+        {
+            return null;
+        }
+
+        var left = results.Count - keptIds.Count;
+        if (left > 0)
+        {
+            builder.AppendLine("</MEMORIES>")
+                .AppendLine($"[{left} more recalled memor{(left == 1 ? "y was" : "ies were")} not shown because of the context budget: call search_memory to read {(left == 1 ? "it" : "them")}.]")
+                .Append("</DURABLE_MEMORY_CONTEXT>");
+            return new FormattedBlock(builder.ToString(), keptIds);
+        }
+
+        return new FormattedBlock(builder.Append(closing).ToString(), keptIds);
+    }
+
+    private static string BuildRecord(MemorySearchResult result, string content)
+    {
+        var createdUtc = result.CreatedAt?.ToUniversalTime()
+            .ToString("O", CultureInfo.InvariantCulture)
+            ?? "unknown";
+        return new StringBuilder()
+            .Append("- memoryId=")
+            .Append(ModelFacingJson.Serialize(SanitizeInline(result.Id)))
+            .Append("; sessionId=")
+            .Append(ModelFacingJson.Serialize(SanitizeInline(result.SessionId)))
+            .Append("; category=")
+            .Append(ModelFacingJson.Serialize(SanitizeInline(result.Category)))
+            .Append("; importance=")
+            .Append(result.Importance.ToString(CultureInfo.InvariantCulture))
+            .Append("; relevance=")
+            .Append(result.Score.ToString("0.###", CultureInfo.InvariantCulture))
+            .Append("; createdUtc=")
+            .Append(createdUtc)
+            .Append("; content=")
+            .AppendLine(ModelFacingJson.Serialize(content))
+            .ToString();
     }
 
     private async Task<bool> CanUseMemorySearchAsync(

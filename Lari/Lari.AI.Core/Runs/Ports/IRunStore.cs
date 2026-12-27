@@ -11,6 +11,13 @@ public interface IRunStore
     ValueTask<AgentRun?> GetAsync(AgentRunId runId, string tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Clears <see cref="AgentRun.UserName"/> from the runs of <paramref name="userId"/> in the tenant, for the erasure of that
+    /// person's data. Returns how many changed. The default does nothing, for a store that keeps no name; a decorator must forward it.
+    /// </summary>
+    ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0L);
+
+    /// <summary>
     /// Searches the run history of one tenant (see <see cref="RunSearchQuery"/>): every filter is optional and AND-combined, the page is
     /// ordered by <see cref="RunSearchQuery.Sort"/> with the creation time and the run id as tie-breakers, and it continues after
     /// <see cref="RunSearchQuery.Cursor"/> (keyset paging: no row is skipped or repeated when runs arrive between pages). The store
@@ -67,6 +74,14 @@ public interface IRunStore
     ValueTask<RunActivityCounts?> CountActivityAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult<RunActivityCounts?>(null);
 
+    /// <summary>
+    /// When each agent of the tenant last ran and how many of its runs started since <paramref name="since"/>, by agent id.
+    /// Only agents with a run kept are listed. Null when the store cannot tell.
+    /// </summary>
+    ValueTask<IReadOnlyDictionary<Guid, AgentRunUsage>?> SummarizeAgentUsageAsync(
+        string tenantId, DateTimeOffset since, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<Guid, AgentRunUsage>?>(null);
+
     /// <summary>Appends a step to the run.</summary>
     ValueTask AppendStepAsync(RunStep step, CancellationToken cancellationToken = default);
 
@@ -105,6 +120,12 @@ public interface IRunStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records the brand the host pinned a run to, for a run whose record was created before the runtime knew it. The default does nothing:
+    /// a store that does not override it never matches the brand filter of <see cref="RunSearchQuery"/> for those runs.
+    /// </summary>
+    ValueTask SetBrandAsync(AgentRunId runId, string brandId, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+    /// <summary>
     /// Stores or clears the in-flight model tool round. This is part of the
     /// run's durable continuation state, not a process-local approval cache.
     /// </summary>
@@ -112,6 +133,20 @@ public interface IRunStore
         AgentRunId runId,
         ToolCallCheckpoint? checkpoint,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Narrows <see cref="AgentRun.PermissionCeiling"/> to what it and <paramref name="ceiling"/> both allow, as one atomic step, so a
+    /// ceiling is never widened by a concurrent write (see <see cref="Identity.Domain.PermissionCeilings"/>). A missing run is ignored
+    /// (<c>true</c>).
+    /// </summary>
+    /// <remarks>A default member that stores nothing and answers <c>false</c>, so a decision that needs the limit is refused over a
+    /// store that cannot keep it. The shipped stores override it, and a decorator must forward it.</remarks>
+    ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId,
+        string tenantId,
+        IReadOnlyList<string> ceiling,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(false);
 
     /// <summary>
     /// Records that the worker holding the run's coordination lease is still alive. Called when the
@@ -170,6 +205,65 @@ public interface IRunStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records a decision as <see cref="TryDecideToolCallAsync"/> does, together with who took it and the statements made
+    /// with it, so a run resumed at any moment sees all of them or none. A false result means nothing was recorded.
+    /// </summary>
+    /// <remarks>
+    /// A default interface member: it records the decision and then writes the approver and the statements to the
+    /// checkpoint in a second step. A run resumed between the two sees the decision without them, so a call that needs
+    /// statements does not run, and the second write is not atomic. A durable store should override it with one
+    /// compare-and-set, and a decorator must forward it, or the atomic write of the inner store is bypassed.
+    /// </remarks>
+    async ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await TryDecideToolCallAsync(runId, tenantId, toolCallId, decision.Approved, decision.Reason, cancellationToken)
+                .ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        // Written only while the checkpoint is still the decided one: a later pause of the run must not receive them.
+        var run = await GetAsync(runId, tenantId, cancellationToken).ConfigureAwait(false);
+        if (run?.ToolCallCheckpoint is { } checkpoint
+            && string.Equals(checkpoint.WaitingForApprovalCallId, toolCallId, StringComparison.Ordinal)
+            && checkpoint.ApprovalGranted == decision.Approved)
+        {
+            await SetToolCallCheckpointAsync(
+                runId,
+                checkpoint with { ApprovalDecidedBy = decision.DecidedBy, ApprovalValues = decision.Values },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the store records answers to user questions: it overrides <see cref="TryRecordUserQuestionResponseAsync"/>,
+    /// <see cref="ListByStateAsync"/> and <see cref="CountActivityAsync"/> (optional) and round-trips <see cref="ToolCallCheckpoint.UserQuestion"/>
+    /// and <see cref="AgentRun.AllowsUserQuestions"/>. A runtime offers no question tool over a store that answers false, the default.
+    /// A decorator must forward it.
+    /// </summary>
+    bool SupportsUserQuestions => false;
+
+    /// <summary>
+    /// Atomically records <paramref name="response"/> for the question <paramref name="toolCallId"/> of a run in
+    /// <see cref="AgentRunState.WaitingForInput"/> that has no response yet: the first response wins. False when the run no longer
+    /// waits for that exact question, or belongs to another tenant.
+    /// </summary>
+    ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        UserQuestionResponse response,
+        CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(false);
+
+    /// <summary>
     /// Returns at most <paramref name="limit"/> runs in <paramref name="state"/>, across all tenants,
     /// whose last heartbeat is before <paramref name="heartbeatBefore"/>. A run without a heartbeat is
     /// stale when it was created before that instant. Results are ordered by run id ascending and only
@@ -183,4 +277,68 @@ public interface IRunStore
         AgentRunId? afterRunId,
         int limit,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes every run of <paramref name="sessionId"/> in <paramref name="tenantId"/> (the run record holds the input and the output text).
+    /// Used when a conversation is deleted; the usage ledger that bills the runs is a separate store and is not touched.
+    /// </summary>
+    /// <returns>The number of runs removed.</returns>
+    /// <remarks>A default member that removes nothing, so a third-party store compiles; the shipped stores override it.</remarks>
+    ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>
+    /// Deletes the listed runs of the tenant and their delegated child runs (a turn that was discarded) and returns how many were removed.
+    /// First-party stores implement it; the default removes nothing.
+    /// </summary>
+    ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>
+    /// The ids of the runs of <paramref name="sessionId"/> in <paramref name="tenantId"/>, with the delegated child runs of those runs.
+    /// Used when a conversation is deleted, to remove what other stores keep per run (steps, checkpoints, artifact records).
+    /// </summary>
+    /// <remarks>A default member that lists nothing, so a third-party store compiles; the shipped stores override it.</remarks>
+    ValueTask<IReadOnlyList<AgentRunId>> ListRunIdsBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyList<AgentRunId>>([]);
+
+    /// <summary>
+    /// Removes at most <paramref name="batchSize"/> runs that reached a terminal state before <paramref name="cutoff"/>; active runs are never removed.
+    /// The retention cleanup calls it until it returns less than the batch size.
+    /// </summary>
+    /// <returns>The number of runs removed.</returns>
+    /// <remarks>A default member that removes nothing; the shipped stores override it.</remarks>
+    ValueTask<int> DeleteTerminalOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>
+    /// At most <paramref name="batchSize"/> of the runs <see cref="DeleteTerminalOlderThanAsync(DateTimeOffset, int, CancellationToken)"/> would
+    /// remove, of <paramref name="tenantId"/> or of every tenant when it is <c>null</c>. The retention cleanup lists them to remove what other
+    /// stores keep per run, then removes them with <see cref="DeleteTerminalByIdsAsync"/>.
+    /// </summary>
+    /// <remarks>
+    /// The default returns <c>null</c> (not supported): the cleanup then removes the runs only. The shipped stores override it, together with
+    /// <see cref="DeleteTerminalByIdsAsync"/>; a store that overrides one must override both.
+    /// </remarks>
+    ValueTask<IReadOnlyList<ExpiredRun>?> ListTerminalOlderThanAsync(string? tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyList<ExpiredRun>?>(null);
+
+    /// <summary>
+    /// Removes exactly the listed runs of <paramref name="tenantId"/> that are in a terminal state, and returns how many were removed. Unlike
+    /// <see cref="DeleteByRunsAsync"/> it does not take the child runs with them: a child that is still active or recent stays.
+    /// </summary>
+    ValueTask<int> DeleteTerminalByIdsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
+
+    /// <summary>The same removal as the overload without a tenant, limited to the runs of <paramref name="tenantId"/>.</summary>
+    /// <returns>The number of runs removed.</returns>
+    /// <remarks>A default member that removes nothing; the shipped stores override it.</remarks>
+    ValueTask<int> DeleteTerminalOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult(0);
 }
+
+/// <summary>A finished run past its retention, with the tenant it belongs to.</summary>
+public readonly record struct ExpiredRun(string TenantId, AgentRunId RunId);
+
+/// <summary>How much an agent has been used.</summary>
+public sealed record AgentRunUsage(DateTimeOffset LastRunAt, int RunsSince);

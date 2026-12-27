@@ -18,14 +18,14 @@ test('makes run history navigable and keeps each trace under its menu entry', ()
     .find((item) => item.routeId === 'run-history');
 
   expect(registry.errors).toEqual([]);
-  expect(runsItem?.label).toBe('Agent Runs');
+  expect(runsItem?.label).toBe('Run history');
   expect(registry.getNavigation(context).find((group) => group.items.some((item) => item.routeId === 'run-history'))?.label).toBe('Knowledge & AI');
   expect(registry.resolveRoute('/runs', context)?.route.id).toBe('run-history');
   expect(registry.resolveRoute('/runs/run-123', context)?.route.id).toBe('run-trace');
   expect(registry.resolveNavigationRouteId('/runs/run-123', context)).toBe('run-history');
   expect(registry.getNavigationTrail('/runs/run-123', context)).toEqual([
     { label: 'Knowledge & AI' },
-    { label: 'Agent Runs', path: '/runs' },
+    { label: 'Run history', path: '/runs' },
   ]);
 });
 

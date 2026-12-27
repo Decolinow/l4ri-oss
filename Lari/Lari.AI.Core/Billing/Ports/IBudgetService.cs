@@ -28,6 +28,13 @@ public interface IBudgetService
         string tenantId, string? userId, string? agentId, CancellationToken cancellationToken = default) =>
         BudgetHeadroom.From(await GetStatusesAsync(tenantId, cancellationToken), userId, agentId);
 
+    /// <summary>
+    /// What the scope of <paramref name="budget"/> used in its current period; the budget does not have to be stored. Null when the
+    /// implementation cannot tell, which a caller enforcing a limit has to treat as over it.
+    /// </summary>
+    ValueTask<decimal?> GetUsageAsync(LariBudget budget, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<decimal?>(null);
+
     /// <summary>Tokens currently held by calls in flight (on every replica that shares the hold store) that count against <paramref name="budget"/>; 0 when not tracked.</summary>
     ValueTask<long> GetHeldTokensAsync(LariBudget budget, CancellationToken cancellationToken = default) => ValueTask.FromResult(0L);
 

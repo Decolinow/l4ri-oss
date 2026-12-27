@@ -10,5 +10,5 @@ metadata:
 data:
   config.js: |
     window.__LARI_CONFIG__ = window.__LARI_CONFIG__ || {};
-    window.__LARI_CONFIG__.apiUrl = {{ .Values.web.config.apiUrl | quote }};
+    window.__LARI_CONFIG__.apiUrl = {{ tpl .Values.web.config.apiUrl . | quote }};
 {{- end }}

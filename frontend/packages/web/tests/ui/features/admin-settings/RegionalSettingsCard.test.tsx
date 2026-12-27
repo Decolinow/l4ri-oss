@@ -57,6 +57,22 @@ describe('RegionalSettingsCard', () => {
     expect(screen.getByLabelText('Time zone').closest('.ant-select')).toHaveTextContent('America/Sao_Paulo');
   });
 
+  it('starts a tenant that never chose with the time zone of the browser, not UTC', async () => {
+    const real = Intl.DateTimeFormat().resolvedOptions();
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...real, timeZone: 'America/Sao_Paulo' });
+    try {
+      mocks.apiFetch.mockResolvedValue(jsonResponse({ locale: 'en-US', currency: null, timeZone: 'UTC' }));
+      renderCard();
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Time zone').closest('.ant-select')).toHaveTextContent('America/Sao_Paulo');
+      });
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('shows a locale the list does not offer instead of dropping it', async () => {
     mocks.apiFetch.mockResolvedValue(jsonResponse({ locale: 'it-IT', currency: null, timeZone: 'UTC' }));
     renderCard();
@@ -71,14 +87,14 @@ describe('RegionalSettingsCard', () => {
     mocks.apiFetch.mockImplementation(async (_path: string, init?: RequestInit) => (
       init?.method === 'PUT'
         ? jsonResponse(JSON.parse(String(init.body)))
-        : jsonResponse({ locale: 'en-US', currency: null, timeZone: 'UTC' })
+        : jsonResponse({ locale: 'en-US', currency: 'USD', timeZone: 'UTC' })
     ));
     const props = renderCard();
     await waitFor(() => expect(screen.getByLabelText('Locale').closest('.ant-select')).toHaveTextContent('English (United States)'));
 
     await choose('Locale', 'Portuguese (Brazil)');
     await choose('Currency', 'BRL');
-    fireEvent.click(screen.getByRole('button', { name: /Save regional settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(props.onNotice).toHaveBeenCalledWith('Regional settings saved.'));
     const put = mocks.apiFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
@@ -98,7 +114,7 @@ describe('RegionalSettingsCard', () => {
     await waitFor(() => expect(screen.getByLabelText('Currency').closest('.ant-select')).toHaveTextContent('USD'));
 
     await choose('Currency', 'None');
-    fireEvent.click(screen.getByRole('button', { name: /Save regional settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
       const put = mocks.apiFetch.mock.calls.find(([, init]) => init?.method === 'PUT');
@@ -116,7 +132,7 @@ describe('RegionalSettingsCard', () => {
     await waitFor(() => expect(screen.getByLabelText('Locale').closest('.ant-select')).toHaveTextContent('English (United States)'));
 
     await choose('Locale', 'Portuguese (Brazil)');
-    fireEvent.click(screen.getByRole('button', { name: /Save regional settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText(/not a valid IANA time zone/)).toBeInTheDocument();
@@ -124,17 +140,18 @@ describe('RegionalSettingsCard', () => {
     expect(props.onNotice).not.toHaveBeenCalled();
   });
 
-  it('keeps Save off until a value changes and says why', async () => {
-    mocks.apiFetch.mockResolvedValue(jsonResponse({ locale: 'en-US', currency: null, timeZone: 'UTC' }));
+  it('shows the save bar only while a value differs, and discards it', async () => {
+    mocks.apiFetch.mockResolvedValue(jsonResponse({ locale: 'en-US', currency: 'USD', timeZone: 'UTC' }));
     renderCard();
     await waitFor(() => expect(screen.getByLabelText('Locale').closest('.ant-select')).toHaveTextContent('English (United States)'));
-
-    expect(screen.getByRole('button', { name: /Save regional settings/ })).toBeDisabled();
-    expect(screen.getByText('No changes to save.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
     await choose('Currency', 'BRL');
-    expect(screen.getByRole('button', { name: /Save regional settings/ })).toBeEnabled();
-    expect(screen.queryByText('No changes to save.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByLabelText('Currency').closest('.ant-select')).toHaveTextContent('USD');
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('shows a load failure', async () => {

@@ -13,7 +13,18 @@ public sealed record VideoGenerationRequest(
     int DurationSeconds,
     string? AspectRatio = null,
     bool GenerateAudio = false,
-    string? OutputStorageUri = null);
+    string? OutputStorageUri = null,
+    string? Resolution = null)
+{
+    /// <summary>The random seed to render with, so a render can be repeated or varied on purpose; <c>null</c> lets the provider pick one. A provider that cannot take a seed refuses the request.</summary>
+    public long? Seed { get; init; }
+
+    /// <summary>What the video must not show; <c>null</c> says none. A provider that cannot take a negative prompt refuses the request.</summary>
+    public string? NegativePrompt { get; init; }
+
+    /// <summary>The frame rate the caller asks for; <c>null</c> keeps the provider default. A provider that cannot choose it refuses the request.</summary>
+    public int? Fps { get; init; }
+}
 
 /// <summary>
 /// An image-conditioned video request. <see cref="Image"/> stays required and is the canonical content;
@@ -27,7 +38,19 @@ public sealed record VideoImageGenerationRequest(
     string ContentType,
     int DurationSeconds,
     string? AspectRatio = null,
-    string? ImageUri = null);
+    string? ImageUri = null,
+    string? Resolution = null,
+    bool? GenerateAudio = null)
+{
+    /// <summary>The random seed to render with; <c>null</c> lets the provider pick one. A provider that cannot take a seed refuses the request.</summary>
+    public long? Seed { get; init; }
+
+    /// <summary>What the video must not show; <c>null</c> says none. A provider that cannot take a negative prompt refuses the request.</summary>
+    public string? NegativePrompt { get; init; }
+
+    /// <summary>The frame rate the caller asks for; <c>null</c> keeps the provider default. A provider that cannot choose it refuses the request.</summary>
+    public int? Fps { get; init; }
+}
 
 /// <summary>
 /// One generated video before persistence. <c>HasAudioTrack</c> tells whether the file carries an audio track:
@@ -43,7 +66,14 @@ public sealed record GeneratedVideo(
     string? Watermark = null,
     string? SourceUri = null,
     GenerationUsage? Usage = null,
-    bool? HasAudioTrack = null);
+    bool? HasAudioTrack = null)
+{
+    /// <summary>
+    /// True when <see cref="DurationSeconds"/> is a configured or requested value and not a length read from the file or
+    /// from the provider result, so the cost of the video is an estimate.
+    /// </summary>
+    public bool DurationIsEstimated { get; init; }
+}
 
 /// <summary>
 /// The video a provider produced.

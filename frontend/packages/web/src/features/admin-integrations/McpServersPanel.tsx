@@ -25,7 +25,7 @@ import {
 } from '../../design-system/components';
 import { LariAlert } from '../../design-system/components/LariAlert';
 import { isCredentialVariableName, SecretKeySelect, SecretsHint } from './secretReferences';
-import { ACTIVITY_LABEL_HINT, ACTIVITY_LABEL_MAX_LENGTH } from './ApiToolsPanel';
+import { ACTIVITY_LABEL_HINT, ACTIVITY_LABEL_MAX_LENGTH, NO_PERMISSION_HINT } from './ApiToolsPanel';
 import { useAuth } from '../../app/AuthContext';
 import { useRegisteredAdminPermissionGroups } from '../../app/frontend/frontendHostContext';
 import { useApiRequest } from '../../hooks/useApiRequest';
@@ -52,11 +52,15 @@ import { LariStatusTag } from '../../design-system/components/LariStatusTag';
 import {
   OAuthConnectionInfo,
   OAuthReviewDialog,
+  safeAuthorizationUrl,
   OAuthStatusChip,
   oauthRowActions,
 } from './McpOAuth';
+import { rememberPersonalSignIn } from './mcpOAuthResult';
+import { t, tn } from '../../i18n';
 import {
   ReloadOutlined as RefreshCw, SaveOutlined as Save, CloudServerOutlined as Server, DeleteOutlined as Trash2 } from '@ant-design/icons';
+import { useTestRows } from '../admin/useTestRows';
 
 /** One environment variable: a plain value, or (secret) the key of a tenant secret. */
 interface EnvironmentRow {
@@ -74,7 +78,7 @@ const emptyMcpAuthentication = {
   headerName: '',
 };
 
-const emptyMcpOAuth = { clientId: '', clientSecretKey: '', scopes: '' };
+const emptyMcpOAuth = { clientId: '', clientSecretKey: '', scopes: '', connectionMode: 'tenant' as 'tenant' | 'user' };
 
 /** The reason a remote server address cannot be saved, or null. The server applies the operator policy on top of this. */
 export function mcpUrlProblem(value: string): string | null {
@@ -84,11 +88,11 @@ export function mcpUrlProblem(value: string): string | null {
   try {
     url = new URL(text);
   } catch {
-    return 'Enter an absolute URL, for example https://mcp.example.com/mcp.';
+    return t('Enter an absolute URL, for example https://mcp.example.com/mcp.');
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'The URL must start with https:// (or http:// for a local server).';
-  if (url.username || url.password) return 'The URL must not contain a user name or password. Use the authentication below.';
-  if (url.search || url.hash) return 'The URL must not contain a query string or a fragment. Use the authentication below for a credential.';
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return t('The URL must start with https:// (or http:// for a local server).');
+  if (url.username || url.password) return t('The URL must not contain a user name or password. Use the authentication below.');
+  if (url.search || url.hash) return t('The URL must not contain a query string or a fragment. Use the authentication below for a credential.');
   return null;
 }
 
@@ -156,6 +160,7 @@ export function McpServersPanel({
             clientId: server.oauth?.clientId ?? '',
             clientSecretKey: server.oauth?.clientSecretKey ?? '',
             scopes: server.oauth?.scopes ?? '',
+            connectionMode: server.oauth?.connectionMode ?? 'tenant',
           },
           command: server.command,
           arguments: server.arguments,
@@ -176,11 +181,11 @@ export function McpServersPanel({
     && (!mcpDraft.authentication.secretKey
       || (mcpDraft.authentication.type === 'ApiKey' && !mcpDraft.authentication.headerName.trim()));
   const missingFields = [
-    !mcpDraft.name.trim() && 'Name',
-    !isRemote && !mcpDraft.command.trim() && 'Command',
-    isRemote && !mcpDraft.url.trim() && 'URL',
-    isRemote && urlProblem && 'URL (a valid address)',
-    authenticationIncomplete && 'Authentication secret or header name',
+    !mcpDraft.name.trim() && t('Name'),
+    !isRemote && !mcpDraft.command.trim() && t('Command'),
+    isRemote && !mcpDraft.url.trim() && t('URL'),
+    isRemote && urlProblem && t('URL (a valid address)'),
+    authenticationIncomplete && t('Authentication secret or header name'),
   ];
   const cannotSave = missingFields.some(Boolean);
 
@@ -208,6 +213,10 @@ export function McpServersPanel({
                         clientId: mcpDraft.oauth.clientId.trim() || undefined,
                         clientSecretKey: mcpDraft.oauth.clientSecretKey || undefined,
                         scopes: mcpDraft.oauth.scopes.trim() || undefined,
+                        // Sent for an existing server too, so the person's choice is what is saved.
+                        connectionMode: mcpDraft.oauth.connectionMode === 'user' || editingMcp?.oauth
+                          ? mcpDraft.oauth.connectionMode
+                          : undefined,
                       },
                     }
                   : {
@@ -245,9 +254,9 @@ export function McpServersPanel({
       ) as McpServer;
       await onReload();
       beginMcp(saved);
-      onNotice(`MCP server ${saved.name} saved.`);
+      onNotice(t('MCP server {name} saved.', { name: saved.name }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to save MCP server.');
+      onError(error instanceof Error ? error.message : t('Failed to save MCP server.'));
     } finally {
       setIsSaving(false);
     }
@@ -264,10 +273,10 @@ export function McpServersPanel({
       ) as McpServer;
       await onReload();
       beginMcp(server);
-      onNotice(`${server.tools.length} tools discovered on ${server.name}.`);
+      onNotice(tn(server.tools.length, '{count} tool discovered on {name}.', '{count} tools discovered on {name}.', { name: server.name }));
     } catch (error) {
       await onReload();
-      onError(error instanceof Error ? error.message : 'Failed to discover tools.');
+      onError(error instanceof Error ? error.message : t('Failed to discover tools.'));
     } finally {
       setIsSaving(false);
     }
@@ -292,7 +301,7 @@ export function McpServersPanel({
       ) as McpOAuthPreview;
       setOauthReview({ server, preview });
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Could not prepare the sign-in.');
+      onError(error instanceof Error ? error.message : t('Could not prepare the sign-in.'));
     } finally {
       setOauthBusy(false);
     }
@@ -312,10 +321,15 @@ export function McpServersPanel({
           body: JSON.stringify({ scopes: oauthReview.server.oauth?.scopes?.trim() || undefined }),
         }
       ) as McpOAuthAuthorization;
-      window.location.assign(authorization.authorizationUrl);
+      // The address comes from the server; this window leaves for it only when it is https (http on a loopback host, for a local
+      // authorization server), so a script or data address from a faulty or older backend is never opened in the admin's session.
+      const target = safeAuthorizationUrl(authorization.authorizationUrl);
+      if (!target) throw new Error(t('The server returned a sign-in address that is not allowed, so the sign-in was not started.'));
+      rememberPersonalSignIn(false);
+      window.location.assign(target);
     } catch (error) {
       setOauthReview(null);
-      onError(error instanceof Error ? error.message : 'Could not start the sign-in.');
+      onError(error instanceof Error ? error.message : t('Could not start the sign-in.'));
     } finally {
       setOauthBusy(false);
     }
@@ -333,39 +347,39 @@ export function McpServersPanel({
       const updated: McpServer = { ...server, oauthStatus: status };
       onServerUpdated(updated);
       setEditingMcp((current) => (current?.id === server.id ? updated : current));
-      const message = `${server.name} is disconnected.`;
+      const message = t('{name} is disconnected.', { name: server.name });
       setOauthAnnouncement(message);
       onNotice(message);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Could not disconnect the server.');
+      onError(error instanceof Error ? error.message : t('Could not disconnect the server.'));
     } finally {
       setOauthBusy(false);
     }
   };
 
   const confirmDisconnectOAuth = async (server: McpServer) => {
-    if (!(await confirm('The stored token is deleted and the authorization server is asked to revoke it.', {
-      title: `Disconnect ${server.name}?`,
-      confirmLabel: 'Disconnect',
+    if (!(await confirm(t('The stored token is deleted and the authorization server is asked to revoke it.'), {
+      title: t('Disconnect {name}?', { name: server.name }),
+      confirmLabel: t('Disconnect'),
     }))) return;
     await disconnectOAuth(server);
   };
 
   const deleteMcp = async (server: McpServer) => {
-    if (!(await confirm(`Delete the MCP server ${server.name}?`))) return;
+    if (!(await confirm(t('Delete the MCP server {name}?', { name: server.name })))) return;
     setIsSaving(true);
     try {
       const response = await apiFetch(
         `/api/admin/integrations/mcp-servers/${server.id}`,
         { method: 'DELETE' }
       );
-      if (!response.ok) throw new Error('Could not delete the MCP server.');
+      if (!response.ok) throw new Error(t('Could not delete the MCP server.'));
       await onReload();
       setEditingMcp(null);
       closeEditor();
-      onNotice('MCP server deleted.');
+      onNotice(t('MCP server deleted.'));
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to delete MCP server.');
+      onError(error instanceof Error ? error.message : t('Failed to delete MCP server.'));
     } finally {
       setIsSaving(false);
     }
@@ -402,18 +416,20 @@ export function McpServersPanel({
       onServerUpdated(server);
       setEditingMcp(server);
     } catch (error) {
-      onError(error instanceof Error ? error.message : 'Failed to update MCP tool.');
+      onError(error instanceof Error ? error.message : t('Failed to update MCP tool.'));
     } finally {
       setIsSaving(false);
     }
   };
 
+  const serverRows = useTestRows(mcpServers, (server) => [server.name]);
   return (
     <>
+      {serverRows.testSwitch}
       <EntityTable
-        newLabel="New MCP server"
+        newLabel={t('New MCP server')}
         onNew={() => beginMcp()}
-        items={mcpServers}
+        items={serverRows.visible}
         getKey={(server) => server.id}
         onEdit={(server) => beginMcp(server)}
         onDelete={(server) => deleteMcp(server)}
@@ -425,31 +441,31 @@ export function McpServersPanel({
         // Edit, Connect, Disconnect and Delete stay visible on a row that signs in with OAuth.
         maxRowActions={mcpServers.some((server) => server.oauth) ? 4 : undefined}
         getRowLabel={(server) => server.name}
-        searchPlaceholder="Search MCP servers…"
+        searchPlaceholder={t('Search MCP servers…')}
         getSearchText={(server) => `${server.name} ${server.command} ${server.url ?? ''} ${server.transport ?? ''} ${server.status}`}
-        emptyState={<EmptyState>Register a stdio, HTTP or SSE server to discover its tools.</EmptyState>}
+        emptyState={<EmptyState>{t('Register a stdio, HTTP or SSE server to discover its tools.')}</EmptyState>}
         columns={[
           {
-            header: 'Server',
+            header: t('Server'),
             render: (server) => (
               <div className="entity-table__title">
-                <span className="mcp-server-icon"><Server className="lari-u-font-size-15px" /></span>
+                <span className="mcp-server-icon"><Server aria-hidden className="lari-u-font-size-15px" /></span>
                 <div>
                   <strong>{server.name}</strong>
-                  <small>{server.tools.length} tools</small>
+                  <small>{tn(server.tools.length, '{count} tool', '{count} tools')}</small>
                 </div>
               </div>
             ),
           },
           {
-            header: 'Status',
+            header: t('Status'),
             render: (server) => (
               <LariStatusTag status={server.status} />
             ),
           },
           ...(mcpServers.some((server) => server.oauth)
             ? [{
-                header: 'Sign-in',
+                header: t('Sign-in'),
                 key: 'oauth',
                 render: (server: McpServer) => (server.oauth ? <OAuthStatusChip status={server.oauthStatus} /> : null),
               }]
@@ -461,6 +477,7 @@ export function McpServersPanel({
 
       {oauthReview && (
         <OAuthReviewDialog
+          personal={oauthReview.server.oauth?.connectionMode === 'user'}
           preview={oauthReview.preview}
           busy={oauthBusy}
           onContinue={() => void continueOAuth()}
@@ -470,49 +487,49 @@ export function McpServersPanel({
 
       {showEditor && (
         <Modal
-          title={editingMcp ? 'Configure server' : 'New server'}
+          title={editingMcp ? t('Configure server') : t('New server')}
           subtitle={isRemote
-            ? 'The host operator decides which servers can be reached, and its tools stay disabled until reviewed.'
-            : 'The process starts without a shell, and its tools stay disabled until reviewed.'}
-          icon={<lariIcons.api className="lari-u-font-size-18px" />}
+            ? t('The server operator decides which servers can be reached, and its tools stay disabled until reviewed.')
+            : t('The process starts without a shell, and its tools stay disabled until reviewed.')}
+          icon={<lariIcons.api aria-hidden className="lari-u-font-size-18px" />}
           onClose={closeEditor}
           wide
           footer={(
             <FormFooter onCancel={closeEditor}
               blockedReason={describeMissingFields(missingFields)}
               danger={editingMcp ? (
-                <Button type="text" danger icon={<Trash2 className="lari-u-font-size-14px" />} onClick={() => deleteMcp(editingMcp)} aria-label="Delete" title="Delete">Delete</Button>
+                <Button type="text" danger icon={<Trash2 aria-hidden className="lari-u-font-size-14px" />} onClick={() => deleteMcp(editingMcp)} aria-label={t('Delete')} title={t('Delete')}>{t('Delete')}</Button>
               ) : undefined}
             >
               <Button
                 type="primary"
-                icon={<Save className="lari-u-font-size-14px" />}
+                icon={<Save aria-hidden className="lari-u-font-size-14px" />}
                 onClick={saveMcp}
                 disabled={isSaving || cannotSave}
               >
-                Save MCP server
+                {t('Save MCP server')}
               </Button>
             </FormFooter>
           )}
         >
         <FormGrid columns={2}>
           <FormField
-            label="Transport"
+            label={t('Transport')}
             hint={isRemote
-              ? 'HTTP is MCP Streamable HTTP; SSE is the earlier HTTP with server-sent events.'
-              : 'A local process that speaks MCP on its standard input and output.'}
+              ? t('HTTP is MCP Streamable HTTP; SSE is the earlier HTTP with server-sent events.')
+              : t('A local process that speaks MCP on its standard input and output.')}
           >
             <FormSelect
-              aria-label="Transport"
+              aria-label={t('Transport')}
               value={mcpDraft.transport}
               onChange={(event) => setMcpDraft({ ...mcpDraft, transport: event.target.value as McpTransport })}
             >
               {MCP_TRANSPORT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>{t(option.label)}</option>
               ))}
             </FormSelect>
           </FormField>
-          <FormField label="Name" required>
+          <FormField label={t('Name')} required>
             <FormInput
               value={mcpDraft.name}
               onChange={(event) => setMcpDraft({ ...mcpDraft, name: event.target.value })}
@@ -521,23 +538,22 @@ export function McpServersPanel({
           </FormField>
           {isRemote ? (
             <FormField
-              label="URL"
+              label={t('URL')}
               required
               span={2}
               error={urlProblem}
               hint={(
                 <>
-                  Ask the host operator to allow this host. Only https is accepted (http works for a loopback host the operator
-                  has listed by its exact name). Redirects are not followed.
+                  {t('Ask the server operator to allow this server. Only https is accepted (http works for a loopback server the operator has listed by its exact name). Redirects are not followed.')}
                   <LariTechnicalDetails>
-                    Settings the operator changes: <code>Lari:Runtime:Mcp:AllowedHosts</code> lists the allowed hosts and{' '}
-                    <code>Lari:Runtime:Mcp:AllowInsecureLoopback</code> permits http on a listed loopback host.
+                    {t('Settings the operator changes:')} <code>Lari:Runtime:Mcp:AllowedHosts</code> {t('lists the allowed servers and')}{' '}
+                    <code>Lari:Runtime:Mcp:AllowInsecureLoopback</code> {t('permits http on a listed loopback server.')}
                   </LariTechnicalDetails>
                 </>
               )}
             >
               <FormInput
-                aria-label="URL"
+                aria-label={t('URL')}
                 value={mcpDraft.url}
                 onChange={(event) => setMcpDraft({ ...mcpDraft, url: event.target.value })}
                 placeholder={mcpDraft.transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'}
@@ -545,7 +561,7 @@ export function McpServersPanel({
             </FormField>
           ) : (
             <>
-              <FormField label="Command" required>
+              <FormField label={t('Command')} required>
                 <FormInput
                   value={mcpDraft.command}
                   onChange={(event) => setMcpDraft({
@@ -555,7 +571,7 @@ export function McpServersPanel({
                   placeholder="npx"
                 />
               </FormField>
-              <FormField label="Working directory (optional)">
+              <FormField label={t('Working directory (optional)')}>
                 <FormInput
                   value={mcpDraft.workingDirectory}
                   onChange={(event) => setMcpDraft({
@@ -564,7 +580,7 @@ export function McpServersPanel({
                   })}
                 />
               </FormField>
-              <FormField label="Arguments" span={2}>
+              <FormField label={t('Arguments')} span={2}>
                 <FormInput
                   value={mcpDraft.arguments}
                   onChange={(event) => setMcpDraft({
@@ -580,8 +596,8 @@ export function McpServersPanel({
 
         <div className="lari-integration-toggle">
           <LariSettingToggle
-            title="Server active"
-            description="An inactive server stays registered, but agents cannot use its tools."
+            title={t('Server active')}
+            description={t('An inactive server stays registered, but agents cannot use its tools.')}
             checked={mcpDraft.isEnabled}
             onChange={(isEnabled) => setMcpDraft({ ...mcpDraft, isEnabled })}
           />
@@ -589,16 +605,16 @@ export function McpServersPanel({
 
         {isRemote && (
           <IntegrationSection
-            icon={<lariIcons.authentication />}
-            title="Authentication"
+            icon={<lariIcons.authentication aria-hidden />}
+            title={t('Authentication')}
             subtitle={usesOAuth
-              ? 'The server signs in through a browser. Save it first, then connect; the token is stored encrypted and renewed.'
-              : 'A header taken from a secret and sent with every request to this server'}
+              ? t('The server signs in through a browser. Save it first, then connect; the token is stored encrypted and renewed.')
+              : t('A header taken from a secret and sent with every request to this server')}
           >
             <FormGrid columns={2}>
-              <FormField label="Authentication type">
+              <FormField label={t('Authentication type')}>
                 <FormSelect
-                  aria-label="Authentication type"
+                  aria-label={t('Authentication type')}
                   value={mcpDraft.authentication.type}
                   onChange={(event) => setMcpDraft({
                     ...mcpDraft,
@@ -609,46 +625,62 @@ export function McpServersPanel({
                   })}
                 >
                   {MCP_AUTHENTICATION_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
+                    <option key={option.value} value={option.value}>{t(option.label)}</option>
                   ))}
-                  {(oauthEnabled || usesOAuth) && <option value="OAuth">OAuth sign-in</option>}
+                  {(oauthEnabled || usesOAuth) && <option value="OAuth">{t('OAuth sign-in')}</option>}
                 </FormSelect>
               </FormField>
               {usesOAuth && (
                 <>
                   <FormField
-                    label="Client ID"
-                    hint="Optional. Leave empty to register the client with the authorization server automatically, when the operator allows it."
+                    label={t('Connection')}
+                    span={2}
+                    hint={mcpDraft.oauth.connectionMode === 'user'
+                      ? t('Everyone connects their own account under Preferences. Connect yours to discover the tools. Changing this deletes the stored connections.')
+                      : t('An administrator signs in once and everyone in the organization uses that account. Changing this deletes the stored connections.')}
+                  >
+                    <FormSelect
+                      aria-label={t('OAuth connection mode')}
+                      value={mcpDraft.oauth.connectionMode}
+                      onChange={(event) => setMcpDraft({ ...mcpDraft, oauth: { ...mcpDraft.oauth, connectionMode: event.target.value as 'tenant' | 'user' } })}
+                    >
+                      <option value="tenant">{t('One account for the whole organization')}</option>
+                      <option value="user">{t('Each user connects their own account')}</option>
+                    </FormSelect>
+                  </FormField>
+                  <FormField
+                    label={t('Client ID')}
+                    hint={t('Optional. Leave empty to register the client with the authorization server automatically, when the operator allows it.')}
                   >
                     <FormInput
-                      aria-label="OAuth client ID"
+                      aria-label={t('OAuth client ID')}
                       value={mcpDraft.oauth.clientId}
                       onChange={(event) => setMcpDraft({ ...mcpDraft, oauth: { ...mcpDraft.oauth, clientId: event.target.value } })}
                     />
                   </FormField>
-                  <FormField label="Client secret" hint={<SecretsHint />}>
+                  <FormField label={t('Client secret')} hint={<SecretsHint />}>
                     <SecretKeySelect
-                      label="OAuth client secret"
+                      label={t('OAuth client secret')}
                       value={mcpDraft.oauth.clientSecretKey}
                       secretKeys={secretKeys}
                       allowEmpty
                       onChange={(clientSecretKey) => setMcpDraft({ ...mcpDraft, oauth: { ...mcpDraft.oauth, clientSecretKey } })}
                     />
                   </FormField>
-                  <FormField label="Scopes" span={2} hint="Space separated. Empty means the scopes the server asks for.">
+                  <FormField label={t('Scopes')} span={2} hint={t('Space separated. Empty means the scopes the server asks for.')}>
                     <FormInput
-                      aria-label="OAuth scopes"
+                      aria-label={t('OAuth scopes')}
                       value={mcpDraft.oauth.scopes}
                       onChange={(event) => setMcpDraft({ ...mcpDraft, oauth: { ...mcpDraft.oauth, scopes: event.target.value } })}
-                      placeholder="as the server asks"
+                      placeholder={t('as the server asks')}
                     />
                   </FormField>
                 </>
               )}
               {mcpDraft.authentication.type !== 'None' && !usesOAuth && (
-                <FormField label="Secret" required hint={<SecretsHint />}>
+                <FormField label={t('Secret')} required hint={<SecretsHint />}>
                   <SecretKeySelect
-                    label="Authentication secret"
+                    label={t('Authentication secret')}
                     value={mcpDraft.authentication.secretKey}
                     secretKeys={secretKeys}
                     onChange={(secretKey) => setMcpDraft({
@@ -659,9 +691,9 @@ export function McpServersPanel({
                 </FormField>
               )}
               {mcpDraft.authentication.type === 'ApiKey' && (
-                <FormField label="Header name" required hint="The header that carries the key, for example X-Api-Key.">
+                <FormField label={t('Header name')} required hint={t('The header that carries the key, for example X-Api-Key.')}>
                   <FormInput
-                    aria-label="Authentication header name"
+                    aria-label={t('Authentication header name')}
                     value={mcpDraft.authentication.headerName}
                     onChange={(event) => setMcpDraft({
                       ...mcpDraft,
@@ -684,17 +716,17 @@ export function McpServersPanel({
                         onClick={() => void connectOAuth(editingMcp)}
                         disabled={oauthBusy || isSaving}
                       >
-                        {(editingMcp.oauthStatus?.status ?? 'NotConnected') === 'NotConnected' ? 'Connect' : 'Reconnect'}
+                        {(editingMcp.oauthStatus?.status ?? 'NotConnected') === 'NotConnected' ? t('Connect') : t('Reconnect')}
                       </Button>
                       {(editingMcp.oauthStatus?.status ?? 'NotConnected') !== 'NotConnected' && (
                         <Button danger onClick={() => void confirmDisconnectOAuth(editingMcp)} disabled={oauthBusy || isSaving}>
-                          Disconnect
+                          {t('Disconnect')}
                         </Button>
                       )}
                     </div>
                   </>
                 ) : (
-                  <small>Save the server to connect it.</small>
+                  <small>{t('Save the server to connect it.')}</small>
                 )}
               </div>
             )}
@@ -703,21 +735,21 @@ export function McpServersPanel({
 
         {!isRemote && (
         <IntegrationSection
-          icon={<lariIcons.settings />}
-          title="Environment variables"
-          subtitle="A plain value, or a reference to a secret that is read when the process starts"
+          icon={<lariIcons.settings aria-hidden />}
+          title={t('Environment variables')}
+          subtitle={t('A plain value, or a reference to a secret that is read when the process starts')}
         >
           <LariRepeatableFieldList
             className="header-list lari-tool-rows"
             items={mcpDraft.environment}
             onChange={(environment) => setMcpDraft({ ...mcpDraft, environment })}
             createItem={() => ({ name: '', value: '', secret: false })}
-            addLabel="Variable"
-            removeLabel="Remove variable"
+            addLabel={t('Variable')}
+            removeLabel={t('Remove variable')}
             renderItem={(row, index, update) => (
               <div className="header-row">
                 <FormInput
-                  aria-label={`Variable ${index + 1} name`}
+                  aria-label={t('Variable {number} name', { number: index + 1 })}
                   value={row.name}
                   onChange={(event) => update({ name: event.target.value })}
                   placeholder="GITHUB_TOKEN"
@@ -725,20 +757,20 @@ export function McpServersPanel({
                 <FormCheckbox
                   checked={row.secret}
                   onChange={(event) => update({ secret: event.target.checked, value: '' })}
-                >secret</FormCheckbox>
+                >{t('secret')}</FormCheckbox>
                 {row.secret ? (
                   <SecretKeySelect
-                    label={`Variable ${index + 1} secret`}
+                    label={t('Variable {number} secret', { number: index + 1 })}
                     value={row.value}
                     secretKeys={secretKeys}
                     onChange={(value) => update({ value })}
                   />
                 ) : (
                   <FormInput
-                    aria-label={`Variable ${index + 1} value`}
+                    aria-label={t('Variable {number} value', { number: index + 1 })}
                     value={row.value}
                     onChange={(event) => update({ value: event.target.value })}
-                    placeholder="Plain value"
+                    placeholder={t('Plain value')}
                   />
                 )}
               </div>
@@ -747,41 +779,41 @@ export function McpServersPanel({
           {mcpDraft.environment.some((row) => row.secret) && <small><SecretsHint /></small>}
           {mcpDraft.environment.some((row) => !row.secret && isCredentialVariableName(row.name)) && (
             <LariAlert tone="warning">
-              A variable named like a credential holds a plain value. Switch it to a secret so the value is stored in Secrets.
+              {t('A variable named like a credential holds a plain value. Switch it to a secret so the value is stored in Secrets.')}
             </LariAlert>
           )}
           {editingMcp?.credentialMigrationFailed && (
             <LariAlert tone="warning">
-              Credential values of this server could not be moved to secrets automatically. Switch them to secrets here.
+              {t('Credential values of this server could not be moved to secrets automatically. Switch them to secrets here.')}
             </LariAlert>
           )}
         </IntegrationSection>
         )}
 
         {editingMcp?.lastError && (
-          <LariAlert tone="error" heading="Last error">{editingMcp.lastError}</LariAlert>
+          <LariAlert tone="error" heading={t('Last error')}>{editingMcp.lastError}</LariAlert>
         )}
         {editingMcp && (
           <IntegrationSection
-            icon={<lariIcons.tool />}
-            title="Discovered tools"
-            subtitle="Review each capability before enabling it"
+            icon={<lariIcons.tool aria-hidden />}
+            title={t('Discovered tools')}
+            subtitle={t('Review each capability before enabling it')}
             extra={(
               <>
                 {editingMcp.status === 'Ready' && <LariStatusTag status="Synced" tone="success" />}
                 <Button
                   type="link"
-                  icon={<RefreshCw className={[isSaving ? 'spin' : '', 'lari-u-font-size-14px'].filter(Boolean).join(' ')} />}
+                  icon={<RefreshCw aria-hidden className={[isSaving ? 'spin' : '', 'lari-u-font-size-14px'].filter(Boolean).join(' ')} />}
                   onClick={discoverMcp}
                   disabled={isSaving}
                 >
-                  Discover tools
+                  {t('Discover tools')}
                 </Button>
               </>
             )}
           >
             {editingMcp.tools.length === 0 && (
-              <EmptyState>Save the server and run tool discovery.</EmptyState>
+              <EmptyState>{t('Save the server and run tool discovery.')}</EmptyState>
             )}
             <div className="lari-tool-card-list">
               {editingMcp.tools.map((tool) => (
@@ -789,33 +821,33 @@ export function McpServersPanel({
                 <header className="lari-tool-card__header">
                   <div className="lari-tool-card__title">
                     <strong>{tool.sourceName}</strong>
-                    <LariCopyChip value={tool.exposedName} label="tool id" />
+                    <LariCopyChip value={tool.exposedName} label={t('tool id')} />
                     <Typography.Text type="secondary" className="lari-tool-card__count">
-                      {tool.parameters.length === 1 ? '1 parameter' : `${tool.parameters.length} parameters`}
+                      {tn(tool.parameters.length, '{count} parameter', '{count} parameters')}
                     </Typography.Text>
                   </div>
                   <ToolDescription text={tool.description} />
                 </header>
                 <FormGrid columns="auto">
                   <FormToggleField
-                    label="Status"
-                    optionLabel="Enabled"
+                    label={t('Status')}
+                    optionLabel={t('Enabled')}
                     control="switch"
                     checked={tool.isEnabled}
                     disabled={isSaving}
                     onChange={(isEnabled) => updateMcpTool(tool, { isEnabled })}
                   />
                   <FormToggleField
-                    label="Approval"
-                    optionLabel="Require approval"
+                    label={t('Approval')}
+                    optionLabel={t('Require approval')}
                     control="switch"
                     checked={tool.requiresApproval}
                     disabled={isSaving}
                     onChange={(requiresApproval) => updateMcpTool(tool, { requiresApproval })}
                   />
-                  <FormField label="Risk">
+                  <FormField label={t('Risk')}>
                     <FormSelect
-                      aria-label={`Risk for ${tool.sourceName}`}
+                      aria-label={t('Risk for {name}', { name: tool.sourceName })}
                       value={tool.risk}
                       disabled={isSaving}
                       onChange={(event) => updateMcpTool(tool, {
@@ -828,9 +860,9 @@ export function McpServersPanel({
                   </FormField>
                 </FormGrid>
                 <FormGrid columns={2}>
-                  <FormField label="Execution" hint={TOOL_EXECUTION_MODE_HINT}>
+                  <FormField label={t('Execution')} hint={t(TOOL_EXECUTION_MODE_HINT)}>
                     <FormSelect
-                      aria-label={`Execution mode for ${tool.sourceName}`}
+                      aria-label={t('Execution mode for {name}', { name: tool.sourceName })}
                       value={tool.executionMode ?? 'Inline'}
                       disabled={isSaving}
                       onChange={(event) => updateMcpTool(tool, {
@@ -838,17 +870,17 @@ export function McpServersPanel({
                       })}
                     >
                       {TOOL_EXECUTION_MODE_OPTIONS.map((option) =>
-                        <option key={option.value} value={option.value}>{option.label}</option>)}
+                        <option key={option.value} value={option.value}>{t(option.label)}</option>)}
                     </FormSelect>
                   </FormField>
-                  <FormField label="Activity label" hint={ACTIVITY_LABEL_HINT}>
+                  <FormField label={t('Activity label')} hint={t(ACTIVITY_LABEL_HINT)}>
                     <FormInput
                       key={`${tool.exposedName}:${tool.annotation ?? ''}`}
-                      aria-label={`Activity label for ${tool.sourceName}`}
+                      aria-label={t('Activity label for {name}', { name: tool.sourceName })}
                       defaultValue={tool.annotation ?? ''}
                       maxLength={ACTIVITY_LABEL_MAX_LENGTH}
                       disabled={isSaving}
-                      placeholder={`Using ${tool.sourceName}`}
+                      placeholder={t('Using {name}', { name: tool.sourceName })}
                       onBlur={(event) => {
                         // Saved when the field loses focus, not on every keystroke.
                         if (event.target.value.trim() !== (tool.annotation ?? '')) {
@@ -859,22 +891,22 @@ export function McpServersPanel({
                   </FormField>
                 </FormGrid>
                 <FormGrid columns={2}>
-                  <FormField label="Roles">
+                  <FormField label={t('Roles')}>
                     <MultiSelect
-                      aria-label={`Roles for ${tool.sourceName}`}
-                      placeholder="Select roles"
-                      searchPlaceholder="Search roles"
+                      aria-label={t('Roles for {name}', { name: tool.sourceName })}
+                      placeholder={t('Select roles')}
+                      searchPlaceholder={t('Search roles')}
                       options={Array.from(new Set([...ROLES, ...tool.requiredRoles])).map((value) => ({ value, label: value }))}
                       value={tool.requiredRoles}
                       disabled={isSaving}
                       onChange={(requiredRoles) => void updateMcpTool(tool, { requiredRoles })}
                     />
                   </FormField>
-                  <FormField label="Permissions">
+                  <FormField label={t('Permissions')} hint={tool.requiredPermissions.length === 0 ? t(NO_PERMISSION_HINT) : undefined}>
                     <MultiSelect
-                      aria-label={`Permissions for ${tool.sourceName}`}
-                      placeholder="Select permissions"
-                      searchPlaceholder="Search permissions"
+                      aria-label={t('Permissions for {name}', { name: tool.sourceName })}
+                      placeholder={t('Select permissions')}
+                      searchPlaceholder={t('Search permissions')}
                       options={getAdminPermissionIds(adminPermissionGroups, tool.requiredPermissions).map((value) => ({ value, label: permissionLabel(value) }))}
                       value={tool.requiredPermissions}
                       disabled={isSaving}

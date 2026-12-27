@@ -49,6 +49,20 @@ public sealed class VoiceStudioSpeechSynthesisClientTests
         Assert.False(body.RootElement.TryGetProperty("speed", out _));
     }
 
+    [Theory]
+    [InlineData("pt", "pt")]
+    [InlineData(null, null)]
+    public async Task Synthesize_SendsTheLanguageOnlyWhenTheRequestNamesOne(string? requested, string? sent)
+    {
+        var handler = Support.AudioHandler();
+        var client = Support.Speech(handler);
+
+        await client.SynthesizeAsync(new SpeechSynthesisRequest("Hello", "voice-1", LanguageCode: requested));
+
+        using var body = JsonDocument.Parse(handler.Requests[0].Body);
+        Assert.Equal(sent, body.RootElement.TryGetProperty("language", out var language) ? language.GetString() : null);
+    }
+
     [Fact]
     public async Task Synthesize_RequestModelAndFormatOverrideTheOptions()
     {

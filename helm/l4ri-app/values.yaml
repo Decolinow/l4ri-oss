@@ -286,6 +286,9 @@ api:
       entityExtractionMaxEntitiesPerChunk: 8
       entityExtractionMinChunkCharacters: 80
       entityExtractionMinMentions: 2
+      entityExtractionProfile: legacy
+      # HyDE (Rag__HyDE__Enabled): lets a collection with HyDE on ask the chat model for hypothetical answers, one paid call per search.
+      hydeEnabled: false
     # Memory graph (Memory__Graph__*): entities and relations extracted from saved memories, drawn in Administration, Memory, Graph.
     # Off by default: with enabled false no extraction call is ever made and no job is queued (the memory map still works, it reads
     # the audit store). Turning it on adds one chat call per saved memory, plus one for the relation check, billed to the tenant under
@@ -343,7 +346,12 @@ api:
     # never with Secret data.
     rolloutNonce: ""
     encryptionKey: ""
+    # An upgrade that finds no stored key and gets none is refused. true generates a new one: only when nothing is encrypted yet.
+    allowKeyRegeneration: false
     openrouterApiKey: ""
+    # Further keys of the chart-managed Secret, for a wrapper chart: {ENV_NAME: value}. Each value is rendered with tpl; an
+    # empty result is left out. Ignored with existingSecret.
+    extraData: {}
     # Full MongoDB connection string of an EXTERNAL MongoDB (credentials and TLS options included; same as
     # mongodb.external.uri); emitted only in the API Secret as ConnectionStrings__Mongo. Setting it disables the bundled MongoDB.
     mongoConnectionString: ""
@@ -457,8 +465,13 @@ api:
       periodSeconds: 20
       timeoutSeconds: 5
       failureThreshold: 6
-  # Deployment update strategy, rendered under spec.strategy when set (for example type: Recreate with a ReadWriteOnce volume). Empty keeps the
-  # Kubernetes default (RollingUpdate).
+  # Seconds Kubernetes waits for the pod to stop before killing it. The default covers a whole turn (the runtime limit is 5 minutes by
+  # default) plus a margin, so a rollout does not cut a running answer; the host waits for in-flight work up to this value minus 15 s
+  # (DOTNET_SHUTDOWNTIMEOUTSECONDS). Set 0 or empty to keep the Kubernetes default of 30 s.
+  terminationGracePeriodSeconds: 330
+  # Deployment update strategy, rendered under spec.strategy when set. Empty renders type: Recreate when the pod mounts a claim that two pods
+  # cannot share (ReadWriteOnce without singleNodeCluster, or ReadWriteOncePod), so an upgrade does not stay waiting for the volume (the API
+  # is down between the old pod and the new one); otherwise it keeps the Kubernetes default (RollingUpdate).
   strategy: {}
   # Rendered through tpl: a value may use Helm templates, for example a ConfigMap name built from .Release.Name or a checksum annotation.
   podAnnotations: {}
@@ -586,6 +599,10 @@ mongodb:
       storageClassName: ""
       size: 5Gi
       keepOnUninstall: true
+    # Lets the API read the dump file names, so the Last backup card of the System status screen shows the newest dump. Off by default:
+    # the API pod and the CronJob pod can run on different nodes, so it needs persistence.existingClaim on a ReadWriteMany volume.
+    apiStatus:
+      enabled: false
     resources:
       requests:
         cpu: 50m
@@ -770,7 +787,7 @@ observability:
         storageClassName: ""
         size: 5Gi
       # Per-container CPU and memory for the Infrastructure dashboard: scrapes the kubelet cAdvisor endpoint of every node through the API
-      # server proxy. Needs a ClusterRole (get/list/watch on nodes, nodes/proxy and nodes/metrics) and a ServiceAccount, so it is off
+      # server proxy. Needs a ClusterRole (get/list/watch on nodes, get on nodes/proxy) and a ServiceAccount, so it is off
       # by default. It also turns on the kubelet volume job: the Infrastructure panels D5-05 and D5-14 and the alert LariVolumeNearlyFull need it
       # (until then those panels show a no-data text that names this switch). Not verified on a real cluster in this repository.
       kubeletScrape:

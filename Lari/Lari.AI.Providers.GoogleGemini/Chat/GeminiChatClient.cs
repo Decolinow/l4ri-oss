@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Lari.AI.Core.Providers.Domain;
@@ -138,6 +139,7 @@ public sealed class GeminiChatClient : IChatClient, ILariKindModelProvider
             using var idle = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
             var state = new GeminiAnswerState();
             var sawChunk = false;
+            ExceptionDispatchInfo? interrupted = null;
             while (true)
             {
                 string? payload;
@@ -145,9 +147,11 @@ public sealed class GeminiChatClient : IChatClient, ILariKindModelProvider
                 {
                     payload = await NextEventAsync(reader, idle, cancellationToken, stream.Token).ConfigureAwait(false);
                 }
-                catch (GeminiException error)
+                catch (Exception error)
                 {
-                    throw GeminiChatErrors.ToLari(error);
+                    interrupted = ExceptionDispatchInfo.Capture(
+                        error is GeminiException gemini ? GeminiChatErrors.ToLari(gemini) : error);
+                    break;
                 }
 
                 if (payload is null)
@@ -171,7 +175,8 @@ public sealed class GeminiChatClient : IChatClient, ILariKindModelProvider
                 }
                 catch (GeminiException error)
                 {
-                    throw GeminiChatErrors.ToLari(error);
+                    interrupted = ExceptionDispatchInfo.Capture(GeminiChatErrors.ToLari(error));
+                    break;
                 }
 
                 if (contents.Count > 0)
@@ -184,6 +189,28 @@ public sealed class GeminiChatClient : IChatClient, ILariKindModelProvider
                         Contents = contents
                     };
                 }
+            }
+
+            if (interrupted is not null)
+            {
+                // What the stream reported before it stopped (a cancellation or a failure) is still billed by the provider.
+                if (state.Usage is { } partial)
+                {
+                    var partialUpdate = new ChatResponseUpdate
+                    {
+                        Role = ChatRole.Assistant,
+                        ResponseId = state.ResponseId,
+                        ModelId = request.Model,
+                        AdditionalProperties = new AdditionalPropertiesDictionary { ["lari.usage.partial"] = true }
+                    };
+                    partialUpdate.Contents.Add(new UsageContent(partial)
+                    {
+                        AdditionalProperties = new AdditionalPropertiesDictionary { ["lari.usage.partial"] = true }
+                    });
+                    yield return partialUpdate;
+                }
+
+                interrupted.Throw();
             }
 
             var notes = request.Notes;

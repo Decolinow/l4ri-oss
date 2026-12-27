@@ -54,6 +54,7 @@ public static partial class TeamScript
             "shipping" => done == 0
                 ? Call("track_parcel", ("parcelId", "PARCEL-9"))
                 : ScriptStep.Text("Shipping done: the parcel is in transit."),
+            "researcher" => Researcher(request, done),
             "solo" => done == 0 ? Call("delegate_to_solo", ("task", "again")) : ScriptStep.Text("Solo done."),
             "loner" => done == 0 ? Call("delegate_to_billing", ("task", "not my target")) : ScriptStep.Text("Loner done."),
             "ping" => done == 0 ? Call("delegate_to_pong", ("task", "ping to pong")) : ScriptStep.Text("Ping done."),
@@ -61,6 +62,37 @@ public static partial class TeamScript
             _ => null
         };
     }
+
+    private static ScriptStep Researcher(ScriptedRequest request, int done)
+    {
+        static ScriptStep Call(string tool, params (string Key, object Value)[] args)
+            => ScriptStep.ToolCall(tool, args.ToDictionary(a => a.Key, a => (object?)a.Value));
+
+        // The parent holds the person's request; the copy holds only the task it was given.
+        if (!request.Messages.Any(m => m.Role == ChatRole.User && m.Text == "go"))
+        {
+            if (request.Messages[^1].Text.StartsWith("Follow-up", StringComparison.Ordinal))
+            {
+                return ScriptStep.Text("Copy: already read, PARCEL-9 is in transit.");
+            }
+
+            return done == 0 ? Call("track_parcel", ("parcelId", "PARCEL-9")) : ScriptStep.Text("Copy: in transit.");
+        }
+
+        var results = request.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ToList();
+        return done switch
+        {
+            0 => Call("delegate_to_self", ("task", "Read where PARCEL-9 is."), ("effort", "low")),
+            1 => Call(
+                "continue_delegation",
+                ("childRunId", ChildRunPattern().Match(results[0].Result?.ToString() ?? string.Empty).Groups[1].Value),
+                ("message", "Say it again in one line.")),
+            _ => ScriptStep.Text("Researcher done.")
+        };
+    }
+
+    [GeneratedRegex(@"childRunId: ([0-9a-fA-F-]{36})")]
+    private static partial Regex ChildRunPattern();
 
     [GeneratedRegex(@"\[agent:([a-z]+)\]")]
     private static partial Regex MarkerPattern();

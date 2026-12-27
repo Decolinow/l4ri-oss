@@ -7,6 +7,7 @@ using Lari.AI.Runtime.Observability.Application;
 using Lari.AI.Core.Tools.Ports;
 using Lari.AI.Data.Streaming;
 using Lari.AI.Data.Streaming.Kafka;
+using Lari.AI.Runtime.DependencyInjection;
 using Lari.AI.Runtime.Tools.Infrastructure.InMemory;
 using Lari.Samples.Common;
 using Microsoft.AspNetCore.Builder;
@@ -121,6 +122,8 @@ public sealed class StreamingHost : IAsyncDisposable
         services.AddLariSampleHost(new SampleOptions { ChatClient = chat });
         services.AddLariWebApi().AddControllersAsServices();
         services.AddLariSystemStatus(builder.Configuration);
+        // Off until Lari:Guardrails:Mode is set; without it a configured mode would be ignored.
+        services.AddLariGuardrails(builder.Configuration);
         // Detailed hub errors put the server-side reason in the error a client sees (without it the client reads only
         // "An unexpected error occurred"). Fine for a loopback demo; keep it off on a host that serves other people.
         services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(o => o.EnableDetailedErrors = true);
@@ -131,6 +134,9 @@ public sealed class StreamingHost : IAsyncDisposable
         services.AddLariCoreAuthorization();
         services.AddLariCoreRateLimiting();
         services.AddCors();
+        // AddLariWebApi brings the personal access token and webhook controllers, so their services are required.
+        services.AddLariPersonalAccessTokens();
+        services.AddLariWebhooks(builder.Configuration);
 
         // The durable history sink (the hub replays from it), the custom console sink and the Kafka sink.
         services.AddLariPersistentRunEventHistoryStreaming();

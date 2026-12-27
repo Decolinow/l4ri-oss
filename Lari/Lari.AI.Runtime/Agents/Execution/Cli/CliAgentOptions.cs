@@ -39,9 +39,9 @@ public sealed class CliAgentOptions
     public string? SessionEncryptionKey { get; set; }
 
     /// <summary>
-    /// Most characters of conversation history sent to the CLI. Default 100,000; must be positive.
+    /// Most characters of conversation history sent to the CLI; older turns beyond it are left out and the prompt says so. Default 400,000; must be positive.
     /// </summary>
-    public int MaxContextCharacters { get; set; } = 100_000;
+    public int MaxContextCharacters { get; set; } = 400_000;
 
     /// <summary>
     /// Most CLI processes that may run at the same time on this host (each attempt starts one, and a delegated agent can start
@@ -362,12 +362,12 @@ public sealed class CliWorkspaceOptions
     /// Limit, in bytes, on what <c>write_file</c> writes. Default 1 MiB; must be positive.
     /// </summary>
     public long MaxWrittenBytes { get; set; } = 1024 * 1024;
-    /// <summary>Most entries <c>list_dir</c> returns. Default 200; must be positive.</summary>
-    public int MaxListEntries { get; set; } = 200;
+    /// <summary>Most entries <c>list_dir</c> returns; the result says how many more there are. Default 1,000; must be positive.</summary>
+    public int MaxListEntries { get; set; } = 1_000;
     /// <summary>Seconds a <c>run_command</c> may run. Default 30; must be positive.</summary>
     public int CommandTimeoutSeconds { get; set; } = 30;
-    /// <summary>Most bytes of command output returned. Default 65,536 (64 KiB); must be positive.</summary>
-    public int MaxCommandOutputBytes { get; set; } = 64 * 1024;
+    /// <summary>Most characters of command output returned: the beginning and the end are kept with a marker for what lies between. Default 262,144 (256 KiB); must be positive.</summary>
+    public int MaxCommandOutputBytes { get; set; } = 256 * 1024;
     /// <summary>Minutes an approval requested by an operation stays valid. Default 60; must be positive.</summary>
     public int ApprovalMinutes { get; set; } = 60;
 

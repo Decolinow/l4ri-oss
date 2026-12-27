@@ -1,3 +1,4 @@
+using Lari.AI.Core.Shared.Http;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -18,7 +19,8 @@ namespace Lari.AI.Providers.MuseTalk.Media;
 public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpClient httpClient) :
     ITalkingAvatarGenerationClient,
     IAsyncGenerationClient<TalkingAvatarGenerationRequest, TalkingAvatarGenerationResult>,
-    ICancelableGenerationClient
+    ICancelableGenerationClient,
+    IDeletableGenerationClient
 {
     private const string ProviderName = "musetalk";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -51,6 +53,8 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
                 throw new MuseTalkException(
                     status.FailureMessage ?? "MuseTalk inference failed.",
                     status.FailureCode ?? "inference_failed",
+                    // The GPU was not free: the service runs a repeat of a failed job as a new one.
+                    retryable: status.FailureCode is "gpu_busy" or "gpu_unavailable",
                     providerRequestId: handle.ProviderRequestId);
             }
 
@@ -95,10 +99,16 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
 
         AddFile(form, "audio", "speech-audio", request.Audio!, request.AudioContentType!);
         AddField(form, "model_id", options.ModelId);
-        AddField(form, "fps", options.FramesPerSecond.ToString(CultureInfo.InvariantCulture));
+        var fps = request.FramesPerSecond ?? options.FramesPerSecond;
+        AddField(form, "fps", fps.ToString(CultureInfo.InvariantCulture));
         if (request.DurationSeconds is { } duration)
         {
             AddField(form, "duration_seconds", duration.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.AspectRatio))
+        {
+            AddField(form, "aspect_ratio", request.AspectRatio.Trim());
         }
 
         using var message = new HttpRequestMessage(HttpMethod.Post, Endpoint("v1/talking-avatar/jobs"))
@@ -157,7 +167,7 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
             "failed" or "cancelled" => new GenerationJobStatus(
                 GenerationJobState.Failed,
                 job.ErrorCode ?? (job.State.Equals("cancelled", StringComparison.OrdinalIgnoreCase) ? "cancelled" : "inference_failed"),
-                job.ErrorMessage ?? "MuseTalk inference failed.",
+                OutboundHttp.Redact(job.ErrorMessage ?? "MuseTalk inference failed.", options.ApiKey),
                 note),
             _ => new GenerationJobStatus(GenerationJobState.InProgress, Note: note)
         };
@@ -187,13 +197,10 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
         using var resultMessage = new HttpRequestMessage(HttpMethod.Get, Endpoint($"v1/jobs/{Uri.EscapeDataString(handle.ProviderRequestId)}/result"));
         SetAuthorization(resultMessage);
         using var resultResponse = await SendAsync(resultMessage, timeout.Token).ConfigureAwait(false);
-        if (resultResponse.Content.Headers.ContentLength is { } contentLength && contentLength > options.MaxResultBytes)
-        {
-            throw new MuseTalkException("The MuseTalk video exceeds the configured result size limit.", "result_too_large");
-        }
-
-        var content = await resultResponse.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
-        if (content.Length == 0 || content.LongLength > options.MaxResultBytes || !LooksLikeMp4(content))
+        // The cap holds with or without Content-Length: a chunked answer is cut off as soon as it passes the limit.
+        var content = await BoundedBodyReader.TryReadAsync(resultResponse.Content, options.MaxResultBytes, timeout.Token).ConfigureAwait(false)
+            ?? throw new MuseTalkException("The MuseTalk video exceeds the configured result size limit.", "result_too_large");
+        if (content.Length == 0 || !LooksLikeMp4(content))
         {
             throw new MuseTalkException("The local MuseTalk service returned an invalid MP4 result.", "invalid_result");
         }
@@ -233,6 +240,32 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
         await EnsureSuccessAsync(response, timeout.Token).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Calls <c>DELETE v1/jobs/{id}</c>. A 404 counts as already deleted and a 409 returns
+    /// <see cref="GenerationJobDeletion.JobActive"/> (cancel the job or wait for it to end, then delete again); any other failure
+    /// status, a timeout or an unreachable service throws <see cref="MuseTalkException"/>. After a deletion the status and the
+    /// result of the job can no longer be fetched.
+    /// </remarks>
+    public async Task<GenerationJobDeletion> DeleteAsync(GenerationJobHandle handle, CancellationToken cancellationToken = default)
+    {
+        ValidateHandle(handle);
+        using var timeout = CreateTimeout(cancellationToken);
+        using var message = new HttpRequestMessage(HttpMethod.Delete, Endpoint($"v1/jobs/{Uri.EscapeDataString(handle.ProviderRequestId)}"));
+        SetAuthorization(message);
+        using var response = await TransmitAsync(message, timeout.Token).ConfigureAwait(false);
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.NotFound:
+                return GenerationJobDeletion.Deleted;
+            case HttpStatusCode.Conflict:
+                return GenerationJobDeletion.JobActive;
+            default:
+                await EnsureSuccessAsync(response, timeout.Token).ConfigureAwait(false);
+                return GenerationJobDeletion.Deleted;
+        }
+    }
+
     private void Validate(TalkingAvatarGenerationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -259,6 +292,20 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
         if (request.DurationSeconds is { } duration && (duration < 1 || duration > options.MaxDurationSeconds))
         {
             throw new ArgumentException($"MuseTalk duration must be between 1 and {options.MaxDurationSeconds} seconds.", nameof(request));
+        }
+
+        var fps = request.FramesPerSecond ?? options.FramesPerSecond;
+        if (fps < MuseTalkOptions.MinFramesPerSecond || fps > MuseTalkOptions.MaxFramesPerSecond)
+        {
+            throw new ArgumentException(
+                $"MuseTalk frames per second must be between {MuseTalkOptions.MinFramesPerSecond} and {MuseTalkOptions.MaxFramesPerSecond}.",
+                nameof(request));
+        }
+
+        if (request.AspectRatio is { Length: > 0 } aspectRatio &&
+            !SupportedAspectRatios.Contains(aspectRatio.Trim(), StringComparer.Ordinal))
+        {
+            throw new ArgumentException("MuseTalk aspect ratio must be one of 1:1, 4:5, 9:16, 16:9, 3:4 or 4:3.", nameof(request));
         }
 
         if (request.Image is { Length: > 0 })
@@ -288,6 +335,8 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
             throw new ArgumentException($"A MuseTalk input exceeds the configured {options.MaxInputBytes}-byte limit.");
         }
     }
+
+    private static readonly string[] SupportedAspectRatios = ["1:1", "4:5", "9:16", "16:9", "3:4", "4:3"];
 
     private static void EnsureMedia(string? contentType, string kind, IReadOnlyCollection<string> allowed)
     {
@@ -336,10 +385,16 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken cancellationToken)
     {
-        HttpResponseMessage response;
+        var response = await TransmitAsync(message, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return response;
+    }
+
+    private async Task<HttpResponseMessage> TransmitAsync(HttpRequestMessage message, CancellationToken cancellationToken)
+    {
         try
         {
-            response = await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            return await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -349,9 +404,6 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
         {
             throw new MuseTalkException("The local MuseTalk service is unavailable.", "service_unavailable", retryable: true, exception);
         }
-
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return response;
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -361,13 +413,46 @@ public sealed class MuseTalkTalkingAvatarClient(MuseTalkOptions options, HttpCli
             return;
         }
 
+        var apiKey = response.RequestMessage?.Headers.Authorization?.Parameter;
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        var message = body.Length > 512 ? body[..512] : body;
+        // Redacted before the cut, so a key that straddles the limit does not survive as a fragment.
+        var redacted = OutboundHttp.Redact(body, apiKey);
+        var message = redacted.Length > 512 ? redacted[..512] : redacted;
         var retryable = response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout;
         throw new MuseTalkException(
             $"The MuseTalk service returned HTTP {(int)response.StatusCode}: {message}",
-            response.StatusCode == HttpStatusCode.ServiceUnavailable ? "gpu_unavailable" : "service_error",
+            ReadErrorCode(body) ?? (response.StatusCode == HttpStatusCode.ServiceUnavailable ? "gpu_unavailable" : "service_error"),
             retryable);
+    }
+
+    // The service answers {"detail":{"error_code":...}}; a top-level error_code is read too. Anything that does not look like a
+    // code (lower-case letters, digits and underscores) is ignored, so no free text of the answer ends up as the code.
+    private static string? ReadErrorCode(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.Object)
+            {
+                root = detail;
+            }
+
+            return root.TryGetProperty("error_code", out var value) && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 and <= 64 } code
+                && code.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_')
+                    ? code
+                    : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static async Task<T> ReadJsonAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)

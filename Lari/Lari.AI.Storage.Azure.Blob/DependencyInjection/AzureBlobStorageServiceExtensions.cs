@@ -59,11 +59,22 @@ public static class AzureBlobStorageServiceExtensions
         var container = ReadHostConfig(configuration, "Container", "STORAGE_AZURE_BLOB_CONTAINER");
         var connectionString = ReadHostConfig(configuration, "ConnectionString", "STORAGE_AZURE_BLOB_CONNECTION_STRING");
 
-        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new AzureBlobStorageOptions
+        var options = new AzureBlobStorageOptions
         {
             Container = container ?? string.Empty,
             ConnectionString = connectionString ?? string.Empty,
-        }));
+        };
+        if (long.TryParse(ReadHostConfig(configuration, "MaxBufferedReadBytes", "STORAGE_AZURE_BLOB_MAX_BUFFERED_READ_BYTES"), out var maxBytes) && maxBytes > 0)
+        {
+            options.MaxBufferedReadBytes = maxBytes;
+        }
+
+        if (int.TryParse(ReadHostConfig(configuration, "MaxListedKeys", "STORAGE_AZURE_BLOB_MAX_LISTED_KEYS"), out var maxKeys) && maxKeys > 0)
+        {
+            options.MaxListedKeys = maxKeys;
+        }
+
+        services.AddSingleton(Microsoft.Extensions.Options.Options.Create(options));
         services.AddSingleton<IObjectStorage, AzureBlobObjectStorage>();
 
         return services;

@@ -1,6 +1,9 @@
-﻿using Lari.AI.Core.Agents.Domain;
+﻿using Lari.AI.Core.Identity.Ports;
+using Lari.AI.Core.Identity;
+using Lari.AI.Core.Agents.Domain;
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
+using Lari.AI.Core.Voice.Domain;
 using Lari.AI.Persistence.MongoDB.Migrations;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -35,10 +38,16 @@ public sealed record MongoAgentRun(
     public string? InputPreview { get; init; }
     /// <summary>Whether the run ever asked for a tool-call approval; stays true after the checkpoint is cleared.</summary>
     public bool HadApproval { get; init; }
+    /// <summary>The brand the run was pinned to; <see langword="null"/> when none and for documents written before the field existed.</summary>
+    public string? BrandId { get; init; }
+    /// <summary>See <see cref="AgentRun.PermissionCeiling"/>.</summary>
+    public IReadOnlyList<string>? PermissionCeiling { get; init; }
     /// <summary>The chat session the run belongs to; <see langword="null"/> for a one-off run and for a delegated child.</summary>
     public string? SessionId { get; init; }
     /// <summary>The user the run acts for; empty for a run started by the system.</summary>
     public string UserId { get; init; } = string.Empty;
+    /// <summary>See <see cref="AgentRun.UserName"/>.</summary>
+    public string? UserName { get; init; }
     /// <summary>When execution began; <see langword="null"/> while the run is queued.</summary>
     public DateTimeOffset? StartedAt { get; init; }
     /// <summary>When the run reached a terminal state; <see langword="null"/> while it is active.</summary>
@@ -57,6 +66,26 @@ public sealed record MongoAgentRun(
     public DateTimeOffset? LastHeartbeatAt { get; init; }
     /// <summary>Ids of the files attached to an external CLI agent run; empty by default.</summary>
     public IReadOnlyList<string> AttachmentFileIds { get; init; } = [];
+    /// <summary>The media attached by id (references, no bytes); empty by default and for documents written before the field existed.</summary>
+    public IReadOnlyList<Lari.AI.Core.UserMedia.Domain.MediaReference> MediaReferences { get; init; } = [];
+    /// <summary>Whether someone can answer the run's questions; false in documents written before the field existed.</summary>
+    public bool AllowsUserQuestions { get; init; }
+    /// <summary>The per-run temperature override; <see langword="null"/> when none.</summary>
+    public float? TemperatureOverride { get; init; }
+    /// <summary>Whether the run may use batch processing; false in documents written before the field existed.</summary>
+    public bool BatchProcessing { get; init; }
+
+    /// <summary>See <see cref="AgentRun.RequireApprovalForChanges"/>.</summary>
+    public bool RequireApprovalForChanges { get; init; }
+    /// <summary>See <see cref="AgentRun.InputOrigin"/>; typed in documents written before the field existed.</summary>
+    public InputOrigin InputOrigin { get; init; }
+    /// <summary>See <see cref="AgentRun.Channel"/>.</summary>
+    public string? Channel { get; init; }
+    /// <summary>See <see cref="AgentRun.VoiceAudioId"/>.</summary>
+    public string? VoiceAudioId { get; init; }
+
+    /// <summary>See <see cref="AgentRun.ModelContext"/>.</summary>
+    public string? ModelContext { get; init; }
     /// <summary>The run that delegated to this one; <see langword="null"/> for a top-level run.</summary>
     public AgentRunId? ParentRunId { get; init; }
     /// <summary>The top-level run of the delegation tree; <see langword="null"/> for a top-level run.</summary>
@@ -84,8 +113,11 @@ public sealed record MongoAgentRun(
         AgentName = run.AgentName,
         InputPreview = run.InputPreview,
         HadApproval = run.HadApproval,
+        BrandId = run.BrandId,
+        PermissionCeiling = run.PermissionCeiling,
         SessionId = run.SessionId,
         UserId = run.UserId,
+        UserName = run.UserName,
         StartedAt = run.StartedAt,
         CompletedAt = run.CompletedAt,
         ErrorMessage = run.ErrorMessage,
@@ -95,6 +127,15 @@ public sealed record MongoAgentRun(
         ToolCallCheckpoint = run.ToolCallCheckpoint,
         LastHeartbeatAt = run.LastHeartbeatAt,
         AttachmentFileIds = run.AttachmentFileIds,
+        MediaReferences = run.MediaReferences,
+        AllowsUserQuestions = run.AllowsUserQuestions,
+        TemperatureOverride = run.TemperatureOverride,
+        BatchProcessing = run.BatchProcessing,
+        RequireApprovalForChanges = run.RequireApprovalForChanges,
+        InputOrigin = run.InputOrigin,
+        Channel = run.Channel,
+        VoiceAudioId = run.VoiceAudioId,
+        ModelContext = run.ModelContext,
         ParentRunId = run.ParentRunId,
         RootRunId = run.RootRunId,
         DelegationDepth = run.DelegationDepth,
@@ -112,8 +153,11 @@ public sealed record MongoAgentRun(
         AgentName = AgentName,
         InputPreview = InputPreview,
         HadApproval = HadApproval,
+        BrandId = BrandId,
+        PermissionCeiling = PermissionCeiling,
         SessionId = SessionId,
         UserId = UserId,
+        UserName = UserName,
         StartedAt = StartedAt,
         CompletedAt = CompletedAt,
         ErrorMessage = ErrorMessage,
@@ -123,6 +167,15 @@ public sealed record MongoAgentRun(
         ToolCallCheckpoint = ToolCallCheckpoint,
         LastHeartbeatAt = LastHeartbeatAt,
         AttachmentFileIds = AttachmentFileIds,
+        MediaReferences = MediaReferences,
+        AllowsUserQuestions = AllowsUserQuestions,
+        TemperatureOverride = TemperatureOverride,
+        BatchProcessing = BatchProcessing,
+        RequireApprovalForChanges = RequireApprovalForChanges,
+        InputOrigin = InputOrigin,
+        Channel = Channel,
+        VoiceAudioId = VoiceAudioId,
+        ModelContext = ModelContext,
         ParentRunId = ParentRunId,
         RootRunId = RootRunId,
         DelegationDepth = DelegationDepth,
@@ -150,6 +203,24 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
     {
         _runs = database.GetCollection<MongoAgentRun>("agent_runs");
         _steps = database.GetCollection<RunStep>("run_steps");
+    }
+
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Binds the store so that each run also keeps the display name its user has in <paramref name="users"/>.</summary>
+    /// <param name="database">The Mongo database that owns the collections.</param>
+    /// <param name="users">Where the display names are read from.</param>
+    public MongoRunStore(IMongoDatabase database, IUserAccessStore users) : this(database) => _users = users;
+
+    /// <inheritdoc/>
+    public async ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<MongoAgentRun>.Filter;
+        var result = await _runs.UpdateManyAsync(
+            builder.Eq(r => r.TenantId, tenantId) & builder.Eq(r => r.UserId, userId) & builder.Ne(r => r.UserName, null),
+            Builders<MongoAgentRun>.Update.Set(r => r.UserName, null),
+            cancellationToken: cancellationToken);
+        return result.ModifiedCount;
     }
 
     /// <inheritdoc/>
@@ -212,6 +283,7 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
     /// <remarks>Inserts the run as a new document; an existing id fails with the Mongo duplicate-key exception.</remarks>
     public async ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken)
     {
+        run = run with { UserName = run.UserName ?? await ActorDisplayName.ResolveAsync(_users, run.TenantId, run.UserId, cancellationToken) };
         await _runs.InsertOneAsync(MongoAgentRun.FromAgentRun(run), null, cancellationToken);
     }
 
@@ -340,7 +412,7 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
     }
 
     /// <inheritdoc/>
-    /// <remarks>Counts every tenant (the query is not tenant-scoped): runs created, queued, running and waiting for approval, plus the waiting runs whose tool-call approval is still undecided.</remarks>
+    /// <remarks>Counts every tenant (the query is not tenant-scoped): runs created, queued, running, waiting for approval and waiting for input, plus the waiting runs whose tool-call approval is still undecided.</remarks>
     public async ValueTask<RunActivityCounts?> CountActivityAsync(CancellationToken cancellationToken = default)
     {
         async Task<long> CountAsync(AgentRunState state)
@@ -356,7 +428,57 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
             await CountAsync(AgentRunState.Queued),
             await CountAsync(AgentRunState.Running),
             await CountAsync(AgentRunState.WaitingForApproval),
-            await _runs.CountDocumentsAsync(pendingFilter, cancellationToken: cancellationToken));
+            await _runs.CountDocumentsAsync(pendingFilter, cancellationToken: cancellationToken))
+        {
+            WaitingForInput = await CountAsync(AgentRunState.WaitingForInput)
+        };
+    }
+
+    /// <inheritdoc/>
+    public bool SupportsUserQuestions => true;
+
+    /// <inheritdoc/>
+    /// <remarks>Compare-and-set in one update: the first response wins across replicas.</remarks>
+    public async ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        UserQuestionResponse response,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<MongoAgentRun>.Filter.And(
+            Builders<MongoAgentRun>.Filter.Eq(run => run.Id, runId),
+            Builders<MongoAgentRun>.Filter.Eq(run => run.TenantId, tenantId),
+            Builders<MongoAgentRun>.Filter.Eq(run => run.State, AgentRunState.WaitingForInput),
+            Builders<MongoAgentRun>.Filter.Eq(run => run.ToolCallCheckpoint!.UserQuestion!.CallId, toolCallId),
+            Builders<MongoAgentRun>.Filter.Eq(run => run.ToolCallCheckpoint!.UserQuestion!.Response, (UserQuestionResponse?)null));
+        var update = Builders<MongoAgentRun>.Update
+            .Set(run => run.ToolCallCheckpoint!.UserQuestion!.Response, response);
+        var updated = await _runs.FindOneAndUpdateAsync(
+            filter,
+            update,
+            new FindOneAndUpdateOptions<MongoAgentRun>
+            {
+                ReturnDocument = ReturnDocument.After
+            },
+            cancellationToken);
+        return updated is not null;
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask<IReadOnlyDictionary<Guid, AgentRunUsage>?> SummarizeAgentUsageAsync(
+        string tenantId, DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        var filters = Builders<MongoAgentRun>.Filter;
+        var last = await _runs.Aggregate()
+            .Match(filters.Eq(run => run.TenantId, tenantId))
+            .Group(run => run.AgentId, group => new { group.Key, At = group.Max(run => run.CreatedAt) })
+            .ToListAsync(cancellationToken);
+        var recent = (await _runs.Aggregate()
+            .Match(filters.And(filters.Eq(run => run.TenantId, tenantId), filters.Gte(run => run.CreatedAt, since)))
+            .Group(run => run.AgentId, group => new { group.Key, Runs = group.Count() })
+            .ToListAsync(cancellationToken)).ToDictionary(entry => entry.Key.Value, entry => entry.Runs);
+        return last.ToDictionary(entry => entry.Key.Value, entry => new AgentRunUsage(entry.At, recent.GetValueOrDefault(entry.Key.Value)));
     }
 
     /// <inheritdoc/>
@@ -411,6 +533,11 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
     }
 
     /// <inheritdoc/>
+    /// <remarks>Sets the brand by run id; does nothing when the run does not exist.</remarks>
+    public async ValueTask SetBrandAsync(AgentRunId runId, string brandId, CancellationToken cancellationToken = default)
+        => await _runs.UpdateOneAsync(r => r.Id == runId, Builders<MongoAgentRun>.Update.Set(r => r.BrandId, brandId), null, cancellationToken);
+
+    /// <inheritdoc/>
     /// <remarks>Sets or clears the checkpoint. A checkpoint that waits for or holds an approval decision also sets <c>HadApproval</c> permanently.</remarks>
     public async ValueTask SetToolCallCheckpointAsync(
         AgentRunId runId,
@@ -422,6 +549,31 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
         // A checkpoint that waits for or holds an approval decision marks the run for good (the history flags it after the checkpoint is cleared).
         if (RunLabels.IsApprovalCheckpoint(checkpoint)) update = update.Set(r => r.HadApproval, true);
         await _runs.UpdateOneAsync(r => r.Id == runId, update, null, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Compare-and-set on the stored ceiling, read again when another narrowing won.</remarks>
+    public async ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId,
+        string tenantId,
+        IReadOnlyList<string> ceiling,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<MongoAgentRun>.Filter.And(
+            Builders<MongoAgentRun>.Filter.Eq(run => run.Id, runId),
+            Builders<MongoAgentRun>.Filter.Eq(run => run.TenantId, tenantId));
+        while (await _runs.Find(filter).FirstOrDefaultAsync(cancellationToken) is { } current)
+        {
+            var narrowed = Lari.AI.Core.Identity.Domain.PermissionCeilings.Narrow(current.PermissionCeiling, ceiling);
+            var result = await _runs.UpdateOneAsync(
+                Builders<MongoAgentRun>.Filter.And(filter, Builders<MongoAgentRun>.Filter.Eq(run => run.PermissionCeiling, current.PermissionCeiling)),
+                Builders<MongoAgentRun>.Update.Set(run => run.PermissionCeiling, narrowed),
+                null,
+                cancellationToken);
+            if (result.MatchedCount > 0) break;
+        }
+
+        return true;
     }
 
     /// <inheritdoc/>
@@ -478,13 +630,44 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
 
     /// <inheritdoc/>
     /// <remarks>Compare-and-set in one update: succeeds only while the run is in <c>WaitingForApproval</c>, the checkpoint waits for <paramref name="toolCallId"/> and has no decision yet, so a second decision loses. Returns whether this call recorded the decision.</remarks>
-    public async ValueTask<bool> TryDecideToolCallAsync(
+    public ValueTask<bool> TryDecideToolCallAsync(
         AgentRunId runId,
         string tenantId,
         string toolCallId,
         bool approved,
         string? reason = null,
         CancellationToken cancellationToken = default)
+        => TryDecideAsync(
+            runId, tenantId, toolCallId,
+            Builders<MongoAgentRun>.Update
+                .Set(run => run.ToolCallCheckpoint!.ApprovalGranted, approved)
+                .Set(run => run.ToolCallCheckpoint!.ApprovalReason, reason),
+            cancellationToken);
+
+    /// <inheritdoc/>
+    /// <remarks>The compare-and-set of <see cref="TryDecideToolCallAsync"/>, writing the approver and the statements in the same update.</remarks>
+    public ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+        => TryDecideAsync(runId, tenantId, toolCallId, BuildDecisionUpdate(decision), cancellationToken);
+
+    /// <summary>The single update that records a decision with its approver and statements.</summary>
+    internal static UpdateDefinition<MongoAgentRun> BuildDecisionUpdate(ToolCallDecision decision)
+        => Builders<MongoAgentRun>.Update
+            .Set(run => run.ToolCallCheckpoint!.ApprovalGranted, decision.Approved)
+            .Set(run => run.ToolCallCheckpoint!.ApprovalReason, decision.Reason)
+            .Set(run => run.ToolCallCheckpoint!.ApprovalDecidedBy, decision.DecidedBy)
+            .Set(run => run.ToolCallCheckpoint!.ApprovalValues, decision.Values);
+
+    private async ValueTask<bool> TryDecideAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        UpdateDefinition<MongoAgentRun> update,
+        CancellationToken cancellationToken)
     {
         // The filter makes the transition compare-and-set: a second click,
         // another browser tab, or another API replica cannot overwrite the
@@ -499,9 +682,6 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
             Builders<MongoAgentRun>.Filter.Eq(
                 run => run.ToolCallCheckpoint!.ApprovalGranted,
                 (bool?)null));
-        var update = Builders<MongoAgentRun>.Update
-            .Set(run => run.ToolCallCheckpoint!.ApprovalGranted, approved)
-            .Set(run => run.ToolCallCheckpoint!.ApprovalReason, reason);
         var updated = await _runs.FindOneAndUpdateAsync(
             filter,
             update,
@@ -639,5 +819,114 @@ public sealed class MongoRunStore : IRunStore, IMongoCollectionMigration
 
         throw new InvalidOperationException(
             $"Run {runId.Value} cannot transition from {existing.State} to {next}.");
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Removes the runs of the session and the delegated child runs whose parent is one of them.</remarks>
+    public async ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        var sessionRunIds = await _runs
+            .Find(r => r.TenantId == tenantId && r.SessionId == sessionId)
+            .Project(r => r.Id)
+            .ToListAsync(cancellationToken);
+        if (sessionRunIds.Count == 0) return 0;
+        var builder = Builders<MongoAgentRun>.Filter;
+        var result = await _runs.DeleteManyAsync(
+            builder.And(
+                builder.Eq(r => r.TenantId, tenantId),
+                builder.Or(
+                    builder.In(r => r.Id, sessionRunIds),
+                    builder.In(r => r.ParentRunId, sessionRunIds.Select(id => (AgentRunId?)id)))),
+            cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        var builder = Builders<MongoAgentRun>.Filter;
+        var result = await _runs.DeleteManyAsync(
+            builder.And(
+                builder.Eq(r => r.TenantId, tenantId),
+                builder.Or(
+                    builder.In(r => r.Id, runIds),
+                    builder.In(r => r.ParentRunId, runIds.Select(id => (AgentRunId?)id)))),
+            cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Finds at most <paramref name="batchSize"/> terminal runs completed (or created, without a completion time) before the cutoff and removes them by id.</remarks>
+    public async ValueTask<int> DeleteTerminalOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        AgentRunState[] terminal = [AgentRunState.Completed, AgentRunState.Failed, AgentRunState.Cancelled, AgentRunState.TimedOut, AgentRunState.Capped];
+        var ids = await _runs
+            .Find(r => terminal.Contains(r.State) && ((r.CompletedAt != null && r.CompletedAt < cutoff) || (r.CompletedAt == null && r.CreatedAt < cutoff)))
+            .Limit(batchSize)
+            .Project(r => r.Id)
+            .ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var result = await _runs.DeleteManyAsync(r => ids.Contains(r.Id), cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteTerminalOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        AgentRunState[] terminal = [AgentRunState.Completed, AgentRunState.Failed, AgentRunState.Cancelled, AgentRunState.TimedOut, AgentRunState.Capped];
+        var ids = await _runs
+            .Find(r => r.TenantId == tenantId && terminal.Contains(r.State)
+                && ((r.CompletedAt != null && r.CompletedAt < cutoff) || (r.CompletedAt == null && r.CreatedAt < cutoff)))
+            .Limit(batchSize)
+            .Project(r => r.Id)
+            .ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var result = await _runs.DeleteManyAsync(r => r.TenantId == tenantId && ids.Contains(r.Id), cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<ExpiredRun>?> ListTerminalOlderThanAsync(string? tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        AgentRunState[] terminal = [AgentRunState.Completed, AgentRunState.Failed, AgentRunState.Cancelled, AgentRunState.TimedOut, AgentRunState.Capped];
+        var builder = Builders<MongoAgentRun>.Filter;
+        var filter = builder.Where(r => terminal.Contains(r.State)
+            && ((r.CompletedAt != null && r.CompletedAt < cutoff) || (r.CompletedAt == null && r.CreatedAt < cutoff)));
+        if (tenantId is not null) filter = builder.And(builder.Eq(r => r.TenantId, tenantId), filter);
+        var found = await _runs
+            .Find(filter)
+            .Limit(batchSize)
+            .Project(r => new { r.TenantId, r.Id })
+            .ToListAsync(cancellationToken);
+        return found.Select(r => new ExpiredRun(r.TenantId, r.Id)).ToArray();
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<int> DeleteTerminalByIdsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        if (runIds.Count == 0) return 0;
+        AgentRunState[] terminal = [AgentRunState.Completed, AgentRunState.Failed, AgentRunState.Cancelled, AgentRunState.TimedOut, AgentRunState.Capped];
+        var result = await _runs.DeleteManyAsync(
+            r => r.TenantId == tenantId && runIds.Contains(r.Id) && terminal.Contains(r.State), cancellationToken);
+        return (int)Math.Min(result.DeletedCount, int.MaxValue);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<IReadOnlyList<AgentRunId>> ListRunIdsBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        var sessionRunIds = await _runs
+            .Find(r => r.TenantId == tenantId && r.SessionId == sessionId)
+            .Project(r => r.Id)
+            .ToListAsync(cancellationToken);
+        if (sessionRunIds.Count == 0) return [];
+        var children = await _runs
+            .Find(Builders<MongoAgentRun>.Filter.And(
+                Builders<MongoAgentRun>.Filter.Eq(r => r.TenantId, tenantId),
+                Builders<MongoAgentRun>.Filter.In(r => r.ParentRunId, sessionRunIds.Select(id => (AgentRunId?)id))))
+            .Project(r => r.Id)
+            .ToListAsync(cancellationToken);
+        return sessionRunIds.Concat(children).Distinct().ToArray();
     }
 }

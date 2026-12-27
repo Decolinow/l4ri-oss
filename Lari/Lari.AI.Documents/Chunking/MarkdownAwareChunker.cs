@@ -102,7 +102,22 @@ public class MarkdownAwareChunker : ITextChunker
         var position = 0;
         while (true)
         {
-            var separator = FindBlankLine(text, position, out var separatorLength);
+            // A blank line inside a code fence does not end the paragraph: the code stays whole, and a "# comment" line of it
+            // is never read as a heading.
+            var searchFrom = position;
+            int separator;
+            int separatorLength;
+            while (true)
+            {
+                separator = FindBlankLine(text, searchFrom, out separatorLength);
+                if (separator < 0 || !HasOpenFence(text, position, separator))
+                {
+                    break;
+                }
+
+                searchFrom = separator + separatorLength;
+            }
+
             var segmentEnd = separator < 0 ? text.Length : separator;
             var start = position;
             while (start < segmentEnd && char.IsWhiteSpace(text[start])) start++;
@@ -120,6 +135,31 @@ public class MarkdownAwareChunker : ITextChunker
 
             position = separator + separatorLength;
         }
+    }
+
+    /// <summary>Whether the lines of <c>text[start..end]</c> open a code fence (a line starting with three backticks or tildes) that they do not close.</summary>
+    private static bool HasOpenFence(string text, int start, int end)
+    {
+        var open = false;
+        var position = start;
+        while (position < end)
+        {
+            var lineEnd = text.IndexOf('\n', position, end - position);
+            if (lineEnd < 0)
+            {
+                lineEnd = end;
+            }
+
+            var line = text.AsSpan(position, lineEnd - position).TrimStart();
+            if (line.StartsWith("```", StringComparison.Ordinal) || line.StartsWith("~~~", StringComparison.Ordinal))
+            {
+                open = !open;
+            }
+
+            position = lineEnd + 1;
+        }
+
+        return open;
     }
 
     /// <summary>
@@ -179,6 +219,10 @@ public class MarkdownAwareChunker : ITextChunker
             throw new ArgumentOutOfRangeException(nameof(overlapTokens));
         }
 
+        // With overlap, text is packed up to the budget minus the overlap, so the tokens carried over from the previous chunk
+        // still fit in the budget; packed to the full budget, a chunk had no room and the overlap was silently dropped. The room
+        // kept for it is at most a quarter of the budget, so an overlap close to the budget does not shrink the chunks to a few words.
+        var packBudget = maxTokensPerChunk - Math.Min(overlapTokens, maxTokensPerChunk / 4);
         var chunks = new List<TextChunk>();
         var headingStack = new List<string>();
         var headingLevels = new List<int>();
@@ -214,25 +258,39 @@ public class MarkdownAwareChunker : ITextChunker
                 continue;
             }
 
-            if (blockTokens > maxTokensPerChunk)
+            if (blockTokens > packBudget)
             {
                 FlushCurrentChunk();
-                foreach (var (part, offset) in SplitToTokenBudget(blockText, maxTokensPerChunk))
+                // A table cut into parts keeps its header row and separator at the top of every part, so a row is never read
+                // without its column names. The budget leaves room for them.
+                var tableHeader = block is ParagraphBlock ? TryReadTableHeader(blockText) : null;
+                var headerTokens = tableHeader is null ? 0 : EstimateTokens(tableHeader) + 1;
+                if (headerTokens >= packBudget / 2)
+                {
+                    tableHeader = null;
+                    headerTokens = 0;
+                }
+
+                var partIndex = 0;
+                foreach (var (part, offset) in SplitToTokenBudget(blockText, packBudget - headerTokens))
                 {
                     // Every part has its own metadata and its own range. For a paragraph the formatted text is the source
-                    // text, so the part's offset is exact; any other block reports the range of the whole block.
+                    // text, so the part's offset is exact; any other block reports the range of the whole block. The repeated
+                    // header is not part of that range.
                     var partLocation = block is ParagraphBlock
                         ? LocationTracker.Of(block, offset, part.Length)
                         : LocationTracker.Of(block);
+                    var partText = tableHeader is not null && partIndex > 0 ? tableHeader + "\n" + part : part;
+                    partIndex++;
                     chunks.Add(new TextChunk(
-                        part,
-                        EstimateTokens(part),
+                        partText,
+                        EstimateTokens(partText),
                         BuildMetadata(headingStack, new[] { blockType }, partLocation)));
                 }
                 continue;
             }
 
-            if (currentChunkTokens + blockTokens > maxTokensPerChunk && currentChunkTokens > 0)
+            if (currentChunkTokens + blockTokens > packBudget && currentChunkTokens > 0)
             {
                 FlushCurrentChunk();
 
@@ -398,6 +456,37 @@ public class MarkdownAwareChunker : ITextChunker
         }
         location.WriteTo(metadata);
         return metadata;
+    }
+
+    /// <summary>
+    /// The header row and the separator row of a Markdown table that starts the text (<c>| a | b |</c> then <c>| --- | --- |</c>),
+    /// or <see langword="null"/> when the text does not start with one.
+    /// </summary>
+    private static string? TryReadTableHeader(string text)
+    {
+        var first = text.IndexOf('\n');
+        if (first < 0)
+        {
+            return null;
+        }
+
+        var second = text.IndexOf('\n', first + 1);
+        var separator = (second < 0 ? text[(first + 1)..] : text[(first + 1)..second]).Trim();
+        var header = text[..first].TrimEnd();
+        if (!header.StartsWith('|') || separator.Length < 3 || !separator.StartsWith('|'))
+        {
+            return null;
+        }
+
+        foreach (var character in separator)
+        {
+            if (character is not ('|' or '-' or ':' or ' '))
+            {
+                return null;
+            }
+        }
+
+        return separator.Contains("---", StringComparison.Ordinal) ? header + "\n" + separator : null;
     }
 
     private static int EstimateTokens(string text)

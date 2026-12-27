@@ -20,7 +20,7 @@ public sealed class ModelPurposeMetricsTests
             => Task.FromResult<EmbeddingPricing?>(new EmbeddingPricing(provider, modelId, per1M, "USD"));
     }
 
-    private static readonly string[] Vocabulary = ["chat", "compaction", "embedding", "entity_extraction", "query_expansion", "reranking", "memory_graph_extraction", "memory_graph_verification"];
+    private static readonly string[] Vocabulary = ["chat", "compaction", "embedding", "entity_extraction", "query_expansion", "reranking", "memory_graph_extraction", "memory_graph_verification", "vision"];
 
     private static List<(string Name, double Value, Dictionary<string, string> Tags)> Capture(string provider, Action action)
     {
@@ -58,6 +58,7 @@ public sealed class ModelPurposeMetricsTests
     [InlineData(EmbeddingUsagePurpose.Reranking, "reranking")]
     [InlineData(EmbeddingUsagePurpose.MemoryGraphExtraction, "memory_graph_extraction")]
     [InlineData(EmbeddingUsagePurpose.MemoryGraphVerification, "memory_graph_verification")]
+    [InlineData(EmbeddingUsagePurpose.ImageAnalysis, "vision")]
     [InlineData(EmbeddingUsagePurpose.RagIngest, "embedding")]
     [InlineData(EmbeddingUsagePurpose.RagSearch, "embedding")]
     [InlineData(EmbeddingUsagePurpose.MemoryWrite, "embedding")]

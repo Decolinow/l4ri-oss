@@ -117,10 +117,11 @@ describe('SkillsAdminPanel', () => {
     );
 
     expect(await screen.findByText('Reconcile Bank Statement')).toBeInTheDocument();
-    // The tool is named by its display name; its id is in the chip's tooltip, not in the cell.
-    expect(screen.getByText('Search invoices')).toBeInTheDocument();
+    // The row counts the tools; the count opens their display names (the id is in each entry's tooltip).
+    fireEvent.click(screen.getByRole('button', { name: '1 tool' }));
+    expect(await screen.findByText('Search invoices')).toBeInTheDocument();
     expect(screen.queryByText('search_invoices')).not.toBeInTheDocument();
-    expect(screen.getByText('Enabled')).toBeInTheDocument();
+    expect(within(document.querySelector('.lari-dt-row') as HTMLElement).getByText('Enabled')).toBeInTheDocument();
   });
 
   it('reserves at least 320 pixels for skill descriptions', async () => {
@@ -200,7 +201,7 @@ describe('SkillsAdminPanel', () => {
     fireEvent.click(await screen.findByText('Reconcile Bank Statement'));
     fireEvent.click(screen.getByTitle('Delete skill'));
 
-    const confirmText = await screen.findByText(/Delete the skill "finance\.reconcile"/);
+    const confirmText = await screen.findByText(/Delete the skill "Reconcile Bank Statement"/);
     const confirmDialog = confirmText.closest('.ant-modal-confirm') as HTMLElement;
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
     expect(calls).toHaveLength(0);
@@ -220,7 +221,7 @@ describe('SkillsAdminPanel', () => {
     fireEvent.click(await screen.findByText('Reconcile Bank Statement'));
     fireEvent.click(screen.getByTitle('Delete skill'));
 
-    const confirmDialog = (await screen.findByText(/Delete the skill "finance\.reconcile"/))
+    const confirmDialog = (await screen.findByText(/Delete the skill "Reconcile Bank Statement"/))
       .closest('[role="dialog"]') as HTMLElement;
 
     await act(async () => {
@@ -252,7 +253,7 @@ describe('SkillsAdminPanel', () => {
     });
 
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/import'))).toBe(true));
-    expect(onNotice).toHaveBeenCalledWith('Imported 1 of 1 skill file(s).');
+    expect(onNotice).toHaveBeenCalledWith('Imported 1 of 1 skill file.');
   });
 
   it('shows built-in skills with a Built-in tag and a disabled edit that explains why', async () => {
@@ -266,15 +267,15 @@ describe('SkillsAdminPanel', () => {
 
     await screen.findByText('Summarize');
     expect(screen.getByText('Built-in')).toBeInTheDocument();
-    const edit = screen.getByRole('button', { name: 'Edit core.summarize' });
+    const edit = screen.getByRole('button', { name: 'Edit Summarize' });
     expect(edit).toHaveAttribute('aria-disabled', 'true');
     expect(edit).toHaveAccessibleDescription('Built-in skills are shared and cannot be edited.');
     fireEvent.click(edit);
     expect(screen.queryByText('Create a new skill')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Import SKILL\.md/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Import skill/ })).toBeInTheDocument();
   });
 
-  it('collapses the tools a skill grants into three chips and a count', async () => {
+  it('counts the tools a skill grants and lists them on request', async () => {
     const many = { ...reconcileSkill, allowedTools: ['t1', 't2', 't3', 't4', 't5'] };
     global.fetch = mockFetch([many], () => undefined) as unknown as typeof fetch;
     render(
@@ -284,8 +285,9 @@ describe('SkillsAdminPanel', () => {
     );
 
     await screen.findByText('Reconcile Bank Statement');
-    expect(screen.getByLabelText('5 tools granted')).toBeInTheDocument();
-    expect(screen.getByText('+2')).toBeInTheDocument();
+    expect(screen.queryByText('t5')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '5 tools' }));
+    expect(await screen.findByText('t5')).toBeInTheDocument();
   });
 
   it('shows no unexplained icon in front of the skill name and tags built-in skills with their reason', async () => {

@@ -25,7 +25,9 @@ const preview = {
   expiresAt: '2026-01-01T00:00:00Z',
 };
 
-describe('tenant locale adoption', () => {
+// The Administration screens write numbers, money and dates in one pattern whatever the tenant locale (the tenant time zone still
+// decides the day and the hour), so a screen of them never disagrees with the one beside it.
+describe('Administration screens and the tenant locale', () => {
   const originalFetch = global.fetch;
 
   afterEach(() => {
@@ -34,7 +36,7 @@ describe('tenant locale adoption', () => {
     vi.restoreAllMocks();
   });
 
-  it('formats document counts with the provider locale', () => {
+  it('formats document counts in the Administration pattern with any provider locale', () => {
     const { unmount } = render(
       <RagChunkPreview preview={preview as never} status="ready" error={null} onRetry={() => undefined} />,
     );
@@ -46,10 +48,10 @@ describe('tenant locale adoption', () => {
         <RagChunkPreview preview={preview as never} status="ready" error={null} onRetry={() => undefined} />
       </LariLocaleProvider>,
     );
-    expect(screen.getByText('12.345')).toBeInTheDocument();
+    expect(screen.getByText('12,345')).toBeInTheDocument();
   });
 
-  it('formats budget money with the provider locale', async () => {
+  it('formats budget money in the Administration pattern with any provider locale', async () => {
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       const body = url.includes('/api/auth/status')
@@ -73,10 +75,10 @@ describe('tenant locale adoption', () => {
       </LariLocaleProvider>,
     );
 
-    expect(await screen.findByText((text) => plain(text).includes('R$ 1.224,50 remaining'))).toBeInTheDocument();
+    expect(await screen.findByText((text) => plain(text).includes('R$ 1,224.50 remaining'))).toBeInTheDocument();
   });
 
-  it('shows audit timestamps in the tenant time zone', async () => {
+  it('shows audit timestamps in the tenant time zone and written in the Regional locale', async () => {
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       const body = url.includes('/api/admin/security-audit')
@@ -92,8 +94,8 @@ describe('tenant locale adoption', () => {
       <AuthProvider><SecurityAuditAdminPanel onError={() => undefined} /></AuthProvider>,
     );
     // The cell shows the date and the time on two lines; the title holds the whole instant.
-    expect(await screen.findByText((text) => plain(text) === '1/1/2026')).toBeInTheDocument();
-    expect(screen.getByText((text) => plain(text) === '12:00:00 AM')).toBeInTheDocument();
+    expect(await screen.findByText((text) => plain(text) === 'Jan 1, 2026')).toBeInTheDocument();
+    expect(screen.getByText((text) => plain(text) === '00:00')).toBeInTheDocument();
     unmount();
 
     render(
@@ -101,7 +103,7 @@ describe('tenant locale adoption', () => {
         <AuthProvider><SecurityAuditAdminPanel onError={() => undefined} /></AuthProvider>
       </LariLocaleProvider>,
     );
-    expect(await screen.findByText('31/12/2025')).toBeInTheDocument();
-    expect(screen.getByText('21:00:00')).toBeInTheDocument();
+    expect(await screen.findByText((text) => /^31 de dez\.? de 2025$/.test(plain(text)))).toBeInTheDocument();
+    expect(screen.getByText('21:00')).toBeInTheDocument();
   });
 });

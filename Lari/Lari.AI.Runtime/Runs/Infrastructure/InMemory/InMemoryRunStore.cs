@@ -1,4 +1,6 @@
-﻿using Lari.AI.Core.Runs.Domain;
+﻿using Lari.AI.Core.Identity.Ports;
+using Lari.AI.Core.Identity;
+using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
 using System.Collections.Concurrent;
 
@@ -54,6 +56,11 @@ public sealed class InMemoryRunStore : IRunStore
         _maxTerminalRuns = effective.MaxTerminalRuns;
     }
 
+    private readonly IUserAccessStore? _users;
+
+    /// <summary>Creates the store so that each run also keeps the display name its user has in <paramref name="users"/>.</summary>
+    public InMemoryRunStore(IUserAccessStore users, InMemoryRunStoreOptions? options = null) : this(options) => _users = users;
+
     /// <summary>Test-only visibility into the retained step count; there is no production read path.</summary>
     internal int StepCountForTests => _stepCount;
 
@@ -61,16 +68,15 @@ public sealed class InMemoryRunStore : IRunStore
     internal int RunCountForTests => _runs.Count;
 
     /// <inheritdoc />
-    public ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken = default)
+    public async ValueTask CreateAsync(AgentRun run, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        run = run with { UserName = run.UserName ?? await ActorDisplayName.ResolveAsync(_users, run.TenantId, run.UserId, cancellationToken) };
         _runs[run.Id.Value] = run;
         if (AgentRunTransitions.IsTerminal(run.State))
         {
             TrimTerminalRuns();
         }
-
-        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -143,6 +149,14 @@ public sealed class InMemoryRunStore : IRunStore
     }
 
     /// <inheritdoc />
+    public ValueTask<IReadOnlyDictionary<Guid, AgentRunUsage>?> SummarizeAgentUsageAsync(
+        string tenantId, DateTimeOffset since, CancellationToken cancellationToken = default)
+        => ValueTask.FromResult<IReadOnlyDictionary<Guid, AgentRunUsage>?>(_runs.Values
+            .Where(run => HasTenant(run, tenantId))
+            .GroupBy(run => run.AgentId.Value)
+            .ToDictionary(group => group.Key, group => new AgentRunUsage(group.Max(run => run.CreatedAt), group.Count(run => run.CreatedAt >= since))));
+
+    /// <inheritdoc />
     public ValueTask<IReadOnlyDictionary<Guid, int>> CountChildRunsAsync(
         string tenantId,
         IReadOnlyCollection<AgentRunId> parentRunIds,
@@ -195,7 +209,45 @@ public sealed class InMemoryRunStore : IRunStore
             runs.LongCount(run => run.State == AgentRunState.Running),
             runs.LongCount(run => run.State == AgentRunState.WaitingForApproval),
             runs.LongCount(run => run.State == AgentRunState.WaitingForApproval
-                && run.ToolCallCheckpoint is { WaitingForApprovalCallId: not null, ApprovalGranted: null })));
+                && run.ToolCallCheckpoint is { WaitingForApprovalCallId: not null, ApprovalGranted: null }))
+        {
+            WaitingForInput = runs.LongCount(run => run.State == AgentRunState.WaitingForInput)
+        });
+    }
+
+    /// <inheritdoc />
+    public bool SupportsUserQuestions => true;
+
+    /// <inheritdoc />
+    public ValueTask<bool> TryRecordUserQuestionResponseAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        UserQuestionResponse response,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        while (_runs.TryGetValue(runId.Value, out var existing))
+        {
+            if (!HasTenant(existing, tenantId)
+                || existing.State != AgentRunState.WaitingForInput
+                || existing.ToolCallCheckpoint is not { UserQuestion: { Response: null } pending } checkpoint
+                || !string.Equals(pending.CallId, toolCallId, StringComparison.Ordinal))
+            {
+                return ValueTask.FromResult(false);
+            }
+
+            var updated = existing with
+            {
+                ToolCallCheckpoint = checkpoint with { UserQuestion = pending with { Response = response } }
+            };
+            if (_runs.TryUpdate(runId.Value, updated, existing))
+            {
+                return ValueTask.FromResult(true);
+            }
+        }
+
+        return ValueTask.FromResult(false);
     }
 
     /// <inheritdoc />
@@ -280,6 +332,14 @@ public sealed class InMemoryRunStore : IRunStore
     }
 
     /// <inheritdoc />
+    public ValueTask SetBrandAsync(AgentRunId runId, string brandId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Replace(runId, existing => existing with { BrandId = brandId });
+        return ValueTask.CompletedTask;
+    }
+
+    /// <inheritdoc />
     public ValueTask SetToolCallCheckpointAsync(
         AgentRunId runId,
         ToolCallCheckpoint? checkpoint,
@@ -342,6 +402,35 @@ public sealed class InMemoryRunStore : IRunStore
         bool approved,
         string? reason = null,
         CancellationToken cancellationToken = default)
+        => TryDecideAsync(
+            runId, tenantId, toolCallId,
+            checkpoint => checkpoint with { ApprovalGranted = approved, ApprovalReason = reason },
+            cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<bool> TryRecordToolCallDecisionAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        ToolCallDecision decision,
+        CancellationToken cancellationToken = default)
+        => TryDecideAsync(
+            runId, tenantId, toolCallId,
+            checkpoint => checkpoint with
+            {
+                ApprovalGranted = decision.Approved,
+                ApprovalReason = decision.Reason,
+                ApprovalDecidedBy = decision.DecidedBy,
+                ApprovalValues = decision.Values
+            },
+            cancellationToken);
+
+    private ValueTask<bool> TryDecideAsync(
+        AgentRunId runId,
+        string tenantId,
+        string toolCallId,
+        Func<ToolCallCheckpoint, ToolCallCheckpoint> decide,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         while (_runs.TryGetValue(runId.Value, out var existing))
@@ -363,11 +452,7 @@ public sealed class InMemoryRunStore : IRunStore
                 return ValueTask.FromResult(false);
             }
 
-            var decided = checkpoint with
-            {
-                ApprovalGranted = approved,
-                ApprovalReason = reason
-            };
+            var decided = decide(checkpoint);
             if (_runs.TryUpdate(
                     runId.Value,
                     existing with { ToolCallCheckpoint = decided },
@@ -378,6 +463,20 @@ public sealed class InMemoryRunStore : IRunStore
         }
 
         return ValueTask.FromResult(false);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> TryNarrowPermissionCeilingAsync(
+        AgentRunId runId,
+        string tenantId,
+        IReadOnlyList<string> ceiling,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Replace(runId, existing => HasTenant(existing, tenantId)
+            ? existing with { PermissionCeiling = Lari.AI.Core.Identity.Domain.PermissionCeilings.Narrow(existing.PermissionCeiling, ceiling) }
+            : existing);
+        return ValueTask.FromResult(true);
     }
 
     private static bool HasTenant(AgentRun run, string tenantId)
@@ -468,6 +567,126 @@ public sealed class InMemoryRunStore : IRunStore
         }
     }
 
+    /// <inheritdoc />
+    public ValueTask<long> ForgetActorNameAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        long changed = 0;
+        foreach (var run in _runs.Values.Where(r => HasTenant(r, tenantId) && r.UserId == userId && r.UserName is not null).ToArray())
+        {
+            Replace(run.Id, current => current with { UserName = null });
+            changed++;
+        }
+
+        return ValueTask.FromResult(changed);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var removed = 0;
+        var sessionRunIds = _runs.Values
+            .Where(run => HasTenant(run, tenantId) && string.Equals(run.SessionId, sessionId, StringComparison.Ordinal))
+            .Select(run => run.Id)
+            .ToHashSet();
+        // The delegated child runs of the session's runs go with them.
+        foreach (var run in _runs.Values.Where(run => HasTenant(run, tenantId)
+            && (sessionRunIds.Contains(run.Id) || (run.ParentRunId is { } parent && sessionRunIds.Contains(parent)))).ToArray())
+        {
+            if (_runs.TryRemove(new KeyValuePair<Guid, AgentRun>(run.Id.Value, run)))
+            {
+                removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteByRunsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = runIds.ToHashSet();
+        var removed = 0;
+        foreach (var run in _runs.Values.Where(run => HasTenant(run, tenantId)
+            && (ids.Contains(run.Id) || (run.ParentRunId is { } parent && ids.Contains(parent)))).ToArray())
+        {
+            if (_runs.TryRemove(new KeyValuePair<Guid, AgentRun>(run.Id.Value, run)))
+            {
+                removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteTerminalOlderThanAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var removed = 0;
+        foreach (var run in _runs.Values
+            .Where(run => AgentRunTransitions.IsTerminal(run.State) && (run.CompletedAt ?? run.CreatedAt) < cutoff)
+            .Take(batchSize).ToArray())
+        {
+            if (_runs.TryRemove(new KeyValuePair<Guid, AgentRun>(run.Id.Value, run)))
+            {
+                removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteTerminalOlderThanAsync(string tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var removed = 0;
+        foreach (var run in _runs.Values
+            .Where(run => run.TenantId == tenantId && AgentRunTransitions.IsTerminal(run.State) && (run.CompletedAt ?? run.CreatedAt) < cutoff)
+            .Take(batchSize).ToArray())
+        {
+            if (_runs.TryRemove(new KeyValuePair<Guid, AgentRun>(run.Id.Value, run)))
+            {
+                removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<ExpiredRun>?> ListTerminalOlderThanAsync(string? tenantId, DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult<IReadOnlyList<ExpiredRun>?>(_runs.Values
+            .Where(run => (tenantId is null || run.TenantId == tenantId)
+                && AgentRunTransitions.IsTerminal(run.State) && (run.CompletedAt ?? run.CreatedAt) < cutoff)
+            .Take(batchSize)
+            .Select(run => new ExpiredRun(run.TenantId, run.Id))
+            .ToArray());
+    }
+
+    /// <inheritdoc />
+    public ValueTask<int> DeleteTerminalByIdsAsync(string tenantId, IReadOnlyCollection<AgentRunId> runIds, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = runIds.ToHashSet();
+        var removed = 0;
+        foreach (var run in _runs.Values
+            .Where(run => run.TenantId == tenantId && ids.Contains(run.Id) && AgentRunTransitions.IsTerminal(run.State)).ToArray())
+        {
+            if (_runs.TryRemove(new KeyValuePair<Guid, AgentRun>(run.Id.Value, run)))
+            {
+                removed++;
+            }
+        }
+
+        return ValueTask.FromResult(removed);
+    }
+
     /// <summary>
     /// Evicts the oldest terminal runs once more than <see cref="InMemoryRunStoreOptions.MaxTerminalRuns"/>
     /// are retained. Active runs are never removed.
@@ -492,5 +711,21 @@ public sealed class InMemoryRunStore : IRunStore
                 _runs.TryRemove(new KeyValuePair<Guid, AgentRun>(candidate.Id.Value, candidate));
             }
         }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AgentRunId>> ListRunIdsBySessionAsync(string tenantId, string sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var sessionRunIds = _runs.Values
+            .Where(run => HasTenant(run, tenantId) && string.Equals(run.SessionId, sessionId, StringComparison.Ordinal))
+            .Select(run => run.Id)
+            .ToHashSet();
+        IReadOnlyList<AgentRunId> ids = _runs.Values
+            .Where(run => HasTenant(run, tenantId)
+                && (sessionRunIds.Contains(run.Id) || (run.ParentRunId is { } parent && sessionRunIds.Contains(parent))))
+            .Select(run => run.Id)
+            .ToArray();
+        return ValueTask.FromResult(ids);
     }
 }

@@ -109,12 +109,12 @@ public sealed class CoreApiExternalAuthJourneyTests
             Assert.Equal(HttpStatusCode.Redirect, completedSignIn.StatusCode);
             var frontendUri = RequireLocation(completedSignIn);
             Assert.Equal("https://frontend.test/auth", frontendUri.GetLeftPart(UriPartial.Path));
-            var rawCode = QueryHelpers.ParseQuery(frontendUri.Query)["oauthCode"].ToString();
+            var rawCode = QueryHelpers.ParseQuery(frontendUri.Fragment.Replace('#', '?'))["oauthCode"].ToString();
             Assert.False(string.IsNullOrWhiteSpace(rawCode));
 
             var storedCode = Assert.IsType<ExternalSignInCode>(codeStore.LastStoredCode);
             Assert.Equal(targetTenantId, storedCode.TenantId);
-            Assert.Equal(PasswordAuthenticationService.HashToken(rawCode), storedCode.CodeHash);
+            Assert.Equal(PasswordAuthenticationService.ExternalSignInCodeKey(rawCode), storedCode.CodeHash);
             Assert.NotEqual(rawCode, storedCode.CodeHash);
             Assert.InRange(
                 (storedCode.ExpiresAt - DateTimeOffset.UtcNow).TotalSeconds,
@@ -277,7 +277,7 @@ public sealed class CoreApiExternalAuthJourneyTests
         var codes = factory.Services.GetRequiredService<IExternalSignInCodeStore>();
         await codes.SetAsync(
             new ExternalSignInCode(
-                PasswordAuthenticationService.HashToken(rawCode),
+                PasswordAuthenticationService.ExternalSignInCodeKey(rawCode),
                 "expired-tenant",
                 "expired-user",
                 DateTimeOffset.UtcNow.AddMinutes(-1)),
@@ -409,8 +409,8 @@ public sealed class CoreApiExternalAuthJourneyTests
         var settingsStore = factory.Services.GetRequiredService<ISystemSettingsStore>();
         var settings = await settingsStore.GetAsync(tenantId, TestContext.Current.CancellationToken);
         settings = scheme == "Google"
-            ? settings with { GoogleAuthenticationEnabled = true, UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = "oauth-e2e" }
-            : settings with { GitHubAuthenticationEnabled = true, UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = "oauth-e2e" };
+            ? settings with { SelfRegistrationEnabled = true, GoogleAuthenticationEnabled = true, UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = "oauth-e2e" }
+            : settings with { SelfRegistrationEnabled = true, GitHubAuthenticationEnabled = true, UpdatedAt = DateTimeOffset.UtcNow, UpdatedBy = "oauth-e2e" };
         await settingsStore.UpsertAsync(settings, TestContext.Current.CancellationToken);
     }
 

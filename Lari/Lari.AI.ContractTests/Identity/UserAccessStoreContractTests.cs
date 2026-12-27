@@ -98,6 +98,25 @@ public abstract class UserAccessStoreContractTests : IAsyncLifetime
         Assert.False(await store.SetActiveAsync(NewId(), "nobody", false, DateTimeOffset.UtcNow, Ct));
     }
 
+    [Fact]
+    public async Task Delete_RemovesOnlyThatAccountOfThatTenant()
+    {
+        var store = RequireStore();
+        var tenant = NewId();
+        var other = NewId();
+        await store.UpsertAsync(Account(tenant, "u1", isActive: false), Ct);
+        await store.UpsertAsync(Account(tenant, "u2"), Ct);
+        await store.UpsertAsync(Account(other, "u1"), Ct);
+
+        Assert.True(await store.DeleteAsync(tenant, "u1", Ct));
+        Assert.False(await store.DeleteAsync(tenant, "u1", Ct));
+
+        Assert.Null(await store.GetByIdAsync(tenant, "u1", Ct));
+        Assert.DoesNotContain(await store.ListProfilesAsync(tenant, Ct), profile => profile.UserId == "u1");
+        Assert.NotNull(await store.GetByIdAsync(tenant, "u2", Ct));
+        Assert.NotNull(await store.GetByIdAsync(other, "u1", Ct));
+    }
+
     private static UserAccessAccount Account(string tenant, string userId, bool isActive = true)
     {
         var now = new DateTimeOffset(2026, 11, 1, 8, 0, 0, TimeSpan.Zero);

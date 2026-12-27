@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Integrations.Domain;
 using Lari.AI.Core.Placeholders.Domain;
@@ -65,7 +66,7 @@ public sealed class ManagedIntegrationTests
                 [LariPermissions.ToolsExecute],
                 10), cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler { StatusCode = status };
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext("call-1", tool.ExposedName, "{}", AgentRunId.Create(), "tenant-a"),
@@ -118,7 +119,7 @@ public sealed class ManagedIntegrationTests
         await using var pool = new McpSessionPool();
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(new RecordingHttpHandler()),
+            OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())),
             mcpCallTimeout: TimeSpan.FromSeconds(30),
             mcpCommandAllowlist: new McpCommandAllowlist([fake.Command]),
             mcpSessionPool: pool);
@@ -157,7 +158,7 @@ public sealed class ManagedIntegrationTests
                 [],
                 [LariPermissions.ToolsExecute],
                 10), cancellationToken: TestContext.Current.CancellationToken);
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(new RecordingHttpHandler()));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext("call-1", tool.ExposedName, "{}", AgentRunId.Create(), "tenant-a"),
@@ -201,7 +202,7 @@ public sealed class ManagedIntegrationTests
         var handler = new RecordingHttpHandler();
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(handler));
+            OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -244,7 +245,7 @@ public sealed class ManagedIntegrationTests
             },
             TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -271,7 +272,7 @@ public sealed class ManagedIntegrationTests
             Command(), cancellationToken: TestContext.Current.CancellationToken);
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(new RecordingHttpHandler()));
+            OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())));
 
         // The catalog lookup is tenant-scoped: another tenant's tool
         // is never fetched, so this surfaces as "not found" rather than a
@@ -308,7 +309,7 @@ public sealed class ManagedIntegrationTests
                 }
             }, cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             invoker.InvokeAsync(
@@ -334,7 +335,7 @@ public sealed class ManagedIntegrationTests
             Command(endpoint: "https://api.example.com:8443/items/{{value}}?limit=2"),
             cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -399,7 +400,7 @@ public sealed class ManagedIntegrationTests
             Command(endpoint: "https://api.example.test/v1/ping") with { Parameters = [] },
             cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext("call-1", tool.ExposedName, arguments, AgentRunId.Create(), "tenant-a"),
@@ -421,7 +422,7 @@ public sealed class ManagedIntegrationTests
             "tenant-a",
             Command(endpoint: "https://api.example.test/v1/ping") with { Parameters = [] },
             cancellationToken: TestContext.Current.CancellationToken);
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(new RecordingHttpHandler()));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())));
 
         await Assert.ThrowsAsync<ArgumentException>(() => invoker.InvokeAsync(
             new ToolInvocationContext("call-1", tool.ExposedName, arguments, AgentRunId.Create(), "tenant-a"),
@@ -441,7 +442,7 @@ public sealed class ManagedIntegrationTests
             Command(endpoint: "https://api.example.test/v1/items/{{value}}/public"),
             cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         await Assert.ThrowsAnyAsync<Exception>(() => invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -464,7 +465,7 @@ public sealed class ManagedIntegrationTests
             Command(endpoint: "https://api.example.test/v1/items/{{value}}/public"),
             cancellationToken: TestContext.Current.CancellationToken);
         var handler = new RecordingHttpHandler();
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         var result = await invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -668,7 +669,7 @@ public sealed class ManagedIntegrationTests
         var handler = new RecordingHttpHandler();
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(handler));
+            OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
 
         await invoker.InvokeAsync(
             new ToolInvocationContext(
@@ -766,7 +767,7 @@ public sealed class ManagedIntegrationTests
             }, cancellationToken: TestContext.Current.CancellationToken);
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(new RecordingHttpHandler()));
+            OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())));
 
         var maliciousArgument = "legit-value\r\nX-Injected: evil";
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -797,7 +798,10 @@ public sealed class ManagedIntegrationTests
         // that could otherwise return gigabytes.
         var hugeBody = new string('X', 5_000_000);
         var handler = new RecordingHttpHandler { ResponseBodyOverride = hugeBody };
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler));
+        var invoker = new ManagedToolInvoker(
+            catalog,
+            OutboundHttpClients.FromUnguarded(new HttpClient(handler)),
+            apiToolOptions: new ManagedApiToolOptions { MaxResponseBytes = 256_000 });
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var result = await invoker.InvokeAsync(
@@ -812,6 +816,8 @@ public sealed class ManagedIntegrationTests
         Assert.False(result.IsError);
         var body = JsonNode.Parse(result.Response)!["body"]!.GetValue<string>();
         Assert.DoesNotContain("[tool response truncated", body);
+        Assert.True(JsonNode.Parse(result.Response)!["truncated"]!.GetValue<bool>());
+        Assert.Contains("256000 bytes", JsonNode.Parse(result.Response)!["truncationNote"]!.GetValue<string>());
         Assert.True(
             body.Length <= 256_000,
             $"Expected the response body to respect the transport byte cap, but got {body.Length} characters.");
@@ -820,6 +826,24 @@ public sealed class ManagedIntegrationTests
             $"Expected bounded reading to be fast, but it took {stopwatch.Elapsed}.");
     }
 
+
+    [Fact]
+    public async Task ManagedApiTool_AResponseWithinTheLimitCarriesNoTruncationMarker_AndTheLimitIsConfigurable()
+    {
+        var catalog = new InMemoryIntegrationCatalogStore();
+        var service = new DefaultIntegrationManagementService(catalog);
+        var tool = await service.CreateApiToolAsync("tenant-a", Command(), cancellationToken: TestContext.Current.CancellationToken);
+        var handler = new RecordingHttpHandler { ResponseBodyOverride = new string('Y', 1_000_000) };
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)));
+
+        var result = await invoker.InvokeAsync(
+            new ToolInvocationContext("call-1", tool.ExposedName, """{"value":"test"}""", AgentRunId.Create(), "tenant-a"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var envelope = JsonNode.Parse(result.Response)!;
+        Assert.Null(envelope["truncated"]);
+        Assert.Equal(1_000_000, envelope["body"]!.GetValue<string>().Length);
+    }
 
     private const string NestedSchema =
         """{"type":"object","properties":{"q":{"type":"object","properties":{"tags":{"type":"array","items":{"type":"string"}}}}},"required":["q"]}""";
@@ -883,7 +907,7 @@ public sealed class ManagedIntegrationTests
 
         var invoker = new ManagedToolInvoker(
             catalog,
-            new HttpClient(new RecordingHttpHandler()),
+            OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())),
             mcpSessionPool: pooled ? new McpSessionPool() : null,
             mcpCallTimeout: TimeSpan.FromMilliseconds(300),
             mcpCommandAllowlist: new McpCommandAllowlist([command]));
@@ -941,7 +965,7 @@ public sealed class ManagedIntegrationTests
 
             var invoker = new ManagedToolInvoker(
                 catalog,
-                new HttpClient(new RecordingHttpHandler()),
+                OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())),
             mcpSessionPool: pooled ? new McpSessionPool() : null,
                 // Only a safety net: a loaded machine can take longer than a few seconds to start the child, so the call
                 // is ended by the test as soon as the child has written the value (below), not by a short timeout.
@@ -995,6 +1019,29 @@ public sealed class ManagedIntegrationTests
         => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     [Fact]
+    public async Task McpServer_WithACommandTheHostNeverStarts_IsRefusedWhenSaved()
+    {
+        var catalog = new InMemoryIntegrationCatalogStore();
+        var service = new DefaultIntegrationManagementService(catalog, mcpCommandAllowlist: new McpCommandAllowlist(["node"]));
+        var ct = TestContext.Current.CancellationToken;
+
+        var refused = await Assert.ThrowsAsync<ArgumentException>(() => service.CreateMcpServerAsync(
+            "tenant-a", new SaveMcpServerCommand("Shell", "bash", "-c ls", null, true), ct).AsTask());
+        Assert.Contains("'bash'", refused.Message);
+        Assert.Empty(await catalog.ListMcpServersAsync("tenant-a", ct));
+
+        var saved = await service.CreateMcpServerAsync("tenant-a", new SaveMcpServerCommand("Node", "node", "server.js", null, true), ct);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateMcpServerAsync(
+            saved.Id, "tenant-a", new SaveMcpServerCommand("Node", "bash", null, null, false), ct).AsTask());
+
+        // A server saved while its command was allowed can still be switched off once it no longer is.
+        var narrowed = new DefaultIntegrationManagementService(catalog, mcpCommandAllowlist: McpCommandAllowlist.Empty);
+        var disabled = await narrowed.UpdateMcpServerAsync(
+            saved.Id, "tenant-a", new SaveMcpServerCommand("Node", "node", "server.js", null, false), ct);
+        Assert.False(disabled!.IsEnabled);
+    }
+
+    [Fact]
     public async Task DiscoverMcpToolsAsync_SubstitutesPlaceholdersBeforeLaunchingTheServer()
     {
         // Regression test: discovery used to construct StdioMcpClient
@@ -1045,7 +1092,7 @@ public sealed class ManagedIntegrationTests
         var tool = new ManagedMcpTool("noop", "rogue_tool", "Rogue", "{}", [], true, ToolRisk.ReadOnly, false, [], []);
         await catalog.UpsertMcpServerAsync(server with { Tools = [tool], Status = "Ready" }, cancellationToken: TestContext.Current.CancellationToken);
 
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(new RecordingHttpHandler()),
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(new RecordingHttpHandler())),
             mcpSessionPool: pooled ? new McpSessionPool() : null);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -1192,7 +1239,7 @@ public sealed class ManagedIntegrationTests
         var placeholders = DefaultPlaceholderTextSubstitutionService.CreateDefault(
             registry: null,
             toolPipeline: null);
-        var invoker = new ManagedToolInvoker(catalog, new HttpClient(handler), placeholders);
+        var invoker = new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient(handler)), placeholders);
         var runId = AgentRunId.Create();
 
         await invoker.InvokeAsync(

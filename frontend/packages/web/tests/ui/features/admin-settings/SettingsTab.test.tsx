@@ -32,7 +32,7 @@ function response(body: unknown) {
 
 const noop = () => undefined;
 
-function renderContent(systemSubTab: 'settings' | 'regional' | 'context', onSettingsChange = vi.fn()) {
+function renderContent(systemSubTab: 'settings' | 'regional' | 'context' | 'images', onSettingsChange = vi.fn()) {
   render(
     <LariThemeProvider>
       <AdminPageContent
@@ -87,11 +87,11 @@ describe('regional settings in their own tab of System', () => {
     expect(mocks.apiFetch).not.toHaveBeenCalledWith(expect.stringContaining('presentation-settings'), expect.anything());
   });
 
-  it('offers Settings, Regional, Context and Status as tabs, without Tenants', () => {
+  it('offers Settings, Regional, Context, Images, Plans and Status as tabs, without Tenants', async () => {
     renderContent('settings');
 
-    const labels = screen.getAllByRole('tab').map((tab) => tab.textContent?.trim());
-    expect(labels).toEqual(['Settings', 'Regional', 'Context', 'Status']);
+    const labels = (await screen.findAllByRole('tab')).map((tab) => tab.textContent?.trim());
+    expect(labels).toEqual(['Settings', 'Regional', 'Context', 'Images', 'Plans', 'Status']);
   });
 
   it('shows the regional card on the Regional tab and keeps the settings copy in step after saving', async () => {
@@ -108,7 +108,7 @@ describe('regional settings in their own tab of System', () => {
 
     fireEvent.mouseDown(screen.getByLabelText('Locale'));
     fireEvent.click(await screen.findByText('English (United Kingdom)', { selector: '.ant-select-item-option-content' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save regional settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onSettingsChange).toHaveBeenCalledWith({
       ...settings,
@@ -123,29 +123,49 @@ describe('regional settings in their own tab of System', () => {
     const iconOf = (name: string) => screen.getAllByRole('tab')
       .find((tab) => tab.textContent?.trim().endsWith(name))
       ?.querySelector('.anticon')?.getAttribute('aria-label');
-    const icons = ['Settings', 'Regional', 'Context', 'Status'].map(iconOf);
+    const icons = ['Settings', 'Regional', 'Context', 'Images', 'Plans', 'Status'].map(iconOf);
     expect(icons[0]).toBe('setting');
-    expect(icons[3]).toBe('dashboard');
-    expect(new Set(icons).size).toBe(4);
+    expect(icons[5]).toBe('dashboard');
+    expect(new Set(icons).size).toBe(6);
   });
 
-  it('ends the registration form with a Save that stays off until something changes, and says why', () => {
-    const onSettingsChange = vi.fn();
-    const tab = (value: unknown) => (
-      <LariThemeProvider>
-        <SettingsTab settings={value as never} agents={[]} onSettingsChange={onSettingsChange} onNotice={vi.fn()} onError={vi.fn()} />
-      </LariThemeProvider>
-    );
-    const { rerender } = render(tab(settings));
-
-    expect(screen.getByRole('button', { name: /Save registration settings/ })).toBeDisabled();
-    expect(screen.getByText('No changes to save.')).toBeInTheDocument();
+  it('shows the save bar only after a change, and discards it', () => {
+    const Host = () => {
+      const [value, setValue] = React.useState<any>(settings);
+      return (
+        <LariThemeProvider>
+          <SettingsTab settings={value} agents={[]} onSettingsChange={setValue} onNotice={vi.fn()} onError={vi.fn()} />
+        </LariThemeProvider>
+      );
+    };
+    render(<Host />);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
     fireEvent.click(screen.getByText('Allow new registrations'));
-    expect(onSettingsChange).toHaveBeenCalledWith({ ...settings, selfRegistrationEnabled: true });
-    rerender(tab({ ...settings, selfRegistrationEnabled: true }));
-    expect(screen.getByRole('button', { name: /Save registration settings/ })).toBeEnabled();
-    expect(screen.queryByText('No changes to save.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('keeps Google and GitHub off and locked without a server credential, and names the changed tab in the save bar', () => {
+    const Host = () => {
+      const [value, setValue] = React.useState<any>({ ...settings, googleAuthenticationEnabled: true });
+      return (
+        <LariThemeProvider>
+          <SettingsTab settings={value} agents={[]} onSettingsChange={setValue} onNotice={vi.fn()} onError={vi.fn()} />
+        </LariThemeProvider>
+      );
+    };
+    render(<Host />);
+    for (const name of ['Google', 'GitHub']) {
+      expect(screen.getByRole('switch', { name })).toBeDisabled();
+      expect(screen.getByRole('switch', { name })).not.toBeChecked();
+    }
+    expect(screen.getAllByText('Missing setup on the server')).toHaveLength(2);
+
+    fireEvent.click(screen.getByText('Allow new registrations'));
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('Changed: Settings');
   });
 
   it('does not count a regional change as an edit of the registration form', () => {
@@ -156,7 +176,7 @@ describe('regional settings in their own tab of System', () => {
     );
     const { rerender } = render(tab(settings));
     rerender(tab({ ...settings, presentation: { locale: 'pt-BR', currency: 'BRL', timeZone: 'UTC' } }));
-    expect(screen.getByRole('button', { name: /Save registration settings/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('does not repeat the page title on the Regional tab and explains every field', async () => {
@@ -165,7 +185,7 @@ describe('regional settings in their own tab of System', () => {
 
     expect(await screen.findByText('Display formats')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Regional settings' })).toBeNull();
-    expect(screen.getByText(/Language of dates/)).toBeInTheDocument();
+    expect(screen.getByText(/Dates follow this language everywhere/)).toBeInTheDocument();
     expect(screen.getByText(/Used for amounts that do not name their own currency/)).toBeInTheDocument();
     expect(screen.getByText(/Used to show dates and times/)).toBeInTheDocument();
   });
@@ -205,7 +225,7 @@ describe('default access profiles', () => {
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Default access profiles' }));
     expect(screen.queryByRole('option', { name: /Administrator/ })).toBeNull();
     fireEvent.click(await screen.findByRole('option', { name: 'Support' }));
-    fireEvent.click(screen.getByRole('button', { name: /Save registration settings/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(mocks.apiFetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
     const put = mocks.apiFetch.mock.calls.find(([, init]) => init?.method === 'PUT')!;

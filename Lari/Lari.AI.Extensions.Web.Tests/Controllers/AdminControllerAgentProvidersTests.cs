@@ -3,6 +3,7 @@ using System.Text.Json;
 using Lari.AI.Api.Controllers;
 using Lari.AI.Core.Agents.Ports;
 using Lari.AI.Core.Billing.Ports;
+using Lari.AI.Core.Identity.Auditing;
 using Lari.AI.Core.Identity.Domain;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Integrations.Ports;
@@ -14,8 +15,11 @@ using Lari.AI.Core.Providers.Ports;
 using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Shared.Errors;
 using Lari.AI.Core.Skills.Ports;
+using Lari.AI.Core.Tools.Domain;
 using Lari.AI.Core.Tools.Ports;
+using Lari.AI.Core.Skills.Domain;
 using Lari.AI.Runtime.Agents.Execution.Cli;
+using Lari.AI.Runtime.Agents.Infrastructure.InMemory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -138,18 +142,214 @@ public sealed class AdminControllerAgentProvidersTests
         Assert.Equal("2", controller.Response.Headers["X-Lari-Catalog-Version"].ToString());
     }
 
+    [Fact]
+    public async Task SavingAnAgent_SetsPreActivatedSkills_AndKeepsThemWhenTheMemberIsOmitted()
+    {
+        var skills = new Mock<ISkillCatalog>();
+        skills
+            .Setup(catalog => catalog.ListAsync("tenant-a", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Skill("skill.one"), Skill("skill.two")]);
+        var agents = new InMemoryAgentRegistry();
+        var controller = CreateController(new ListingClient(), agents: agents, skills: skills.Object);
+
+        Assert.IsType<CreatedAtActionResult>(await controller.CreateAgent(
+            Agent(new("skill.one", PreActivated: true), new("skill.two")), CancellationToken.None));
+        var created = Assert.Single(await agents.ListAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal([true, false], created.SkillBindings.Select(binding => binding.PreActivated));
+
+        var kept = Assert.IsType<OkObjectResult>(await controller.UpdateAgent(
+            created.Id.Value, Agent(new("skill.one"), new("skill.two")), CancellationToken.None));
+        var response = JsonSerializer.SerializeToElement(kept.Value);
+        Assert.Equal(
+            [true, false],
+            response.GetProperty("skillBindings").EnumerateArray().Select(binding => binding.GetProperty("preActivated").GetBoolean()));
+
+        Assert.IsType<OkObjectResult>(await controller.UpdateAgent(
+            created.Id.Value, Agent(new("skill.one", PreActivated: false), new("skill.two", PreActivated: true)), CancellationToken.None));
+        var changed = await agents.GetAsync(created.Id, "tenant-a", cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal([false, true], changed!.SkillBindings.Select(binding => binding.PreActivated));
+
+        static SaveAgentRequest Agent(params SaveAgentSkillBindingRequest[] bindings) => new(
+            "Copy", "A copy of a stock agent.", "Help.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], SkillBindings: bindings, DelegationTargetNames: [], KnowledgeBases: [],
+            Tags: [], RagPolicyId: null, MemoryPolicyId: null);
+    }
+
+    private static SkillDefinition Skill(string key)
+        => new() { Key = key, DisplayName = key, Description = key, Instructions = key, TenantId = "tenant-a" };
+
     private static CliExecutionProfile Profile(string id, string tenant, string kind, bool enabled, params CliProviderConnection[] connections)
         => new(id, tenant, kind, "rev-1", enabled, connections);
 
     private static CliProviderConnection Connection(string id, string provider, bool enabled, string model)
         => new(id, provider, "rev-1", enabled, [model]);
 
+    [Fact]
+    public async Task SaveAgent_StoresTheOptInSettings_KeepsThemWhenOmittedAndClearsThem()
+    {
+        var agents = new InMemoryAgentRegistry();
+        var controller = CreateController(new ListingClient(), agents: agents);
+        var plain = new SaveAgentRequest(
+            "Writer", "Writes posts.", "Write.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], KnowledgeBases: [], Tags: [], DelegationTargetNames: []);
+
+        Assert.IsType<CreatedAtActionResult>(await controller.CreateAgent(plain with
+        {
+            TaskBudgetTokens = 50_000,
+            Outcome = new([new("Facts", "Only facts.")], MaxAttempts: 2),
+            AllowSelfDelegation = true,
+            SelfDelegationModels = ["claude-small"],
+            ToolExposureMode = "deferred"
+        }, CancellationToken.None));
+        var created = Assert.Single(await agents.ListAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.IsType<OkObjectResult>(await controller.UpdateAgent(created.Id.Value, plain, CancellationToken.None));
+        var kept = (await agents.GetAsync(created.Id, "tenant-a", cancellationToken: TestContext.Current.CancellationToken))!;
+        Assert.Equal(50_000, kept.TaskBudgetTokens);
+        Assert.Equal(2, kept.Outcome!.MaxAttempts);
+        Assert.True(kept.AllowSelfDelegation);
+        Assert.Equal(["claude-small"], kept.SelfDelegationModels);
+        Assert.Equal(ToolExposureMode.Deferred, kept.ToolExposureMode);
+
+        Assert.IsType<OkObjectResult>(await controller.UpdateAgent(created.Id.Value, plain with
+        {
+            ClearTaskBudget = true,
+            ClearOutcome = true,
+            AllowSelfDelegation = false,
+            ClearToolExposureMode = true
+        }, CancellationToken.None));
+        var cleared = (await agents.GetAsync(created.Id, "tenant-a", cancellationToken: TestContext.Current.CancellationToken))!;
+        Assert.Null(cleared.TaskBudgetTokens);
+        Assert.Null(cleared.Outcome);
+        Assert.False(cleared.AllowSelfDelegation);
+        Assert.Null(cleared.ToolExposureMode);
+
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(plain with { TaskBudgetTokens = 100 }, CancellationToken.None));
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(plain with { ToolExposureMode = "Always" }, CancellationToken.None));
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(plain with { Outcome = new([]) }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SaveAgent_RefusesAReviewOrCopyModelOutsideTheEnabledProvidersAndCatalog()
+    {
+        var controller = CreateController(new ListingClient(new LariModelInfo("claude-test", "Claude")), agents: new InMemoryAgentRegistry());
+        var plain = new SaveAgentRequest(
+            "Writer", "Writes posts.", "Write.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], KnowledgeBases: [], Tags: [], DelegationTargetNames: []);
+        var rubric = new SaveAgentOutcomeRequest([new("Facts", "Only facts.")]);
+
+        foreach (var refused in new[]
+        {
+            plain with { Outcome = rubric with { ChatClientName = "nobody" } },
+            plain with { Outcome = rubric with { ModelId = "unlisted" } },
+            plain with { AllowSelfDelegation = true, SelfDelegationModels = ["unlisted"] }
+        })
+        {
+            Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(refused, CancellationToken.None));
+        }
+
+        Assert.IsType<CreatedAtActionResult>(await controller.CreateAgent(plain with
+        {
+            Outcome = rubric with { ModelId = "claude-test" },
+            SelfDelegationModels = ["claude-test"]
+        }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SaveAgent_RefusesOversizedTextAnUnknownModelAndAnUnknownProfile()
+    {
+        var controller = CreateController(new ListingClient(new LariModelInfo("claude-test", "Claude")), agents: new InMemoryAgentRegistry());
+        var plain = new SaveAgentRequest(
+            "Writer", "Writes posts.", "Write.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], KnowledgeBases: [], Tags: [], DelegationTargetNames: []);
+
+        foreach (var refused in new[]
+        {
+            plain with { Name = new string('n', AgentInputLimits.MaxNameLength + 1) },
+            plain with { Description = new string('d', AgentInputLimits.MaxDescriptionLength + 1) },
+            plain with { SystemPrompt = new string('p', AgentInputLimits.MaxSystemPromptLength + 1) },
+            plain with { MaxOutputTokens = AgentInputLimits.MaxOutputTokens + 1 },
+            plain with { MaxToolCalls = AgentInputLimits.MaxToolCalls + 1 },
+            plain with { ModelId = "modelo-que-nao-existe" },
+            plain with { RequiredProfiles = ["no-such-profile"] }
+        })
+        {
+            Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(refused, CancellationToken.None));
+        }
+
+        Assert.IsType<CreatedAtActionResult>(await controller.CreateAgent(plain with { MaxToolCalls = 5 }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AgentChanges_AreAuditedWithTheChangedFieldsAndNoValues()
+    {
+        var entries = new List<SecurityAuditEntry>();
+        var audit = new Mock<ISecurityAuditStore>();
+        audit.Setup(store => store.RecordAsync(It.IsAny<SecurityAuditEntry>(), It.IsAny<CancellationToken>()))
+            .Callback<SecurityAuditEntry, CancellationToken>((entry, _) => entries.Add(entry));
+        var agents = new InMemoryAgentRegistry();
+        var controller = CreateController(new ListingClient(), agents: agents, audit: audit.Object);
+        var plain = new SaveAgentRequest(
+            "Writer", "Writes posts.", "Write.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], KnowledgeBases: [], Tags: [], DelegationTargetNames: []);
+
+        await controller.CreateAgent(plain, CancellationToken.None);
+        var created = Assert.Single(await agents.ListAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken));
+        await controller.UpdateAgent(created.Id.Value, plain with { SystemPrompt = "Secret plan.", IsEnabled = false }, CancellationToken.None);
+        await controller.DeleteAgent(created.Id.Value, CancellationToken.None);
+
+        Assert.Equal(
+            [SecurityAuditAction.AgentCreated, SecurityAuditAction.AgentUpdated, SecurityAuditAction.AgentDeleted],
+            entries.Select(entry => entry.Action));
+        Assert.Contains("systemPrompt", entries[1].Detail);
+        Assert.Contains("isEnabled", entries[1].Detail);
+        Assert.DoesNotContain("Secret plan", entries[1].Detail);
+        Assert.All(entries, entry => Assert.Equal("Writer", entry.Identifier));
+    }
+
+    [Fact]
+    public async Task SaveAgent_RefusesAnUnknownRoleAndALimitOutOfRange_AndAnEarlierVersionCanBeRestored()
+    {
+        var agents = new InMemoryAgentRegistry();
+        var controller = CreateController(new ListingClient(), agents: agents);
+        var plain = new SaveAgentRequest(
+            "Writer", "Writes posts.", "First.", "anthropic", "claude-test",
+            Temperature: null, TopP: null, TopK: null, MaxOutputTokens: null, IsEnabled: true,
+            ToolNames: [], KnowledgeBases: [], Tags: [], DelegationTargetNames: []);
+
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(plain with { RequiredRoles = ["Nobody"] }, CancellationToken.None));
+        Assert.IsType<BadRequestObjectResult>(await controller.CreateAgent(plain with { MaxRunSeconds = 1 }, CancellationToken.None));
+
+        await controller.CreateAgent(plain with { MaxRunSeconds = 60 }, CancellationToken.None);
+        var first = Assert.Single(await agents.ListAsync("tenant-a", cancellationToken: TestContext.Current.CancellationToken));
+        await controller.UpdateAgent(first.Id.Value, plain with { SystemPrompt = "Second.", ClearMaxRunSeconds = true }, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(await controller.RestoreAgentVersion(first.Id.Value, first.VersionId.Value, CancellationToken.None));
+
+        var versions = await agents.ListVersionsAsync(first.Id, "tenant-a", TestContext.Current.CancellationToken);
+        Assert.Equal(3, versions.Count);
+        Assert.Equal("First.", versions[0].SystemPrompt);
+        Assert.Equal(60, versions[0].MaxRunSeconds);
+        Assert.NotEqual(first.VersionId, versions[0].VersionId);
+    }
+
     private static AdminController CreateController(
         IChatClient client,
         CliExecutionCatalog? cliCatalog = null,
-        Mock<IChatClientProvider>? chatClients = null)
+        Mock<IChatClientProvider>? chatClients = null,
+        IAgentRegistry? agents = null,
+        ISkillCatalog? skills = null,
+        ISecurityAuditStore? audit = null)
     {
         var enablement = new Mock<IModuleEnablementStore>();
+        enablement
+            .Setup(store => store.GetAsync("tenant-a", "anthropic", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ModuleEnablementRecord("tenant-a", "anthropic", true, DateTimeOffset.UtcNow, "test"));
         enablement
             .Setup(store => store.ListAsync("tenant-a", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new ModuleEnablementRecord("tenant-a", "anthropic", true, DateTimeOffset.UtcNow, "test")]);
@@ -169,7 +369,7 @@ public sealed class AdminControllerAgentProvidersTests
         var controller = new AdminController(
             Mock.Of<ISystemSettingsStore>(),
             Mock.Of<IUserAccessStore>(),
-            Mock.Of<IAgentRegistry>(),
+            agents ?? Mock.Of<IAgentRegistry>(),
             Mock.Of<IToolRegistry>(),
             Mock.Of<IBudgetStore>(),
             Mock.Of<IRagCatalogStore>(),
@@ -179,14 +379,14 @@ public sealed class AdminControllerAgentProvidersTests
             new ConfigurationBuilder().Build(),
             Mock.Of<IMemoryPolicyStore>(),
             Mock.Of<IMemoryAuditStore>(),
-            Mock.Of<ISecurityAuditStore>(),
+            audit ?? Mock.Of<ISecurityAuditStore>(),
             Mock.Of<IUsageAnalyticsService>(),
             Mock.Of<IBudgetProgressService>(),
             enablement.Object,
             Mock.Of<IRagPolicyStore>(),
             Mock.Of<IMemoryPolicyTemplateStore>(),
             Mock.Of<IMemoryRankingPolicyStore>(),
-            Mock.Of<ISkillCatalog>());
+            skills ?? Mock.Of<ISkillCatalog>());
         var identity = new ClaimsIdentity([new Claim(LariClaimTypes.TenantId, "tenant-a")], "test");
         var services = new ServiceCollection();
         if (cliCatalog is not null)

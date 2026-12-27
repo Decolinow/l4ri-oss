@@ -133,6 +133,14 @@ public sealed class PostgresCliApprovalStore : PostgresStoreBase, ICliApprovalSt
     }
 
     /// <inheritdoc />
+    public async ValueTask<CliApprovalRecord?> GetAsync(Guid id, string tenantId, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        return await QueryOne(connection, $"SELECT {Columns} FROM lari_cli_approvals WHERE id = @id AND tenant_id = @tenant",
+            cancellationToken, ("id", id), ("tenant", tenantId));
+    }
+
+    /// <inheritdoc />
     /// <remarks>Newest first, at most 1000 records. A record whose state is still <c>Pending</c> or <c>Approved</c> but whose expiry has passed is reported as <c>Expired</c>.</remarks>
     public async ValueTask<IReadOnlyList<CliApprovalRecord>> ListAsync(string tenantId, string? userId, CancellationToken cancellationToken)
     {

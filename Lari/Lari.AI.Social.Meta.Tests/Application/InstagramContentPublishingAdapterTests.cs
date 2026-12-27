@@ -16,6 +16,7 @@ public sealed class InstagramContentPublishingAdapterTests
         public string? ReceivedMediaUrl { get; private set; }
         public bool ReceivedIsVideo { get; private set; }
         public string? ReceivedCoverUrl { get; private set; }
+        public IReadOnlyList<InstagramMediaItem>? ReceivedMedia { get; private set; }
 
         public Task<PublishResult> PublishAsync(PublishableContent content, string mediaUrl, bool isVideo, string idempotencyKey, string? coverUrl, CancellationToken cancellationToken)
         {
@@ -23,6 +24,20 @@ public sealed class InstagramContentPublishingAdapterTests
             ReceivedMediaUrl = mediaUrl;
             ReceivedIsVideo = isVideo;
             ReceivedCoverUrl = coverUrl;
+            return Task.FromResult(PublishResult.Success("17900000000000001"));
+        }
+
+        public Task<PublishResult> PublishAsync(PublishableContent content, IReadOnlyList<InstagramMediaItem> media, string idempotencyKey, string? coverUrl, CancellationToken cancellationToken)
+        {
+            ReceivedMedia = media;
+            ReceivedCoverUrl = coverUrl;
+            if (media.Count == 1)
+            {
+                ReceivedMediaUrl = media[0].PublicUrl;
+                ReceivedIsVideo = media[0].IsVideo;
+            }
+
+            WasCalled = true;
             return Task.FromResult(PublishResult.Success("17900000000000001"));
         }
     }
@@ -121,6 +136,22 @@ public sealed class InstagramContentPublishingAdapterTests
     }
 
     [Fact]
+    public async Task PublishAsync_WhenImageIsPng_ReturnsInvalidAssetWithoutCallingClient()
+    {
+        var client = new FakeInstagramClient();
+        var storage = new FakeObjectStorage { PublicUrlToReturn = "https://cdn.example/image-1.png" };
+        await storage.PutAsync(new StoredObject("image-1", [1, 2, 3], "image/png", 3), CancellationToken.None);
+        var adapter = new InstagramContentPublishingAdapter(client, new RecordingStorageUsageResolver(("tenant-a", storage)));
+        var content = new PublishableContent("instagram", "Caption", ["image-1"], TenantId: "tenant-a", IdempotencyKey: "k1");
+
+        var result = await adapter.PublishAsync(content, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("invalid_asset", result.ErrorCode);
+        Assert.False(client.WasCalled);
+    }
+
+    [Fact]
     public async Task PublishAsync_WhenStorageCannotProducePublicUrl_ReturnsPublicUrlUnsupportedWithoutCallingClient()
     {
         var client = new FakeInstagramClient();
@@ -152,6 +183,45 @@ public sealed class InstagramContentPublishingAdapterTests
         Assert.True(client.WasCalled);
         Assert.Equal("https://cdn.example/image-1.jpg", client.ReceivedMediaUrl);
         Assert.False(client.ReceivedIsVideo);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WithCarousel_ResolvesEveryOrderedAssetAndPassesMediaTypesToClient()
+    {
+        var client = new FakeInstagramClient();
+        var storage = new FakeObjectStorage();
+        foreach (var (key, contentType) in new[] { ("look-1", "image/jpeg"), ("look-2", "video/mp4"), ("look-3", "image/jpeg") })
+        {
+            storage.PublicUrlOverrides[key] = $"https://cdn.example/{key}";
+            await storage.PutAsync(new StoredObject(key, [1, 2, 3], contentType, 3), CancellationToken.None);
+        }
+
+        var adapter = new InstagramContentPublishingAdapter(client, new RecordingStorageUsageResolver(("tenant-a", storage)));
+        var content = new PublishableContent("instagram", "Three ways to style it", ["look-1", "look-2", "look-3"], TenantId: "tenant-a", IdempotencyKey: "k1");
+
+        var result = await adapter.PublishAsync(content, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(
+            [new InstagramMediaItem("https://cdn.example/look-1", false), new InstagramMediaItem("https://cdn.example/look-2", true), new InstagramMediaItem("https://cdn.example/look-3", false)],
+            client.ReceivedMedia);
+        Assert.Null(client.ReceivedCoverUrl);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WithCarouselMissingOneAsset_FailsWithoutCallingClient()
+    {
+        var client = new FakeInstagramClient();
+        var storage = new FakeObjectStorage { PublicUrlToReturn = "https://cdn.example/look-1.jpg" };
+        await storage.PutAsync(new StoredObject("look-1", [1, 2, 3], "image/jpeg", 3), CancellationToken.None);
+        var adapter = new InstagramContentPublishingAdapter(client, new RecordingStorageUsageResolver(("tenant-a", storage)));
+        var content = new PublishableContent("instagram", "Caption", ["look-1", "missing-look"], TenantId: "tenant-a", IdempotencyKey: "k1");
+
+        var result = await adapter.PublishAsync(content, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("asset_not_found", result.ErrorCode);
+        Assert.False(client.WasCalled);
     }
 
     [Fact]

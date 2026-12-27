@@ -36,7 +36,7 @@ public static class RunFailureReasons
     {
         Lari.AI.Core.Modules.Domain.ModuleNotConfiguredException => ProviderNotConfigured,
         LariException { Category: LariErrorCategory.BudgetExceeded } => BudgetExceeded,
-        LariException { Category: LariErrorCategory.ModelUnavailable or LariErrorCategory.RateLimited or LariErrorCategory.ProviderError or LariErrorCategory.ProviderQuotaExceeded } => ProviderError,
+        LariException { Category: LariErrorCategory.ModelUnavailable or LariErrorCategory.RateLimited or LariErrorCategory.ProviderError or LariErrorCategory.ProviderQuotaExceeded or LariErrorCategory.ContentFiltered } => ProviderError,
         LariException { Category: LariErrorCategory.ToolFailed or LariErrorCategory.McpUnavailable } => ToolError,
         LariException { Category: LariErrorCategory.ToolTimedOut } => Timeout,
         _ => Other,
@@ -73,10 +73,16 @@ public static class RunFailureReasons
         {
             "provider_not_configured" => ProviderNotConfigured,
             "timed_out" => Timeout,
-            "empty_model_response" => ProviderError,
+            "empty_model_response" or "output_limit_reached" => ProviderError,
             _ => Other,
         };
     }
+
+    /// <summary>The structured cause of a failed run for which no exception is at hand: the stable reason code of its event data.</summary>
+    internal static AgentRunError ErrorOf(object? data)
+        => ReasonCodeOf(data) is { Length: > 0 } reason
+            ? new AgentRunError(reason, Retryable: reason == "empty_model_response")
+            : new AgentRunError(nameof(LariErrorCategory.InternalError), Retryable: false);
 
     private static string? ReasonCodeOf(object? data)
         => data?.GetType().GetProperty("reason")?.GetValue(data) as string;

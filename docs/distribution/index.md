@@ -23,7 +23,7 @@ Capability placement is separate from multi-node agent-run orchestration. Remote
 
 | Capability id | Worker handler (module plane) | Operations | Control-plane client | Control-plane queries |
 | --- | --- | --- | --- | --- |
-| `retrieval` | `RetrievalInvocationHandler(IRagService)` | `search`, `ingest` | `RemoteRagServiceFactory` / `RemoteRagService` (`IRagServiceFactory`) | `resolve-rag-policy` (parameter `policyId`), `list-enabled-collections` (`RetrievalControlPlaneQueryHandler`) |
+| `retrieval` | `RetrievalInvocationHandler(IRagServiceFactory, IVectorStore, IRetrievalCollectionResolver, RetrievalUsageCollector)` | `search`, `ingest` | `RemoteRagServiceFactory` / `RemoteRagService` (`IRagServiceFactory`) | `resolve-rag-policy` (parameter `policyId`), `list-enabled-collections` (`RetrievalControlPlaneQueryHandler`) |
 | `memory` | `MemoryRankInvocationHandler(IMemoryResultRanker)` | `rank` | `RemoteMemoryResultRanker` | `resolve-memory-policy` (optional parameter `agentId`; `MemoryControlPlaneQueryHandler`) |
 
 Both handlers reject streaming invocation (`NotSupportedException`) and answer an unknown operation or query with `invalid_request`. A handler failure is returned as `retrieval-handler-error` or `memory-handler-error`. Payloads carry a schema version (currently 1).
@@ -56,16 +56,32 @@ Each worker registers the transport, then adds one or more invocation handlers f
 builder.Services.AddDistributionModuleWorker(builder.Configuration);
 
 var app = builder.Build();
+var worker = app.Services.GetRequiredService<ModuleWorkerOptions>();
+var usage = new RetrievalUsageCollector();
 app.Services.GetRequiredService<IModuleInvocationHandlerRegistry>()
-    .Register(new RetrievalInvocationHandler(ragService));
+    .Register(new RetrievalInvocationHandler(
+        new DefaultRagServiceFactory(embeddingGenerator, embeddingGeneratorProvider, usage),
+        vectorStore,
+        new ControlPlaneRetrievalCollectionResolver(
+            app.Services.GetRequiredService<IControlPlaneQueryClient>(),
+            app.Services.GetRequiredService<ITenantClaimSigner>(),
+            worker.TargetName,
+            worker.ServiceToken),
+        usage));
 app.MapDistributionModuleWorker();
 ```
 
 Configure the `Modules:distribution-control-plane` descriptor with the control-plane endpoint, capability, target name and authentication material. Host startup validates these (`ValidateOnStart`): `Endpoint`, `Capability`, `TargetName` and a `ServiceToken` of at least `MinServiceTokenLength` characters are required, and a failure names the missing key, never the token. A Retrieval worker may connect to Qdrant or another vector index that serves queries; it should not receive the control plane's database connection string. A Memory worker receives the policy query it needs and returns a ranked result.
 
+### Retrieval collections and usage
+
+A retrieval worker's vector index is shared by tenants and the tenant claim does not cover the payload, so the worker checks every `search` and `ingest` call: the collection name must be the vector store name of a collection of the request's tenant. `ControlPlaneRetrievalCollectionResolver` asks the control plane with `list-enabled-collections` on each call, so the control plane must register `RetrievalControlPlaneQueryHandler` with its collection catalog and the worker must be able to reach it. Any other name, including another tenant's, is answered with `retrieval-collection-not-found`, and a failed query fails the call. Vector collections that are not in the RAG catalog, such as long-term memory collections, are therefore refused.
+
+`RemoteRagService` sends the collection's embedding module and model with each call; when the caller names none, the worker takes them from the catalog record. For a module to be honoured, give the worker's factory an `IEmbeddingGeneratorProvider`. The worker keeps no usage ledger: it returns the embedding calls in the response, also when the call failed after them, and `RemoteRagService` records them on the control plane's `IEmbeddingUsageTracker` (pass it to `RemoteRagServiceFactory`), where prices and budgets apply. A call whose response never arrives is not recorded. Upgrade the control plane and the workers together.
+
 ## Transport and security
 
-The gRPC transport carries unary and streaming `InvokeModule` calls and read-only `QueryControlPlane` requests. Every request uses an HMAC-SHA256 tenant claim signed with the target's `ServiceToken`, including when `AuthMode` is `Mtls`; configure the same token (at least 32 characters) on the control plane and worker, and use a different token per target. The claim signs tenant, capability, operation, target name, expiry and nonce (`TenantClaim.TargetName`, proto field `DistTenantClaim.target_name`), so it is bound to one target even when two targets share a token: the control plane signs an invocation claim with the target's name, and a worker signs its query claims with its own `TargetName` (`ITenantClaimSigner.Sign(tenantId, capability, operation, targetName, serviceToken)`). The worker checks the signed tenant/capability/operation against the request and requires the claim to name its own target and capability; the control plane checks that the claim names the target in the request, that the target is registered and that the tenant is bound to it. A claim without a target name (from an older peer) is rejected with `Unauthenticated` and there is no compatibility mode: upgrade the control plane and every worker together.
+The gRPC transport carries unary and streaming `InvokeModule` calls and read-only `QueryControlPlane` requests. Every request uses an HMAC-SHA256 tenant claim signed with the target's `ServiceToken`, including when `AuthMode` is `Mtls`; configure the same token (at least 32 characters) on the control plane and worker, and use a different token per target. The claim signs tenant, capability, operation, target name, expiry and nonce (`TenantClaim.TargetName`, proto field `DistTenantClaim.target_name`), so it is bound to one target even when two targets share a token: the control plane signs an invocation claim with the target's name, and a worker signs its query claims with its own `TargetName` (`ITenantClaimSigner.Sign(tenantId, capability, operation, targetName, serviceToken)`). The worker checks the signed tenant/capability/operation against the request and requires the claim to name its own target and capability; the control plane checks that the claim names the target in the request, that the target is registered and that the tenant is routed to it (bound to it, or without a usable binding when it is the default target). A claim without a target name (from an older peer) is rejected with `Unauthenticated` and there is no compatibility mode: upgrade the control plane and every worker together.
 
 The default claim lifetime is 30 seconds. A claim is accepted once: after the signature and expiry checks, `ITenantClaimSigner.VerifyAsync` registers the nonce in an `IClaimReplayStore` under the scope `{targetName}` (so the same nonce for two targets does not collide) and rejects a second presentation with `Unauthenticated`. Registration is atomic, so of N concurrent presentations exactly one is admitted. The registration is kept until the claim's expiry plus `ClaimClockSkewSeconds` (default 5), so the store stays bounded by the call rate times the claim lifetime. An expired claim is rejected by the expiry check before it reaches the store. A badly signed claim never consumes a nonce.
 
@@ -92,7 +108,8 @@ Worker and transport options (`Modules:distribution-control-plane` and `Modules:
 | `...:ServiceToken` | none | Required HMAC key for tenant claims in both auth modes, at least `MinServiceTokenLength` characters (checked at startup); use a unique secret per target and keep it in a secret store. |
 | `...:CallTimeoutSeconds` | 30 | Deadline of one call. |
 | `Modules:distribution-grpc:Enabled` | true | Disables the gRPC services when false. |
-| `...:MaxReceiveMessageSize`, `...:MaxSendMessageSize` | 4 MiB | Transport message limits. |
+| `...:LoadBalancing` | `none` | `round-robin` gives every address the endpoint name resolves to its own connection and takes turns between them, for calls in both directions. The name must resolve to each replica (a Kubernetes headless service, `clusterIP: None`); behind a normal service there is one address and nothing changes. Names are resolved again every 30 seconds. |
+| `...:MaxReceiveMessageSize`, `...:MaxSendMessageSize` | 4 MiB | Transport message limits. They apply to the server and to the outbound control-plane client (answers it reads, requests it sends), so a larger result needs the same value on both sides. |
 | `...:RequireClientCertificate` | false | Enforce mTLS on the server. |
 | `...:AllowedClientCertificateThumbprints` | empty | Comma-separated thumbprints; empty fails closed when a certificate is required. |
 | `...:TrustedProxyAddresses` | empty | Comma-separated IP addresses or CIDR ranges of proxies allowed to forward `x-forwarded-client-cert`; empty ignores the header. |

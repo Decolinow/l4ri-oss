@@ -1,0 +1,73 @@
+.voice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.voice-mic[aria-pressed='true'] {
+  outline: 2px solid currentColor;
+}
+
+.voice-recording,
+.voice-draft__row,
+.voice-listen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-recording,
+.voice-draft {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.voice-status,
+.voice-note {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+.voice-status:empty {
+  margin: 0;
+}
+
+.voice-listen {
+  margin-top: 6px;
+}
+
+.voice-listen__status {
+  font-size: 12px;
+}
+
+.voice-audio {
+  display: block;
+  width: min(100%, 320px);
+  margin-top: 4px;
+}
+
+.voice-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .voice-button,
+  .voice-mic {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

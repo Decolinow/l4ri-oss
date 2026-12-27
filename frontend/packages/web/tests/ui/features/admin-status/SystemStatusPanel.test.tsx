@@ -402,8 +402,8 @@ describe('SystemStatusPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Configure/i }));
     await screen.findByText('Configure Amazon S3');
 
-    expect(await screen.findByText(/managed by the host operator in server configuration/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Set tenant-specific parameter values/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/managed by the server operator in server configuration/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Set organization-specific parameter values/i)).not.toBeInTheDocument();
     // A host-managed value is read-only text, not an input that looks editable; a secret is never shown.
     const bucket = await screen.findByLabelText('Bucket');
     const secret = await screen.findByLabelText('Secret Access Key');
@@ -714,6 +714,54 @@ describe('SystemStatusPanel', () => {
       const puts = calls.filter((call) => call.method === 'PUT');
       expect(puts.find((call) => call.url.endsWith('/parameters/Model'))?.body).toEqual({ value: 'claude-haiku-x' });
       expect(puts.find((call) => call.url.endsWith('/parameters/PromptCaching'))?.body).toEqual({ value: 'true' });
+    });
+
+    it('asks for the models of the kind a media model field names', async () => {
+      const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+      const mediaParameters = {
+        name: 'openai-media',
+        displayName: 'OpenAI media',
+        parameters: [
+          {
+            name: 'Model', displayName: 'Default model', description: null, isRequired: false,
+            isSecret: false, defaultValue: null, value: null, updatedAt: null, updatedBy: null, isHostPinned: false,
+            type: 'enum', optionsSource: 'model-catalog', allowCustomValue: true,
+          },
+          {
+            name: 'ImageModel', displayName: 'Image model', description: null, isRequired: false,
+            isSecret: false, defaultValue: null, value: null, updatedAt: null, updatedBy: null, isHostPinned: false,
+            type: 'enum', optionsSource: 'model-catalog', modelKind: 'image', allowCustomValue: true,
+          },
+        ],
+      };
+      const base = mockFetch((method, url, body) => calls.push({ method, url, body }), mediaParameters);
+      global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if ((init?.method || 'GET') === 'GET' && url.includes('/model-options')) {
+          calls.push({ method: 'GET', url });
+          return jsonResponse(url.includes('kind=image')
+            ? { module: 'openai-media', available: true, error: null, models: [{ id: 'image-x', name: 'Image X' }] }
+            : { module: 'openai-media', available: true, error: null, models: [{ id: 'chat-x', name: 'Chat X' }] });
+        }
+        return base(input, init);
+      }) as unknown as typeof fetch;
+
+      render(
+        <AuthProvider>
+          <SystemStatusPanel view="modules" {...baseProps} onError={() => undefined} />
+        </AuthProvider>
+      );
+
+      await screen.findByText('OpenRouter');
+      fireEvent.click(screen.getByRole('button', { name: /Configure/i }));
+      const image = await screen.findByRole('combobox', { name: 'Image model' });
+      await waitFor(() => expect(calls.filter((call) => call.url.includes('/model-options')).map((call) => call.url.replace(/^.*\/modules/, '/modules')).sort())
+        .toEqual(['/modules/openrouter/model-options', '/modules/openrouter/model-options?kind=image']));
+
+      await waitFor(() => expect(image).not.toBeDisabled());
+      fireEvent.mouseDown(image);
+      await screen.findByRole('option', { name: 'Image X (image-x)' });
+      expect(screen.queryByRole('option', { name: 'Chat X (chat-x)' })).not.toBeInTheDocument();
     });
 
     it('degrades to free text with a hint when the provider has no catalog yet', async () => {

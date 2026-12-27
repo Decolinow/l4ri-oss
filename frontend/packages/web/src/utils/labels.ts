@@ -1,3 +1,4 @@
+import { msg, t } from '../i18n';
 export type LariStatusTone = 'success' | 'info' | 'warning' | 'error' | 'neutral';
 
 /** Words that stay upper case wherever they appear in a humanized identifier. */
@@ -79,25 +80,25 @@ export function statusTone(value: string): LariStatusTone {
  * Keys are the values the API stores; a value that is not listed falls back to `humanize`.
  */
 export const TOOL_RISK_LABELS: Readonly<Record<string, string>> = {
-  ReadOnly: 'Read only',
-  Write: 'Writes data',
-  Destructive: 'Destructive',
-  Privileged: 'Privileged',
+  ReadOnly: msg('Read only'),
+  Write: msg('Writes data'),
+  Destructive: msg('Destructive'),
+  Privileged: msg('Privileged'),
 };
 
 /** A longer line for a select option: what the level means. */
 export const TOOL_RISK_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  ReadOnly: 'Read only (safe, changes nothing)',
-  Write: 'Writes data (has side effects)',
-  Destructive: 'Destructive (deletes or cannot be undone)',
-  Privileged: 'Privileged (administrative or sensitive)',
+  ReadOnly: msg('Read only (safe, changes nothing)'),
+  Write: msg('Writes data (has side effects)'),
+  Destructive: msg('Destructive (deletes or cannot be undone)'),
+  Privileged: msg('Privileged (administrative or sensitive)'),
 };
 
 export function toolRiskLabel(risk: string | null | undefined): string {
-  if (!risk) return 'Unknown';
-  return TOOL_RISK_LABELS[risk] ?? humanize(risk);
+  if (!risk) return t('Unknown');
+  return t(TOOL_RISK_LABELS[risk] ?? humanize(risk));
 }
 
 export function toolRiskDescription(risk: string): string {
-  return TOOL_RISK_DESCRIPTIONS[risk] ?? humanize(risk);
+  return t(TOOL_RISK_DESCRIPTIONS[risk] ?? humanize(risk));
 }

@@ -14,6 +14,25 @@ internal static class GoogleMediaErrors
     internal static LariException Operation(LariErrorCategory category, string message)
         => new(category, message);
 
+    /// <summary>The provider's content filter removed the result: a refusal for content, not a malformed answer.</summary>
+    internal static LariException ContentFiltered(string product, string? filteredCount, string? reasons)
+        => new(
+            LariErrorCategory.ContentFiltered,
+            $"{product} filtered the result for its content policy (filtered count {filteredCount ?? "unknown"}{(string.IsNullOrWhiteSpace(reasons) ? string.Empty : $", reasons {Bounded(reasons)}")}).");
+
+    /// <summary>True when the provider reports that it filtered at least one result.</summary>
+    internal static bool WasFiltered(string? filteredCount)
+        => int.TryParse(filteredCount, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var count) && count > 0;
+
+    /// <summary>Reads an answer as text without holding more than <paramref name="maxBytes"/>; a larger one throws <see cref="InvalidDataException"/>.</summary>
+    internal static async Task<string> ReadPayloadAsync(
+        HttpContent content, long maxBytes, string product, CancellationToken cancellationToken)
+    {
+        var bytes = await Lari.AI.Core.Shared.Http.BoundedBodyReader.TryReadAsync(content, maxBytes, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException($"The {product} answer is larger than the limit of {maxBytes} bytes.");
+        return System.Text.Encoding.UTF8.GetString(bytes);
+    }
+
     internal static string Bounded(string payload)
         => string.IsNullOrWhiteSpace(payload) ? "provider returned no details" : payload[..Math.Min(payload.Length, 500)];
 

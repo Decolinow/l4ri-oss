@@ -5,13 +5,18 @@ namespace Lari.AI.Runtime.Memory.Ranking;
 
 /// <summary>
 /// Ranks the best score of each memory across the tiers, then boosts it by how important and how recent the memory is:
-/// <c>score * (1 + boost)</c>, clamped to 1, where <c>boost = importance * ImportanceWeight + recency * (1 - ImportanceWeight)</c>.
+/// <c>score * (1 + boost)</c>, kept below 1 by a smooth bend, where <c>boost = importance * ImportanceWeight + recency * (1 - ImportanceWeight)</c>.
 /// <c>ImportanceWeight</c> (0 to 1) is therefore the share of the boost that comes from importance, the rest coming from recency
 /// (a half-life of <c>RecencyHalfLifeHours</c>): 0 means recency only, 1 means importance only. With both a weight and a half-life
-/// at 0 the score is left as it is. Importance is on the scale 1 to 5, normalised as <c>(importance - 1) / 4</c>.
+/// at 0 the score is left as it is. Importance is on the scale 1 to 5, normalised as <c>(importance - 1) / 4</c>. A boosted score up to
+/// <see cref="SoftCeilingStart"/> is used as it is; above it the score bends towards 1 without reaching it, so two strongly boosted
+/// memories keep their order instead of both saturating at 1.
 /// </summary>
 public sealed class RecencyImportanceRanker : IMemoryResultRanker
 {
+    /// <summary>The boosted score above which the score bends towards 1.</summary>
+    public const double SoftCeilingStart = 0.9;
+
     /// <inheritdoc />
     public MemoryRankingStrategyKind Strategy => MemoryRankingStrategyKind.RecencyImportance;
 
@@ -76,6 +81,21 @@ public sealed class RecencyImportanceRanker : IMemoryResultRanker
         // so a score already close to 1.0 combined with a large boost could exceed
         // 1.0 — breaking the normalized-score contract other rankers/consumers
         // (e.g. MinScore cutoffs, HybridScoringDefaults-weighted sums) assume.
-        return Math.Clamp(result.Score * (1 + combinedBoost), 0, 1);
+        return BendBelowOne(result.Score * (1 + combinedBoost));
+    }
+
+    /// <summary>
+    /// The value up to <see cref="SoftCeilingStart"/>, then an exponential approach to 1: strictly increasing, continuous at the
+    /// start and always below 1. A hard clamp gave every strongly boosted memory the same score 1 and lost their order.
+    /// </summary>
+    internal static double BendBelowOne(double boosted)
+    {
+        if (boosted <= SoftCeilingStart)
+        {
+            return Math.Max(0, boosted);
+        }
+
+        var room = 1 - SoftCeilingStart;
+        return SoftCeilingStart + (room * (1 - Math.Exp(-(boosted - SoftCeilingStart) / room)));
     }
 }

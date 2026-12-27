@@ -37,6 +37,7 @@ public sealed class PostgresRunSearchTests
             SessionId = "s",
             Provider = "p",
             Model = "m",
+            BrandId = "b",
             IncludeChildren = false
         });
 
@@ -44,7 +45,7 @@ public sealed class PostgresRunSearchTests
                  {
                      "data->>'UserId' = @owner", "data->'AgentId'->>'Value' = @agent", "data->>'AgentName' = @agentName", "state = ANY(@states)",
                      "created_at >= @from", "created_at < @to", "data->>'InputPreview' ILIKE @text ESCAPE '\\'", "data->>'SessionId' = @session",
-                     "data->>'ResolvedChatClientName' = @provider", "data->>'ResolvedModelId' = @model", "data->>'ParentRunId' IS NULL"
+                     "data->>'ResolvedChatClientName' = @provider", "data->>'ResolvedModelId' = @model", "data->>'BrandId' = @brand", "data->>'ParentRunId' IS NULL"
                  })
         {
             Assert.Contains(expected, where);
@@ -161,6 +162,19 @@ public sealed class PostgresRunSearchTests
         Assert.Contains("sum((data->>'Cost')::numeric)", sql);
         Assert.Contains("bool_or(COALESCE((data->>'IsEstimated')::boolean, false))", sql);
         Assert.EndsWith("GROUP BY 1, 2", sql);
+    }
+
+    [Fact]
+    public void TheLedgerBrandSumIsTheTenantSumNarrowedToTheBrand()
+    {
+        var tenantSum = Lari.AI.Persistence.PostgreSql.Billing.PostgresEmbeddingUsageStore.SumSql;
+        var brandSum = Lari.AI.Persistence.PostgreSql.Billing.PostgresEmbeddingUsageStore.SumByBrandSql;
+
+        Assert.Contains("data->>'BrandId' = @brand", brandSum);
+        Assert.DoesNotContain("@brand", tenantSum);
+        Assert.Equal(tenantSum, brandSum.Replace(" AND data->>'BrandId' = @brand", string.Empty));
+        Assert.Contains("(data->>'Purpose')::int <> @generationUnpriced", brandSum);
+        Assert.EndsWith("GROUP BY 1, 2, 3", brandSum);
     }
 
     [Fact]

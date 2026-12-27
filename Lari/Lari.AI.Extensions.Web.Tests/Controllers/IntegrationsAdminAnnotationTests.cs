@@ -1,3 +1,4 @@
+using Lari.AI.Runtime.Security;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -25,7 +26,7 @@ public sealed class IntegrationsAdminAnnotationTests
     {
         var catalog = new InMemoryIntegrationCatalogStore();
         var management = new DefaultIntegrationManagementService(catalog);
-        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, new HttpClient()))
+        var controller = new IntegrationsAdminController(catalog, management, new ManagedToolInvoker(catalog, OutboundHttpClients.FromUnguarded(new HttpClient())))
         {
             ControllerContext = new ControllerContext
             {

@@ -89,9 +89,9 @@ API probes. Liveness never depends on dependencies, and readiness runs only the
 health checks tagged `ready`. The host registers only an always-healthy `self`
 check by default, so the new readiness probe behaves like the old one until a
 host adds dependency checks. To restore the old probes, set the path of each API
-probe to `/api/lari/status`; that route returns the `ILariStatusService` report
-with HTTP 200 when the status call succeeds and does not evaluate registered
-ASP.NET health checks. The generic `/health` routes are described in the
+probe to `/api/lari/status`; without a credential that route answers HTTP 200
+with `{"status":"up"}`, which only shows that the process serves requests, and
+does not evaluate registered ASP.NET health checks. The generic `/health` routes are described in the
 [host API guide](../../docs/web/host-api.md).
 Local file storage is mounted at `/var/lib/lari/storage`; persistence is enabled
 by default with a 5 Gi PVC. Disable it only when the selected API configuration
@@ -143,7 +143,7 @@ The encryption key is generated on first install and reused from the existing
 Secret on Helm upgrade. Do not replace it after tenant secrets or MFA
 credentials have been encrypted. Set `api.secrets.existingSecret` when another
 release template owns the Secret; it must expose `LARI_ENCRYPTION_KEY`,
-`ConnectionStrings__Mongo` for an external MongoDB (the bundled one needs no key here, see below; `ConnectionStrings__Redis` only if you also configure the optional Redis),
+`ConnectionStrings__Mongo` for an external MongoDB (the bundled one needs no key here, see below; `ConnectionStrings__Redis` only if you supply your own Redis),
 `Modules__neo4j__Password` when Neo4j is enabled,
 `OpenTelemetry__Exporter__Otlp__Endpoint` when OTLP is enabled, and any other
 optional provider keys enabled for this API. For deployed environments, prefer
@@ -189,8 +189,9 @@ By default the chart deploys Qdrant (`qdrant.enabled`) and Neo4j Community (`neo
 | `api.config.rag.embeddingDimensions`, `.defaultEmbeddingModule`, `.entityExtractionEnabled` | `1536`, `openrouter`, `true` | `Rag__EmbeddingDimensions`, `Rag__DefaultEmbeddingModule`, `Rag__EntityExtraction__Enabled`. The size must equal the embedding model's output. `entityExtractionEnabled: false` makes no extraction call. |
 | `api.config.memoryGraph.enabled`, `.extractionChatClient`, `.minConfidence`, `.verificationMode` | `false`, `""`, `0.6`, `Relations` | `Memory__Graph__Enabled`, `Memory__Graph__Extraction__ChatClient`, `__Extraction__MinConfidence`, `Memory__Graph__Verification__Mode` (`Off`, `Relations`, `All`). Off by default: no extraction call and no job. On, each memory saved afterwards costs one chat call (plus one for the relation check) billed under `memory_graph_extraction` and `memory_graph_verification`; an empty chat client uses the default chat provider of the tenant. `.extractionModel`, `.verificationChatClient` and `.verificationModel` (`Memory__Graph__Extraction__Model`, `Memory__Graph__Verification__ChatClient`, `Memory__Graph__Verification__Model`) choose the model of the extraction and the provider and model of the relation check (empty: the provider default model, and the extraction provider and model). All of these are host defaults: a tenant can choose its own provider and model in its memory policy, and a tenant policy can switch the extraction off but never on when `enabled` is false. See [the memory guide](../../docs/core/budgets-memory-identity.md). |
 | `api.config.memoryGraph.recallEnabled`, `.recallMaxAdded`, `.failedJobRetentionDays` | `false`, `2`, `7` | `Memory__Graph__Recall__Enabled`, `Memory__Graph__Recall__MaxAdded`, `Memory__Graph__Retention__FailedJobDays` (1 to 365). `recallEnabled: true` lets the recall boost and add memories found through the graph; false keeps the recall unchanged. |
-| `api.config.status.probes.prometheusUrl` | `""` | `System__Status__Probes__PrometheusUrl`: the Prometheus the API probes (`/-/ready`) for the Dependencies table of the System status screen. Empty uses the bundled Prometheus when `observability.stack.prometheus` is enabled, otherwise there is no Prometheus row. The bundled Prometheus NetworkPolicy admits the API pods on 9090 for this. The backup claim is not mounted into the API (it is `ReadWriteOnce`), so the Last backup card reads Not monitored on Helm. |
-| `api.config.rag.entityExtractionBatchSize`, `.entityExtractionMaxEntitiesPerChunk`, `.entityExtractionMinChunkCharacters`, `.entityExtractionMinMentions` | `4`, `8`, `80`, `2` | `Rag__EntityExtraction__BatchSize`, `__MaxEntitiesPerChunk`, `__MinChunkCharacters`, `__MinMentions`: chunks per extraction call (about one extra chat call per four chunks that carry prose), entities kept per chunk, characters of prose a chunk needs to be sent, and chunks of a document that must mention a technology or concept before it is kept. See [RAG](../../docs/rag/index.md#entity-extraction-for-the-document-graph). |
+| `api.config.status.probes.prometheusUrl` | `""` | `System__Status__Probes__PrometheusUrl`: the Prometheus the API probes (`/-/ready`) for the Dependencies table of the System status screen. Empty uses the bundled Prometheus when `observability.stack.prometheus` is enabled, otherwise there is no Prometheus row. The bundled Prometheus NetworkPolicy admits the API pods on 9090 for this. The Last backup card reads Not monitored unless `mongodb.backup.apiStatus.enabled` mounts the backup claim into the API. |
+| `api.config.rag.hydeEnabled` | `false` | `Rag__HyDE__Enabled`: host switch for HyDE query expansion. Each search on a collection with HyDE on then makes one chat call. |
+| `api.config.rag.entityExtractionBatchSize`, `.entityExtractionMaxEntitiesPerChunk`, `.entityExtractionMinChunkCharacters`, `.entityExtractionMinMentions`, `.entityExtractionProfile` | `4`, `8`, `80`, `2`, `legacy` | `Rag__EntityExtraction__BatchSize`, `__MaxEntitiesPerChunk`, `__MinChunkCharacters`, `__MinMentions`, `__Profile` (`legacy` or `grounded`; `grounded` drops entities whose name is not in their chunk): chunks per extraction call (about one extra chat call per four chunks that carry prose), entities kept per chunk, characters of prose a chunk needs to be sent, and chunks of a document that must mention a technology or concept before it is kept. See [RAG](../../docs/rag/index.md#entity-extraction-for-the-document-graph). |
 | `modules.seedDefaults` | `true` | `Lari__Modules__SeedDefaults`: enable the default set for the first tenant at start. |
 | `modules.defaultEnabled` | `[]` | `Lari__Modules__DefaultEnabled`: replaces the built-in set (see the [API README](../../Lari/Lari.AI.Api/README.md#default-modules)); empty keeps it. |
 | `modules.<id>.enabled` | unset | `Modules__<id>__Enabled`: `true` or `false` for one module, winning over the set. |
@@ -308,6 +309,7 @@ The bundled MongoDB (`mongodb.enabled`, default `true`) is one StatefulSet pod:
 | `mongodb.auth.existingSecret`, `.passwordKey`, `.appPasswordKey`, `.backupPasswordKey`, `.connectionStringKey`, `.password`, `.appPassword` | empty, `password`, `app-password`, `backup-password`, `connection-string`, empty, empty | Existing Secret that you manage (GitOps, `helm template`): it must hold the four keys (root, application and backup passwords, and the connection string of the application user with a percent-encoded password). `password` and `appPassword` are optional fixed passwords instead of generated ones (not with `existingSecret`; any characters, the chart encodes them in the URI). |
 | `mongodb.tls.enabled`, `.existingSecret`, `.caKey`, `.serverPemKey`, `.validityDays`, `.caValidityDays` | `true`, empty, `ca.crt`, `server.pem`, `730`, `1825` | TLS on the bundled MongoDB, see above. |
 | `mongodb.backup.enabled`, `.schedule`, `.keep`, `.persistence.*`, `.resources` | `false`, `17 3 * * *`, `7`, new 5Gi PVC kept on uninstall, small | Scheduled `mongodump` CronJob, see below. |
+| `mongodb.backup.apiStatus.enabled` | `false` | Mounts `mongodb.backup.persistence.existingClaim` read-only into the API, so the System status screen shows the newest dump. The claim must be `ReadWriteMany`. |
 | `mongodb.init.resources` | small | Resources of the `mongodb-init` container. |
 | `mongodb.external.uri` | empty | Existing MongoDB: full connection string, written only to the API Secret as `ConnectionStrings__Mongo` and disabling the bundled MongoDB. Same as `api.secrets.mongoConnectionString`, which wins when both are set. |
 | `mongodb.waitImage`, `mongodb.waitTimeoutSeconds` | `busybox:1.37.0`, `300` | The wait init container. |
@@ -316,7 +318,7 @@ External MongoDB: set `mongodb.enabled=false` and `mongodb.external.uri` (or `ap
 
 With MongoDB the API keeps users, tenants, module configuration, secrets, agents, chat sessions, run history and the other core state across restarts (the list is in the [Api README](../../Lari/Lari.AI.Api/README.md#persistence)). MongoDB must be reachable while the API starts (it creates its indexes first) and `/health/ready` fails while it is not. Vector storage and locally uploaded files stay in Qdrant and on the API volume, so a single API replica remains the supported shape. The bundled MongoDB is a single node without replication or backups: back up the volume (or use a managed MongoDB through `mongodb.external.uri`) for production data.
 
-Redis is **locks and cache** by default: the chart deploys a bundled, ephemeral Redis (`redis.enabled`, one pod, emptyDir, no append-only file, password in a generated Secret, `maxmemory` 64 MB with `noeviction`, ingress only from the API pods) and wires the API to it (`ConnectionStrings__Redis` from a Secret reference) unless `api.secrets.redisConnectionString` or `api.secrets.existingSecret` supplies a Redis. It holds nothing that must survive a restart, and Redis is never a persistence provider. Redis is optional. Set `api.secrets.redisConnectionString` or the same key in `api.secrets.existingSecret`; `api.config.persistence.redis.required=true` makes Helm and the host require it. The API then shows one non-core Redis (locks and cache) module on the Modules page, whatever the persistence provider.
+Redis is **locks and cache** by default: the chart deploys a bundled, ephemeral Redis (`redis.enabled`, one pod, emptyDir, no append-only file, password in a generated Secret, `maxmemory` 64 MB with `noeviction`, ingress only from the API pods) and wires the API to it (`ConnectionStrings__Redis` from a Secret reference) unless `api.secrets.redisConnectionString` or `api.secrets.existingSecret` supplies a Redis; with `api.secrets.existingSecret`, setting `redis.auth.existingSecret` too keeps the bundled Redis. Its Deployment uses `Recreate`, so two empty instances never grant the same lock. It holds nothing that must survive a restart, and Redis is never a persistence provider. Redis is optional. Set `api.secrets.redisConnectionString` or the same key in `api.secrets.existingSecret`; `api.config.persistence.redis.required=true` makes Helm and the host require it. The API then shows one non-core Redis (locks and cache) module on the Modules page, whatever the persistence provider.
 
 ### MongoDB TLS
 
@@ -330,6 +332,8 @@ The bundled MongoDB requires TLS by default (`mongodb.tls.enabled=true`). Helm c
 ### MongoDB backup and restore
 
 `mongodb.backup.enabled=true` (default `false`; example `values-examples/mongodb-backup.yaml`) adds a CronJob `<release>-mongodb-backup` that runs `mongodump --archive --gzip` as `lari_backup` over TLS at `mongodb.backup.schedule` (default `17 3 * * *`) and writes `lari-<UTC timestamp>.archive.gz` (mode 600) to the PVC `<release>-mongodb-backup` (`mongodb.backup.persistence.*`, kept on uninstall; or `existingClaim`), keeping the newest `mongodb.backup.keep` (default 7) files. The pods run as user 999 with a read-only root filesystem and all capabilities dropped; the NetworkPolicy admits them next to the API pods. The PVC is on the same cluster as the data: copy dumps out (`kubectl cp`) for protection against losing the cluster. The dump holds the secrets the API stored, encrypted with `LARI_ENCRYPTION_KEY`: keep that key with the dumps.
+
+The System status screen reads **Not monitored** for the last backup unless `mongodb.backup.apiStatus.enabled=true`. That mounts the backup claim read-only at `/var/lib/lari/backups` in the API, which lists the dump file names and nothing else. The CronJob pod and the API pod can run on different nodes, so the option needs `mongodb.backup.persistence.existingClaim` pointing to a `ReadWriteMany` claim that you create; the chart refuses to render it with the `ReadWriteOnce` claim it creates itself. The directory of that volume must be listable by the API user.
 
 To take a dump now: `kubectl create job --from=cronjob/<release>-mongodb-backup manual-backup-1`.
 
@@ -421,11 +425,12 @@ a web-only release or `web.enabled=false` for an API-only release.
 | `secrets.name` | `""` | Name of the chart-managed Secret; default `<api name>-secrets`. |
 | `secrets.rolloutNonce` | `""` | Non-secret value hashed into a pod annotation to restart the API after Secret changes. |
 | `secrets.encryptionKey` | `""` | `LARI_ENCRYPTION_KEY`; when empty, generated (48 random characters) on first install and reused from the existing Secret on upgrade. |
+| `secrets.allowKeyRegeneration` | `false` | An upgrade that finds no stored key and gets none is refused. `true` generates a new one: only for an installation with nothing encrypted. A client-side `helm upgrade --dry-run` cannot read the Secret and is refused too; use `--dry-run=server`. |
 | `secrets.openrouterApiKey` | `""` | `Modules__openrouter__ApiKey`. |
 | `config.persistence.provider` | `mongodb` | `Lari__Persistence__Provider` (`mongodb`, `postgresql`, `memory`). A provider without its connection string, or `mongodb` without a bundled or external MongoDB, fails the render; nothing falls back to memory. |
 | `mongodb.*` | see [Persistence](#persistence-bundled-mongodb) | The bundled MongoDB (`enabled`, `image`, `wiredTigerCacheSizeGB`, `persistence`, `resources`, `auth`, `external.uri`, `waitImage`, `waitTimeoutSeconds`). |
 | `secrets.postgresConnectionString` | `""` | `ConnectionStrings__Postgres`. |
-| `redis.enabled`, `redis.image`, `redis.maxmemory`, `redis.resources`, `redis.auth.existingSecret` | `true`, `redis:8.12.0-alpine`, `64mb` | The bundled ephemeral Redis for locks and cache. |
+| `redis.enabled`, `redis.image`, `redis.maxmemory`, `redis.resources`, `redis.auth.existingSecret` | `true`, `redis:8.12.0-alpine`, `64mb`, requests 50m / 96Mi and limits 500m / 192Mi, empty | The bundled ephemeral Redis for locks and cache. `auth.existingSecret` holds its password and keeps it deployed when `api.secrets.existingSecret` is set. |
 | `secrets.mongoConnectionString` | `""` | `ConnectionStrings__Mongo` of an external MongoDB (same as `mongodb.external.uri`); disables the bundled MongoDB. |
 | `secrets.redisConnectionString` | `""` | `ConnectionStrings__Redis`. |
 | `secrets.neo4jPassword` | `""` | `Modules__neo4j__Password` for an explicit or external Neo4j; the bundled Neo4j uses its own generated Secret. |
@@ -443,9 +448,9 @@ a web-only release or `web.enabled=false` for an API-only release.
 | `probes.readiness` | `path: /health/ready`, initial delay 15, period 10, timeout 5, failure threshold 6 | Readiness probe with the same keys. Runs the health checks tagged `ready`. |
 | `probes.liveness` | `path: /health/live`, initial delay 30, period 20, timeout 5, failure threshold 6 | Liveness probe with the same keys. Runs no dependency checks. |
 | `podAnnotations` | `{}` | Extra pod annotations, rendered through `tpl`. |
-| `strategy` | `{}` | Deployment update strategy, rendered under `spec.strategy` when set (for example `type: Recreate` for a ReadWriteOnce volume). Empty renders no `strategy` key, so the Kubernetes default applies. |
+| `strategy` | `{}` | Deployment update strategy, rendered under `spec.strategy` when set (for example `type: Recreate` for a ReadWriteOnce volume). Empty renders `type: Recreate` when the pod mounts a claim that two pods cannot share (`ReadWriteOnce` without `singleNodeCluster`, or `ReadWriteOncePod`), so an upgrade does not stay waiting for the volume; the API is down between the old pod and the new one. Otherwise it renders no `strategy` key, so the Kubernetes default applies. |
 | `tmp.sizeLimit` | `64Mi` | Size limit of the `emptyDir` mounted at `/tmp`. Empty renders no limit. |
-| `serviceAccountName` | `""` | Pod service account; the chart creates none. |
+| `serviceAccountName` | `""` | Pod service account; the chart creates none. Empty mounts no service account token. |
 | `extraEnv`, `extraEnvFrom` | `[]` | Consumer environment entries and sources. `extraEnv` may not set `ASPNETCORE_HTTP_PORTS`, `LARI_ENCRYPTION_KEY` `ConnectionStrings__Mongo` or `ConnectionStrings__Redis`. `extraEnvFrom` is rendered through `tpl`. |
 | `extensionRolloutNonce` | `""` | Restart marker for changed literal `extraEnv` values. |
 | `extraVolumes`, `extraVolumeMounts` | `[]` | Additional volumes and mounts. `extraVolumes` is rendered through `tpl` (see [Consumer extension points](#consumer-extension-points)). |
@@ -477,7 +482,7 @@ The bundled Redis of a replicated release is sized for the run event bus (`redis
 
 #### Alert rules
 
-`observability.alerts.enabled=true` (default false) renders **all** alert rules: the groups generated from the metric inventory (`files/observability/alerts/lari-alerts.yaml`: platform, models, API, access cache and infrastructure, 26 rules today; the list, thresholds and runbooks are in [Alert rules and runbooks](../../docs/operations/alerts.md)) and the Redis rules below. The recording rules of the Rightsizing dashboard (`files/observability/rules`) are always in the same ConfigMap, whatever the switch says. Compose has the equivalent switch `LARI_ALERT_RULES_DIR`. Nothing is routed anywhere: there is no Alertmanager in the bundled stack.
+`observability.alerts.enabled=true` (default false) renders **all** alert rules: the groups generated from the metric inventory (`files/observability/alerts/lari-alerts.yaml`: platform, models, API, access cache, RAG, memory and infrastructure, 37 rules today; the list, thresholds and runbooks are in [Alert rules and runbooks](../../docs/operations/alerts.md)) and the Redis rules below. The recording rules of the Rightsizing dashboard (`files/observability/rules`) are always in the same ConfigMap, whatever the switch says. Compose has the equivalent switch `LARI_ALERT_RULES_DIR`. Nothing is routed anywhere: there is no Alertmanager in the bundled stack.
 
 #### Redis memory alerts
 
@@ -507,7 +512,7 @@ reference API image does not register a Kafka sink; the key applies to hosts tha
 | `probes.readiness` | `path: /`, initial delay 10, period 10, timeout 5, failure threshold 6 | Readiness probe: `path`, `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`. |
 | `probes.liveness` | `path: /`, initial delay 20, period 20, timeout 5, failure threshold 6 | Liveness probe with the same keys. |
 | `podAnnotations` | `{}` | Extra pod annotations. |
-| `serviceAccountName` | `""` | Pod service account; the chart creates none. |
+| `serviceAccountName` | `""` | Pod service account; the chart creates none. Empty mounts no service account token. |
 | `extraEnv` | `[]` | Extra environment entries; may not set `LARI_RUNTIME_CONFIG_MODE`. |
 | `extraVolumes`, `extraVolumeMounts` | `[]` | Additional volumes and mounts. |
 | `nodeSelector`, `tolerations`, `affinity` | `{}`, `[]`, `{}` | Pod scheduling; none of the keys is rendered while empty. |
@@ -523,9 +528,13 @@ Service port (default 80) or any Ingress rule. A custom web image that still nee
 must override `web.securityContext`, `web.podSecurityContext` and the container port through its own
 chart; added capabilities are not accepted. `web.extraVolumeMounts` must not mount over `/tmp`.
 
-Rollout checksums: the API pod annotation `checksum/config` hashes `api.config` and
-`api.environment`, so an environment-only change rolls the API pods. Upgrading from a chart version
-that hashed only `api.config` changes the annotation once and causes one rolling restart.
+Rollout checksums: the API pod annotation `checksum/config` hashes the rendered API ConfigMap, so
+any change to its content rolls the API pods. Upgrading from a chart version that hashed values
+instead changes the annotation once and causes one rolling restart.
+
+Service account tokens: no API, web or bundled store pod mounts one unless `api.serviceAccountName`
+or `web.serviceAccountName` names an account. The optional Prometheus (with `kubeletScrape.enabled`)
+and kube-state-metrics call the Kubernetes API with their own accounts.
 
 ## Consumer extension points
 
@@ -551,8 +560,8 @@ the base values to select images and preserve resource names:
   in the consumer's ConfigMap restarts the pod. A value without `{{` renders exactly as before; a
   literal `{{` in these three values must be escaped (`{{ "{{" }}`). A template runs in the scope of
   this chart, so a helper it includes must be defined there or in the parent chart.
-- `api.strategy` sets the Deployment update strategy (`type: Recreate` when the
-  pod holds a ReadWriteOnce volume and the old pod must stop first). `api.tmp.sizeLimit` and
+- `api.strategy` sets the Deployment update strategy. Empty is `type: Recreate` when the
+  pod holds a claim two pods cannot share, so the old pod stops first. `api.tmp.sizeLimit` and
   `api.workspace.sizeLimit` limit the `/tmp` and the (non-persistent) workspace `emptyDir`
   volumes; the defaults are `64Mi` and no limit.
 - `api.secrets.injectAllKeys: false` injects only `LARI_ENCRYPTION_KEY` and the keys listed in

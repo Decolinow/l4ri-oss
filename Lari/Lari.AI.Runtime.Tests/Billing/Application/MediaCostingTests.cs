@@ -350,7 +350,7 @@ public sealed class MediaCostingTests
         var ct = TestContext.Current.CancellationToken;
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddLariCoreBillingServices(new ConfigurationBuilder().Build());
+        services.AddLariCoreBillingServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Lari:Billing:PricingOverridesCacheSeconds"] = "0" }).Build());
         await using var provider = services.BuildServiceProvider();
         var recorder = provider.GetRequiredService<IGenerationUsageRecorder>();
         var overrides = provider.GetRequiredService<IEmbeddingPricingOverrideStore>();

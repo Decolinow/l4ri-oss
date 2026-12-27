@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Lari.AI.Distribution.Grpc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Protobuf Include="Protos\distribution.proto" GrpcServices="Both" />
   </ItemGroup>
 

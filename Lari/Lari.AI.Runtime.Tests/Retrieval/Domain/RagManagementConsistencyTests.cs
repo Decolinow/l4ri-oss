@@ -170,8 +170,18 @@ public sealed class RagManagementConsistencyTests
 
     private sealed class FaultInjectableVectorStore : IVectorStore
     {
+        private readonly HashSet<string> _held = [];
+
         public Task<IReadOnlyList<VectorPoint>> GetPointsAsync(string collectionName, IReadOnlyList<string> ids, bool includeVectors, CancellationToken cancellationToken = default)
-            => throw new NotSupportedException();
+        {
+            lock (_held)
+            {
+                return Task.FromResult<IReadOnlyList<VectorPoint>>(ids
+                    .Where(_held.Contains)
+                    .Select(id => new VectorPoint(id, new Dictionary<string, object>()))
+                    .ToList());
+            }
+        }
 
         public Task<VectorCollectionInfo?> GetCollectionInfoAsync(string collectionName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
@@ -183,7 +193,17 @@ public sealed class RagManagementConsistencyTests
         public int DeleteByFilterCalls { get; private set; }
 
         public Task UpsertAsync(string collectionName, IEnumerable<VectorRecord> records, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        {
+            lock (_held)
+            {
+                foreach (var record in records)
+                {
+                    _held.Add(record.Id);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<VectorSearchResult>> SearchAsync(string collectionName, VectorSearchParams searchParams, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<VectorSearchResult>>([]);

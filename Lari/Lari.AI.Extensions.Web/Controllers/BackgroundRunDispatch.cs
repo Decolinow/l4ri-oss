@@ -1,6 +1,7 @@
 using Lari.AI.Core.Runs.Domain;
 using Lari.AI.Core.Runs.Ports;
 using Lari.AI.Core.Shared.Errors;
+using Lari.AI.Runtime.Runs.Application;
 using Lari.AI.Runtime.Runs.Orchestration;
 using Microsoft.Extensions.Logging;
 
@@ -24,17 +25,20 @@ public static class BackgroundRunDispatch
     /// <param name="logger">Receives the failure or takeover entries.</param>
     /// <param name="runId">The run to process.</param>
     /// <param name="tenantId">Captured by the caller while its request is alive; never read from a request here.</param>
+    /// <param name="drain">When given, the run is counted while it executes so a stopping host waits for it, and it is cancelled when the host's drain time is over.</param>
     public static async Task RunAsync(
         IAgentRunOrchestrator orchestrator,
         IRunStore runStore,
         IRunEventBus eventBus,
         ILogger logger,
         AgentRunId runId,
-        string tenantId)
+        string tenantId,
+        RunDrainTracker? drain = null)
     {
+        using var executing = drain?.Enter();
         try
         {
-            await foreach (var _ in orchestrator.ProcessRunAsync(runId, tenantId))
+            await foreach (var _ in orchestrator.ProcessRunAsync(runId, tenantId, drain?.ForcedStop ?? CancellationToken.None))
             {
                 // The runtime publishes the events; the subscribers read them from the event bus.
             }
@@ -96,7 +100,7 @@ public static class BackgroundRunDispatch
             var run = await runStore.GetAsync(runId, tenantId, CancellationToken.None);
             if (run is null
                 || AgentRunTransitions.IsTerminal(run.State)
-                || run.State == AgentRunState.WaitingForApproval)
+                || AgentRunTransitions.IsPaused(run.State))
             {
                 return;
             }
@@ -111,7 +115,8 @@ public static class BackgroundRunDispatch
                 {
                     RunId = runId,
                     TenantId = tenantId,
-                    Sequence = lastSequence + 1
+                    Sequence = lastSequence + 1,
+                    Error = AgentRunError.FromException(exception)
                 },
                 CancellationToken.None);
         }

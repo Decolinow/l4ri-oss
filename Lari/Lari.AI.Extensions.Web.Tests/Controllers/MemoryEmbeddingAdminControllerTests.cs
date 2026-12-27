@@ -392,6 +392,7 @@ public sealed class MemoryEmbeddingAdminControllerTests
     [InlineData(null, 0, 0, null)]
     [InlineData(null, 101, 0, null)]
     [InlineData(null, 25, -1, null)]
+    [InlineData(null, 25, 100_001, null)]
     [InlineData(null, 25, 0, -1)]
     public async Task TheJobList_RefusesBadParameters(string? state, int limit, int offset, int? generation)
     {

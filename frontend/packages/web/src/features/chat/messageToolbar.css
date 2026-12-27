@@ -1,0 +1,42 @@
+/* Everything a person can do with an answer, in one row of quiet buttons of the same height. */
+.message__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+
+.message__toolbar:empty {
+  display: none;
+}
+
+.message__toolbar > .message__feedback,
+.message__toolbar > .message__actions,
+.message__toolbar > .voice-listen {
+  margin: 0;
+}
+
+.message__toolbar .voice-button {
+  background: transparent;
+  border-color: transparent;
+}
+
+.message__toolbar .voice-button:hover,
+.message__toolbar .voice-button[aria-pressed='true'] {
+  background: var(--ant-color-fill-tertiary);
+}
+
+.message__toolbar .message__tool {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .message__toolbar .message__tool {
+    width: var(--lari-touch-target, 44px);
+    height: var(--lari-touch-target, 44px);
+  }
+}

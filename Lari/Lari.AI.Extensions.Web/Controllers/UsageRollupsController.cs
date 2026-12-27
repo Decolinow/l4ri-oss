@@ -76,7 +76,17 @@ public sealed class UsageRollupsController : ControllerBase
                 skipped = result.Skipped,
                 unavailable = result.Unavailable,
                 daysMarked = result.DaysMarked,
-                dryRun = result.DryRun
+                dryRun = result.DryRun,
+                generationPriced = result.GenerationPriced,
+                byModel = (result.ByModel ?? []).Select(item => new
+                {
+                    provider = item.Provider,
+                    model = item.Model,
+                    currency = item.Currency,
+                    rows = item.Rows,
+                    costBefore = item.CostBefore,
+                    costAfter = item.CostAfter
+                })
             }),
             UsageRepriceOutcome.BeforeRawPurge => Conflict(new { message = result.Message }),
             _ => BadRequest(new { message = result.Message })

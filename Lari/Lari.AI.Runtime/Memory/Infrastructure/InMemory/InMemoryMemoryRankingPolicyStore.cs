@@ -41,6 +41,14 @@ public sealed class InMemoryMemoryRankingPolicyStore : IMemoryRankingPolicyStore
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public Task DeleteAsync(string tenantId, AgentId agentId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        _policies.TryRemove(BuildKey(tenantId, agentId), out _);
+        return Task.CompletedTask;
+    }
+
     private static string BuildKey(string tenantId, AgentId? agentId)
         => agentId is null ? tenantId.Trim().ToLowerInvariant()
            : $"{tenantId.Trim().ToLowerInvariant()}|{agentId}";

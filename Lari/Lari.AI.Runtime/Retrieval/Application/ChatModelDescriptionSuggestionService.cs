@@ -1,6 +1,8 @@
 using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Providers.Ports;
+using Lari.AI.Core.Shared.Errors;
+using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Core.Retrieval.Domain;
 using Lari.AI.Core.Retrieval.Ports;
 using Microsoft.Extensions.AI;
@@ -29,6 +31,7 @@ public sealed class ChatModelDescriptionSuggestionService : ILlmDescriptionSugge
     private readonly string? _moduleName;
     private readonly TimeSpan _timeout;
     private readonly IEmbeddingUsageTracker? _usageTracker;
+    private readonly IModelCallUsageRecorder? _budgetGate;
     private readonly ILogger<ChatModelDescriptionSuggestionService> _logger;
 
     /// <summary>
@@ -39,8 +42,10 @@ public sealed class ChatModelDescriptionSuggestionService : ILlmDescriptionSugge
         string? moduleName = null,
         TimeSpan? timeout = null,
         IEmbeddingUsageTracker? usageTracker = null,
-        ILogger<ChatModelDescriptionSuggestionService>? logger = null)
+        ILogger<ChatModelDescriptionSuggestionService>? logger = null,
+        IModelCallUsageRecorder? budgetGate = null)
     {
+        _budgetGate = budgetGate;
         _chatClientProvider = chatClientProvider;
         _moduleName = moduleName;
         _timeout = timeout ?? TimeSpan.FromSeconds(20);
@@ -89,14 +94,30 @@ public sealed class ChatModelDescriptionSuggestionService : ILlmDescriptionSugge
         using var timeoutCts = new CancellationTokenSource(_timeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-        ChatResponse response;
+        // The call passes the budget check before it is made; a used-up budget answers as a budget error, not as a provider failure.
+        using var usageScope = ModelCallUsageScope.Begin(new ModelCallAttribution(tenantId, ModuleName: "rag"));
+        IAsyncDisposable hold;
         try
         {
-            response = await client.GetResponseAsync(prompt, cancellationToken: linkedCts.Token);
+            hold = await SupportingModelCalls.BeginAsync(
+                _budgetGate, EmbeddingUsagePurpose.ChatCompletion, SupportingModelCalls.Estimate(prompt, 512), cancellationToken);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (SupportingCallBlockedException blocked)
         {
-            throw new TimeoutException("The LLM description suggestion timed out.");
+            throw new LariException(LariErrorCategory.BudgetExceeded, blocked.Reason);
+        }
+
+        ChatResponse response;
+        await using (hold)
+        {
+            try
+            {
+                response = await client.GetResponseAsync(prompt, cancellationToken: linkedCts.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException("The LLM description suggestion timed out.");
+            }
         }
 
         var parsed = ParseAndValidate(response.Text, maxCharacters)

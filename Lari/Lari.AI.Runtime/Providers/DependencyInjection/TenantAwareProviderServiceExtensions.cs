@@ -19,7 +19,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class TenantAwareProviderServiceExtensions
 {
     /// <summary>
-    /// Adds the shared chat, image, video, speech synthesis, voice design, voice cloning, talking avatar, and embedding provider facades.
+    /// Adds the shared chat, image, video, speech synthesis, transcription, voice design, voice cloning, talking avatar, and embedding provider facades.
     /// Concrete factories, module settings, stores, and encryption remain host-provided.
     /// </summary>
     public static IServiceCollection AddLariTenantAwareProviderServices(this IServiceCollection services)
@@ -62,6 +62,17 @@ public static class TenantAwareProviderServiceExtensions
             new TenantAwareSpeechSynthesisClientProvider(
                 provider.GetRequiredService<IModuleEnablementStore>(),
                 provider.GetServices<ISpeechSynthesisClientFactory>(),
+                provider.GetService<IModuleConfigStore>(),
+                provider.GetRequiredService<ISecretEncryptionService>(),
+                provider.GetRequiredService<IModuleRegistry>(),
+                provider.GetRequiredService<IConfiguration>(),
+                GenerationCapture(provider),
+                provider.GetService<ILoggerFactory>()?.CreateLogger("Lari.AI.Runtime.Providers.GenerationCostRecording")));
+
+        services.TryAddSingleton<ITranscriptionClientProvider>(provider =>
+            new TenantAwareTranscriptionClientProvider(
+                provider.GetRequiredService<IModuleEnablementStore>(),
+                provider.GetServices<ITranscriptionClientFactory>(),
                 provider.GetService<IModuleConfigStore>(),
                 provider.GetRequiredService<ISecretEncryptionService>(),
                 provider.GetRequiredService<IModuleRegistry>(),

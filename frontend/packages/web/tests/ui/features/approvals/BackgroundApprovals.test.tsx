@@ -114,16 +114,25 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+/** Opens the request from the row and approves it there. */
+async function approveFromDrawer() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Review Send report' }));
+  const drawer = await screen.findByRole('dialog');
+  const approve = within(drawer).getByRole('button', { name: /Approve$/ });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+}
+
 describe('background actions in the approvals inbox', () => {
   test('lists a background action next to an inline approval with a Background badge, status, id and arguments', async () => {
     setup({ pending: [inlinePending()], bgPending: [action()] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    expect(await screen.findByText('send_report')).toBeInTheDocument();
-    expect(screen.getByText('send_email')).toBeInTheDocument();
+    expect(await screen.findByText('Send report')).toBeInTheDocument();
+    expect(screen.getByText('Send email')).toBeInTheDocument();
     expect(screen.getByText('Background')).toBeInTheDocument();
     expect(screen.getByText(ID)).toBeInTheDocument();
-    expect(screen.getByText('to=ana@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/wants to use .* with to=ana@example\.com\./)).toBeInTheDocument();
     expect(screen.getByText('Reporter')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Pending \(2\)/ })).toBeInTheDocument();
   });
@@ -132,10 +141,10 @@ describe('background actions in the approvals inbox', () => {
     setup({ pending: [inlinePending()], bgPending: [action()] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    await screen.findByText('send_report');
-    const names = Array.from(document.querySelectorAll('.lari-dt-row')).map((row) => row.textContent ?? '');
-    const bgIndex = names.findIndex((text) => text.includes('send_report'));
-    const inlineIndex = names.findIndex((text) => text.includes('send_email'));
+    await screen.findByText('Send report');
+    const names = Array.from(document.querySelectorAll('.lari-list-row')).map((row) => row.textContent ?? '');
+    const bgIndex = names.findIndex((text) => text.includes('Send report'));
+    const inlineIndex = names.findIndex((text) => text.includes('Send email'));
     expect(bgIndex).toBeGreaterThan(-1);
     expect(inlineIndex).toBeLessThan(bgIndex);
   });
@@ -144,7 +153,7 @@ describe('background actions in the approvals inbox', () => {
     setup({ pending: [inlinePending()], backgroundDown: true });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    expect(await screen.findByText('send_email')).toBeInTheDocument();
+    expect(await screen.findByText('Send email')).toBeInTheDocument();
     expect(screen.queryByText('Background')).not.toBeInTheDocument();
   });
 
@@ -152,22 +161,23 @@ describe('background actions in the approvals inbox', () => {
     const calls = setup({ bgPending: [action()] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve send_report' }));
+    await approveFromDrawer();
 
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: `/api/lari/approvals/background/${ID}/approve`, body: undefined }));
-    expect(await screen.findByText(/Approved send_report\. It will run in the background/)).toBeInTheDocument();
+    expect(await screen.findByText(/Approved Send report\. It will run in the background/)).toBeInTheDocument();
     expect(screen.queryByText('Continuing run…')).not.toBeInTheDocument();
     expect(calls.some((call) => call.url.includes('/events'))).toBe(false);
   });
 
   test('asks for confirmation before approving a privileged background action', async () => {
-    const calls = setup({ bgPending: [action({ risk: 'Privileged', requiresPrivilege: true })] });
+    const privileged = action({ risk: 'Privileged', requiresPrivilege: true });
+    const calls = setup({ bgPending: [privileged], detail: { action: privileged, timeline: [] } });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve send_report' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getAllByText('Approve this background action?').length).toBeGreaterThan(0);
+    await approveFromDrawer();
+    await waitFor(() => expect(screen.queryAllByText('Approve this background action?').length).toBeGreaterThan(0));
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    const dialog = screen.getAllByRole('dialog').at(-1)!;
     fireEvent.click(within(dialog).getByRole('button', { name: /Approve$/ }));
     await waitFor(() => expect(calls.some((call) => call.url.endsWith('/approve'))).toBe(true));
   });
@@ -176,7 +186,7 @@ describe('background actions in the approvals inbox', () => {
     const calls = setup({ bgPending: [action()] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Deny send_report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Deny Send report' }));
     const dialog = await screen.findByRole('dialog');
     const submit = within(dialog).getByRole('button', { name: 'Deny action' });
     expect(submit).toBeDisabled();
@@ -188,43 +198,43 @@ describe('background actions in the approvals inbox', () => {
     fireEvent.click(submit);
 
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', url: `/api/lari/approvals/background/${ID}/deny`, body: { reason: 'wrong recipient' } }));
-    expect(await screen.findByText('Denied send_report. It will not run.')).toBeInTheDocument();
+    expect(await screen.findByText('Denied Send report. It will not run.')).toBeInTheDocument();
   });
 
   test('offers Cancel only while the action can still be withdrawn, and confirms it', async () => {
     const calls = setup({ bgPending: [action()], bgHistory: [action({ id: 'bga_BBBBBBBBBBBBBBBBBBBBBB', status: 'Succeeded', canCancel: false, canApprove: false, finishedAt: '2026-11-25T11:00:00Z', decidedBy: 'admin-1' })] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    expect(await screen.findByRole('button', { name: 'More actions for send_report' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'More actions for Send report' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /History/ }));
     await screen.findByText('Succeeded');
-    expect(screen.queryByRole('button', { name: 'Cancel send_report' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel Send report' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Pending/ }));
-    await clickRowAction('Cancel', 'send_report');
+    await clickRowAction('Cancel', 'Send report');
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel action' }));
     await waitFor(() => expect(calls.some((call) => call.url === `/api/lari/approvals/background/${ID}/cancel`)).toBe(true));
-    expect(await screen.findByText('Cancelled send_report. It will not run.')).toBeInTheDocument();
+    expect(await screen.findByText('Cancelled Send report. It will not run.')).toBeInTheDocument();
   });
 
   test('disables approving a privileged background action the user may not approve', async () => {
     setup({ bgPending: [action({ risk: 'Privileged', requiresPrivilege: true, canApprove: false })] });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    expect(await screen.findByRole('button', { name: 'Approve send_report' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('button', { name: 'Deny send_report' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Review Send report' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Deny Send report' })).toBeEnabled();
   });
 
   test.each([
-    [403, /privileged-approval permission/],
+    [403, /Administrator or Operator/],
     [404, /no longer available to you/],
     [409, /Someone already decided this action/],
   ])('says clearly what a %i answer means and refreshes the list', async (status, message) => {
     const calls = setup({ bgPending: [action()], decision: () => response({ message: 'Action is no longer pending.' }, status as number) });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve send_report' }));
+    await approveFromDrawer();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message as RegExp);
     await waitFor(() => expect(calls.filter((call) => call.url.startsWith('/api/lari/approvals/background?view=pending')).length).toBeGreaterThan(1));
@@ -253,7 +263,7 @@ describe('background actions in the approvals inbox', () => {
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
     fireEvent.click(await screen.findByRole('tab', { name: /History/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Details send_report' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Details Send report' }));
 
     const drawer = await screen.findByRole('dialog');
     expect(await within(drawer).findByText('report sent to ana')).toBeInTheDocument();
@@ -268,21 +278,41 @@ describe('background actions in the approvals inbox', () => {
     expect(await within(drawer).findByText('Action id copied')).toBeInTheDocument();
   });
 
-  test('filters by kind and by background status', async () => {
-    setup({ pending: [inlinePending()], bgPending: [action()], bgHistory: [action({ id: 'bga_CCCCCCCCCCCCCCCCCCCCCC', status: 'Failed', toolName: 'sync_crm', error: 'boom', canCancel: false, finishedAt: '2026-11-25T11:00:00Z' })] });
+  test('the detail drawer reads the arguments as rows, with the hidden value in words and the cut notice', async () => {
+    const done = action({
+      status: 'Succeeded', canCancel: false, canApprove: false, decidedBy: 'admin-1', decidedAt: '2026-11-25T10:05:00Z', result: 'ok',
+      arguments: { recipient: 'ana@example.com', token: '***', body: 'start…[truncated]' },
+      argumentsTruncated: true,
+      argumentsTruncatedFields: ['body'],
+    });
+    setup({ bgHistory: [done], detail: { action: done, timeline: [] } });
     render(<ApprovalsPage onOpenRun={() => undefined} />);
 
-    await screen.findByText('send_report');
+    fireEvent.click(await screen.findByRole('tab', { name: /History/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Details Send report' }));
+
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByText('ana@example.com')).toBeInTheDocument();
+    expect(within(drawer).getByText('Hidden for safety')).toBeInTheDocument();
+    expect(within(drawer).getByText('Part of this content was cut')).toBeInTheDocument();
+  });
+
+  test('filters by kind and by background status', async () => {
+    const filler = Array.from({ length: 4 }, (_, index) => inlinePending({ toolCallId: `call-f${index}`, toolName: `ping_${index}` }));
+    setup({ pending: [inlinePending(), ...filler], bgPending: [action()], bgHistory: [action({ id: 'bga_CCCCCCCCCCCCCCCCCCCCCC', status: 'Failed', toolName: 'sync_crm', error: 'boom', canCancel: false, finishedAt: '2026-11-25T11:00:00Z' })] });
+    render(<ApprovalsPage onOpenRun={() => undefined} />);
+
+    await screen.findByText('Send report');
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by kind' }));
     fireEvent.click(await screen.findByTitle('Inline'));
-    await waitFor(() => expect(screen.queryByText('send_report')).not.toBeInTheDocument());
-    expect(screen.getByText('send_email')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Send report')).not.toBeInTheDocument());
+    expect(screen.getByText('Send email')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Filter by background status' })).not.toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by kind' }));
     fireEvent.click(await screen.findByTitle('Background'));
-    await waitFor(() => expect(screen.queryByText('send_email')).not.toBeInTheDocument());
-    expect(screen.getByText('send_report')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Send email')).not.toBeInTheDocument());
+    expect(screen.getByText('Send report')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Filter by background status' })).toBeInTheDocument();
   });
 });
@@ -452,7 +482,7 @@ describe('backgroundActionsApi', () => {
 
   test('maps each failure status to a specific message', () => {
     expect(backgroundDecisionFailureMessage(400, undefined, 'deny')).toMatch(/reason is required/);
-    expect(backgroundDecisionFailureMessage(403, undefined, 'approve')).toMatch(/privileged-approval permission/);
+    expect(backgroundDecisionFailureMessage(403, undefined, 'approve')).toMatch(/Administrator or Operator/);
     expect(backgroundDecisionFailureMessage(404, undefined, 'approve')).toMatch(/no longer available/);
     expect(backgroundDecisionFailureMessage(409, 'The action expired before it was decided.', 'approve')).toMatch(/expired/);
     expect(backgroundDecisionFailureMessage(409, undefined, 'cancel')).toMatch(/already started or finished/);

@@ -15,6 +15,12 @@ public sealed record ToolCallRequest(ToolInvocationContext Invocation, ToolCallO
     /// <summary>A decision already taken, if any.</summary>
     public ToolCallApproval? Approval { get; init; }
 
+    /// <summary>Ask for approval of every call that is not read-only, whatever the tool says: a run repeated from a step.</summary>
+    public bool RequireApprovalForChanges { get; init; }
+
+    /// <summary>Tools that <see cref="RequireApprovalForChanges"/> does not apply to.</summary>
+    public IReadOnlyList<string>? ChangeToolsWithoutApproval { get; init; }
+
     /// <summary>The most characters of a result that stay inline; a longer or longer-lined result is truncated or saved to a file.</summary>
     public int MaxInlineCharacters { get; init; } = ToolResponseLimits.DefaultMaxCharacters;
 
@@ -23,4 +29,10 @@ public sealed record ToolCallRequest(ToolInvocationContext Invocation, ToolCallO
     /// for a background action, which runs outside the turn; <c>null</c> keeps the runtime's limit. A tool's own timeout always applies.
     /// </summary>
     public TimeSpan? ExecutionTimeout { get; init; }
+
+    /// <summary>
+    /// The per-call limit of a call inside the model turn, replacing the runtime's: the agent's limit for this tool, else the run's.
+    /// <see cref="TimeSpan.Zero"/> means no limit; <c>null</c> keeps the runtime's.
+    /// </summary>
+    public TimeSpan? TurnTimeLimit { get; init; }
 }

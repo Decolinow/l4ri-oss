@@ -106,7 +106,7 @@ public static class CliEventParser
                 && structured.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
                 answer = structured.GetRawText();
             return new(failed ? "turn.failed" : "turn.completed",
-                String(root, "session_id"), answer)
+                String(root, "session_id"), answer, FinishReason: String(root, "stop_reason"))
             {
                 Usage = usage,
                 ErrorCode = failed ? SafeCode(String(root, "api_error_type") ?? String(root, "terminal_reason")) : null
@@ -119,7 +119,11 @@ public static class CliEventParser
                 && message.TryGetProperty("usage", out var startUsage) && startUsage.ValueKind == JsonValueKind.Object)
                 return new("message.start") { MessageUsage = ClaudeMessageUsage(startUsage) };
             if (eventType == "message_delta" && raw.TryGetProperty("usage", out var deltaUsage) && deltaUsage.ValueKind == JsonValueKind.Object)
-                return new("message.delta") { MessageUsage = ClaudeMessageUsage(deltaUsage) };
+                return new("message.delta", String(root, "parent_tool_use_id"),
+                    FinishReason: raw.TryGetProperty("delta", out var end) && end.ValueKind == JsonValueKind.Object ? String(end, "stop_reason") : null)
+                {
+                    MessageUsage = ClaudeMessageUsage(deltaUsage)
+                };
         }
 
         if (type != "stream_event" || !root.TryGetProperty("event", out var evt)

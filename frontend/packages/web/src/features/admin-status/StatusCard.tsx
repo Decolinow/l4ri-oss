@@ -33,7 +33,3 @@ export function StatusCard({
     </Card>
   );
 }
-
-export function plural(count: number, one: string, many: string = `${one}s`) {
-  return `${count} ${count === 1 ? one : many}`;
-}

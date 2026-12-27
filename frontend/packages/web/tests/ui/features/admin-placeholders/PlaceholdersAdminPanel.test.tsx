@@ -88,7 +88,7 @@ describe('PlaceholdersAdminPanel', () => {
             },
             {
               name: 'tenantId',
-              description: 'Current tenant identifier.',
+              description: 'Current company identifier.',
               ownerModule: 'System runtime',
               source: 'System',
               isReadOnly: true,
@@ -162,7 +162,7 @@ describe('PlaceholdersAdminPanel', () => {
     await screen.findByText('${{orgName}}');
     // The text is written in sentence case; the stylesheet (placeholders-card) removes the shared upper-casing.
     expect(screen.getByText('Runtime catalog')).toBeInTheDocument();
-    expect(screen.getByText('Tenant configuration')).toBeInTheDocument();
+    expect(screen.getByText('Organization configuration')).toBeInTheDocument();
     expect(container.querySelectorAll('.placeholders-card')).toHaveLength(2);
   });
 

@@ -94,11 +94,11 @@ public sealed class UsageAttributionTests
         ModelCallAttribution? seen = null;
         var management = new Mock<IRagManagementService>();
         management
-            .Setup(m => m.SearchCollectionAsync(
+            .Setup(m => m.SearchCollectionWithSummaryAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
                 It.IsAny<Lari.AI.Core.Agents.Domain.AgentId?>(), It.IsAny<CancellationToken>()))
             .Callback(() => seen = ModelCallUsageScope.Current)
-            .Returns(ValueTask.FromResult<IReadOnlyList<RagQueryResult>>([]));
+            .Returns(ValueTask.FromResult(new RagSearchOutcome([], RagSearchSummary.Empty)));
         var tool = new RagRetrievalTool(
             management.Object,
             catalog,
@@ -142,7 +142,8 @@ public sealed class UsageAttributionTests
 
         public Rig()
         {
-            var vectors = new TestVectorStore();
+            // A store that really deletes: a reindex embeds again only what is no longer stored.
+            var vectors = new Lari.AI.VectorStorage.InMemory.Storage.InMemoryVectorStore();
             var rag = new DefaultRagService(
                 vectors,
                 new CapturingEmbeddingGenerator { Usage = new UsageDetails { TotalTokenCount = 40 } },

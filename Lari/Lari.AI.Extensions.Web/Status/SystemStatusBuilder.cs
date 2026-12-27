@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using Lari.AI.Core.Billing.Catalog;
+using Lari.AI.Core.Billing.Domain;
 using Lari.AI.Core.Billing.Ports;
 using Lari.AI.Core.Identity.Ports;
 using Lari.AI.Core.Modules.Domain;
@@ -8,6 +10,7 @@ using Lari.AI.Core.Retrieval.Ports;
 using Lari.AI.Core.Secrets.Ports;
 using Lari.AI.Core.Status.Domain;
 using Lari.AI.Runtime.Agents.Application;
+using Lari.AI.Runtime.Billing.Application;
 using Lari.AI.Runtime.Integrations.Mcp;
 using Lari.AI.Runtime.Modules.Application;
 using Microsoft.Extensions.Configuration;
@@ -129,7 +132,11 @@ public sealed record SystemStatusReport(
     SystemStatusApprovals? Approvals,
     SystemStatusHost? Host,
     bool HostWithheld,
-    IReadOnlyList<SystemStatusUnavailable> Unavailable);
+    IReadOnlyList<SystemStatusUnavailable> Unavailable)
+{
+    /// <summary>The last run of each scheduled trigger of the tenant; null when it could not be read.</summary>
+    public IReadOnlyList<SystemStatusScheduledTrigger>? ScheduledTriggers { get; init; }
+}
 
 /// <summary>
 /// Gathers the tenant cards and the host base of the status through the existing ports (module registry, enablement and configuration stores,
@@ -278,6 +285,16 @@ public sealed class SystemStatusBuilder(
                         "warning", "budget-breached", $"{budgets.Breached} budget(s) breached",
                         "Runs in the scope of a breached budget are refused until the period ends or the limit is raised.", null));
                 }
+
+                // A money budget only counts usage in the currency of the pricing catalog, so one in another currency never fills or blocks.
+                var uncounted = report.Budgets.Count(budget =>
+                    budget.LimitType == BudgetLimitType.Currency && !BudgetCurrencyPolicy.IsSupported(budget.Currency));
+                if (uncounted > 0)
+                {
+                    attention.Add(new StatusAttentionItem(
+                        "warning", "budget-currency-unsupported", $"{uncounted} budget(s) in a currency that counts no usage",
+                        $"Money budgets count only usage in {BudgetCurrencyPolicy.CatalogCurrency}, the currency of the pricing catalog. A budget in another currency never accumulates and never blocks a run; replace it with one in {BudgetCurrencyPolicy.CatalogCurrency}.", null));
+                }
             }
             catch (Exception)
             {
@@ -285,6 +302,8 @@ public sealed class SystemStatusBuilder(
             }
         }
 
+        AddPriceCatalogAttention(attention);
+        await AddUnpricedCallsAttentionAsync(tenantId, attention, cancellationToken);
         await AddMcpOAuthAttentionAsync(tenantId, attention, cancellationToken);
 
         return new SystemStatusTenantCards(
@@ -293,6 +312,61 @@ public sealed class SystemStatusBuilder(
             new SystemStatusStore(activeGraph, graph.Select(module => module.Name).ToArray()),
             budgets,
             attention.ToArray());
+    }
+
+    private void AddPriceCatalogAttention(List<StatusAttentionItem> attention)
+    {
+        if (services?.GetService(typeof(IPricingCatalog)) is not IPricingCatalog catalog)
+        {
+            return;
+        }
+
+        var staleAfterDays = (services.GetService(typeof(BillingOptions)) as BillingOptions)?.CatalogStaleAfterDays
+            ?? BillingOptions.DefaultCatalogStaleAfterDays;
+        var status = catalog.GetStatus(DateOnly.FromDateTime(DateTime.UtcNow), staleAfterDays);
+        if (status.IsStale)
+        {
+            attention.Add(new StatusAttentionItem(
+                "warning", "pricing-catalog-stale", $"The price catalog is {status.OldestAgeDays} days old",
+                "Costs and money budgets use list prices that may be outdated. Update the package, point Lari:Billing:CatalogPath at newer price files or set the prices by hand.", null));
+        }
+    }
+
+    // A call without a stored cost counts as zero in costs and money budgets, so the totals are lower than what was spent.
+    private async Task AddUnpricedCallsAttentionAsync(string tenantId, List<StatusAttentionItem> attention, CancellationToken cancellationToken)
+    {
+        const int WindowDays = 30;
+        try
+        {
+            if (services?.GetService(typeof(IUsageAnalyticsService)) is not IUsageAnalyticsService analytics)
+            {
+                return;
+            }
+
+            var until = DateTimeOffset.UtcNow;
+            var report = await analytics.GetReportAsync(tenantId, until.AddDays(-WindowDays), until, cancellationToken);
+            var unpriced = report.ByExecution.Where(row => row.UnpricedRecords > 0).ToArray();
+            var calls = unpriced.Sum(row => row.UnpricedRecords) + report.Supporting.UnpricedCalls;
+            if (calls == 0)
+            {
+                return;
+            }
+
+            var models = string.Join(", ", unpriced
+                .Select(row => string.Join('/', new[] { row.Provider, row.Model }.Where(part => !string.IsNullOrWhiteSpace(part))))
+                .Where(model => model.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .Take(3));
+            attention.Add(new StatusAttentionItem(
+                "warning", "unpriced-model-calls",
+                $"{calls} {(calls == 1 ? "call has" : "calls have")} no known cost, so the real total is a little higher.",
+                $"In the last {WindowDays} days they count as zero in costs and money budgets."
+                + (models.Length > 0 ? $" Models: {models}." : string.Empty), "pricing"));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The item stays out of the report when the usage cannot be read.
+        }
     }
 
     // An OAuth-connected MCP server that needs an administrator to authorize it again is a warning (its tool calls fail until then).
@@ -308,7 +382,9 @@ public sealed class SystemStatusBuilder(
             }
 
             var waiting = (await store.ListConnectionsAsync(tenantId, cancellationToken))
-                .Where(connection => connection.Status == Lari.AI.Core.Integrations.OAuth.McpOAuthConnectionStatus.NeedsAuthorization)
+                // A user's own connection is for that user to fix, not an administrator.
+                .Where(connection => connection.Status == Lari.AI.Core.Integrations.OAuth.McpOAuthConnectionStatus.NeedsAuthorization
+                    && connection.Subject == tenantId)
                 .Select(connection => connection.ServerId)
                 .ToHashSet();
             if (waiting.Count == 0)

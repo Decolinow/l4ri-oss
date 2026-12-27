@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 import { Alert, Button, Space } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
+import { t } from '../../i18n';
 
 /**
  * The four semantic callouts (error, warning, success, info) and one quiet `note`: an explanation with no status
@@ -45,7 +46,7 @@ export function LariAlert({ children, tone = 'error', heading, onDismiss, action
         <Button
           type="text"
           size="small"
-          aria-label="Close alert"
+          aria-label={t('Close alert')}
           onClick={onDismiss}
           icon={<CloseOutlined aria-hidden="true" />}
         />

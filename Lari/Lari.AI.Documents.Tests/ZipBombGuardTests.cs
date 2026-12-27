@@ -19,6 +19,29 @@ public class ZipBombGuardTests
     }
 
     [Fact]
+    public void Validate_StopsWhenTheCallerCancels()
+    {
+        using var stream = CreateArchive(RandomBytes(2 * OneMegabyte, seed: 7));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => ZipBombGuard.Validate(stream, ZipBombLimits.Default, cancelled.Token));
+        Assert.Equal(0, stream.Position);
+    }
+
+    [Fact]
+    public void ValidateIfZipArchive_StopsWhenTheCallerCancels_AndIgnoresOtherContent()
+    {
+        using var zip = CreateArchive(RandomBytes(OneMegabyte, seed: 8));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        using var text = new MemoryStream("plain text"u8.ToArray());
+
+        Assert.Throws<OperationCanceledException>(() => ZipBombGuard.ValidateIfZipArchive(zip, cancelled.Token));
+        ZipBombGuard.ValidateIfZipArchive(text, cancelled.Token);
+    }
+
+    [Fact]
     public void Validate_RejectsAHighCompressionRatioEntry()
     {
         // Highly repetitive content is the classic zip-bomb technique: a
@@ -61,7 +84,7 @@ public class ZipBombGuardTests
         var limits = new ZipBombLimits(MaxSingleEntryUncompressedBytes: OneMegabyte);
 
         var exception = Assert.Throws<InvalidDataException>(
-            () => ZipBombGuard.Validate(stream, limits));
+            () => ZipBombGuard.Validate(stream, limits, TestContext.Current.CancellationToken));
 
         Assert.Contains("maximum allowed uncompressed size", exception.Message);
     }
@@ -79,7 +102,7 @@ public class ZipBombGuardTests
             MaxTotalUncompressedBytes: OneMegabyte);
 
         var exception = Assert.Throws<InvalidDataException>(
-            () => ZipBombGuard.Validate(stream, limits));
+            () => ZipBombGuard.Validate(stream, limits, TestContext.Current.CancellationToken));
 
         Assert.Contains("total uncompressed size", exception.Message);
     }
@@ -90,7 +113,7 @@ public class ZipBombGuardTests
         using var stream = CreateArchive(("a.txt", "alpha"), ("b.txt", "beta"));
         var limits = new ZipBombLimits(MaxSingleEntryUncompressedBytes: OneMegabyte);
 
-        ZipBombGuard.Validate(stream, limits);
+        ZipBombGuard.Validate(stream, limits, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, stream.Position);
     }

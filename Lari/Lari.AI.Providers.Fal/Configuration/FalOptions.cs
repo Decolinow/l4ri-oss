@@ -40,6 +40,8 @@ public sealed class FalOptions
     public int StartTimeoutSeconds { get; set; } = 600;
     /// <summary>Timeout in seconds of one HTTP call to fal and of the result download. Default 900.</summary>
     public int TimeoutSeconds { get; set; } = 900;
+    /// <summary>Longest <c>Retry-After</c> in seconds that is waited out before a retry; a longer one ends the call with the rate-limit failure. Default 60; the factory accepts positive values only.</summary>
+    public int MaxRetryAfterSeconds { get; set; } = 60;
     /// <summary>Longest video in seconds that a request may ask for, on top of the fixed 5 or 10 second durations the client supports. Default 10.</summary>
     public int MaxDurationSeconds { get; set; } = 10;
     /// <summary>

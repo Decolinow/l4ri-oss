@@ -207,6 +207,14 @@ public sealed class MongoMemoryRankingPolicyStore : IMemoryRankingPolicyStore, I
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task DeleteAsync(string tenantId, AgentId agentId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        var key = BuildKey(NormalizeTenant(tenantId), agentId);
+        await _policies.DeleteOneAsync(value => value.Id == key, cancellationToken);
+    }
+
     private static string NormalizeTenant(string tenantId) => tenantId.Trim().ToLowerInvariant();
 
     private static string AgentKey(AgentId? agentId) => agentId is null ? string.Empty : agentId.Value.ToString("N");

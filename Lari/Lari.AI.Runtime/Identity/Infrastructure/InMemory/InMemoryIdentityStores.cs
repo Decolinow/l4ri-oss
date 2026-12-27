@@ -118,6 +118,13 @@ public sealed class InMemoryUserAccessStore : IUserAccessStore
         return ValueTask.FromResult(false);
     }
 
+    /// <inheritdoc />
+    public ValueTask<bool> DeleteAsync(string tenantId, string userId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(_accounts.TryRemove(IdKey(tenantId, userId), out _));
+    }
+
     private static string IdKey(string tenantId, string userId) => $"{tenantId}:{userId}";
 }
 
@@ -148,6 +155,49 @@ public sealed class InMemoryAuthenticationSessionStore : IAuthenticationSessionS
         }
 
         return ValueTask.FromResult(session);
+    }
+
+    /// <inheritdoc />
+    public ValueTask TouchAsync(string tokenHash, DateTimeOffset expiresAt, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_sessions.TryGetValue(tokenHash, out var session))
+        {
+            _sessions.TryUpdate(tokenHash, session with { ExpiresAt = expiresAt }, session);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<AuthenticationSession>?> ListForUserTenantAsync(
+        string userId,
+        string tenantId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult<IReadOnlyList<AuthenticationSession>?>(
+            [.. _sessions.Values.Where(session =>
+                session.ExpiresAt > DateTimeOffset.UtcNow
+                && session.UserId.Equals(userId, StringComparison.OrdinalIgnoreCase)
+                && session.TenantId.Equals(tenantId, StringComparison.OrdinalIgnoreCase))]);
+    }
+
+    /// <inheritdoc />
+    public ValueTask DescribeAsync(
+        string tokenHash,
+        string? userAgent,
+        string? network,
+        DateTimeOffset seenAt,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_sessions.TryGetValue(tokenHash, out var session))
+        {
+            _sessions.TryUpdate(tokenHash, session with { UserAgent = userAgent, Network = network, LastSeenAt = seenAt }, session);
+        }
+
+        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
